@@ -17,6 +17,8 @@ export interface Arena {
   /** race tracks: closed centre line (sampled every ~2 m) and drivable width */
   centerline?: Vec[];
   trackWidth?: number;
+  /** centre-line index pairs where the track crosses itself */
+  crossings?: { a: number; b: number; p: Vec }[];
   /** true if a point is inside the drivable area (used by AI) */
   inside(p: Vec, margin: number): boolean;
 }
@@ -164,31 +166,169 @@ export function distToLine(line: Vec[], p: Vec) {
 }
 const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
 
+/** Nearest centre-line segment, searching only near a known index (needed where a track crosses itself). */
+export function distToLineNear(line: Vec[], p: Vec, idx: number, win = 14) {
+  const n = line.length;
+  let best = Infinity, bi = idx;
+  for (let k = -win; k <= win; k++) {
+    const i = (idx + k + n) % n;
+    const a = line[i], b = line[(i + 1) % n];
+    const ex = b.x - a.x, ey = b.y - a.y;
+    const t = clamp01(((p.x - a.x) * ex + (p.y - a.y) * ey) / (ex * ex + ey * ey || 1));
+    const d = Math.hypot(a.x + ex * t - p.x, a.y + ey * t - p.y);
+    if (d < best) { best = d; bi = i; }
+  }
+  return { d: best, idx: bi };
+}
+
+/** Resample a closed polyline to points `step` metres apart. */
+function resample(pts: Vec[], step: number): Vec[] {
+  const out: Vec[] = [pts[0]];
+  let carry = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    const l = Math.hypot(b.x - a.x, b.y - a.y);
+    let t = step - carry;
+    while (t <= l) { out.push({ x: a.x + ((b.x - a.x) * t) / l, y: a.y + ((b.y - a.y) * t) / l }); t += step; }
+    carry = l - (t - step);
+  }
+  if (Math.hypot(out[out.length - 1].x - out[0].x, out[out.length - 1].y - out[0].y) < step * 0.5) out.pop();
+  return out;
+}
+
+/**
+ * Build a race track from a closed centre line. Walls are traced from the track's shape with
+ * marching squares, so tracks that cross themselves (figure 8s) or touch get correct fences.
+ */
+function buildTrack(id: string, name: string, line: Vec[], width: number): Arena {
+  const n = line.length;
+  const field = (x: number, y: number) => {
+    let best = Infinity;
+    for (let i = 0; i < n; i++) {
+      const a = line[i], b = line[(i + 1) % n];
+      const ex = b.x - a.x, ey = b.y - a.y;
+      const t = clamp01(((x - a.x) * ex + (y - a.y) * ey) / (ex * ex + ey * ey || 1));
+      const d = (a.x + ex * t - x) ** 2 + (a.y + ey * t - y) ** 2;
+      if (d < best) best = d;
+    }
+    return width / 2 - Math.sqrt(best);
+  };
+  const lb = boundsOf(line);
+  const h = 0.8, pad = width / 2 + 3;
+  const x0 = lb.minX - pad, y0 = lb.minY - pad;
+  const nx = Math.ceil((lb.maxX - lb.minX + pad * 2) / h) + 1, ny = Math.ceil((lb.maxY - lb.minY + pad * 2) / h) + 1;
+  const F = new Float32Array(nx * ny);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) F[j * nx + i] = field(x0 + i * h, y0 + j * h);
+  const f = (i: number, j: number) => F[j * nx + i];
+  // edge ids: horizontal edge from node (i,j) to (i+1,j) = 2*(j*nx+i), vertical (i,j)-(i,j+1) = 2*(j*nx+i)+1
+  const pt = new Map<number, Vec>();
+  const edgePt = (id: number) => {
+    let p = pt.get(id);
+    if (p) return p;
+    const k = id >> 1, i = k % nx, j = Math.floor(k / nx);
+    const a = f(i, j), b = id & 1 ? f(i, j + 1) : f(i + 1, j);
+    const t = a / (a - b);
+    p = id & 1 ? { x: x0 + i * h, y: y0 + (j + t) * h } : { x: x0 + (i + t) * h, y: y0 + j * h };
+    pt.set(id, p);
+    return p;
+  };
+  const adj = new Map<number, number[]>();
+  const link = (a: number, b: number) => { (adj.get(a) ?? adj.set(a, []).get(a)!).push(b); (adj.get(b) ?? adj.set(b, []).get(b)!).push(a); };
+  for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    const c = (f(i, j) > 0 ? 1 : 0) | (f(i + 1, j) > 0 ? 2 : 0) | (f(i + 1, j + 1) > 0 ? 4 : 0) | (f(i, j + 1) > 0 ? 8 : 0);
+    if (c === 0 || c === 15) continue;
+    const top = 2 * (j * nx + i), bottom = 2 * ((j + 1) * nx + i), left = 2 * (j * nx + i) + 1, right = 2 * (j * nx + i + 1) + 1;
+    const centre = (f(i, j) + f(i + 1, j) + f(i + 1, j + 1) + f(i, j + 1)) / 4 > 0;
+    switch (c) {
+      case 1: case 14: link(left, top); break;
+      case 2: case 13: link(top, right); break;
+      case 3: case 12: link(left, right); break;
+      case 4: case 11: link(right, bottom); break;
+      case 6: case 9: link(top, bottom); break;
+      case 7: case 8: link(left, bottom); break;
+      case 5: if (centre) { link(left, bottom); link(top, right); } else { link(left, top); link(right, bottom); } break;
+      case 10: if (centre) { link(left, top); link(right, bottom); } else { link(left, bottom); link(top, right); } break;
+    }
+  }
+  // chain edges into closed loops
+  const seen = new Set<number>();
+  const loops: Vec[][] = [];
+  for (const start of adj.keys()) {
+    if (seen.has(start)) continue;
+    const ring: Vec[] = [];
+    let prev = -1, cur = start;
+    while (!seen.has(cur)) {
+      seen.add(cur);
+      ring.push(edgePt(cur));
+      const nb = adj.get(cur)!;
+      const next = nb[0] !== prev ? nb[0] : nb[1];
+      if (next === undefined) break;
+      prev = cur; cur = next;
+    }
+    if (ring.length > 8) loops.push(ring.filter((_, k) => k % 3 === 0));
+  }
+  const area = (pts: Vec[]) => Math.abs(pts.reduce((s, a, i) => { const b = pts[(i + 1) % pts.length]; return s + a.x * b.y - b.x * a.y; }, 0) / 2);
+  loops.sort((a, b) => area(b) - area(a));
+  const walls: Wall[] = [];
+  loops.forEach((ring, li) => {
+    const outer = li === 0;
+    const colors = outer ? BARRIER : ['#26262a', '#36363a'];
+    for (let k = 0; k < ring.length; k++) {
+      const a = ring[k], b = ring[(k + 1) % ring.length];
+      const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1;
+      let nrm = { x: -dy / l, y: dx / l };
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      // normal points into the track
+      if (field(mx + nrm.x * 0.6, my + nrm.y * 0.6) < field(mx - nrm.x * 0.6, my - nrm.y * 0.6)) nrm = { x: -nrm.x, y: -nrm.y };
+      walls.push({ a, b, n: nrm, height: outer ? 1.0 : 0.8, color: colors[k % 2], kind: outer ? 'barrier' : 'tyres', outer });
+    }
+  });
+  // where the line passes over itself
+  const crossings: { a: number; b: number; p: Vec }[] = [];
+  for (let i = 0; i < n; i++) for (let j = i + Math.floor(n / 4); j < n - Math.floor(n / 4) + i && j < n; j++) {
+    const d = Math.hypot(line[i].x - line[j].x, line[i].y - line[j].y);
+    if (d < 1.5 && !crossings.some((c) => Math.abs(c.a - i) < 10)) crossings.push({ a: i, b: j, p: { x: (line[i].x + line[j].x) / 2, y: (line[i].y + line[j].y) / 2 } });
+  }
+  // start grid behind the line
+  const spawns: Spawn[] = [];
+  for (let i = 0; i < 8; i++) {
+    const row = Math.floor(i / 2), col = i % 2 ? 1 : -1;
+    const bi = (n - 3 - row * 4) % n;
+    const base = line[bi], nxt = line[(bi + 1) % n];
+    const dir = Math.atan2(nxt.y - base.y, nxt.x - base.x);
+    const px = -Math.sin(dir), py = Math.cos(dir);
+    spawns.push({ p: { x: base.x + px * col * Math.min(3.2, width / 4), y: base.y + py * col * Math.min(3.2, width / 4) }, angle: dir });
+  }
+  const outerRing = loops[0];
+  return {
+    id, name, walls, posts: [], spawns, floor: outerRing, bounds: boundsOf(outerRing), surfaceGrip: 0.85, floorColor: '#8a6a4a',
+    centerline: line, trackWidth: width, crossings,
+    inside: (p, m) => distToLine(line, p).d < width / 2 - m,
+  };
+}
+
 /** Small test circuit: a start straight, a sweeper, a hairpin and an esse. Dirt, full contact. */
 export function testCircuit(): Arena {
   const ctrl = [
     { x: -40, y: -26 }, { x: 0, y: -28 }, { x: 34, y: -24 }, { x: 52, y: -6 }, { x: 44, y: 14 },
     { x: 22, y: 12 }, { x: 8, y: 26 }, { x: -14, y: 34 }, { x: -40, y: 28 }, { x: -56, y: 4 },
   ];
-  const line = spline(ctrl, 2);
-  const width = 15;
-  const left = decimate(offsetLine(line, -width / 2), 2);
-  const right = decimate(offsetLine(line, width / 2), 2);
-  const area = (pts: Vec[]) => pts.reduce((s, a, i) => { const b = pts[(i + 1) % pts.length]; return s + a.x * b.y - b.x * a.y; }, 0) / 2;
-  const [outer, inner] = Math.abs(area(left)) > Math.abs(area(right)) ? [left, right] : [right, left];
-  const walls = [...loop(outer, true, 1.0, BARRIER), ...loop(inner, false, 0.8, ['#26262a', '#36363a'], 'tyres')];
-  // start grid on the opening straight
-  const spawns: Spawn[] = [];
-  const dir = Math.atan2(line[4].y - line[0].y, line[4].x - line[0].x);
-  for (let i = 0; i < 8; i++) {
-    const row = Math.floor(i / 2), col = i % 2 ? 1 : -1;
-    const base = line[(line.length - 2 - row * 4 + line.length) % line.length];
-    const nx = -Math.sin(dir), ny = Math.cos(dir);
-    spawns.push({ p: { x: base.x + nx * col * 3.2 - Math.cos(dir) * (i % 2) * 2, y: base.y + ny * col * 3.2 - Math.sin(dir) * (i % 2) * 2 }, angle: dir });
+  return buildTrack('circuit', 'Test Circuit', resample(spline(ctrl, 1), 2), 15);
+}
+
+/** Figure 8: two banked-feel loops joined by a flat crossover where both directions meet. */
+export function figureEight(): Arena {
+  const pts: Vec[] = [];
+  const N = 400;
+  for (let k = 0; k < N; k++) {
+    const t = (k / N) * Math.PI * 2;
+    const s = Math.sin(t), c = Math.cos(t), d = 1 + s * s;
+    // stretched lemniscate: lobes left and right, crossing at the origin
+    pts.push({ x: (62 * c) / d, y: (70 * s * c) / d });
   }
-  return {
-    id: 'circuit', name: 'Test Circuit', walls, posts: [], spawns, floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.85, floorColor: '#8a6a4a',
-    centerline: line, trackWidth: width,
-    inside: (p, m) => distToLine(line, p).d < width / 2 - m,
-  };
+  // start at the tip of the right lobe, well away from the crossover
+  const line = resample(pts, 2);
+  const startAt = line.reduce((bi, p, i) => (p.x > line[bi].x ? i : bi), 0);
+  const rotated = [...line.slice(startAt), ...line.slice(0, startAt)];
+  return buildTrack('figure8', 'Figure 8', rotated, 13);
 }

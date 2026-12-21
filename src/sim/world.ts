@@ -1,4 +1,4 @@
-import { Arena, distToLine } from './arena';
+import { Arena, distToLine, distToLineNear } from './arena';
 import { Car } from './car';
 import { carVsCar, carVsWorld, Contact, resolve } from './collide';
 import { ControlInput } from './types';
@@ -80,7 +80,10 @@ export class World {
       for (const c of this.cars) {
         if (c.wrecked) continue;
         const prevBest = c.bestLap;
-        if (c.trackProgress(distToLine(line, c.pos).idx, line.length, this.time))
+        // search near the last known index so a figure 8 crossover cannot teleport progress to the other branch
+        const near = distToLineNear(line, c.pos, c.trackIdx);
+        const idx = near.d < (this.arena.trackWidth ?? 15) ? near.idx : distToLine(line, c.pos).idx;
+        if (c.trackProgress(idx, line.length, this.time))
           this.events.push({ t: 'lap', car: c.id, time: c.lastLap, best: !prevBest || c.lastLap < prevBest });
       }
     }

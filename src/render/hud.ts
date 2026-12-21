@@ -102,7 +102,7 @@ export class Hud {
   private drawCarPanel(ctx: CanvasRenderingContext2D, c: Car, time: number) {
     const d = c.damage;
     ctx.fillStyle = 'rgba(10,10,12,0.6)';
-    ctx.fillRect(10, 10, 250, 268);
+    ctx.fillRect(10, 10, 250, 268 + Math.max(0, [d.temp > 115, d.fire > 0, d.wheelOff.some(Boolean), d.steering < 0.5, d.sputter > 0, c.wrecked].filter(Boolean).length - 3) * 15);
     // top-down damage diagram
     const cx = 60, cy = 120, L = 150, Wd = 62;
     ctx.save();
@@ -165,7 +165,7 @@ export class Hud {
     if (c.wrecked) warns.push('WRECKED');
     ctx.font = 'bold 13px Impact, sans-serif';
     warns.forEach((w, i) => {
-      if (Math.sin(time * 9 + i) > -0.3) { ctx.fillStyle = '#ff4a32'; ctx.fillText(w, bx + (i % 2) * 70, 232 + Math.floor(i / 2) * 18); }
+      if (Math.sin(time * 9 + i) > -0.3) { ctx.fillStyle = '#ff4a32'; ctx.fillText(w, bx, 226 + i * 15); }
     });
   }
 }

@@ -1,11 +1,15 @@
-import { bowl, testYard, testCircuit, distToLine, Arena } from './sim/arena';
+import { bowl, testYard, testCircuit, figureEight, distToLine, Arena } from './sim/arena';
 import { Car } from './sim/car';
 import { CAR_MODELS, DRIVER_NAMES, PAINTS, modelHandling } from './sim/data';
 import { Damage, DEFAULT_LOADOUT, Loadout } from './sim/damage';
 import { ControlInput } from './sim/types';
 import { Rng } from './sim/vec';
 import { Mode, World } from './sim/world';
-import { AIController, Controller, Keyboard, PlayerController } from './game/controllers';
+import { Controller, Keyboard, PlayerController } from './game/controllers';
+import { AIDriver, AIProfile } from './game/ai/driver';
+import { DerbyProfile } from './game/ai/derby';
+import { RaceProfile, Figure8Profile } from './game/ai/race';
+import { rollPersonality, describe } from './game/ai/personality';
 import { Audio } from './game/audio';
 import { TunePanel } from './game/tune';
 import { Renderer } from './render/renderer';
@@ -30,7 +34,6 @@ const loadLoadout = (): Loadout => { try { return { ...DEFAULT_LOADOUT, ...JSON.
 let world: World | null = null;
 let controllers: Controller[] = [];
 let player: Car | null = null;
-let lastMode: Mode = 'sandbox';
 let paused = true;
 
 function buildMenu() {
@@ -55,10 +58,17 @@ function buildMenu() {
   }
 }
 
-function start(mode: Mode) {
+type Venue = 'yard' | 'pit' | 'circuit' | 'figure8';
+let lastVenue: Venue = 'yard';
+/** which AI brain each kind of event uses */
+const profileFor = (arena: Arena, mode: Mode): AIProfile =>
+  mode === 'lcs' || mode === 'sandbox' ? DerbyProfile : arena.crossings?.length ? Figure8Profile : RaceProfile;
+
+function start(venue: Venue) {
+  lastVenue = venue;
+  const mode: Mode = venue === 'yard' ? 'sandbox' : venue === 'pit' ? 'lcs' : 'track';
   audio.init();
-  lastMode = mode;
-  const arena: Arena = mode === 'sandbox' ? testYard() : mode === 'track' ? testCircuit() : bowl();
+  const arena: Arena = venue === 'yard' ? testYard() : venue === 'circuit' ? testCircuit() : venue === 'figure8' ? figureEight() : bowl();
   const seed = (Math.random() * 1e9) | 0;
   const w = new World(arena, mode, seed);
   const rng = new Rng(seed);
@@ -82,9 +92,10 @@ function start(mode: Mode) {
     };
     const c = new Car(m, names[i], paints[i % paints.length], numbers[i], s.p, s.angle, lo);
     w.cars.push(c);
-    const ai = new AIController(c.id, seed + i * 77, 0.75 + rng.next() * 0.25);
-    if (mode === 'sandbox') { ai.passive = true; ai.aggression = 0.55; }
-    if (mode === 'track') { ai.passive = true; ai.race = true; }
+    const pers = rollPersonality(rng, mode === 'sandbox' ? { aggression: 0.5 } : {});
+    const ai = new AIDriver(c.id, seed + i * 77, pers, profileFor(arena, mode));
+    c.tag = describe(pers);
+    if (mode !== 'lcs') ai.passive = true;
     controllers.push(ai);
   }
   world = w;
@@ -122,16 +133,17 @@ function showResults(w: World) {
   if (!winner.wrecked) winner.score += 2000;
   $('resTitle').textContent = winner.isPlayer ? 'LAST ONE RUNNING!' : `${winner.name.toUpperCase()} WINS`;
   $('resTable').innerHTML = '<tr><th>#</th><th>Driver</th><th>Car</th><th>Status</th><th>Points</th></tr>' + ranked.map((c, i) =>
-    `<tr style="${c.isPlayer ? 'color:#ffd23a' : ''}"><td>${i + 1}</td><td>${c.name}</td><td>${c.model.name}</td><td>${c.wrecked ? 'Wrecked ' + fmt(c.wreckedAt) : 'Running'}</td><td>${c.score}</td></tr>`).join('');
+    `<tr style="${c.isPlayer ? 'color:#ffd23a' : ''}"><td>${i + 1}</td><td>${c.name}${c.tag ? ` <small style="opacity:.6">${c.tag}</small>` : ''}</td><td>${c.model.name}</td><td>${c.wrecked ? 'Wrecked ' + fmt(c.wreckedAt) : 'Running'}</td><td>${c.score}</td></tr>`).join('');
   $('results').classList.remove('hidden');
 }
 const fmtLap = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
 const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
-$('playYard').onclick = () => start('sandbox');
-$('playPit').onclick = () => start('lcs');
-$('playTrack').onclick = () => start('track');
-$('again').onclick = () => start(lastMode);
+$('playYard').onclick = () => start('yard');
+$('playPit').onclick = () => start('pit');
+$('playTrack').onclick = () => start('circuit');
+$('play8').onclick = () => start('figure8');
+$('again').onclick = () => start(lastVenue);
 $('toMenu').onclick = toMenu;
 buildMenu();
 
@@ -176,7 +188,7 @@ function frame(now: number) {
   if (kb.hit('KeyX')) renderer.zoomMul = Math.max(0.45, renderer.zoomMul / 1.2);
   if (kb.hit('KeyR') && w.mode !== 'lcs') { repair(player); hud.push('Car repaired', '#58d16a'); }
   if (kb.hit('Digit1') && w.mode !== 'lcs') {
-    const ais = controllers.filter((c): c is AIController => c instanceof AIController);
+    const ais = controllers.filter((c): c is AIDriver => c instanceof AIDriver);
     const wake = ais.some((a) => a.passive);
     ais.forEach((a) => (a.passive = !wake));
     for (const c of w.cars) if (c !== player && c.wrecked) repair2(c);

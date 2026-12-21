@@ -1,4 +1,4 @@
-import { Arena, Wall, offsetLine } from '../sim/arena';
+import { Arena, Wall, distToLine } from '../sim/arena';
 import { Car } from '../sim/car';
 import { Rng, Vec } from '../sim/vec';
 import { SimEvent, World } from '../sim/world';
@@ -134,24 +134,27 @@ export class Renderer {
         g.fillStyle = `rgba(${rng.int(50, 90)},${rng.int(70, 100)},${rng.int(30, 50)},0.35)`;
         g.fillRect(b.minX + rng.next() * (b.maxX - b.minX), b.minY + rng.next() * (b.maxY - b.minY), 0.6 + rng.next(), 0.6 + rng.next());
       }
-      const e1 = offsetLine(a.centerline, a.trackWidth / 2 + 0.6), e2 = offsetLine(a.centerline, -a.trackWidth / 2 - 0.6);
-      g.beginPath();
-      e1.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
-      g.closePath();
-      e2.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
-      g.closePath();
-      g.fillStyle = css(base);
-      g.fill('evenodd');
+      // the dirt band is the centre line stroked at track width (works where the track crosses itself)
+      const line = a.centerline;
+      const band = new Path2D();
+      line.forEach((p, i) => (i ? band.lineTo(p.x, p.y) : band.moveTo(p.x, p.y)));
+      band.closePath();
+      g.lineJoin = 'round';
+      g.lineWidth = a.trackWidth + 1.2;
+      g.strokeStyle = css(base);
+      g.stroke(band);
       g.save();
-      g.clip('evenodd');
+
     } else {
       g.fillStyle = css(base);
       g.fill();
       g.save();
       g.clip();
     }
+    const onTrack = a.centerline ? (x: number, y: number) => distToLine(a.centerline!, { x, y }).d < a.trackWidth! / 2 : () => true;
     for (let i = 0; i < 9000; i++) {
       const x = b.minX + rng.next() * (b.maxX - b.minX), y = b.minY + rng.next() * (b.maxY - b.minY);
+      if (!onTrack(x, y)) continue;
       const f = 0.75 + rng.next() * 0.45;
       g.fillStyle = css(base, f, 0.35);
       const r = 0.1 + rng.next() * 0.9;
@@ -159,7 +162,7 @@ export class Renderer {
     }
     // old ruts
     g.lineWidth = 0.35;
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < (a.centerline ? 0 : 40); i++) {
       g.strokeStyle = css(base, 0.6, 0.18);
       const cx = b.minX + rng.next() * (b.maxX - b.minX), cy = b.minY + rng.next() * (b.maxY - b.minY);
       const r = 5 + rng.next() * 20, a0 = rng.next() * 6.28;

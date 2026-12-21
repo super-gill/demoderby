@@ -20,6 +20,8 @@ export class Car {
   id: number;
   name: string;
   isPlayer = false;
+  /** AI personality label for display */
+  tag = '';
   color: string;
   number: number;
   model: CarModel;

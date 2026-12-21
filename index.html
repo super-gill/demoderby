@@ -51,6 +51,7 @@
     <div class="row">
       <button id="playYard">TEST YARD</button>
       <button id="playTrack">TEST CIRCUIT</button>
+      <button id="play8">FIGURE 8</button>
       <button id="playPit">THE PIT: LAST CAR STANDING</button>
       <button class="alt" disabled>CAREER (LATER)</button>
     </div>
@@ -202,17 +203,6 @@
     }
     return out;
   }
-  function offsetLine(line, d) {
-    const n = line.length;
-    return line.map((p, i) => {
-      const a = line[(i + n - 1) % n], b = line[(i + 1) % n];
-      const tx = b.x - a.x, ty = b.y - a.y, l = Math.hypot(tx, ty) || 1;
-      return { x: p.x - ty / l * d, y: p.y + tx / l * d };
-    });
-  }
-  function decimate(line, every) {
-    return line.filter((_, i) => i % every === 0);
-  }
   function distToLine(line, p) {
     let best = Infinity, idx = 0;
     for (let i = 0; i < line.length; i++) {
@@ -228,6 +218,190 @@
     return { d: best, idx };
   }
   var clamp01 = (x) => x < 0 ? 0 : x > 1 ? 1 : x;
+  function distToLineNear(line, p, idx, win = 14) {
+    const n = line.length;
+    let best = Infinity, bi = idx;
+    for (let k = -win; k <= win; k++) {
+      const i = (idx + k + n) % n;
+      const a = line[i], b = line[(i + 1) % n];
+      const ex = b.x - a.x, ey = b.y - a.y;
+      const t = clamp01(((p.x - a.x) * ex + (p.y - a.y) * ey) / (ex * ex + ey * ey || 1));
+      const d = Math.hypot(a.x + ex * t - p.x, a.y + ey * t - p.y);
+      if (d < best) {
+        best = d;
+        bi = i;
+      }
+    }
+    return { d: best, idx: bi };
+  }
+  function resample(pts, step) {
+    const out = [pts[0]];
+    let carry = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      const l = Math.hypot(b.x - a.x, b.y - a.y);
+      let t = step - carry;
+      while (t <= l) {
+        out.push({ x: a.x + (b.x - a.x) * t / l, y: a.y + (b.y - a.y) * t / l });
+        t += step;
+      }
+      carry = l - (t - step);
+    }
+    if (Math.hypot(out[out.length - 1].x - out[0].x, out[out.length - 1].y - out[0].y) < step * 0.5) out.pop();
+    return out;
+  }
+  function buildTrack(id, name, line, width) {
+    const n = line.length;
+    const field = (x, y) => {
+      let best = Infinity;
+      for (let i = 0; i < n; i++) {
+        const a = line[i], b = line[(i + 1) % n];
+        const ex = b.x - a.x, ey = b.y - a.y;
+        const t = clamp01(((x - a.x) * ex + (y - a.y) * ey) / (ex * ex + ey * ey || 1));
+        const d = (a.x + ex * t - x) ** 2 + (a.y + ey * t - y) ** 2;
+        if (d < best) best = d;
+      }
+      return width / 2 - Math.sqrt(best);
+    };
+    const lb = boundsOf(line);
+    const h = 0.8, pad = width / 2 + 3;
+    const x0 = lb.minX - pad, y0 = lb.minY - pad;
+    const nx = Math.ceil((lb.maxX - lb.minX + pad * 2) / h) + 1, ny = Math.ceil((lb.maxY - lb.minY + pad * 2) / h) + 1;
+    const F = new Float32Array(nx * ny);
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) F[j * nx + i] = field(x0 + i * h, y0 + j * h);
+    const f = (i, j) => F[j * nx + i];
+    const pt = /* @__PURE__ */ new Map();
+    const edgePt = (id2) => {
+      let p = pt.get(id2);
+      if (p) return p;
+      const k = id2 >> 1, i = k % nx, j = Math.floor(k / nx);
+      const a = f(i, j), b = id2 & 1 ? f(i, j + 1) : f(i + 1, j);
+      const t = a / (a - b);
+      p = id2 & 1 ? { x: x0 + i * h, y: y0 + (j + t) * h } : { x: x0 + (i + t) * h, y: y0 + j * h };
+      pt.set(id2, p);
+      return p;
+    };
+    const adj = /* @__PURE__ */ new Map();
+    const link = (a, b) => {
+      (adj.get(a) ?? adj.set(a, []).get(a)).push(b);
+      (adj.get(b) ?? adj.set(b, []).get(b)).push(a);
+    };
+    for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+      const c = (f(i, j) > 0 ? 1 : 0) | (f(i + 1, j) > 0 ? 2 : 0) | (f(i + 1, j + 1) > 0 ? 4 : 0) | (f(i, j + 1) > 0 ? 8 : 0);
+      if (c === 0 || c === 15) continue;
+      const top = 2 * (j * nx + i), bottom = 2 * ((j + 1) * nx + i), left = 2 * (j * nx + i) + 1, right = 2 * (j * nx + i + 1) + 1;
+      const centre = (f(i, j) + f(i + 1, j) + f(i + 1, j + 1) + f(i, j + 1)) / 4 > 0;
+      switch (c) {
+        case 1:
+        case 14:
+          link(left, top);
+          break;
+        case 2:
+        case 13:
+          link(top, right);
+          break;
+        case 3:
+        case 12:
+          link(left, right);
+          break;
+        case 4:
+        case 11:
+          link(right, bottom);
+          break;
+        case 6:
+        case 9:
+          link(top, bottom);
+          break;
+        case 7:
+        case 8:
+          link(left, bottom);
+          break;
+        case 5:
+          if (centre) {
+            link(left, bottom);
+            link(top, right);
+          } else {
+            link(left, top);
+            link(right, bottom);
+          }
+          break;
+        case 10:
+          if (centre) {
+            link(left, top);
+            link(right, bottom);
+          } else {
+            link(left, bottom);
+            link(top, right);
+          }
+          break;
+      }
+    }
+    const seen = /* @__PURE__ */ new Set();
+    const loops = [];
+    for (const start2 of adj.keys()) {
+      if (seen.has(start2)) continue;
+      const ring = [];
+      let prev = -1, cur = start2;
+      while (!seen.has(cur)) {
+        seen.add(cur);
+        ring.push(edgePt(cur));
+        const nb = adj.get(cur);
+        const next = nb[0] !== prev ? nb[0] : nb[1];
+        if (next === void 0) break;
+        prev = cur;
+        cur = next;
+      }
+      if (ring.length > 8) loops.push(ring.filter((_, k) => k % 3 === 0));
+    }
+    const area = (pts) => Math.abs(pts.reduce((s, a, i) => {
+      const b = pts[(i + 1) % pts.length];
+      return s + a.x * b.y - b.x * a.y;
+    }, 0) / 2);
+    loops.sort((a, b) => area(b) - area(a));
+    const walls = [];
+    loops.forEach((ring, li) => {
+      const outer = li === 0;
+      const colors = outer ? BARRIER : ["#26262a", "#36363a"];
+      for (let k = 0; k < ring.length; k++) {
+        const a = ring[k], b = ring[(k + 1) % ring.length];
+        const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1;
+        let nrm = { x: -dy / l, y: dx / l };
+        const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+        if (field(mx + nrm.x * 0.6, my + nrm.y * 0.6) < field(mx - nrm.x * 0.6, my - nrm.y * 0.6)) nrm = { x: -nrm.x, y: -nrm.y };
+        walls.push({ a, b, n: nrm, height: outer ? 1 : 0.8, color: colors[k % 2], kind: outer ? "barrier" : "tyres", outer });
+      }
+    });
+    const crossings = [];
+    for (let i = 0; i < n; i++) for (let j = i + Math.floor(n / 4); j < n - Math.floor(n / 4) + i && j < n; j++) {
+      const d = Math.hypot(line[i].x - line[j].x, line[i].y - line[j].y);
+      if (d < 1.5 && !crossings.some((c) => Math.abs(c.a - i) < 10)) crossings.push({ a: i, b: j, p: { x: (line[i].x + line[j].x) / 2, y: (line[i].y + line[j].y) / 2 } });
+    }
+    const spawns = [];
+    for (let i = 0; i < 8; i++) {
+      const row = Math.floor(i / 2), col = i % 2 ? 1 : -1;
+      const bi = (n - 3 - row * 4) % n;
+      const base = line[bi], nxt = line[(bi + 1) % n];
+      const dir = Math.atan2(nxt.y - base.y, nxt.x - base.x);
+      const px = -Math.sin(dir), py = Math.cos(dir);
+      spawns.push({ p: { x: base.x + px * col * Math.min(3.2, width / 4), y: base.y + py * col * Math.min(3.2, width / 4) }, angle: dir });
+    }
+    const outerRing = loops[0];
+    return {
+      id,
+      name,
+      walls,
+      posts: [],
+      spawns,
+      floor: outerRing,
+      bounds: boundsOf(outerRing),
+      surfaceGrip: 0.85,
+      floorColor: "#8a6a4a",
+      centerline: line,
+      trackWidth: width,
+      crossings,
+      inside: (p, m) => distToLine(line, p).d < width / 2 - m
+    };
+  }
   function testCircuit() {
     const ctrl = [
       { x: -40, y: -26 },
@@ -241,38 +415,20 @@
       { x: -40, y: 28 },
       { x: -56, y: 4 }
     ];
-    const line = spline(ctrl, 2);
-    const width = 15;
-    const left = decimate(offsetLine(line, -width / 2), 2);
-    const right = decimate(offsetLine(line, width / 2), 2);
-    const area = (pts) => pts.reduce((s, a, i) => {
-      const b = pts[(i + 1) % pts.length];
-      return s + a.x * b.y - b.x * a.y;
-    }, 0) / 2;
-    const [outer, inner] = Math.abs(area(left)) > Math.abs(area(right)) ? [left, right] : [right, left];
-    const walls = [...loop(outer, true, 1, BARRIER), ...loop(inner, false, 0.8, ["#26262a", "#36363a"], "tyres")];
-    const spawns = [];
-    const dir = Math.atan2(line[4].y - line[0].y, line[4].x - line[0].x);
-    for (let i = 0; i < 8; i++) {
-      const row = Math.floor(i / 2), col = i % 2 ? 1 : -1;
-      const base = line[(line.length - 2 - row * 4 + line.length) % line.length];
-      const nx = -Math.sin(dir), ny = Math.cos(dir);
-      spawns.push({ p: { x: base.x + nx * col * 3.2 - Math.cos(dir) * (i % 2) * 2, y: base.y + ny * col * 3.2 - Math.sin(dir) * (i % 2) * 2 }, angle: dir });
+    return buildTrack("circuit", "Test Circuit", resample(spline(ctrl, 1), 2), 15);
+  }
+  function figureEight() {
+    const pts = [];
+    const N = 400;
+    for (let k = 0; k < N; k++) {
+      const t = k / N * Math.PI * 2;
+      const s = Math.sin(t), c = Math.cos(t), d = 1 + s * s;
+      pts.push({ x: 62 * c / d, y: 70 * s * c / d });
     }
-    return {
-      id: "circuit",
-      name: "Test Circuit",
-      walls,
-      posts: [],
-      spawns,
-      floor: outer,
-      bounds: boundsOf(outer),
-      surfaceGrip: 0.85,
-      floorColor: "#8a6a4a",
-      centerline: line,
-      trackWidth: width,
-      inside: (p, m) => distToLine(line, p).d < width / 2 - m
-    };
+    const line = resample(pts, 2);
+    const startAt = line.reduce((bi, p, i) => p.x > line[bi].x ? i : bi, 0);
+    const rotated = [...line.slice(startAt), ...line.slice(0, startAt)];
+    return buildTrack("figure8", "Figure 8", rotated, 13);
   }
 
   // src/sim/types.ts
@@ -820,6 +976,8 @@
   var Car = class {
     constructor(model, name, color, number, pos, angle, loadout = DEFAULT_LOADOUT, handling) {
       this.isPlayer = false;
+      /** AI personality label for display */
+      this.tag = "";
       this.vel = { x: 0, y: 0 };
       this.angVel = 0;
       /** collision box, shrinks as the body crumples */
@@ -1287,7 +1445,9 @@
         for (const c of this.cars) {
           if (c.wrecked) continue;
           const prevBest = c.bestLap;
-          if (c.trackProgress(distToLine(line, c.pos).idx, line.length, this.time))
+          const near = distToLineNear(line, c.pos, c.trackIdx);
+          const idx = near.d < (this.arena.trackWidth ?? 15) ? near.idx : distToLine(line, c.pos).idx;
+          if (c.trackProgress(idx, line.length, this.time))
             this.events.push({ t: "lap", car: c.id, time: c.lastLap, best: !prevBest || c.lastLap < prevBest });
         }
       }
@@ -1397,125 +1557,286 @@
       };
     }
   };
-  var AIController = class {
-    constructor(carId, seed, aggression = 0.8) {
+
+  // src/game/ai/driver.ts
+  var AIDriver = class {
+    constructor(carId, seed, p, profile) {
       this.carId = carId;
-      this.aggression = aggression;
-      this.targetId = -1;
-      this.retarget = 0;
-      this.stuck = 0;
-      this.unstick = 0;
-      this.unstickSteer = 0;
+      this.p = p;
+      this.profile = profile;
       this.passive = false;
-      /** follow the track instead of hunting cars */
-      this.race = false;
+      /** scratch state for profiles (stuck timers, targets, lane choice) */
+      this.mem = {};
       this.rng = new Rng(seed);
     }
     update(w, dt) {
       const me = w.car(this.carId);
       if (!me || me.wrecked || this.passive) return NO_INPUT;
-      if (this.race && w.arena.centerline) return this.raceLine(w, me, dt);
-      this.retarget -= dt;
-      let target = this.targetId >= 0 ? w.car(this.targetId) : void 0;
-      if (!target || target.wrecked || this.retarget <= 0) {
-        target = this.pickTarget(w, me);
-        this.targetId = target ? target.id : -1;
-        this.retarget = 3 + this.rng.next() * 4;
-      }
-      if (!target) return NO_INPUT;
-      const speed = me.speed;
+      return this.profile.drive(this, w, me, dt);
+    }
+    /** shared helper: count time spent not moving while trying to; returns true when it is time to back out */
+    stuckCheck(me, dt, limit = 1.4) {
       const f = me.forward;
       const vF = me.vel.x * f.x + me.vel.y * f.y;
-      const d = me.damage;
-      const reverseRam = d.crush.front > 60 || d.loadout.radiator !== "relocated" && d.radiator < 0.35 || d.temp > 118;
-      if (this.unstick > 0) {
-        this.unstick -= dt;
-        return reverseRam ? { throttle: 1, brake: 0, steer: this.unstickSteer, handbrake: false } : { throttle: 0, brake: 1, steer: this.unstickSteer, handbrake: false };
+      this.mem.stuck = Math.abs(vF) < 1 ? (this.mem.stuck ?? 0) + dt : 0;
+      if (this.mem.stuck > limit) {
+        this.mem.stuck = 0;
+        return true;
       }
-      const tryingToMove = Math.abs(vF) < 1;
-      this.stuck = tryingToMove ? this.stuck + dt : 0;
-      if (this.stuck > 1.3) {
-        this.stuck = 0;
-        this.unstick = 0.8 + this.rng.next() * 0.6;
-        this.unstickSteer = this.rng.next() < 0.5 ? -1 : 1;
+      return false;
+    }
+  };
+
+  // src/game/ai/derby.ts
+  var DerbyProfile = {
+    id: "derby",
+    drive(d, w, me, dt) {
+      const p = d.p, m = d.mem;
+      m.retarget = (m.retarget ?? 0) - dt;
+      let target = m.target !== void 0 ? w.car(m.target) : void 0;
+      if (!target || target.wrecked || m.retarget <= 0) {
+        target = pickTarget(d, w, me);
+        m.target = target ? target.id : -1;
+        m.retarget = 3 + d.rng.next() * 4;
+      }
+      if (!target) return { throttle: 0, brake: 0, steer: 0, handbrake: false };
+      const speed = me.speed, f = me.forward;
+      const dm = me.damage;
+      const frontHurt = dm.crush.front > 75 - p.caution * 35 || dm.loadout.radiator !== "relocated" && dm.radiator < 0.2 + p.caution * 0.3 || dm.temp > 118;
+      if ((m.unstick ?? 0) > 0) {
+        m.unstick -= dt;
+        return frontHurt ? { throttle: 1, brake: 0, steer: m.unstickSteer, handbrake: false } : { throttle: 0, brake: 1, steer: m.unstickSteer, handbrake: false };
+      }
+      if (d.stuckCheck(me, dt, 1.3)) {
+        m.unstick = 0.8 + d.rng.next() * 0.6;
+        m.unstickSteer = d.rng.next() < 0.5 ? -1 : 1;
       }
       const dist = Math.hypot(target.pos.x - me.pos.x, target.pos.y - me.pos.y);
-      const lead = clamp(dist / Math.max(speed + 6, 8), 0, 1.4);
+      const lead = clamp(dist / Math.max(speed + 6, 8), 0, 1.4) * (0.5 + p.skill * 0.5);
       const tx = target.pos.x + target.vel.x * lead, ty = target.pos.y + target.vel.y * lead;
       const want = Math.atan2(ty - me.pos.y, tx - me.pos.x);
-      const wobble = (this.rng.next() - 0.5) * 0.3 * (1 - this.aggression);
-      if (reverseRam) {
+      const wobble = (d.rng.next() - 0.5) * 0.4 * (1 - p.consistency);
+      if (frontHurt) {
         const diff2 = wrapAngle(want + Math.PI - me.angle);
         let steer2 = clamp(-diff2 * 2.2 + wobble, -1, 1);
-        if (!w.arena.inside({ x: me.pos.x - f.x * 7, y: me.pos.y - f.y * 7 }, 2)) steer2 = clamp(steer2 * 0.3 + (this.rng.next() < 0.5 ? 0.6 : -0.6), -1, 1);
+        if (!w.arena.inside({ x: me.pos.x - f.x * 7, y: me.pos.y - f.y * 7 }, 2)) steer2 = clamp(steer2 * 0.3 + (d.rng.next() < 0.5 ? 0.6 : -0.6), -1, 1);
         return { throttle: 0, brake: Math.abs(diff2) > 2.4 ? 0.5 : 1, steer: steer2, handbrake: false };
       }
       const diff = wrapAngle(want - me.angle);
       let steer = clamp(diff * 2 + wobble, -1, 1);
-      let throttle = this.aggression * (d.temp > 112 ? 0.65 : 1);
-      let brake = 0;
-      let handbrake = false;
+      let throttle = (0.6 + p.aggression * 0.4) * (dm.temp > 112 ? 1 - p.caution * 0.5 : 1);
+      let brake = 0, handbrake = false;
       if (Math.abs(diff) > 1.3 && speed > 12) {
         throttle = 0.3;
-        handbrake = Math.abs(diff) > 1.8 && this.rng.next() < 0.5;
+        handbrake = Math.abs(diff) > 1.8 && d.rng.next() < p.skill;
       }
       if (Math.abs(diff) > 2.3 && dist < 10 && speed < 6) {
         throttle = 0;
         brake = 1;
         steer = -Math.sign(diff);
       }
-      const ahead = { x: me.pos.x + me.vel.x * 0.9, y: me.pos.y + me.vel.y * 0.9 };
-      if (speed > 10 && !w.arena.inside(ahead, 1.5) && dist > 12) {
+      const ahead2 = { x: me.pos.x + me.vel.x * 0.9, y: me.pos.y + me.vel.y * 0.9 };
+      if (speed > 10 && !w.arena.inside(ahead2, 1.5) && dist > 12) {
         brake = 0.6;
         throttle = 0;
       }
       return { throttle, brake, steer, handbrake };
     }
-    raceLine(w, me, dt) {
-      const line = w.arena.centerline;
-      const n = line.length;
-      const speed = me.speed;
-      const f = me.forward;
-      const vF = me.vel.x * f.x + me.vel.y * f.y;
-      if (this.unstick > 0) {
-        this.unstick -= dt;
-        return { throttle: 0, brake: 1, steer: this.unstickSteer, handbrake: false };
-      }
-      this.stuck = Math.abs(vF) < 1 ? this.stuck + dt : 0;
-      if (this.stuck > 1.5) {
-        this.stuck = 0;
-        this.unstick = 1;
-        this.unstickSteer = this.rng.next() < 0.5 ? -1 : 1;
-      }
-      const ahead = line[(me.trackIdx + 4 + Math.floor(speed * 0.55)) % n];
-      const want = Math.atan2(ahead.y - me.pos.y, ahead.x - me.pos.x);
-      const diff = wrapAngle(want - me.angle);
-      const far = line[(me.trackIdx + 10 + Math.floor(speed * 1.1)) % n];
-      const bend = Math.abs(wrapAngle(Math.atan2(far.y - ahead.y, far.x - ahead.x) - me.angle));
-      const target = Math.max(9, 27 - bend * 16 * (1.2 - this.aggression * 0.4));
-      let throttle = speed < target ? 1 : 0.2, brake = speed > target + 4 ? 0.8 : 0;
-      if (Math.abs(diff) > 1.2) {
-        throttle = 0.4;
-        brake = 0;
-      }
-      return { throttle, brake, steer: clamp(diff * 2.2, -1, 1), handbrake: false };
-    }
-    pickTarget(w, me) {
-      let best, bestScore = Infinity;
-      for (const c of w.cars) {
-        if (c === me || c.wrecked) continue;
-        const d = Math.hypot(c.pos.x - me.pos.x, c.pos.y - me.pos.y);
-        let s = d * (0.7 + this.rng.next() * 0.6);
-        if (c.isPlayer) s *= 0.8;
-        s *= 0.6 + 0.4 * c.damage.condition;
-        if (s < bestScore) {
-          bestScore = s;
-          best = c;
-        }
-      }
-      return best;
-    }
   };
+  function pickTarget(d, w, me) {
+    let best, bestScore = Infinity;
+    for (const c of w.cars) {
+      if (c === me || c.wrecked) continue;
+      const dist = Math.hypot(c.pos.x - me.pos.x, c.pos.y - me.pos.y);
+      let s = dist * (0.7 + d.rng.next() * 0.6);
+      if (c.isPlayer) s *= 0.8;
+      s *= 1 - d.p.aggression * 0.4 * (1 - c.damage.condition);
+      if (s < bestScore) {
+        bestScore = s;
+        best = c;
+      }
+    }
+    return best;
+  }
+
+  // src/game/ai/race.ts
+  var G2 = 9.81;
+  var plans = /* @__PURE__ */ new WeakMap();
+  function buildPlan(arena, me, d) {
+    const line = arena.centerline;
+    const n = line.length;
+    const tx = new Float32Array(n), ty = new Float32Array(n), kap = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = line[(i + n - 1) % n], b = line[(i + 1) % n];
+      const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      tx[i] = (b.x - a.x) / l;
+      ty[i] = (b.y - a.y) / l;
+    }
+    const span = 3;
+    for (let i = 0; i < n; i++) {
+      const a = (i + n - span) % n, b = (i + span) % n;
+      const turn = wrapAngle(Math.atan2(ty[b], tx[b]) - Math.atan2(ty[a], tx[a]));
+      kap[i] = turn / (span * 2 * 2);
+    }
+    const smooth = (src, r) => {
+      const out = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        let s = 0;
+        for (let k = -r; k <= r; k++) s += src[(i + k + n) % n];
+        out[i] = s / (2 * r + 1);
+      }
+      return out;
+    };
+    const ks = smooth(kap, 4);
+    const half = (arena.trackWidth ?? 14) / 2 - 2.3;
+    const raw = new Float32Array(n);
+    for (let i = 0; i < n; i++) raw[i] = clamp(ks[i] * 90, -1, 1) * half;
+    const off = smooth(raw, 7);
+    const h = me.handling;
+    const mu = Math.min(h.gripFront, h.gripRear) * arena.surfaceGrip * 0.92;
+    const pace = 0.74 + d.p.skill * 0.22;
+    const vmax = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const k = Math.abs(ks[i]) / (1 + Math.abs(off[i]) * 0.04);
+      vmax[i] = Math.min(36, Math.sqrt(mu * G2 / Math.max(k, 1e-4)) * pace);
+    }
+    const decel = mu * G2 * (0.55 + d.p.skill * 0.2);
+    for (let pass = 0; pass < 2; pass++)
+      for (let i = n - 1; i >= 0; i--) {
+        const nx = vmax[(i + 1) % n];
+        vmax[i] = Math.min(vmax[i], Math.sqrt(nx * nx + 2 * decel * 2));
+      }
+    return { n, tx, ty, off, vmax };
+  }
+  function planFor(d, w, me) {
+    const c = plans.get(d);
+    if (c && c.arena === w.arena) return c.plan;
+    const plan = buildPlan(w.arena, me, d);
+    plans.set(d, { arena: w.arena, plan });
+    return plan;
+  }
+  function lateral(plan, w, c) {
+    const line = w.arena.centerline;
+    const p = line[c.trackIdx];
+    return (c.pos.x - p.x) * -plan.ty[c.trackIdx] + (c.pos.y - p.y) * plan.tx[c.trackIdx];
+  }
+  var ahead = (a, b, n) => ((b - a) % n + n) % n * 2;
+  function makeRaceProfile(opts) {
+    return {
+      id: opts.crossover ? "figure8" : "race",
+      drive(d, w, me, dt) {
+        const line = w.arena.centerline;
+        if (!line) return { throttle: 0, brake: 0, steer: 0, handbrake: false };
+        const plan = planFor(d, w, me);
+        const n = plan.n, p = d.p, m = d.mem;
+        const idx = me.trackIdx;
+        const speed = me.speed;
+        const f = me.forward;
+        const vF = me.vel.x * f.x + me.vel.y * f.y;
+        const trackAng = Math.atan2(plan.ty[idx], plan.tx[idx]);
+        const headingErr = wrapAngle(trackAng - me.angle);
+        if ((m.unstick ?? 0) > 0) {
+          m.unstick -= dt;
+          return { throttle: 0, brake: 1, steer: m.unstickSteer, handbrake: false };
+        }
+        if (d.stuckCheck(me, dt, 1.2)) {
+          m.unstick = 1.1;
+          m.unstickSteer = headingErr > 0 ? -1 : 1;
+        }
+        if (Math.abs(headingErr) > 2 && speed < 9) {
+          return { throttle: 0, brake: 1, steer: headingErr > 0 ? -1 : 1, handbrake: false };
+        }
+        let laneShift = m.lane ?? 0;
+        let wantShift = 0;
+        let blocker, blockGap = Infinity;
+        for (const o of w.cars) {
+          if (o === me || o.wrecked) continue;
+          const gap = ahead(idx, o.trackIdx, n);
+          if (gap > 0 && gap < 18 && gap < blockGap) {
+            const dHead = Math.abs(wrapAngle(o.angle - me.angle));
+            if (dHead < 1.2) {
+              blocker = o;
+              blockGap = gap;
+            }
+          }
+        }
+        const half = (w.arena.trackWidth ?? 14) / 2 - 1.8;
+        if (blocker && blocker.speed < speed + 1.5) {
+          const theirLat = lateral(plan, w, blocker);
+          if (p.aggression < 0.75 || d.rng.next() > 0.6) {
+            const lineHere = plan.off[(idx + 4) % n];
+            const side = theirLat > lineHere ? -1 : 1;
+            wantShift = clamp(theirLat + side * 3.6 - lineHere, -half * 2, half * 2);
+          }
+        }
+        laneShift += (wantShift - laneShift) * Math.min(1, dt * 1.5);
+        m.lane = laneShift;
+        const look = 5 + speed * 0.42;
+        const j = (idx + Math.max(2, Math.round(look / 2))) % n;
+        const offJ = clamp(plan.off[j] + laneShift, -half, half);
+        const tgx = line[j].x - plan.ty[j] * offJ, tgy = line[j].y + plan.tx[j] * offJ;
+        const want = Math.atan2(tgy - me.pos.y, tgx - me.pos.x);
+        const noise = (d.rng.next() - 0.5) * 0.25 * (1 - p.consistency);
+        let steer = clamp(wrapAngle(want - me.angle) * (1.6 + p.skill * 0.8) + noise, -1, 1);
+        const react = Math.round((0.35 - p.skill * 0.25) * speed / 2) + 1;
+        let vt = Infinity;
+        for (let k = react; k < react + 6; k++) vt = Math.min(vt, plan.vmax[(idx + k) % n]);
+        if (blocker && wantShift === 0 && p.aggression < 0.5) vt = Math.min(vt, blocker.speed + 1);
+        vt *= 1 - (1 - me.damage.condition) * p.caution * 0.25;
+        if (opts.crossover && w.arena.crossings) {
+          for (const x of w.arena.crossings) {
+            const myA = ahead(idx, x.a, n), myB = ahead(idx, x.b, n);
+            const mine = Math.min(myA, myB);
+            if (mine > 55 || mine < 2) continue;
+            const theirIdx = myA < myB ? x.b : x.a;
+            const tMe = mine / Math.max(speed, 6);
+            let danger = 0;
+            for (const o of w.cars) {
+              if (o === me || o.wrecked) continue;
+              const dO = ahead(o.trackIdx, theirIdx, n);
+              if (dO > 70 || dO < 1) continue;
+              const tO = dO / Math.max(o.speed, 6);
+              if (Math.abs(tO - tMe) < 0.9 + p.caution * 0.6 && tO < 4) danger = Math.max(danger, 1 - Math.abs(tO - tMe));
+            }
+            if (danger > 0 && p.caution > p.aggression * 0.9) {
+              vt = Math.min(vt, speed * (0.55 + 0.3 * (1 - danger)));
+            }
+          }
+        }
+        let throttle = 0, brake = 0;
+        if (speed < vt - 1) throttle = 1;
+        else if (speed < vt + 0.5) throttle = 0.45;
+        else brake = clamp((speed - vt) / 6, 0.15, 1);
+        const rearSpin = Math.max(me.wheels[2].spin, me.wheels[3].spin);
+        const vR = me.vel.x * -f.y + me.vel.y * f.x;
+        const beta = Math.abs(Math.atan2(vR, Math.max(Math.abs(vF), 1)));
+        if (rearSpin > 0.25 || beta > 0.35) throttle *= 0.35 + 0.4 * (1 - p.skill);
+        if (beta > 0.6) steer = clamp(steer - Math.sign(vR) * 0.4 * p.skill, -1, 1);
+        if (me.damage.temp > 112) throttle *= 1 - p.caution * 0.4;
+        return { throttle, brake, steer, handbrake: false };
+      }
+    };
+  }
+  var RaceProfile = makeRaceProfile({ crossover: false });
+  var Figure8Profile = makeRaceProfile({ crossover: true });
+
+  // src/game/ai/personality.ts
+  function rollPersonality(rng, bias = {}) {
+    const r = (lo, hi) => lo + (hi - lo) * rng.next();
+    return {
+      skill: bias.skill ?? r(0.45, 0.95),
+      aggression: bias.aggression ?? r(0.2, 0.95),
+      caution: bias.caution ?? r(0.15, 0.9),
+      consistency: bias.consistency ?? r(0.5, 1)
+    };
+  }
+  function describe(p) {
+    if (p.aggression > 0.75 && p.caution < 0.4) return "Wrecker";
+    if (p.skill > 0.8 && p.caution > 0.55) return "Racer";
+    if (p.caution > 0.7) return "Survivor";
+    if (p.skill < 0.55) return "Rookie";
+    return p.aggression > 0.55 ? "Brawler" : "Steady";
+  }
 
   // src/game/audio.ts
   var Audio = class {
@@ -2010,24 +2331,25 @@ mass    ${c.mass.toFixed(0)} kg`;
           g.fillStyle = `rgba(${rng.int(50, 90)},${rng.int(70, 100)},${rng.int(30, 50)},0.35)`;
           g.fillRect(b.minX + rng.next() * (b.maxX - b.minX), b.minY + rng.next() * (b.maxY - b.minY), 0.6 + rng.next(), 0.6 + rng.next());
         }
-        const e1 = offsetLine(a.centerline, a.trackWidth / 2 + 0.6), e2 = offsetLine(a.centerline, -a.trackWidth / 2 - 0.6);
-        g.beginPath();
-        e1.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y));
-        g.closePath();
-        e2.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y));
-        g.closePath();
-        g.fillStyle = css(base);
-        g.fill("evenodd");
+        const line = a.centerline;
+        const band = new Path2D();
+        line.forEach((p, i) => i ? band.lineTo(p.x, p.y) : band.moveTo(p.x, p.y));
+        band.closePath();
+        g.lineJoin = "round";
+        g.lineWidth = a.trackWidth + 1.2;
+        g.strokeStyle = css(base);
+        g.stroke(band);
         g.save();
-        g.clip("evenodd");
       } else {
         g.fillStyle = css(base);
         g.fill();
         g.save();
         g.clip();
       }
+      const onTrack = a.centerline ? (x, y) => distToLine(a.centerline, { x, y }).d < a.trackWidth / 2 : () => true;
       for (let i = 0; i < 9e3; i++) {
         const x = b.minX + rng.next() * (b.maxX - b.minX), y = b.minY + rng.next() * (b.maxY - b.minY);
+        if (!onTrack(x, y)) continue;
         const f = 0.75 + rng.next() * 0.45;
         g.fillStyle = css(base, f, 0.35);
         const r = 0.1 + rng.next() * 0.9;
@@ -2036,7 +2358,7 @@ mass    ${c.mass.toFixed(0)} kg`;
         g.fill();
       }
       g.lineWidth = 0.35;
-      for (let i = 0; i < 40; i++) {
+      for (let i = 0; i < (a.centerline ? 0 : 40); i++) {
         g.strokeStyle = css(base, 0.6, 0.18);
         const cx = b.minX + rng.next() * (b.maxX - b.minX), cy = b.minY + rng.next() * (b.maxY - b.minY);
         const r = 5 + rng.next() * 20, a0 = rng.next() * 6.28;
@@ -2883,7 +3205,7 @@ mass    ${c.mass.toFixed(0)} kg`;
     drawCarPanel(ctx, c, time2) {
       const d = c.damage;
       ctx.fillStyle = "rgba(10,10,12,0.6)";
-      ctx.fillRect(10, 10, 250, 268);
+      ctx.fillRect(10, 10, 250, 268 + Math.max(0, [d.temp > 115, d.fire > 0, d.wheelOff.some(Boolean), d.steering < 0.5, d.sputter > 0, c.wrecked].filter(Boolean).length - 3) * 15);
       const cx = 60, cy = 120, L = 150, Wd = 62;
       ctx.save();
       ctx.translate(cx, cy);
@@ -2968,7 +3290,7 @@ mass    ${c.mass.toFixed(0)} kg`;
       warns.forEach((w, i) => {
         if (Math.sin(time2 * 9 + i) > -0.3) {
           ctx.fillStyle = "#ff4a32";
-          ctx.fillText(w, bx + i % 2 * 70, 232 + Math.floor(i / 2) * 18);
+          ctx.fillText(w, bx, 226 + i * 15);
         }
       });
     }
@@ -3009,7 +3331,6 @@ mass    ${c.mass.toFixed(0)} kg`;
   var world = null;
   var controllers = [];
   var player = null;
-  var lastMode = "sandbox";
   var paused = true;
   function buildMenu() {
     const cars = $("cars");
@@ -3040,10 +3361,13 @@ mass    ${c.mass.toFixed(0)} kg`;
       pp.appendChild(s);
     }
   }
-  function start(mode) {
+  var lastVenue = "yard";
+  var profileFor = (arena, mode) => mode === "lcs" || mode === "sandbox" ? DerbyProfile : arena.crossings?.length ? Figure8Profile : RaceProfile;
+  function start(venue) {
+    lastVenue = venue;
+    const mode = venue === "yard" ? "sandbox" : venue === "pit" ? "lcs" : "track";
     audio.init();
-    lastMode = mode;
-    const arena = mode === "sandbox" ? testYard() : mode === "track" ? testCircuit() : bowl();
+    const arena = venue === "yard" ? testYard() : venue === "circuit" ? testCircuit() : venue === "figure8" ? figureEight() : bowl();
     const seed = Math.random() * 1e9 | 0;
     const w = new World(arena, mode, seed);
     const rng = new Rng(seed);
@@ -3071,15 +3395,10 @@ mass    ${c.mass.toFixed(0)} kg`;
       };
       const c = new Car(m, names[i], paints[i % paints.length], numbers[i], s.p, s.angle, lo);
       w.cars.push(c);
-      const ai = new AIController(c.id, seed + i * 77, 0.75 + rng.next() * 0.25);
-      if (mode === "sandbox") {
-        ai.passive = true;
-        ai.aggression = 0.55;
-      }
-      if (mode === "track") {
-        ai.passive = true;
-        ai.race = true;
-      }
+      const pers = rollPersonality(rng, mode === "sandbox" ? { aggression: 0.5 } : {});
+      const ai = new AIDriver(c.id, seed + i * 77, pers, profileFor(arena, mode));
+      c.tag = describe(pers);
+      if (mode !== "lcs") ai.passive = true;
       controllers.push(ai);
     }
     world = w;
@@ -3114,15 +3433,16 @@ mass    ${c.mass.toFixed(0)} kg`;
     const winner = ranked[0];
     if (!winner.wrecked) winner.score += 2e3;
     $("resTitle").textContent = winner.isPlayer ? "LAST ONE RUNNING!" : `${winner.name.toUpperCase()} WINS`;
-    $("resTable").innerHTML = "<tr><th>#</th><th>Driver</th><th>Car</th><th>Status</th><th>Points</th></tr>" + ranked.map((c, i) => `<tr style="${c.isPlayer ? "color:#ffd23a" : ""}"><td>${i + 1}</td><td>${c.name}</td><td>${c.model.name}</td><td>${c.wrecked ? "Wrecked " + fmt(c.wreckedAt) : "Running"}</td><td>${c.score}</td></tr>`).join("");
+    $("resTable").innerHTML = "<tr><th>#</th><th>Driver</th><th>Car</th><th>Status</th><th>Points</th></tr>" + ranked.map((c, i) => `<tr style="${c.isPlayer ? "color:#ffd23a" : ""}"><td>${i + 1}</td><td>${c.name}${c.tag ? ` <small style="opacity:.6">${c.tag}</small>` : ""}</td><td>${c.model.name}</td><td>${c.wrecked ? "Wrecked " + fmt(c.wreckedAt) : "Running"}</td><td>${c.score}</td></tr>`).join("");
     $("results").classList.remove("hidden");
   }
   var fmtLap = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, "0")}`;
   var fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
-  $("playYard").onclick = () => start("sandbox");
-  $("playPit").onclick = () => start("lcs");
-  $("playTrack").onclick = () => start("track");
-  $("again").onclick = () => start(lastMode);
+  $("playYard").onclick = () => start("yard");
+  $("playPit").onclick = () => start("pit");
+  $("playTrack").onclick = () => start("circuit");
+  $("play8").onclick = () => start("figure8");
+  $("again").onclick = () => start(lastVenue);
   $("toMenu").onclick = toMenu;
   buildMenu();
   function repair(c) {
@@ -3170,7 +3490,7 @@ mass    ${c.mass.toFixed(0)} kg`;
       hud.push("Car repaired", "#58d16a");
     }
     if (kb.hit("Digit1") && w.mode !== "lcs") {
-      const ais = controllers.filter((c) => c instanceof AIController);
+      const ais = controllers.filter((c) => c instanceof AIDriver);
       const wake = ais.some((a) => a.passive);
       ais.forEach((a) => a.passive = !wake);
       for (const c of w.cars) if (c !== player && c.wrecked) repair2(c);
