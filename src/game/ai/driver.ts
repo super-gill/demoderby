@@ -23,6 +23,8 @@ export class AIDriver implements Controller {
   update(w: World, dt: number): ControlInput {
     const me = w.car(this.carId);
     if (!me || me.wrecked || this.passive) return NO_INPUT;
+    // held on the grid: don't count waiting for the start as being stuck
+    if (w.countdown > 0) this.mem.stuck = 0;
     return this.profile.drive(this, w, me, dt);
   }
   /** shared helper: count time spent not moving while trying to; returns true when it is time to back out */

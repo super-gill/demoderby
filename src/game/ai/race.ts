@@ -114,29 +114,60 @@ export function makeRaceProfile(opts: RaceOptions): AIProfile {
         return { throttle: 0, brake: 1, steer: headingErr > 0 ? -1 : 1, handbrake: false };
       }
 
-      // --- lane choice: racing line, shifted to pass slower cars ---
-      let laneShift = m.lane ?? 0;
-      let wantShift = 0;
-      let blocker: Car | undefined, blockGap = Infinity;
-      for (const o of w.cars) {
-        if (o === me || o.wrecked) continue;
-        const gap = ahead(idx, o.trackIdx, n);
-        if (gap > 0 && gap < 18 && gap < blockGap) {
-          const dHead = Math.abs(wrapAngle(o.angle - me.angle));
-          if (dHead < 1.2) { blocker = o; blockGap = gap; }
-        }
-      }
+      // --- traffic: everyone near me, in track terms (metres along, metres across) ---
       const half = (w.arena.trackWidth ?? 14) / 2 - 1.8;
-      if (blocker && blocker.speed < speed + 1.5) {
-        const theirLat = lateral(plan, w, blocker);
-        // aggressive drivers keep their line and lean on people; others pick the roomier side
-        if (p.aggression < 0.75 || d.rng.next() > 0.6) {
-          const lineHere = plan.off[(idx + 4) % n];
-          const side = theirLat > lineHere ? -1 : 1;
-          wantShift = clamp(theirLat + side * 3.6 - lineHere, -half * 2, half * 2);
+      const myLat = lateral(plan, w, me);
+      const tX = plan.tx[idx], tY = plan.ty[idx];
+      const myAlong = me.vel.x * tX + me.vel.y * tY;
+      let laneShift = m.lane ?? 0;
+      const lineAt = (k: number) => plan.off[(idx + Math.round(k / 2)) % n];
+      // how much following distance this driver leaves: careful drivers a lot, brawlers very little
+      const margin = (2.2 + Math.max(0, myAlong) * (0.12 + 0.3 * p.caution)) * (1.25 - p.aggression * 0.7);
+      let capV = Infinity;
+      let blocker: { lon: number; lat: number; along: number } | undefined;
+      let push = 0;
+      const alongside: number[] = []; // lateral offsets of cars beside me
+      for (const o of w.cars) {
+        if (o === me) continue;
+        const fwd = ahead(idx, o.trackIdx, n), back = ahead(o.trackIdx, idx, n);
+        const lon = fwd <= back ? fwd : -back;
+        if (lon < -8 || lon > 40) continue;
+        const oLat = lateral(plan, w, o);
+        const oAlong = o.wrecked ? 0 : o.vel.x * plan.tx[o.trackIdx] + o.vel.y * plan.ty[o.trackIdx];
+        if (Math.abs(lon) < 6) {
+          const dLat = oLat - myLat;
+          if (Math.abs(dLat) < 4) alongside.push(dLat);
+          // give a car beside me some room instead of leaning on it
+          if (Math.abs(dLat) < 3.4 && Math.abs(lon) < 5) push -= Math.sign(dLat || 1) * (3.4 - Math.abs(dLat)) * (1 - p.aggression * 0.6);
+        }
+        if (lon <= 1) continue;
+        // where will I be across the track when I get there?
+        const myThere = myLat + (clamp(lineAt(lon) + laneShift, -half, half) - myLat) * Math.min(1, lon / 12);
+        if (Math.abs(oLat - myThere) > 2.3) continue;
+        const closing = myAlong - oAlong;
+        if (!blocker || lon < blocker.lon) blocker = { lon, lat: oLat, along: oAlong };
+        // stay behind until there is a way round: speed that closes the gap down to my margin and no further
+        if (closing > -0.5) capV = Math.min(capV, Math.max(0, oAlong + (lon - margin) * 0.7));
+      }
+
+      // --- lane choice: racing line, shifted to pass whatever is in the way ---
+      let wantShift = 0;
+      if (blocker && blocker.along < myAlong + 2) {
+        const lineHere = lineAt(blocker.lon);
+        const roomL = half - blocker.lat, roomR = blocker.lat + half; // + lateral is left
+        const side = roomL >= roomR ? 1 : -1;
+        const room = side > 0 ? roomL : roomR;
+        // don't swing into a car already beside me on that side
+        const sideTaken = alongside.some((dl) => Math.sign(dl) === side);
+        const brawler = p.aggression > 0.82;
+        if (room > 2.6 && !sideTaken && !brawler) {
+          wantShift = clamp(blocker.lat + side * 3.6 - lineHere, -half * 2, half * 2);
+          // a clear run past means I need not slow for it
+          if (blocker.lon > margin * 0.6) capV = Math.max(capV, blocker.along + 3);
         }
       }
-      laneShift += (wantShift - laneShift) * Math.min(1, dt * 1.5);
+      wantShift += push;
+      laneShift += (wantShift - laneShift) * Math.min(1, dt * 2);
       m.lane = laneShift;
 
       // --- steering: pure pursuit to a point on the line ahead ---
@@ -152,7 +183,15 @@ export function makeRaceProfile(opts: RaceOptions): AIProfile {
       const react = Math.round((0.35 - p.skill * 0.25) * speed / 2) + 1;
       let vt = Infinity;
       for (let k = react; k < react + 6; k++) vt = Math.min(vt, plan.vmax[(idx + k) % n]);
-      if (blocker && wantShift === 0 && p.aggression < 0.5) vt = Math.min(vt, blocker.speed + 1);
+      // learn this car's real limit: a solo brush with the wall means I was carrying too much speed
+      m.pace = m.pace ?? 1;
+      if (me.sinceContact < dt * 1.5 && !w.cars.some((o) => o !== me && Math.hypot(o.pos.x - me.pos.x, o.pos.y - me.pos.y) < 6)) {
+        if ((m.wallCool ?? 0) <= 0) { m.pace = Math.max(0.78, m.pace * (0.95 - (1 - p.skill) * 0.02)); m.wallCool = 1.5; }
+      }
+      m.wallCool = (m.wallCool ?? 0) - dt;
+      m.pace = Math.min(1, m.pace + dt * 0.0015);
+      vt *= m.pace;
+      vt = Math.min(vt, capV);
       // damaged cars are driven with more respect by the careful
       vt *= 1 - (1 - me.damage.condition) * p.caution * 0.25;
 
@@ -188,9 +227,15 @@ export function makeRaceProfile(opts: RaceOptions): AIProfile {
       const vR = me.vel.x * -f.y + me.vel.y * f.x;
       const beta = Math.abs(Math.atan2(vR, Math.max(Math.abs(vF), 1)));
       if (rearSpin > 0.25 || beta > 0.35) throttle *= 0.35 + 0.4 * (1 - p.skill);
-      if (beta > 0.6) steer = clamp(steer - Math.sign(vR) * 0.4 * p.skill, -1, 1);
-      // overheating: careful drivers nurse it
-      if (me.damage.temp > 112) throttle *= 1 - p.caution * 0.4;
+      // catch a slide: steer toward where the car is actually going (beta > 0 = sliding to its left)
+      const slide = Math.atan2(vR, Math.max(Math.abs(vF), 1));
+      if (beta > 0.25 && speed > 5) {
+        const k = clamp((beta - 0.25) / 0.4, 0, 1) * (0.4 + 0.4 * p.skill);
+        steer = clamp(steer * (1 - k) + clamp(slide * 1.6, -1, 1) * k, -1, 1);
+      }
+      // overheating: everyone lifts before the engine cooks, careful drivers earlier
+      const hot = me.damage.temp - (104 - p.caution * 8);
+      if (hot > 0) throttle *= clamp(1 - hot / 18, 0.3, 1);
       return { throttle, brake, steer, handbrake: false };
     },
   };
