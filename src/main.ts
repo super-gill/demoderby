@@ -59,6 +59,8 @@ function buildMenu() {
 }
 
 type Venue = 'yard' | 'pit' | 'circuit' | 'figure8' | 'oval' | 'rallycross';
+/** race length per track, aiming for two to three minutes */
+const RACE_LAPS: Partial<Record<Venue, number>> = { circuit: 6, figure8: 5, oval: 6, rallycross: 4 };
 let lastVenue: Venue = 'yard';
 /** which AI brain each kind of event uses */
 const profileFor = (arena: Arena, mode: Mode): AIProfile =>
@@ -109,7 +111,10 @@ function start(venue: Venue) {
   $('results').classList.add('hidden');
   paused = false;
   if (mode !== 'sandbox') hud.flash('READY', 1.2);
-  if (mode === 'track') hud.push('Race starts on GO. Press 1 to park or restart the other cars', '#e8e2d0');
+  if (mode === 'track') {
+    w.raceLaps = RACE_LAPS[venue] ?? 5;
+    hud.push(`${arena.name.toUpperCase()}: ${w.raceLaps} LAPS. GO ON GREEN`, '#e8e2d0');
+  }
   else if (mode === 'sandbox') hud.push('Test yard: the other cars are parked. Press 1 to wake them', '#ffd23a');
 }
 
@@ -122,8 +127,26 @@ function toMenu() {
   buildMenu();
 }
 
+function showRaceResults(w: World) {
+  const order = w.standings();
+  const leader = order[0];
+  const n = w.arena.centerline?.length ?? 1;
+  const status = (c: Car) => {
+    if (c.wrecked) return `DNF, wrecked lap ${Math.min(c.laps + 1, w.raceLaps)}`;
+    if (c.finished) return c === leader ? fmtLap(c.finishTime) : `+${(c.finishTime - leader.finishTime).toFixed(1)}s`;
+    const down = Math.max(1, Math.ceil((w.raceLaps * n - w.progress(c)) / n));
+    return `+${down} lap${down > 1 ? 's' : ''}`;
+  };
+  const me = order.findIndex((c) => c.isPlayer) + 1;
+  $('resTitle').textContent = me === 1 ? 'YOU WIN!' : player?.wrecked ? 'WRECKED OUT' : `YOU FINISHED P${me}`;
+  $('resTable').innerHTML = '<tr><th>Pos</th><th>Driver</th><th>Car</th><th>Time</th><th>Best lap</th></tr>' + order.map((c, i) =>
+    `<tr style="${c.isPlayer ? 'color:#ffd23a' : c.wrecked ? 'opacity:.6' : ''}"><td>${c.wrecked ? '-' : i + 1}</td><td>${c.name}${c.tag ? ` <small style="opacity:.6">${c.tag}</small>` : ''}</td><td>${c.model.name}</td><td>${status(c)}</td><td>${c.bestLap ? fmtLap(c.bestLap) : '-'}</td></tr>`).join('');
+  $('results').classList.remove('hidden');
+}
+
 function showResults(w: World) {
   paused = true;
+  if (w.raceLaps) return showRaceResults(w);
   const ranked = [...w.cars].sort((a, b) => {
     if (a.wrecked !== b.wrecked) return a.wrecked ? 1 : -1;
     if (a.wrecked && b.wrecked) return b.wreckedAt - a.wreckedAt;
@@ -149,10 +172,12 @@ $('again').onclick = () => start(lastVenue);
 $('toMenu').onclick = toMenu;
 buildMenu();
 
-function repair(c: Car) {
-  c.damage = Damage.forModel(c.damage.loadout, c.model);
-  c.updateExtents();
-  c.wreckedAt = -1;
+function repair(c: Car, fix = true) {
+  if (fix) {
+    c.damage = Damage.forModel(c.damage.loadout, c.model);
+    c.updateExtents();
+    c.wreckedAt = -1;
+  }
   c.vel = { x: 0, y: 0 };
   c.vz = 0; c.air = 0; c.airPitch = 0;
   c.angVel = 0;
@@ -189,13 +214,18 @@ function frame(now: number) {
   if (kb.hit('KeyM')) audio.toggleMute();
   if (kb.hit('KeyZ')) renderer.zoomMul = Math.min(2.2, renderer.zoomMul * 1.2);
   if (kb.hit('KeyX')) renderer.zoomMul = Math.max(0.45, renderer.zoomMul / 1.2);
-  if (kb.hit('KeyR') && w.mode !== 'lcs') { repair(player); hud.push('Car repaired', '#58d16a'); }
-  if (kb.hit('Digit1') && w.mode !== 'lcs') {
+  if (kb.hit('KeyR') && w.mode !== 'lcs' && !player.wrecked) {
+    // in a race R only puts you back on the track; damage stays
+    const racing = w.raceLaps > 0;
+    repair(player, !racing);
+    hud.push(racing ? 'Back on track' : 'Car repaired', '#58d16a');
+  }
+  if (kb.hit('Digit1') && w.mode === 'sandbox') {
     const ais = controllers.filter((c): c is AIDriver => c instanceof AIDriver);
     const wake = ais.some((a) => a.passive);
     ais.forEach((a) => (a.passive = !wake));
     for (const c of w.cars) if (c !== player && c.wrecked) repair2(c);
-    hud.push(w.mode === 'track' ? (wake ? 'Race on' : 'Cars parked') : wake ? 'They are coming for you' : 'Yard cars parked', wake ? '#ff6a4a' : '#e8e2d0');
+    hud.push(wake ? 'They are coming for you' : 'Yard cars parked', wake ? '#ff6a4a' : '#e8e2d0');
   }
   if (tune.invincible) w.invincible.add(player.id); else w.invincible.delete(player.id);
 
@@ -227,17 +257,27 @@ function frame(now: number) {
     } else if (e.t === 'points' && e.car === player.id) hud.push(`${e.reason} +${e.pts}`);
     else if (e.t === 'wheeloff' && e.car === player.id) hud.push('LOST A WHEEL', '#ff6a4a');
     else if (e.t === 'panel' && e.car === player.id) hud.push(`LOST THE ${PANEL_NAMES[e.panel]}`, '#ffb24a');
-    else if (e.t === 'lap' && e.car === player.id) hud.push(`LAP ${fmtLap(e.time)}${e.best ? '  BEST' : ''}`, e.best ? '#58d16a' : '#ffd23a');
+    else if (e.t === 'lap' && e.car === player.id) {
+      const of = w.raceLaps ? ` ${Math.min(player.laps, w.raceLaps)}/${w.raceLaps}` : '';
+      hud.push(`LAP${of}  ${fmtLap(e.time)}${e.best ? '  BEST' : ''}`, e.best ? '#58d16a' : '#ffd23a');
+      if (w.raceLaps && player.laps === w.raceLaps - 1) hud.flash('FINAL LAP', 1.6, '#ffffff');
+    } else if (e.t === 'finish') {
+      const c = w.car(e.car)!;
+      if (c.isPlayer) { hud.flash(e.pos === 1 ? 'YOU WIN!' : `P${e.pos}`, 2.5, e.pos === 1 ? '#58d16a' : '#ffd23a'); hud.push(`FINISHED P${e.pos}  ${fmtLap(e.time)}`, '#58d16a'); }
+      else if (e.pos === 1) hud.push(`CHEQUERED FLAG: ${c.name.toUpperCase()} WINS`, '#ffffff');
+    }
     else if (e.t === 'fire' && e.car === player.id) hud.push('FUEL FIRE!', '#ff8a1a');
   }
   // spectate when wrecked
-  if (player.wrecked && w.mode === 'lcs') {
+  if (player.wrecked && w.mode !== 'sandbox') {
     const f = w.car(renderer.followId);
     if (!f || f.wrecked) { const next = w.alive[0]; if (next) renderer.followId = next.id; }
   }
   renderer.render(w, paused ? 0 : dt, time);
   audio.update(w.car(renderer.followId), (renderer as unknown as { excitement: number }).excitement);
-  const hint = w.mode !== 'lcs'
+  const hint = w.mode === 'track'
+    ? 'R back on track · T tune · Z/X zoom · Esc menu'
+    : w.mode !== 'lcs'
     ? 'T tune · R repair · 1 wake/park cars · Z/X zoom · Esc menu'
     : player.wrecked ? 'You are out. Spectating. Esc for menu' : 'Esc menu · M mute';
   renderer.iso.screen(renderer.ctx);

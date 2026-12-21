@@ -1208,6 +1208,8 @@
       this.lastLap = 0;
       this.bestLap = 0;
       this.halfway = false;
+      this.finished = false;
+      this.finishTime = 0;
       this.id = nextId++;
       this.model = model;
       this.name = name;
@@ -1224,6 +1226,9 @@
     }
     get grounded() {
       return this.air < 0.06;
+    }
+    get pastHalf() {
+      return this.halfway;
     }
     /** advance lap state from the centre-line index; returns true on a completed lap */
     trackProgress(idx, n, time2) {
@@ -1605,6 +1610,12 @@
       this.spinCooldown = /* @__PURE__ */ new Map();
       /** cars that take no damage (sandbox option) */
       this.invincible = /* @__PURE__ */ new Set();
+      /** races: laps to run (0 = open practice), finishing order, when the leader took the flag */
+      this.raceLaps = 0;
+      this.finishOrder = [];
+      this.flagAt = -1;
+      /** per car: time it passed each 10-sample checkpoint of race distance, for live gaps */
+      this.splits = /* @__PURE__ */ new Map();
       this.rng = new Rng(seed);
       this.countdown = mode === "sandbox" ? 0 : 3.5;
     }
@@ -1658,13 +1669,66 @@
           const prevBest = c.bestLap;
           const near = distToLineNear(line, c.pos, c.trackIdx);
           const idx = near.d < (this.arena.trackWidth ?? 15) ? near.idx : distToLine(line, c.pos).idx;
-          if (c.trackProgress(idx, line.length, this.time))
+          const keepBest = c.finished ? c.bestLap : -1;
+          const lapped = c.trackProgress(idx, line.length, this.time);
+          if (keepBest >= 0) c.bestLap = keepBest;
+          if (lapped && keepBest < 0) {
             this.events.push({ t: "lap", car: c.id, time: c.lastLap, best: !prevBest || c.lastLap < prevBest });
+            if (this.raceLaps && !c.finished && c.laps >= this.raceLaps) {
+              c.finished = true;
+              c.finishTime = this.time;
+              this.finishOrder.push(c.id);
+              if (this.flagAt < 0) this.flagAt = this.time;
+              this.events.push({ t: "finish", car: c.id, pos: this.finishOrder.length, time: this.time });
+            }
+          }
+          if (this.raceLaps && !c.finished) {
+            const cp = Math.floor(this.progress(c) / 10);
+            const sp = this.splits.get(c.id) ?? this.splits.set(c.id, []).get(c.id);
+            while (cp >= 0 && sp.length <= cp) sp.push(this.time);
+          }
         }
+        if (this.raceLaps && this.flagAt >= 0) {
+          const running = this.cars.filter((c) => !c.wrecked && !c.finished);
+          if (!running.length || this.time - this.flagAt > 40) this.finished = true;
+        }
+        if (this.raceLaps && this.alive.length === 0) this.finished = true;
       }
       if (this.mode === "lcs" && this.countdown <= 0) {
         if (this.alive.length <= 1 || this.time >= this.timeLimit) this.finished = true;
       }
+    }
+    /** race distance in centre-line samples: laps done plus how far round this lap (negative on the grid) */
+    progress(c) {
+      const n = this.arena.centerline?.length ?? 1;
+      if (c.finished) return this.raceLaps * n;
+      const i = c.trackIdx;
+      return c.laps * n + (i > n * 0.5 && !c.pastHalf ? i - n : i);
+    }
+    /** current running order: finishers first, then by distance, wrecked cars last */
+    standings() {
+      const fin = (c) => this.finishOrder.indexOf(c.id);
+      return [...this.cars].sort((a, b) => {
+        if (a.wrecked !== b.wrecked) return a.wrecked ? 1 : -1;
+        if (a.wrecked) return this.progress(b) - this.progress(a);
+        const fa = fin(a), fb = fin(b);
+        if (fa >= 0 || fb >= 0) return fa < 0 ? 1 : fb < 0 ? -1 : fa - fb;
+        return this.progress(b) - this.progress(a);
+      });
+    }
+    /** seconds behind the leader at the last checkpoint this car passed (Infinity if a lap or more down) */
+    gapToLeader(c, leader) {
+      if (c === leader) return 0;
+      const n = this.arena.centerline?.length ?? 1;
+      if (this.progress(leader) - this.progress(c) >= n && !leader.finished) return Infinity;
+      const mine = this.splits.get(c.id), theirs = this.splits.get(leader.id);
+      if (!mine?.length || !theirs) return NaN;
+      const k = mine.length - 1;
+      return k < theirs.length ? Math.max(0, mine[k] - theirs[k]) : NaN;
+    }
+    lapsDown(c, leader) {
+      const n = this.arena.centerline?.length ?? 1;
+      return Math.floor((this.progress(leader) - this.progress(c)) / n);
     }
     wreck(c) {
       c.wreckedAt = this.time;
@@ -3790,7 +3854,7 @@ mass    ${c.mass.toFixed(0)} kg`;
       if (me) this.drawCarPanel(ctx, me, time2);
       const x = W - 220 - rightInset;
       ctx.fillStyle = "rgba(10,10,12,0.6)";
-      ctx.fillRect(x - 10, 10, 220, 40 + w.cars.length * 18);
+      ctx.fillRect(x - 10, 10, 220, 46 + w.cars.length * 18);
       ctx.fillStyle = "#ffd23a";
       ctx.font = "bold 18px Impact, sans-serif";
       ctx.textAlign = "left";
@@ -3798,34 +3862,55 @@ mass    ${c.mass.toFixed(0)} kg`;
         const left = Math.max(0, w.timeLimit - w.time);
         ctx.fillText(`${w.alive.length}/${w.cars.length} LEFT   ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, "0")}`, x, 34);
       } else if (w.mode === "track" && me) {
-        const cur = w.time - me.lapStart;
         const f = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
-        ctx.fillText(`LAP ${me.laps + 1}  ${f(cur)}`, x, 34);
+        const order = w.standings();
+        const pos = order.indexOf(me) + 1;
+        if (w.raceLaps) {
+          const lap = Math.min(me.laps + 1, w.raceLaps);
+          ctx.fillText(me.finished ? `FINISHED P${w.finishOrder.indexOf(me.id) + 1}` : `P${pos}/${w.cars.length}   LAP ${lap}/${w.raceLaps}`, x, 34);
+        } else ctx.fillText(`LAP ${me.laps + 1}  ${f(w.time - me.lapStart)}`, x, 34);
         ctx.font = '12px "Trebuchet MS", sans-serif';
         ctx.fillStyle = "#e8e2d0";
         ctx.textAlign = "right";
-        ctx.fillText(me.bestLap ? `best ${f(me.bestLap)}` : "no lap yet", x + 200, 34);
+        ctx.fillText(me.finished ? f(me.finishTime) : f(w.time - me.lapStart), x + 200, 30);
+        ctx.fillStyle = "rgba(232,226,208,0.6)";
+        ctx.fillText(me.bestLap ? `best ${f(me.bestLap)}` : "no lap yet", x + 200, 44);
         ctx.textAlign = "left";
       } else ctx.fillText("TEST YARD", x, 34);
-      const sorted = [...w.cars].sort((a, b) => b.score - a.score);
+      const racing = w.mode === "track" && w.raceLaps > 0;
+      const sorted = racing ? w.standings() : [...w.cars].sort((a, b) => b.score - a.score);
+      const leader = sorted[0];
       ctx.font = '12px "Trebuchet MS", sans-serif';
       sorted.forEach((c, i) => {
-        const y = 56 + i * 18;
+        const y = 62 + i * 18;
         ctx.fillStyle = c.wrecked ? "#7a7066" : c.isPlayer ? "#ffd23a" : "#e8e2d0";
-        ctx.fillText(`#${c.number} ${c.name}`, x, y);
+        ctx.fillText(racing ? `${c.wrecked ? "  " : String(i + 1).padStart(2, " ")}  #${c.number} ${c.name}` : `#${c.number} ${c.name}`, x, y);
         ctx.textAlign = "right";
-        ctx.fillText(String(c.score), x + 200, y);
+        let right = String(c.score);
+        if (racing) {
+          if (c.wrecked) right = "OUT";
+          else if (c.finished) right = c === leader ? "FLAG" : `+${(c.finishTime - leader.finishTime).toFixed(1)}`;
+          else if (i === 0) right = "LEADER";
+          else {
+            const down = w.lapsDown(c, leader);
+            const g = w.gapToLeader(c, leader);
+            right = down >= 1 ? `+${down} LAP` : isNaN(g) ? "-" : `+${g.toFixed(1)}`;
+          }
+        }
+        ctx.fillText(right, x + 200, y);
         ctx.textAlign = "left";
         if (c.wrecked) {
           ctx.fillRect(x, y - 4, 130, 1);
         } else {
           ctx.fillStyle = c.color;
           ctx.fillRect(x - 8, y - 9, 4, 10);
-          ctx.fillStyle = "rgba(255,255,255,0.15)";
-          ctx.fillRect(x + 120, y - 7, 40, 4);
-          const v = c.damage.condition;
-          ctx.fillStyle = v < 0.35 ? "#ff4a32" : v < 0.65 ? "#f2b630" : "#58d16a";
-          ctx.fillRect(x + 120, y - 7, 40 * v, 4);
+          if (!racing) {
+            ctx.fillStyle = "rgba(255,255,255,0.15)";
+            ctx.fillRect(x + 120, y - 7, 40, 4);
+            const v = c.damage.condition;
+            ctx.fillStyle = v < 0.35 ? "#ff4a32" : v < 0.65 ? "#f2b630" : "#58d16a";
+            ctx.fillRect(x + 120, y - 7, 40 * v, 4);
+          }
         }
       });
       ctx.textAlign = "center";
@@ -4012,6 +4097,7 @@ mass    ${c.mass.toFixed(0)} kg`;
       pp.appendChild(s);
     }
   }
+  var RACE_LAPS = { circuit: 6, figure8: 5, oval: 6, rallycross: 4 };
   var lastVenue = "yard";
   var profileFor = (arena, mode) => mode === "lcs" || mode === "sandbox" ? DerbyProfile : arena.crossings?.length ? Figure8Profile : RaceProfile;
   function start(venue) {
@@ -4063,8 +4149,10 @@ mass    ${c.mass.toFixed(0)} kg`;
     $("results").classList.add("hidden");
     paused = false;
     if (mode !== "sandbox") hud.flash("READY", 1.2);
-    if (mode === "track") hud.push("Race starts on GO. Press 1 to park or restart the other cars", "#e8e2d0");
-    else if (mode === "sandbox") hud.push("Test yard: the other cars are parked. Press 1 to wake them", "#ffd23a");
+    if (mode === "track") {
+      w.raceLaps = RACE_LAPS[venue] ?? 5;
+      hud.push(`${arena.name.toUpperCase()}: ${w.raceLaps} LAPS. GO ON GREEN`, "#e8e2d0");
+    } else if (mode === "sandbox") hud.push("Test yard: the other cars are parked. Press 1 to wake them", "#ffd23a");
   }
   function toMenu() {
     paused = true;
@@ -4074,8 +4162,24 @@ mass    ${c.mass.toFixed(0)} kg`;
     tune.el.classList.add("hidden");
     buildMenu();
   }
+  function showRaceResults(w) {
+    const order = w.standings();
+    const leader = order[0];
+    const n = w.arena.centerline?.length ?? 1;
+    const status = (c) => {
+      if (c.wrecked) return `DNF, wrecked lap ${Math.min(c.laps + 1, w.raceLaps)}`;
+      if (c.finished) return c === leader ? fmtLap(c.finishTime) : `+${(c.finishTime - leader.finishTime).toFixed(1)}s`;
+      const down = Math.max(1, Math.ceil((w.raceLaps * n - w.progress(c)) / n));
+      return `+${down} lap${down > 1 ? "s" : ""}`;
+    };
+    const me = order.findIndex((c) => c.isPlayer) + 1;
+    $("resTitle").textContent = me === 1 ? "YOU WIN!" : player?.wrecked ? "WRECKED OUT" : `YOU FINISHED P${me}`;
+    $("resTable").innerHTML = "<tr><th>Pos</th><th>Driver</th><th>Car</th><th>Time</th><th>Best lap</th></tr>" + order.map((c, i) => `<tr style="${c.isPlayer ? "color:#ffd23a" : c.wrecked ? "opacity:.6" : ""}"><td>${c.wrecked ? "-" : i + 1}</td><td>${c.name}${c.tag ? ` <small style="opacity:.6">${c.tag}</small>` : ""}</td><td>${c.model.name}</td><td>${status(c)}</td><td>${c.bestLap ? fmtLap(c.bestLap) : "-"}</td></tr>`).join("");
+    $("results").classList.remove("hidden");
+  }
   function showResults(w) {
     paused = true;
+    if (w.raceLaps) return showRaceResults(w);
     const ranked = [...w.cars].sort((a, b) => {
       if (a.wrecked !== b.wrecked) return a.wrecked ? 1 : -1;
       if (a.wrecked && b.wrecked) return b.wreckedAt - a.wreckedAt;
@@ -4098,10 +4202,12 @@ mass    ${c.mass.toFixed(0)} kg`;
   $("again").onclick = () => start(lastVenue);
   $("toMenu").onclick = toMenu;
   buildMenu();
-  function repair(c) {
-    c.damage = Damage.forModel(c.damage.loadout, c.model);
-    c.updateExtents();
-    c.wreckedAt = -1;
+  function repair(c, fix = true) {
+    if (fix) {
+      c.damage = Damage.forModel(c.damage.loadout, c.model);
+      c.updateExtents();
+      c.wreckedAt = -1;
+    }
     c.vel = { x: 0, y: 0 };
     c.vz = 0;
     c.air = 0;
@@ -4141,16 +4247,17 @@ mass    ${c.mass.toFixed(0)} kg`;
     if (kb.hit("KeyM")) audio.toggleMute();
     if (kb.hit("KeyZ")) renderer.zoomMul = Math.min(2.2, renderer.zoomMul * 1.2);
     if (kb.hit("KeyX")) renderer.zoomMul = Math.max(0.45, renderer.zoomMul / 1.2);
-    if (kb.hit("KeyR") && w.mode !== "lcs") {
-      repair(player);
-      hud.push("Car repaired", "#58d16a");
+    if (kb.hit("KeyR") && w.mode !== "lcs" && !player.wrecked) {
+      const racing = w.raceLaps > 0;
+      repair(player, !racing);
+      hud.push(racing ? "Back on track" : "Car repaired", "#58d16a");
     }
-    if (kb.hit("Digit1") && w.mode !== "lcs") {
+    if (kb.hit("Digit1") && w.mode === "sandbox") {
       const ais = controllers.filter((c) => c instanceof AIDriver);
       const wake = ais.some((a) => a.passive);
       ais.forEach((a) => a.passive = !wake);
       for (const c of w.cars) if (c !== player && c.wrecked) repair2(c);
-      hud.push(w.mode === "track" ? wake ? "Race on" : "Cars parked" : wake ? "They are coming for you" : "Yard cars parked", wake ? "#ff6a4a" : "#e8e2d0");
+      hud.push(wake ? "They are coming for you" : "Yard cars parked", wake ? "#ff6a4a" : "#e8e2d0");
     }
     if (tune.invincible) w.invincible.add(player.id);
     else w.invincible.delete(player.id);
@@ -4181,10 +4288,19 @@ mass    ${c.mass.toFixed(0)} kg`;
       } else if (e.t === "points" && e.car === player.id) hud.push(`${e.reason} +${e.pts}`);
       else if (e.t === "wheeloff" && e.car === player.id) hud.push("LOST A WHEEL", "#ff6a4a");
       else if (e.t === "panel" && e.car === player.id) hud.push(`LOST THE ${PANEL_NAMES[e.panel]}`, "#ffb24a");
-      else if (e.t === "lap" && e.car === player.id) hud.push(`LAP ${fmtLap(e.time)}${e.best ? "  BEST" : ""}`, e.best ? "#58d16a" : "#ffd23a");
-      else if (e.t === "fire" && e.car === player.id) hud.push("FUEL FIRE!", "#ff8a1a");
+      else if (e.t === "lap" && e.car === player.id) {
+        const of = w.raceLaps ? ` ${Math.min(player.laps, w.raceLaps)}/${w.raceLaps}` : "";
+        hud.push(`LAP${of}  ${fmtLap(e.time)}${e.best ? "  BEST" : ""}`, e.best ? "#58d16a" : "#ffd23a");
+        if (w.raceLaps && player.laps === w.raceLaps - 1) hud.flash("FINAL LAP", 1.6, "#ffffff");
+      } else if (e.t === "finish") {
+        const c = w.car(e.car);
+        if (c.isPlayer) {
+          hud.flash(e.pos === 1 ? "YOU WIN!" : `P${e.pos}`, 2.5, e.pos === 1 ? "#58d16a" : "#ffd23a");
+          hud.push(`FINISHED P${e.pos}  ${fmtLap(e.time)}`, "#58d16a");
+        } else if (e.pos === 1) hud.push(`CHEQUERED FLAG: ${c.name.toUpperCase()} WINS`, "#ffffff");
+      } else if (e.t === "fire" && e.car === player.id) hud.push("FUEL FIRE!", "#ff8a1a");
     }
-    if (player.wrecked && w.mode === "lcs") {
+    if (player.wrecked && w.mode !== "sandbox") {
       const f = w.car(renderer.followId);
       if (!f || f.wrecked) {
         const next = w.alive[0];
@@ -4193,7 +4309,7 @@ mass    ${c.mass.toFixed(0)} kg`;
     }
     renderer.render(w, paused ? 0 : dt, time);
     audio.update(w.car(renderer.followId), renderer.excitement);
-    const hint = w.mode !== "lcs" ? "T tune \xB7 R repair \xB7 1 wake/park cars \xB7 Z/X zoom \xB7 Esc menu" : player.wrecked ? "You are out. Spectating. Esc for menu" : "Esc menu \xB7 M mute";
+    const hint = w.mode === "track" ? "R back on track \xB7 T tune \xB7 Z/X zoom \xB7 Esc menu" : w.mode !== "lcs" ? "T tune \xB7 R repair \xB7 1 wake/park cars \xB7 Z/X zoom \xB7 Esc menu" : player.wrecked ? "You are out. Spectating. Esc for menu" : "Esc menu \xB7 M mute";
     renderer.iso.screen(renderer.ctx);
     hud.draw(renderer.ctx, renderer.iso.W, renderer.iso.H, w, player, paused ? 0 : dt, time, hint, tune.visible ? 300 : 0);
     tune.telemetry(player);

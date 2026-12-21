@@ -74,6 +74,9 @@ export class Car {
   lastLap = 0;
   bestLap = 0;
   private halfway = false;
+  get pastHalf() { return this.halfway; }
+  finished = false;
+  finishTime = 0;
   /** advance lap state from the centre-line index; returns true on a completed lap */
   trackProgress(idx: number, n: number, time: number) {
     const prev = this.trackIdx;

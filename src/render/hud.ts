@@ -35,7 +35,7 @@ export class Hud {
     // right side
     const x = W - 220 - rightInset;
     ctx.fillStyle = 'rgba(10,10,12,0.6)';
-    ctx.fillRect(x - 10, 10, 220, 40 + w.cars.length * 18);
+    ctx.fillRect(x - 10, 10, 220, 46 + w.cars.length * 18);
     ctx.fillStyle = '#ffd23a';
     ctx.font = 'bold 18px Impact, sans-serif';
     ctx.textAlign = 'left';
@@ -43,33 +43,54 @@ export class Hud {
       const left = Math.max(0, w.timeLimit - w.time);
       ctx.fillText(`${w.alive.length}/${w.cars.length} LEFT   ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`, x, 34);
     } else if (w.mode === 'track' && me) {
-      const cur = w.time - me.lapStart;
       const f = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
-      ctx.fillText(`LAP ${me.laps + 1}  ${f(cur)}`, x, 34);
+      const order = w.standings();
+      const pos = order.indexOf(me) + 1;
+      if (w.raceLaps) {
+        const lap = Math.min(me.laps + 1, w.raceLaps);
+        ctx.fillText(me.finished ? `FINISHED P${w.finishOrder.indexOf(me.id) + 1}` : `P${pos}/${w.cars.length}   LAP ${lap}/${w.raceLaps}`, x, 34);
+      } else ctx.fillText(`LAP ${me.laps + 1}  ${f(w.time - me.lapStart)}`, x, 34);
       ctx.font = '12px "Trebuchet MS", sans-serif';
       ctx.fillStyle = '#e8e2d0';
       ctx.textAlign = 'right';
-      ctx.fillText(me.bestLap ? `best ${f(me.bestLap)}` : 'no lap yet', x + 200, 34);
+      ctx.fillText(me.finished ? f(me.finishTime) : f(w.time - me.lapStart), x + 200, 30);
+      ctx.fillStyle = 'rgba(232,226,208,0.6)';
+      ctx.fillText(me.bestLap ? `best ${f(me.bestLap)}` : 'no lap yet', x + 200, 44);
       ctx.textAlign = 'left';
     } else ctx.fillText('TEST YARD', x, 34);
-    const sorted = [...w.cars].sort((a, b) => b.score - a.score);
+    const racing = w.mode === 'track' && w.raceLaps > 0;
+    const sorted = racing ? w.standings() : [...w.cars].sort((a, b) => b.score - a.score);
+    const leader = sorted[0];
     ctx.font = '12px "Trebuchet MS", sans-serif';
     sorted.forEach((c, i) => {
-      const y = 56 + i * 18;
+      const y = 62 + i * 18;
       ctx.fillStyle = c.wrecked ? '#7a7066' : c.isPlayer ? '#ffd23a' : '#e8e2d0';
-      ctx.fillText(`#${c.number} ${c.name}`, x, y);
+      ctx.fillText(racing ? `${c.wrecked ? '  ' : String(i + 1).padStart(2, ' ')}  #${c.number} ${c.name}` : `#${c.number} ${c.name}`, x, y);
       ctx.textAlign = 'right';
-      ctx.fillText(String(c.score), x + 200, y);
+      let right = String(c.score);
+      if (racing) {
+        if (c.wrecked) right = 'OUT';
+        else if (c.finished) right = c === leader ? 'FLAG' : `+${(c.finishTime - leader.finishTime).toFixed(1)}`;
+        else if (i === 0) right = 'LEADER';
+        else {
+          const down = w.lapsDown(c, leader);
+          const g = w.gapToLeader(c, leader);
+          right = down >= 1 ? `+${down} LAP` : isNaN(g) ? '-' : `+${g.toFixed(1)}`;
+        }
+      }
+      ctx.fillText(right, x + 200, y);
       ctx.textAlign = 'left';
       if (c.wrecked) { ctx.fillRect(x, y - 4, 130, 1); }
       else {
         ctx.fillStyle = c.color;
         ctx.fillRect(x - 8, y - 9, 4, 10);
-        ctx.fillStyle = 'rgba(255,255,255,0.15)';
-        ctx.fillRect(x + 120, y - 7, 40, 4);
-        const v = c.damage.condition;
-        ctx.fillStyle = v < 0.35 ? '#ff4a32' : v < 0.65 ? '#f2b630' : '#58d16a';
-        ctx.fillRect(x + 120, y - 7, 40 * v, 4);
+        if (!racing) {
+          ctx.fillStyle = 'rgba(255,255,255,0.15)';
+          ctx.fillRect(x + 120, y - 7, 40, 4);
+          const v = c.damage.condition;
+          ctx.fillStyle = v < 0.35 ? '#ff4a32' : v < 0.65 ? '#f2b630' : '#58d16a';
+          ctx.fillRect(x + 120, y - 7, 40 * v, 4);
+        }
       }
     });
     // feed

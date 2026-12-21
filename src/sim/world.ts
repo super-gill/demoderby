@@ -14,7 +14,8 @@ export type SimEvent =
   | { t: 'misfire'; car: number }
   | { t: 'wreck'; car: number; by: number }
   | { t: 'points'; car: number; pts: number; reason: string }
-  | { t: 'lap'; car: number; time: number; best: boolean };
+  | { t: 'lap'; car: number; time: number; best: boolean }
+  | { t: 'finish'; car: number; pos: number; time: number };
 
 export type Mode = 'sandbox' | 'lcs' | 'track';
 
@@ -33,6 +34,12 @@ export class World {
   private spinCooldown = new Map<number, number>();
   /** cars that take no damage (sandbox option) */
   invincible = new Set<number>();
+  /** races: laps to run (0 = open practice), finishing order, when the leader took the flag */
+  raceLaps = 0;
+  finishOrder: number[] = [];
+  flagAt = -1;
+  /** per car: time it passed each 10-sample checkpoint of race distance, for live gaps */
+  private splits = new Map<number, number[]>();
 
   constructor(public arena: Arena, public mode: Mode, seed = 1234, public timeLimit = 300) {
     this.rng = new Rng(seed);
@@ -88,14 +95,72 @@ export class World {
         // search near the last known index so a figure 8 crossover cannot teleport progress to the other branch
         const near = distToLineNear(line, c.pos, c.trackIdx);
         const idx = near.d < (this.arena.trackWidth ?? 15) ? near.idx : distToLine(line, c.pos).idx;
-        if (c.trackProgress(idx, line.length, this.time))
+        const keepBest = c.finished ? c.bestLap : -1;
+        const lapped = c.trackProgress(idx, line.length, this.time);
+        if (keepBest >= 0) c.bestLap = keepBest; // laps after the flag are a cool-down, not race laps
+        if (lapped && keepBest < 0) {
           this.events.push({ t: 'lap', car: c.id, time: c.lastLap, best: !prevBest || c.lastLap < prevBest });
+          if (this.raceLaps && !c.finished && c.laps >= this.raceLaps) {
+            c.finished = true;
+            c.finishTime = this.time;
+            this.finishOrder.push(c.id);
+            if (this.flagAt < 0) this.flagAt = this.time;
+            this.events.push({ t: 'finish', car: c.id, pos: this.finishOrder.length, time: this.time });
+          }
+        }
+        if (this.raceLaps && !c.finished) {
+          const cp = Math.floor(this.progress(c) / 10);
+          const sp = this.splits.get(c.id) ?? this.splits.set(c.id, []).get(c.id)!;
+          while (cp >= 0 && sp.length <= cp) sp.push(this.time);
+        }
       }
+      if (this.raceLaps && this.flagAt >= 0) {
+        const running = this.cars.filter((c) => !c.wrecked && !c.finished);
+        // everyone still running gets to finish the lap they are on, within reason
+        if (!running.length || this.time - this.flagAt > 40) this.finished = true;
+      }
+      if (this.raceLaps && this.alive.length === 0) this.finished = true;
     }
 
     if (this.mode === 'lcs' && this.countdown <= 0) {
       if (this.alive.length <= 1 || this.time >= this.timeLimit) this.finished = true;
     }
+  }
+
+  /** race distance in centre-line samples: laps done plus how far round this lap (negative on the grid) */
+  progress(c: Car) {
+    const n = this.arena.centerline?.length ?? 1;
+    if (c.finished) return this.raceLaps * n;
+    const i = c.trackIdx;
+    return c.laps * n + (i > n * 0.5 && !c.pastHalf ? i - n : i);
+  }
+
+  /** current running order: finishers first, then by distance, wrecked cars last */
+  standings(): Car[] {
+    const fin = (c: Car) => this.finishOrder.indexOf(c.id);
+    return [...this.cars].sort((a, b) => {
+      if (a.wrecked !== b.wrecked) return a.wrecked ? 1 : -1;
+      if (a.wrecked) return this.progress(b) - this.progress(a);
+      const fa = fin(a), fb = fin(b);
+      if (fa >= 0 || fb >= 0) return fa < 0 ? 1 : fb < 0 ? -1 : fa - fb;
+      return this.progress(b) - this.progress(a);
+    });
+  }
+
+  /** seconds behind the leader at the last checkpoint this car passed (Infinity if a lap or more down) */
+  gapToLeader(c: Car, leader: Car) {
+    if (c === leader) return 0;
+    const n = this.arena.centerline?.length ?? 1;
+    if (this.progress(leader) - this.progress(c) >= n && !leader.finished) return Infinity;
+    const mine = this.splits.get(c.id), theirs = this.splits.get(leader.id);
+    if (!mine?.length || !theirs) return NaN;
+    const k = mine.length - 1;
+    return k < theirs.length ? Math.max(0, mine[k] - theirs[k]) : NaN;
+  }
+
+  lapsDown(c: Car, leader: Car) {
+    const n = this.arena.centerline?.length ?? 1;
+    return Math.floor((this.progress(leader) - this.progress(c)) / n);
   }
 
   private wreck(c: Car) {
