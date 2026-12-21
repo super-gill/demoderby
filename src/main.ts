@@ -95,7 +95,7 @@ function start(venue: Venue) {
     const pers = rollPersonality(rng, mode === 'sandbox' ? { aggression: 0.5 } : {});
     const ai = new AIDriver(c.id, seed + i * 77, pers, profileFor(arena, mode));
     c.tag = describe(pers);
-    if (mode !== 'lcs') ai.passive = true;
+    if (mode === 'sandbox') ai.passive = true;
     controllers.push(ai);
   }
   world = w;
@@ -108,9 +108,9 @@ function start(venue: Venue) {
   $('menu').classList.add('hidden');
   $('results').classList.add('hidden');
   paused = false;
-  if (mode === 'lcs') hud.flash('READY', 1.2);
-  else if (mode === 'track') hud.push('Test circuit: press 1 to start the other cars racing, T to tune', '#e8e2d0');
-  else hud.push('Test yard: press 1 to wake the other cars, T to tune', '#e8e2d0');
+  if (mode !== 'sandbox') hud.flash('READY', 1.2);
+  if (mode === 'track') hud.push('Race starts on GO. Press 1 to park or restart the other cars', '#e8e2d0');
+  else if (mode === 'sandbox') hud.push('Test yard: the other cars are parked. Press 1 to wake them', '#ffd23a');
 }
 
 function toMenu() {
@@ -203,7 +203,7 @@ function frame(now: number) {
       for (const c of controllers) inputs.set(c.carId, c.update(w, STEP));
       const wasCount = w.countdown;
       w.step(STEP, inputs);
-      if (w.mode === 'lcs' && wasCount > 0) {
+      if (wasCount > 0) {
         const a = Math.ceil(wasCount), b = Math.ceil(w.countdown);
         if (a !== b) hud.flash(b > 0 ? String(b) : 'GO!', 0.9, b > 0 ? '#ffd23a' : '#58d16a');
       }

@@ -34,7 +34,7 @@ export class World {
 
   constructor(public arena: Arena, public mode: Mode, seed = 1234, public timeLimit = 300) {
     this.rng = new Rng(seed);
-    this.countdown = mode === 'lcs' ? 3.5 : 0;
+    this.countdown = mode === 'sandbox' ? 0 : 3.5;
   }
 
   car(id: number) { return this.cars.find((c) => c.id === id); }
