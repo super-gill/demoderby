@@ -1,4 +1,4 @@
-import { Arena } from './arena';
+import { Arena, distToLine } from './arena';
 import { Car } from './car';
 import { carVsCar, carVsWorld, Contact, resolve } from './collide';
 import { ControlInput } from './types';
@@ -11,9 +11,10 @@ export type SimEvent =
   | { t: 'fire'; car: number }
   | { t: 'misfire'; car: number }
   | { t: 'wreck'; car: number; by: number }
-  | { t: 'points'; car: number; pts: number; reason: string };
+  | { t: 'points'; car: number; pts: number; reason: string }
+  | { t: 'lap'; car: number; time: number; best: boolean };
 
-export type Mode = 'sandbox' | 'lcs';
+export type Mode = 'sandbox' | 'lcs' | 'track';
 
 /**
  * The whole simulation. Pure and deterministic given the same inputs and seed, so a future
@@ -74,6 +75,15 @@ export class World {
       if (c.damage.wrecked) this.wreck(c);
     }
     for (const [k, v] of this.spinCooldown) this.spinCooldown.set(k, v - dt);
+    const line = this.arena.centerline;
+    if (line && this.countdown <= 0) {
+      for (const c of this.cars) {
+        if (c.wrecked) continue;
+        const prevBest = c.bestLap;
+        if (c.trackProgress(distToLine(line, c.pos).idx, line.length, this.time))
+          this.events.push({ t: 'lap', car: c.id, time: c.lastLap, best: !prevBest || c.lastLap < prevBest });
+      }
+    }
 
     if (this.mode === 'lcs' && this.countdown <= 0) {
       if (this.alive.length <= 1 || this.time >= this.timeLimit) this.finished = true;

@@ -1,41 +1,79 @@
 import { DEFAULT_HANDLING, Handling } from './types';
 
-/** Original car bodies. Dimensions in metres. Cabin is given as front/rear offsets along length (from centre). */
+export type CarClass = 'compact' | 'sedan' | 'estate' | 'pickup' | 'suv' | 'van' | 'coupe';
+
+/**
+ * Original car bodies. Dimensions in metres, x forward from the centre.
+ * The body is drawn as a loft: lower body, a rounded shoulder, then a glasshouse whose
+ * roof is pulled in by the screen rakes, so every class reads by silhouette.
+ */
 export interface CarModel {
   id: string;
+  cls: CarClass;
   name: string;
   blurb: string;
   length: number;
   width: number;
-  cabinFront: number;
-  cabinRear: number;
+  rideHeight: number; // bottom of the body above the ground
+  bodyHeight: number; // sill to shoulder line
+  shoulder: number; // inset of the rounded top edge
+  noseDrop: number; // how far the bonnet slopes down to the nose
+  tailDrop: number;
+  cabinFront: number; // base of the windscreen
+  cabinRear: number; // base of the rear screen
   cabinInset: number;
-  bodyHeight: number;
   cabinHeight: number;
+  rakeFront: number; // windscreen lean, m back at roof height
+  rakeRear: number;
+  tumble: number; // roof narrower than the waist, m per side
+  bed?: boolean; // pickup bed behind the cab
+  wheelRadius: number;
   armor: number; // damage divisor
   handling: Partial<Handling>;
 }
 
 export const CAR_MODELS: CarModel[] = [
   {
-    id: 'longhorn', name: 'Longhorn', blurb: 'Full-size rear-drive sedan. Heavy, soft and hard to kill.',
-    length: 5.2, width: 2.0, cabinFront: 0.55, cabinRear: -1.3, cabinInset: 0.16, bodyHeight: 0.62, cabinHeight: 0.5,
-    armor: 1.15, handling: { mass: 1700, wheelbase: 3.0, enginePower: 175, gripRear: 1.0, slideGrip: 0.82, inertiaScale: 1.1, rollGain: 6.5, rollFreq: 1.2, rollDamping: 0.3, pitchGain: 4, pitchFreq: 1.3, rollBalance: 0.6 },
+    id: 'pip', cls: 'compact', name: 'Pip', blurb: 'Compact hatchback. Front drive, grippy and nimble, made of tin foil.',
+    length: 3.9, width: 1.72, rideHeight: 0.3, bodyHeight: 0.52, shoulder: 0.12, noseDrop: 0.14, tailDrop: 0.04,
+    cabinFront: 0.55, cabinRear: -1.7, cabinInset: 0.12, cabinHeight: 0.6, rakeFront: 0.65, rakeRear: 0.12, tumble: 0.1, wheelRadius: 0.3,
+    armor: 0.75, handling: { mass: 1000, wheelbase: 2.45, enginePower: 110, drive: 'FWD', gripFront: 1.05, gripRear: 1.0, slideGrip: 0.85, cgFront: 0.6, cgHeight: 0.5, inertiaScale: 0.85, rollGain: 4, rollFreq: 1.7, rollBalance: 0.6 },
   },
   {
-    id: 'jackal', name: 'Jackal', blurb: 'Light coupe. Quick and tail-happy, but crumples easily.',
-    length: 4.5, width: 1.85, cabinFront: 0.25, cabinRear: -1.15, cabinInset: 0.14, bodyHeight: 0.55, cabinHeight: 0.45,
-    armor: 0.9, handling: { mass: 1250, wheelbase: 2.6, enginePower: 165, gripFront: 1.02, gripRear: 0.97, slideGrip: 0.8, inertiaScale: 0.9, cgFront: 0.5, rollGain: 3.5, rollFreq: 1.9, rollBalance: 0.55 },
+    id: 'longhorn', cls: 'sedan', name: 'Longhorn', blurb: 'Full-size rear-drive sedan. Soft, heavy and hard to kill.',
+    length: 5.1, width: 1.98, rideHeight: 0.32, bodyHeight: 0.56, shoulder: 0.13, noseDrop: 0.1, tailDrop: 0.06,
+    cabinFront: 0.6, cabinRear: -1.25, cabinInset: 0.14, cabinHeight: 0.52, rakeFront: 0.6, rakeRear: 0.45, tumble: 0.12, wheelRadius: 0.33,
+    armor: 1.15, handling: { mass: 1650, wheelbase: 2.95, enginePower: 170, gripRear: 1.0, slideGrip: 0.82, inertiaScale: 1.1, rollGain: 6.5, rollFreq: 1.2, rollDamping: 0.3, pitchGain: 4, pitchFreq: 1.3, rollBalance: 0.6 },
   },
   {
-    id: 'mule', name: 'Mule', blurb: 'Station wagon. A battering ram with a long tail.',
-    length: 5.3, width: 2.0, cabinFront: 0.5, cabinRear: -2.3, cabinInset: 0.12, bodyHeight: 0.66, cabinHeight: 0.52,
-    armor: 1.25, handling: { mass: 1850, wheelbase: 3.05, enginePower: 160, gripFront: 0.98, gripRear: 1.04, inertiaScale: 1.2, slideGrip: 0.85, rollGain: 6, rollFreq: 1.3, rollBalance: 0.64 },
+    id: 'mule', cls: 'estate', name: 'Mule', blurb: 'Estate wagon. Long, heavy tail and a lot of metal to crumple.',
+    length: 5.25, width: 1.98, rideHeight: 0.32, bodyHeight: 0.58, shoulder: 0.12, noseDrop: 0.1, tailDrop: 0.02,
+    cabinFront: 0.6, cabinRear: -2.35, cabinInset: 0.13, cabinHeight: 0.56, rakeFront: 0.6, rakeRear: 0.08, tumble: 0.1, wheelRadius: 0.33,
+    armor: 1.25, handling: { mass: 1800, wheelbase: 3.05, enginePower: 160, gripFront: 0.98, gripRear: 1.04, inertiaScale: 1.2, slideGrip: 0.85, rollGain: 6, rollFreq: 1.3, rollBalance: 0.64 },
   },
   {
-    id: 'pip', name: 'Pip', blurb: 'Front-drive hatchback. Grippy and nimble, made of tin foil.',
-    length: 3.9, width: 1.7, cabinFront: 0.35, cabinRear: -1.75, cabinInset: 0.1, bodyHeight: 0.55, cabinHeight: 0.5,
-    armor: 0.75, handling: { mass: 1000, wheelbase: 2.45, enginePower: 110, drive: 'FWD', gripFront: 1.05, gripRear: 1.0, slideGrip: 0.85, cgFront: 0.6, inertiaScale: 0.85, rollGain: 4, rollFreq: 1.7, rollBalance: 0.6 },
+    id: 'ox', cls: 'pickup', name: 'Ox', blurb: 'Pickup truck. Heavy nose, light empty bed, so the tail steps out.',
+    length: 5.3, width: 2.0, rideHeight: 0.45, bodyHeight: 0.62, shoulder: 0.08, noseDrop: 0.06, tailDrop: 0, bed: true,
+    cabinFront: 0.75, cabinRear: -0.6, cabinInset: 0.1, cabinHeight: 0.6, rakeFront: 0.4, rakeRear: 0.04, tumble: 0.08, wheelRadius: 0.38,
+    armor: 1.25, handling: { mass: 1850, wheelbase: 3.2, enginePower: 185, cgFront: 0.6, cgHeight: 0.7, gripFront: 1.0, gripRear: 0.94, slideGrip: 0.82, inertiaScale: 1.15, rollGain: 6, rollFreq: 1.4, rollBalance: 0.58 },
+  },
+  {
+    id: 'bison', cls: 'suv', name: 'Bison', blurb: 'Boxy four-wheel-drive SUV. Tall, tough, rolls like a ship.',
+    length: 4.75, width: 2.0, rideHeight: 0.5, bodyHeight: 0.62, shoulder: 0.1, noseDrop: 0.08, tailDrop: 0,
+    cabinFront: 0.55, cabinRear: -2.05, cabinInset: 0.1, cabinHeight: 0.66, rakeFront: 0.45, rakeRear: 0.05, tumble: 0.08, wheelRadius: 0.4,
+    armor: 1.3, handling: { mass: 2050, wheelbase: 2.8, enginePower: 180, drive: 'AWD', cgHeight: 0.85, gripFront: 1.0, gripRear: 1.02, slideGrip: 0.84, inertiaScale: 1.15, rollGain: 7.5, rollFreq: 1.3, rollDamping: 0.35, rollBalance: 0.62, pitchGain: 4.5 },
+  },
+  {
+    id: 'hauler', cls: 'van', name: 'Hauler', blurb: 'Panel van. A brick on wheels: huge mass, huge body roll.',
+    length: 5.0, width: 2.0, rideHeight: 0.38, bodyHeight: 0.62, shoulder: 0.08, noseDrop: 0.08, tailDrop: 0,
+    cabinFront: 1.35, cabinRear: -2.45, cabinInset: 0.06, cabinHeight: 0.95, rakeFront: 0.55, rakeRear: 0.02, tumble: 0.06, wheelRadius: 0.35,
+    armor: 1.1, handling: { mass: 1950, wheelbase: 3.1, enginePower: 150, cgFront: 0.55, cgHeight: 0.9, gripFront: 0.98, gripRear: 1.02, slideGrip: 0.84, inertiaScale: 1.2, rollGain: 8, rollFreq: 1.2, rollDamping: 0.32, rollBalance: 0.63, pitchGain: 5 },
+  },
+  {
+    id: 'jackal', cls: 'coupe', name: 'Jackal', blurb: 'Muscle coupe. Long bonnet, big engine, tail-happy, crumples easily.',
+    length: 4.8, width: 1.9, rideHeight: 0.28, bodyHeight: 0.5, shoulder: 0.12, noseDrop: 0.08, tailDrop: 0.05,
+    cabinFront: 0.15, cabinRear: -1.35, cabinInset: 0.14, cabinHeight: 0.46, rakeFront: 0.65, rakeRear: 0.75, tumble: 0.12, wheelRadius: 0.33,
+    armor: 0.95, handling: { mass: 1400, wheelbase: 2.75, enginePower: 205, gripFront: 1.02, gripRear: 0.97, slideGrip: 0.8, inertiaScale: 0.95, cgFront: 0.54, cgHeight: 0.48, rollGain: 3.5, rollFreq: 1.9, rollBalance: 0.55 },
   },
 ];
 

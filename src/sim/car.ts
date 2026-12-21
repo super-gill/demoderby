@@ -57,6 +57,28 @@ export class Car {
   lastHitTime = -99;
   wreckedAt = -1;
   sinceContact = 0;
+  /** race tracks: nearest centre-line index, laps done, lap timing */
+  trackIdx = 0;
+  laps = 0;
+  lapStart = 0;
+  lastLap = 0;
+  bestLap = 0;
+  private halfway = false;
+  /** advance lap state from the centre-line index; returns true on a completed lap */
+  trackProgress(idx: number, n: number, time: number) {
+    const prev = this.trackIdx;
+    this.trackIdx = idx;
+    if (Math.abs(idx - n / 2) < n * 0.15) this.halfway = true;
+    if (this.halfway && prev > n * 0.8 && idx < n * 0.2) {
+      this.halfway = false;
+      this.laps++;
+      this.lastLap = time - this.lapStart;
+      this.lapStart = time;
+      if (!this.bestLap || this.lastLap < this.bestLap) this.bestLap = this.lastLap;
+      return true;
+    }
+    return false;
+  }
 
   constructor(model: CarModel, name: string, color: string, number: number, pos: Vec, angle: number, loadout: Loadout = DEFAULT_LOADOUT, handling?: Handling) {
     this.id = nextId++;

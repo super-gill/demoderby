@@ -42,6 +42,15 @@ export class Hud {
     if (w.mode === 'lcs') {
       const left = Math.max(0, w.timeLimit - w.time);
       ctx.fillText(`${w.alive.length}/${w.cars.length} LEFT   ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`, x, 34);
+    } else if (w.mode === 'track' && me) {
+      const cur = w.time - me.lapStart;
+      const f = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+      ctx.fillText(`LAP ${me.laps + 1}  ${f(cur)}`, x, 34);
+      ctx.font = '12px "Trebuchet MS", sans-serif';
+      ctx.fillStyle = '#e8e2d0';
+      ctx.textAlign = 'right';
+      ctx.fillText(me.bestLap ? `best ${f(me.bestLap)}` : 'no lap yet', x + 200, 34);
+      ctx.textAlign = 'left';
     } else ctx.fillText('TEST YARD', x, 34);
     const sorted = [...w.cars].sort((a, b) => b.score - a.score);
     ctx.font = '12px "Trebuchet MS", sans-serif';

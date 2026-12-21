@@ -1,4 +1,4 @@
-import { Arena, Wall } from '../sim/arena';
+import { Arena, Wall, offsetLine } from '../sim/arena';
 import { Car } from '../sim/car';
 import { Rng, Vec } from '../sim/vec';
 import { SimEvent, World } from '../sim/world';
@@ -122,15 +122,34 @@ export class Renderer {
     g.closePath();
     g.fillStyle = '#5b5852';
     g.fill();
-    // dirt
+    const base = rgb(a.floorColor);
     g.beginPath();
     a.floor.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
     g.closePath();
-    const base = rgb(a.floorColor);
-    g.fillStyle = css(base);
-    g.fill();
-    g.save();
-    g.clip();
+    if (a.centerline && a.trackWidth) {
+      // race track: grass infield, dirt band between the two edges
+      g.fillStyle = '#4d5c33';
+      g.fill();
+      for (let i = 0; i < 3000; i++) {
+        g.fillStyle = `rgba(${rng.int(50, 90)},${rng.int(70, 100)},${rng.int(30, 50)},0.35)`;
+        g.fillRect(b.minX + rng.next() * (b.maxX - b.minX), b.minY + rng.next() * (b.maxY - b.minY), 0.6 + rng.next(), 0.6 + rng.next());
+      }
+      const e1 = offsetLine(a.centerline, a.trackWidth / 2 + 0.6), e2 = offsetLine(a.centerline, -a.trackWidth / 2 - 0.6);
+      g.beginPath();
+      e1.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
+      g.closePath();
+      e2.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
+      g.closePath();
+      g.fillStyle = css(base);
+      g.fill('evenodd');
+      g.save();
+      g.clip('evenodd');
+    } else {
+      g.fillStyle = css(base);
+      g.fill();
+      g.save();
+      g.clip();
+    }
     for (let i = 0; i < 9000; i++) {
       const x = b.minX + rng.next() * (b.maxX - b.minX), y = b.minY + rng.next() * (b.maxY - b.minY);
       const f = 0.75 + rng.next() * 0.45;
@@ -145,6 +164,20 @@ export class Renderer {
       const cx = b.minX + rng.next() * (b.maxX - b.minX), cy = b.minY + rng.next() * (b.maxY - b.minY);
       const r = 5 + rng.next() * 20, a0 = rng.next() * 6.28;
       g.beginPath(); g.arc(cx, cy, r, a0, a0 + 1 + rng.next() * 2); g.stroke();
+    }
+    if (a.centerline && a.trackWidth) {
+      // start / finish line
+      const p0 = a.centerline[0], p1 = a.centerline[1];
+      const ang = Math.atan2(p1.y - p0.y, p1.x - p0.x);
+      g.save();
+      g.translate(p0.x, p0.y); g.rotate(ang);
+      for (let k = 0; k < 16; k++) for (let r = 0; r < 2; r++) {
+        g.fillStyle = (k + r) % 2 ? 'rgba(20,20,20,0.6)' : 'rgba(240,235,220,0.7)';
+        g.fillRect(r * 0.9, -a.trackWidth / 2 + k * (a.trackWidth / 16), 0.9, a.trackWidth / 16);
+      }
+      g.restore();
+      g.restore();
+      return;
     }
     // painted centre logo
     g.strokeStyle = 'rgba(240,235,220,0.25)';
@@ -303,7 +336,9 @@ export class Renderer {
       ctx.save();
       ctx.translate(c.pos.x + 0.25, c.pos.y + 0.15);
       ctx.rotate(c.angle);
-      ctx.fillRect(-c.ext.rear - 0.1, -c.ext.left - 0.05, c.ext.rear + c.ext.front + 0.2, c.ext.left + c.ext.right + 0.1);
+      ctx.beginPath();
+      ctx.roundRect(-c.ext.rear - 0.15, -c.ext.left - 0.1, c.ext.rear + c.ext.front + 0.3, c.ext.left + c.ext.right + 0.2, 0.5);
+      ctx.fill();
       ctx.restore();
     }
 
@@ -466,147 +501,253 @@ export class Renderer {
   /** visual exaggeration of suspension movement so it reads at iso distance */
   static ROLL_VIS = 1.8;
 
+  /** shade for a face with unit normal (nx, ny, nz): top faces full, camera-facing sides lit like before */
+  private static shadeN(nx: number, ny: number, nz: number) {
+    return 0.66 + (0.22 * (nx - ny)) / 1.414 * (1 - Math.abs(nz)) + 0.34 * nz;
+  }
+
+  /**
+   * Draw the band of quads between two rings of 3D points (same vertex count). Used for sloped,
+   * rounded surfaces: shoulders, windscreens, tyre treads.
+   */
+  private loft(A: number[][], B: number[][], col: (i: number) => RGB, closed = true) {
+    const ctx = this.ctx, iso = this.iso;
+    const n = A.length;
+    let cx = 0, cy = 0, cz = 0;
+    for (const p of A) { cx += p[0]; cy += p[1]; cz += p[2]; }
+    for (const p of B) { cx += p[0]; cy += p[1]; cz += p[2]; }
+    cx /= 2 * n; cy /= 2 * n; cz /= 2 * n;
+    const quads: { k: number; i: number; f: number }[] = [];
+    const m = closed ? n : n - 1;
+    for (let i = 0; i < m; i++) {
+      const j = (i + 1) % n;
+      const a = A[i], b = A[j], d = B[i];
+      const ex = b[0] - a[0], ey = b[1] - a[1], ez = b[2] - a[2];
+      const ux = d[0] - a[0], uy = d[1] - a[1], uz = d[2] - a[2];
+      let nx = ey * uz - ez * uy, ny = ez * ux - ex * uz, nz = ex * uy - ey * ux;
+      const mx = (a[0] + b[0] + d[0] + B[j][0]) / 4, my = (a[1] + b[1] + d[1] + B[j][1]) / 4, mz = (a[2] + b[2] + d[2] + B[j][2]) / 4;
+      if (nx * (mx - cx) + ny * (my - cy) + nz * (mz - cz) < 0) { nx = -nx; ny = -ny; nz = -nz; }
+      const l = Math.hypot(nx, ny, nz) || 1;
+      nx /= l; ny /= l; nz /= l;
+      if ((nx + ny) * 0.55 + nz * 0.85 < -0.08) continue; // faces away from the camera
+      quads.push({ k: mx + my + mz * 0.5, i, f: Renderer.shadeN(nx, ny, nz) });
+    }
+    quads.sort((p, q) => p.k - q.k);
+    for (const q of quads) {
+      const i = q.i, j = (i + 1) % n;
+      const P = [A[i], A[j], B[j], B[i]];
+      const c = css(col(i), q.f);
+      ctx.fillStyle = c;
+      ctx.strokeStyle = c;
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      P.forEach((p, k) => (k ? ctx.lineTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])) : ctx.moveTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2]))));
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  private polyFill(R: number[][], col: RGB, f = 1) {
+    const ctx = this.ctx, iso = this.iso;
+    ctx.fillStyle = css(col, f);
+    ctx.beginPath();
+    R.forEach((p, k) => (k ? ctx.lineTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])) : ctx.moveTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2]))));
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  /** a tyre as a short cylinder lying on its side */
+  private drawWheel(c: Car, i: number) {
+    const d = c.damage, m = c.model;
+    const wl = c.wheelLocal(i);
+    const R = m.wheelRadius, W = 0.27;
+    const side = wl.y > 0 ? 1 : -1;
+    const ox = wl.x, oy = wl.y + side * 0.06;
+    const ang = (i < 2 ? c.steerAngle : 0) + d.toe[i];
+    const ca = Math.cos(ang), sa = Math.sin(ang);
+    const N = 12;
+    const ring = (y: number) => {
+      const out: number[][] = [];
+      for (let k = 0; k < N; k++) {
+        const t = (k / N) * Math.PI * 2;
+        const lx = Math.cos(t) * R, lz = R + Math.sin(t) * R;
+        const p = c.toWorld(ox + lx * ca - y * sa, oy + lx * sa + y * ca);
+        out.push([p.x, p.y, lz]);
+      }
+      return out;
+    };
+    const inner = ring(-side * W / 2), outer = ring(side * W / 2);
+    const tyre: RGB = [26, 26, 28];
+    this.loft(inner, outer, () => tyre);
+    // the face toward the camera gets the rim
+    const r = c.right;
+    const facing = (r.x + r.y) * side > 0 ? outer : inner;
+    this.polyFill(facing, [34, 34, 36]);
+    const hub = facing.map((p, k) => {
+      const q = facing[(k + N / 2) % N];
+      const mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2, mz = (p[2] + q[2]) / 2;
+      return [mx + (p[0] - mx) * 0.58, my + (p[1] - my) * 0.58, mz + (p[2] - mz) * 0.58];
+    });
+    this.polyFill(hub, c.wrecked ? [60, 55, 50] : [150, 150, 155], 0.9);
+  }
+
   private drawCar(c: Car, time: number) {
     const ctx = this.ctx, iso = this.iso;
     const d = c.damage;
     const df = d.deform;
     const m = c.model;
+    const hl = df.hl, hw = df.hw;
     const wear = 1 - Math.min(d.chassis, 1);
     let body = mix(rgb(c.color), [45, 38, 32], wear * 0.4);
     if (c.wrecked) body = mix(body, [25, 22, 20], 0.6);
     const metal: RGB = c.wrecked ? [40, 36, 34] : [128, 122, 116];
-    const toW = (p: Vec) => c.toWorld(p.x, p.y);
-    const A = c.pitch * Renderer.ROLL_VIS, B = c.roll * Renderer.ROLL_VIS; // z = z0 + A*x + B*y
-    const tilt = (p: Vec) => A * p.x + B * p.y;
+    const glass: RGB = c.wrecked ? [30, 30, 30] : [58, 80, 102];
+    const A = c.pitch * Renderer.ROLL_VIS, B = c.roll * Renderer.ROLL_VIS;
+    const tilt = (x: number, y: number) => A * x + B * y;
+    const cs = Math.cos(c.angle), sn = Math.sin(c.angle);
+    const W = (x: number, y: number, z: number) => [c.pos.x + x * cs - y * sn, c.pos.y + x * sn + y * cs, z + tilt(x, y)];
 
-    // wheels are unsprung: they stay flat while the body leans over them
-    for (let i = 0; i < 4; i++) {
-      if (d.wheelOff[i]) continue;
-      const wl = c.wheelLocal(i);
-      const ang = (i < 2 ? c.steerAngle : 0) + d.toe[i];
-      const ca = Math.cos(ang), sa = Math.sin(ang);
-      const pts = [[0.36, 0.13], [0.36, -0.13], [-0.36, -0.13], [-0.36, 0.13]].map(([x, y]) => toW({ x: wl.x + x * ca - y * sa, y: wl.y + (wl.y > 0 ? 0.08 : -0.08) + x * sa + y * ca }));
-      this.prism(pts, 0, 0.66, [22, 22, 24], [50, 50, 52]);
-    }
+    // wheels sit under the body and do not lean with it
+    for (let i = 0; i < 4; i++) if (!d.wheelOff[i]) this.drawWheel(c, i);
 
-    // body: the deformable outline, raised on its springs
     const shape = df.cur;
-    const z0b = 0.32, hb = m.bodyHeight;
+    const n = shape.length;
     const intr = shape.map((_, i) => df.intrusion(i));
-    const z0 = shape.map((p) => z0b + tilt(p));
-    // crushed ends tent upward (bonnet/boot fold), crushed sides sag in
-    const fold = df.base.map((b0) => (Math.abs(b0.x) > df.hl * 0.6 ? -1.3 : 1));
-    const z1 = shape.map((p, i) => z0b + hb - df.sag[i] * fold[i] + tilt(p));
-    const sides = shape.map((_, i) => {
-      const e = Math.max(intr[i], intr[(i + 1) % shape.length]);
+    const nrm = df.inward;
+    const drop = (x: number) => (x > hl * 0.4 ? m.noseDrop * Math.pow((x - hl * 0.4) / (hl * 0.6), 1.4) : x < -hl * 0.5 ? m.tailDrop * Math.pow((-x - hl * 0.5) / (hl * 0.5), 1.4) : 0);
+    // crushed ends tent upward like a folded bonnet, crushed sides sag
+    const fold = df.base.map((b0) => (Math.abs(b0.x) > hl * 0.6 ? -1.3 : 1));
+    const zs = m.rideHeight, zt = m.rideHeight + m.bodyHeight;
+    const inset = (i: number, amt: number) => ({ x: shape[i].x + nrm[i].x * amt, y: shape[i].y + nrm[i].y * amt });
+    const ring0 = shape.map((_, i) => { const p = inset(i, 0.07); return W(p.x, p.y, zs); });
+    const ring1 = shape.map((p) => W(p.x, p.y, zs + 0.1));
+    const ring2 = shape.map((p, i) => W(p.x, p.y, zt - m.shoulder - drop(p.x) - df.sag[i] * fold[i]));
+    const topPts = shape.map((_, i) => inset(i, m.shoulder));
+    const ring3 = topPts.map((p, i) => W(p.x, p.y, zt - drop(p.x) - df.sag[i] * fold[i]));
+    const sideCol = (i: number) => {
+      const e = Math.max(intr[i], intr[(i + 1) % n]);
       return e > 0.04 ? mix(body, metal, Math.min(0.75, e * 1.6)) : body;
-    });
-    this.prismZ(shape.map(toW), z0, z1, sides, null);
+    };
+    const dark = mix(body, [0, 0, 0], 0.45);
+    this.loft(ring0, ring1, () => dark);
+    this.loft(ring1, ring2, sideCol);
+    this.loft(ring2, ring3, sideCol);
 
-    // top face on the tilted plane, with stripes and creases, clipped to the dented outline
-    const avgSag = df.sag.reduce((a, b) => a + b, 0) / df.sag.length;
-    // fill the true (sagging) top surface in screen space, clip to it, then draw decals on the tilted plane
+    // top surface: fill the true outline, clip, then paint decals on the tilted plane
     ctx.save();
     ctx.beginPath();
-    shape.forEach((p, i) => {
-      const w = toW(p);
-      const sx = iso.px(w.x, w.y), sy = iso.py(w.x, w.y, z1[i]);
-      i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy);
-    });
+    ring3.forEach((p, k) => (k ? ctx.lineTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])) : ctx.moveTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2]))));
     ctx.closePath();
     ctx.fillStyle = css(body);
     ctx.fill();
     ctx.clip();
-    iso.tiltPlane(ctx, c.pos.x, c.pos.y, c.angle, z0b + hb - avgSag, A, B);
+    iso.tiltPlane(ctx, c.pos.x, c.pos.y, c.angle, zt - 0.03, A, B);
+    if (m.bed) {
+      // open load bed behind the cab
+      ctx.fillStyle = css(body, 0.42);
+      ctx.fillRect(-hl + 0.22, -hw + 0.24, m.cabinRear - 0.12 + hl - 0.22, hw * 2 - 0.48);
+      ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+      ctx.lineWidth = 0.05;
+      for (let x = -hl + 0.6; x < m.cabinRear - 0.2; x += 0.4) { ctx.beginPath(); ctx.moveTo(x, -hw + 0.3); ctx.lineTo(x, hw - 0.3); ctx.stroke(); }
+    }
     ctx.fillStyle = c.wrecked ? 'rgba(0,0,0,0.25)' : 'rgba(255,255,255,0.75)';
-    ctx.fillRect(-c.halfL, -0.22, c.halfL * 2, 0.16);
-    ctx.fillRect(-c.halfL, 0.06, c.halfL * 2, 0.16);
-    // crumpled metal: zig-zag fold lines following the dent, a band as deep as the crush
+    const stripeEnd = m.bed ? m.cabinRear : -hl;
+    ctx.fillRect(stripeEnd, -0.22, hl - stripeEnd, 0.15);
+    ctx.fillRect(stripeEnd, 0.07, hl - stripeEnd, 0.15);
+    // bonnet shut line
+    ctx.strokeStyle = 'rgba(0,0,0,0.18)';
+    ctx.lineWidth = 0.035;
+    ctx.beginPath(); ctx.moveTo(m.cabinFront + 0.1, -hw + 0.3); ctx.lineTo(m.cabinFront + 0.1, hw - 0.3); ctx.stroke();
+    // crumpled metal: zig-zag fold lines following the dent
     for (let band = 0; band < 3; band++) {
-      const n = shape.length;
       let open = false;
       ctx.beginPath();
       for (let k = 0; k <= n; k++) {
         const i = k % n;
         if (intr[i] < 0.05) { open = false; continue; }
-        const p = shape[i], b0 = df.base[i];
-        // inward direction = toward the car's centre line
-        const ix = -b0.x * 0.2, iy = -b0.y, il = Math.hypot(ix, iy) || 1;
+        const p = topPts[i];
         const depth = Math.min(intr[i], 0.9) * (0.25 + band * 0.3);
         const zig = ((k + band) % 2 ? 1 : -1) * Math.min(0.12, intr[i] * 0.3);
-        const x = p.x + (ix / il) * (depth + zig), y = p.y + (iy / il) * (depth + zig);
+        const x = p.x + nrm[i].x * (depth + zig), y = p.y + nrm[i].y * (depth + zig);
         if (!open) { ctx.moveTo(x, y); open = true; } else ctx.lineTo(x, y);
       }
       ctx.lineWidth = 0.07;
       ctx.strokeStyle = band === 1 ? 'rgba(255,255,255,0.22)' : 'rgba(15,12,10,0.5)';
       ctx.stroke();
     }
-    // scraped paint near the damage
-    for (let i = 0; i < shape.length; i++) {
+    for (let i = 0; i < n; i++) {
       if (intr[i] < 0.12) continue;
       ctx.fillStyle = css(metal, 1, Math.min(0.5, intr[i] * 0.6));
-      ctx.beginPath(); ctx.arc(shape[i].x, shape[i].y, Math.min(0.35, intr[i] * 0.5), 0, 6.29); ctx.fill();
+      ctx.beginPath(); ctx.arc(topPts[i].x, topPts[i].y, Math.min(0.35, intr[i] * 0.5), 0, 6.29); ctx.fill();
     }
     if (!c.wrecked) {
-      // lamps sit on the outline, so a smashed corner loses its light
       const lamp = (bx: number, by: number, col: string) => {
         let best = 0, bd = 1e9;
-        for (let i = 0; i < df.base.length; i++) { const q = df.base[i]; const dd = (q.x - bx) ** 2 + (q.y - by) ** 2; if (dd < bd) { bd = dd; best = i; } }
+        for (let i = 0; i < n; i++) { const q = df.base[i]; const dd = (q.x - bx) ** 2 + (q.y - by) ** 2; if (dd < bd) { bd = dd; best = i; } }
         if (intr[best] > 0.15) return;
-        const p = shape[best];
+        const p = topPts[best];
         ctx.fillStyle = col;
-        ctx.fillRect(p.x - (bx > 0 ? 0.25 : -0.05) - 0.1, p.y - 0.17, 0.2, 0.34);
+        ctx.beginPath();
+        ctx.ellipse(p.x - Math.sign(bx) * 0.1, p.y, 0.1, 0.17, 0, 0, 6.29);
+        ctx.fill();
       };
-      const hl = df.hl, hw = df.hw;
-      lamp(hl, -hw * 0.65, '#fff6c8'); lamp(hl, hw * 0.65, '#fff6c8');
+      lamp(hl, -hw * 0.62, '#fff6c8'); lamp(hl, hw * 0.62, '#fff6c8');
       const tail = c.controls.brake > 0 ? '#ff3020' : '#8a1a12';
-      lamp(-hl, -hw * 0.65, tail); lamp(-hl, hw * 0.65, tail);
+      lamp(-hl, -hw * 0.62, tail); lamp(-hl, hw * 0.62, tail);
     }
     ctx.restore();
     iso.screen(ctx);
 
-    // cabin: corners get shoved by nearby body dents
-    const inset = m.cabinInset;
-    const cabBase = [{ x: m.cabinFront, y: -df.hw + inset }, { x: m.cabinFront, y: df.hw - inset }, { x: m.cabinRear, y: df.hw - inset }, { x: m.cabinRear, y: -df.hw + inset }];
+    // glasshouse: rounded footprint lofted up to a roof pulled in by the screen rakes
     const shove = (q: Vec): Vec => {
       let sx = 0, sy = 0, sw = 0;
-      for (let i = 0; i < shape.length; i++) {
+      for (let i = 0; i < n; i++) {
         if (intr[i] < 0.02) continue;
         const b0 = df.base[i];
         const dist = Math.hypot(b0.x - q.x, b0.y - q.y);
         const w = Math.exp(-(dist * dist) / 0.7);
         sx += (shape[i].x - b0.x) * w; sy += (shape[i].y - b0.y) * w; sw += w;
       }
-      const k = sw > 0 ? Math.min(1, sw) / sw * 0.75 : 0;
+      const k = sw > 0 ? (Math.min(1, sw) / sw) * 0.75 : 0;
       return { x: q.x + sx * k, y: q.y + sy * k };
     };
-    const cab = cabBase.map(shove);
-    const roof = 0.18;
-    const topBase = [{ x: m.cabinFront - 0.35, y: -df.hw + inset + roof }, { x: m.cabinFront - 0.35, y: df.hw - inset - roof }, { x: m.cabinRear + 0.15, y: df.hw - inset - roof }, { x: m.cabinRear + 0.15, y: -df.hw + inset + roof }];
-    const top = topBase.map(shove);
+    const cf = m.cabinFront, cr = m.cabinRear, cwh = hw - m.shoulder - m.cabinInset;
+    const rad = Math.min(0.3, (cf - cr) / 4);
+    const foot: Vec[] = [];
+    const corners: [number, number, number][] = [[cf - rad, -cwh + rad, -Math.PI / 2], [cf - rad, cwh - rad, 0], [cr + rad, cwh - rad, Math.PI / 2], [cr + rad, -cwh + rad, Math.PI]];
+    for (const [qx, qy, a0] of corners) for (let k = 0; k <= 3; k++) { const t = a0 + (k / 3) * (Math.PI / 2); foot.push({ x: qx + Math.cos(t) * rad, y: qy + Math.sin(t) * rad }); }
+    const roofF = cf - m.rakeFront, roofR = cr + m.rakeRear;
+    const roofPt = (p: Vec): Vec => ({ x: roofR + ((p.x - cr) / (cf - cr)) * (roofF - roofR), y: p.y * (1 - m.tumble / cwh) });
     const ch = m.cabinHeight * (0.62 + 0.38 * Math.max(0, d.chassis));
-    const zc0 = z0b + hb - avgSag;
-    const glass: RGB = c.wrecked ? [30, 30, 30] : [55, 75, 95];
-    this.prismZ(cab.map(toW), cab.map((p) => zc0 + tilt(p)), cab.map((p) => zc0 + ch * 0.75 + tilt(p)), cab.map(() => glass), glass);
-    this.prismZ(top.map(toW), top.map((p) => zc0 + ch * 0.75 + tilt(p)), top.map((p) => zc0 + ch + tilt(p)), top.map(() => body), mix(body, [255, 255, 255], 0.06));
-    // roof number roundel, leaning with the roof
-    iso.tiltPlane(ctx, c.pos.x, c.pos.y, c.angle, zc0 + ch + 0.002, A, B);
+    const zb = (x: number) => zt - drop(x) - 0.02;
+    const cabBase = foot.map(shove);
+    const cabRoof = foot.map((p) => shove(roofPt(p)));
+    const g0 = cabBase.map((p) => W(p.x, p.y, zb(p.x)));
+    const zr = zt + ch;
+    const g1 = cabRoof.map((p) => W(p.x, p.y, zr - 0.07));
+    const g2 = cabRoof.map((p) => W(p.x, p.y, zr));
+    this.loft(g0, g1, () => glass);
+    this.loft(g1, g2, () => body);
+    this.polyFill(g2, mix(body, [255, 255, 255], 0.06));
+    // roof number
+    iso.tiltPlane(ctx, c.pos.x, c.pos.y, c.angle, zr + 0.002, A, B);
     ctx.save();
-    const rcx = (top[0].x + top[2].x) / 2, rcy = (top[0].y + top[2].y) / 2;
-    ctx.translate(rcx, rcy);
-    const rw = Math.abs(top[1].y - top[0].y);
+    const rcx = (roofF + roofR) / 2;
+    ctx.translate(rcx, 0);
+    const rw = cwh - m.tumble;
     ctx.fillStyle = c.wrecked ? '#444' : '#f4f0e6';
-    ctx.beginPath(); ctx.arc(0, 0, Math.max(0.2, Math.min(0.55, rw / 2 - 0.08)), 0, 6.29); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, Math.max(0.2, Math.min(0.5, rw - 0.15, (roofF - roofR) / 2 - 0.05)), 0, 6.29); ctx.fill();
     ctx.rotate(Math.PI / 2);
     ctx.fillStyle = '#111';
-    ctx.font = 'bold 0.7px Impact, Arial Black, sans-serif';
+    ctx.font = 'bold 0.62px Impact, Arial Black, sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(String(c.number), 0, 0.03);
     ctx.restore();
     iso.screen(ctx);
 
     if (c.isPlayer && !c.wrecked) {
-      const x = iso.px(c.pos.x, c.pos.y), y = iso.py(c.pos.x, c.pos.y, 2.6 + Math.sin(time * 5) * 0.1);
+      const x = iso.px(c.pos.x, c.pos.y), y = iso.py(c.pos.x, c.pos.y, zr + 1.1 + Math.sin(time * 5) * 0.1);
       ctx.fillStyle = '#ffd23a';
       ctx.beginPath(); ctx.moveTo(x - 7, y - 9); ctx.lineTo(x + 7, y - 9); ctx.lineTo(x, y); ctx.closePath(); ctx.fill();
     }

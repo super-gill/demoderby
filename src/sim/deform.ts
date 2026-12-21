@@ -12,6 +12,8 @@ export class Deform {
   limit: number[] = [];
   /** extra sag of the top edge at each vertex (bonnet/boot buckling), m */
   sag: number[] = [];
+  /** unit normal pointing into the car at each base vertex */
+  inward: Vec[] = [];
 
   constructor(public hl: number, public hw: number, n = 40) {
     // rounded rectangle, vertices spaced evenly along the perimeter
@@ -36,6 +38,14 @@ export class Deform {
       const endness = Math.abs(p.x) / hl;
       this.limit.push(endness > 0.6 ? 1.25 * Math.min(1, (endness - 0.4) * 2) + 0.2 : 0.55);
       this.sag.push(0);
+    }
+    for (let k = 0; k < n; k++) {
+      const a = this.base[(k + n - 1) % n], b = this.base[(k + 1) % n];
+      let nx = -(b.y - a.y), ny = b.x - a.x;
+      const l = Math.hypot(nx, ny) || 1;
+      nx /= l; ny /= l;
+      if (nx * -this.base[k].x + ny * -this.base[k].y < 0) { nx = -nx; ny = -ny; }
+      this.inward.push({ x: nx, y: ny });
     }
   }
 

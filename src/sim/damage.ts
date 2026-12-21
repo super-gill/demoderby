@@ -134,8 +134,9 @@ export class Damage {
     };
     const comp = this.components();
     const radShield = L.bullBar && L.radiator !== 'relocated' ? 0.5 : 1;
-    this.radiator -= reach(comp.radiator) * 0.25 * radShield;
-    this.engine -= reach(comp.engine, 0.7) * 0.2;
+    // one hit can hurt a part badly but not delete it outright
+    this.radiator -= Math.min(0.55, reach(comp.radiator) * 0.25 * radShield);
+    this.engine -= Math.min(0.3, reach(comp.engine, 0.7) * 0.2);
     this.steering -= reach(comp.steering, 0.8) * 0.17;
     this.fuelTank -= reach(comp.fuel, 0.7) * (L.fuelCell ? 0.12 : 0.3);
     // side hits behind the front wheels fold the doors into the driver: extra chassis damage

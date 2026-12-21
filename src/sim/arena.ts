@@ -14,6 +14,9 @@ export interface Arena {
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
   surfaceGrip: number;
   floorColor: string;
+  /** race tracks: closed centre line (sampled every ~2 m) and drivable width */
+  centerline?: Vec[];
+  trackWidth?: number;
   /** true if a point is inside the drivable area (used by AI) */
   inside(p: Vec, margin: number): boolean;
 }
@@ -116,5 +119,76 @@ export function bowl(): Arena {
   return {
     id: 'bowl', name: 'The Pit', walls, posts: [], spawns, floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.82, floorColor: '#7d5f44',
     inside: (p, m) => (p.x * p.x) / ((rx - m) * (rx - m)) + (p.y * p.y) / ((ry - m) * (ry - m)) < 1,
+  };
+}
+
+/** Catmull-Rom through closed control points, sampled roughly every `step` metres. */
+function spline(ctrl: Vec[], step: number): Vec[] {
+  const out: Vec[] = [];
+  const n = ctrl.length;
+  for (let i = 0; i < n; i++) {
+    const p0 = ctrl[(i + n - 1) % n], p1 = ctrl[i], p2 = ctrl[(i + 1) % n], p3 = ctrl[(i + 2) % n];
+    const segs = Math.max(2, Math.ceil(Math.hypot(p2.x - p1.x, p2.y - p1.y) / step));
+    for (let k = 0; k < segs; k++) {
+      const t = k / segs, t2 = t * t, t3 = t2 * t;
+      const f = (a: number, b: number, c: number, d: number) => 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+      out.push({ x: f(p0.x, p1.x, p2.x, p3.x), y: f(p0.y, p1.y, p2.y, p3.y) });
+    }
+  }
+  return out;
+}
+
+export function offsetLine(line: Vec[], d: number): Vec[] {
+  const n = line.length;
+  return line.map((p, i) => {
+    const a = line[(i + n - 1) % n], b = line[(i + 1) % n];
+    const tx = b.x - a.x, ty = b.y - a.y, l = Math.hypot(tx, ty) || 1;
+    return { x: p.x - (ty / l) * d, y: p.y + (tx / l) * d };
+  });
+}
+
+function decimate(line: Vec[], every: number): Vec[] {
+  return line.filter((_, i) => i % every === 0);
+}
+
+export function distToLine(line: Vec[], p: Vec) {
+  let best = Infinity, idx = 0;
+  for (let i = 0; i < line.length; i++) {
+    const a = line[i], b = line[(i + 1) % line.length];
+    const ex = b.x - a.x, ey = b.y - a.y;
+    const t = clamp01(((p.x - a.x) * ex + (p.y - a.y) * ey) / (ex * ex + ey * ey || 1));
+    const d = Math.hypot(a.x + ex * t - p.x, a.y + ey * t - p.y);
+    if (d < best) { best = d; idx = i; }
+  }
+  return { d: best, idx };
+}
+const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
+
+/** Small test circuit: a start straight, a sweeper, a hairpin and an esse. Dirt, full contact. */
+export function testCircuit(): Arena {
+  const ctrl = [
+    { x: -40, y: -26 }, { x: 0, y: -28 }, { x: 34, y: -24 }, { x: 52, y: -6 }, { x: 44, y: 14 },
+    { x: 22, y: 12 }, { x: 8, y: 26 }, { x: -14, y: 34 }, { x: -40, y: 28 }, { x: -56, y: 4 },
+  ];
+  const line = spline(ctrl, 2);
+  const width = 15;
+  const left = decimate(offsetLine(line, -width / 2), 2);
+  const right = decimate(offsetLine(line, width / 2), 2);
+  const area = (pts: Vec[]) => pts.reduce((s, a, i) => { const b = pts[(i + 1) % pts.length]; return s + a.x * b.y - b.x * a.y; }, 0) / 2;
+  const [outer, inner] = Math.abs(area(left)) > Math.abs(area(right)) ? [left, right] : [right, left];
+  const walls = [...loop(outer, true, 1.0, BARRIER), ...loop(inner, false, 0.8, ['#26262a', '#36363a'], 'tyres')];
+  // start grid on the opening straight
+  const spawns: Spawn[] = [];
+  const dir = Math.atan2(line[4].y - line[0].y, line[4].x - line[0].x);
+  for (let i = 0; i < 8; i++) {
+    const row = Math.floor(i / 2), col = i % 2 ? 1 : -1;
+    const base = line[(line.length - 2 - row * 4 + line.length) % line.length];
+    const nx = -Math.sin(dir), ny = Math.cos(dir);
+    spawns.push({ p: { x: base.x + nx * col * 3.2 - Math.cos(dir) * (i % 2) * 2, y: base.y + ny * col * 3.2 - Math.sin(dir) * (i % 2) * 2 }, angle: dir });
+  }
+  return {
+    id: 'circuit', name: 'Test Circuit', walls, posts: [], spawns, floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.85, floorColor: '#8a6a4a',
+    centerline: line, trackWidth: width,
+    inside: (p, m) => distToLine(line, p).d < width / 2 - m,
   };
 }

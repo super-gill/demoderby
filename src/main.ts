@@ -1,4 +1,4 @@
-import { bowl, testYard, Arena } from './sim/arena';
+import { bowl, testYard, testCircuit, distToLine, Arena } from './sim/arena';
 import { Car } from './sim/car';
 import { CAR_MODELS, DRIVER_NAMES, PAINTS, modelHandling } from './sim/data';
 import { Damage, DEFAULT_LOADOUT, Loadout } from './sim/damage';
@@ -40,7 +40,7 @@ function buildMenu() {
     const h = modelHandling(m);
     const d = document.createElement('div');
     d.className = 'card' + (i === modelIdx ? ' sel' : '');
-    d.innerHTML = `<b>${m.name.toUpperCase()}</b><small>${m.blurb}</small><small>${h.mass} kg · ${h.enginePower} kW · ${h.drive}</small>`;
+    d.innerHTML = `<small style="margin:0 0 2px;letter-spacing:1px">${m.cls.toUpperCase()}</small><b>${m.name.toUpperCase()}</b><small>${m.blurb}</small><small>${h.mass} kg · ${h.enginePower} kW · ${h.drive}</small>`;
     d.onclick = () => { modelIdx = i; store.set('demoderby.model', String(i)); buildMenu(); };
     cars.appendChild(d);
   });
@@ -58,7 +58,7 @@ function buildMenu() {
 function start(mode: Mode) {
   audio.init();
   lastMode = mode;
-  const arena: Arena = mode === 'sandbox' ? testYard() : bowl();
+  const arena: Arena = mode === 'sandbox' ? testYard() : mode === 'track' ? testCircuit() : bowl();
   const seed = (Math.random() * 1e9) | 0;
   const w = new World(arena, mode, seed);
   const rng = new Rng(seed);
@@ -84,6 +84,7 @@ function start(mode: Mode) {
     w.cars.push(c);
     const ai = new AIController(c.id, seed + i * 77, 0.75 + rng.next() * 0.25);
     if (mode === 'sandbox') { ai.passive = true; ai.aggression = 0.55; }
+    if (mode === 'track') { ai.passive = true; ai.race = true; }
     controllers.push(ai);
   }
   world = w;
@@ -97,6 +98,7 @@ function start(mode: Mode) {
   $('results').classList.add('hidden');
   paused = false;
   if (mode === 'lcs') hud.flash('READY', 1.2);
+  else if (mode === 'track') hud.push('Test circuit: press 1 to start the other cars racing, T to tune', '#e8e2d0');
   else hud.push('Test yard: press 1 to wake the other cars, T to tune', '#e8e2d0');
 }
 
@@ -123,10 +125,12 @@ function showResults(w: World) {
     `<tr style="${c.isPlayer ? 'color:#ffd23a' : ''}"><td>${i + 1}</td><td>${c.name}</td><td>${c.model.name}</td><td>${c.wrecked ? 'Wrecked ' + fmt(c.wreckedAt) : 'Running'}</td><td>${c.score}</td></tr>`).join('');
   $('results').classList.remove('hidden');
 }
+const fmtLap = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
 const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
 $('playYard').onclick = () => start('sandbox');
 $('playPit').onclick = () => start('lcs');
+$('playTrack').onclick = () => start('track');
 $('again').onclick = () => start(lastMode);
 $('toMenu').onclick = toMenu;
 buildMenu();
@@ -137,9 +141,19 @@ function repair(c: Car) {
   c.wreckedAt = -1;
   c.vel = { x: 0, y: 0 };
   c.angVel = 0;
-  const sp = world!.arena.spawns[0];
-  c.pos = { ...sp.p };
-  c.angle = sp.angle;
+  c.roll = c.pitch = c.rollRate = c.pitchRate = 0;
+  const line = world!.arena.centerline;
+  if (line) {
+    // put the car back on the racing line where it is, pointing the right way
+    const { idx } = distToLine(line, c.pos);
+    const a = line[idx], b = line[(idx + 2) % line.length];
+    c.pos = { ...a };
+    c.angle = Math.atan2(b.y - a.y, b.x - a.x);
+  } else {
+    const sp = world!.arena.spawns[0];
+    c.pos = { ...sp.p };
+    c.angle = sp.angle;
+  }
   c.applyHandling();
 }
 
@@ -160,13 +174,13 @@ function frame(now: number) {
   if (kb.hit('KeyM')) audio.toggleMute();
   if (kb.hit('KeyZ')) renderer.zoomMul = Math.min(2.2, renderer.zoomMul * 1.2);
   if (kb.hit('KeyX')) renderer.zoomMul = Math.max(0.45, renderer.zoomMul / 1.2);
-  if (kb.hit('KeyR') && w.mode === 'sandbox') { repair(player); hud.push('Car repaired', '#58d16a'); }
-  if (kb.hit('Digit1') && w.mode === 'sandbox') {
+  if (kb.hit('KeyR') && w.mode !== 'lcs') { repair(player); hud.push('Car repaired', '#58d16a'); }
+  if (kb.hit('Digit1') && w.mode !== 'lcs') {
     const ais = controllers.filter((c): c is AIController => c instanceof AIController);
     const wake = ais.some((a) => a.passive);
     ais.forEach((a) => (a.passive = !wake));
     for (const c of w.cars) if (c !== player && c.wrecked) repair2(c);
-    hud.push(wake ? 'They are coming for you' : 'Yard cars parked', wake ? '#ff6a4a' : '#e8e2d0');
+    hud.push(w.mode === 'track' ? (wake ? 'Race on' : 'Cars parked') : wake ? 'They are coming for you' : 'Yard cars parked', wake ? '#ff6a4a' : '#e8e2d0');
   }
   if (tune.invincible) w.invincible.add(player.id); else w.invincible.delete(player.id);
 
@@ -197,6 +211,7 @@ function frame(now: number) {
       if (c.isPlayer) hud.flash('WRECKED', 2, '#ff4a32');
     } else if (e.t === 'points' && e.car === player.id) hud.push(`${e.reason} +${e.pts}`);
     else if (e.t === 'wheeloff' && e.car === player.id) hud.push('LOST A WHEEL', '#ff6a4a');
+    else if (e.t === 'lap' && e.car === player.id) hud.push(`LAP ${fmtLap(e.time)}${e.best ? '  BEST' : ''}`, e.best ? '#58d16a' : '#ffd23a');
     else if (e.t === 'fire' && e.car === player.id) hud.push('FUEL FIRE!', '#ff8a1a');
   }
   // spectate when wrecked
@@ -206,7 +221,7 @@ function frame(now: number) {
   }
   renderer.render(w, paused ? 0 : dt, time);
   audio.update(w.car(renderer.followId), (renderer as unknown as { excitement: number }).excitement);
-  const hint = w.mode === 'sandbox'
+  const hint = w.mode !== 'lcs'
     ? 'T tune · R repair · 1 wake/park cars · Z/X zoom · Esc menu'
     : player.wrecked ? 'You are out. Spectating. Esc for menu' : 'Esc menu · M mute';
   renderer.iso.screen(renderer.ctx);
@@ -227,4 +242,4 @@ function repair2(c: Car) {
 requestAnimationFrame(frame);
 
 // expose for debugging and automated tests
-(window as unknown as Record<string, unknown>).__derby = { get world() { return world; }, get player() { return player; }, start, renderer };
+(window as unknown as Record<string, unknown>).__derby = { get world() { return world; }, get player() { return player; }, start, renderer, models: CAR_MODELS };
