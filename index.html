@@ -3071,9 +3071,9 @@ mass    ${c.mass.toFixed(0)} kg`;
       const cs = Math.cos(c.angle), sn = Math.sin(c.angle);
       const W = (x, y, z) => [c.pos.x + x * cs - y * sn, c.pos.y + x * sn + y * cs, z + tilt(x, y)];
       const r = c.right, f = { x: cs, y: sn };
-      const sideVisible = (side) => (r.x + r.y) * side > 0;
+      const sideVisible = (side) => (r.x + r.y) * side > 0.25;
       const cf = m.cabinFront, cr = m.cabinRear;
-      for (let i = 0; i < 4; i++) if (!d.wheelOff[i] && !sideVisible(i % 2 ? 1 : -1)) this.drawWheel(c, i);
+      for (let i = 0; i < 4; i++) if (!d.wheelOff[i]) this.drawWheel(c, i);
       const shape = df.cur;
       const n = shape.length;
       const intr = shape.map((_, i) => df.intrusion(i));
@@ -3149,12 +3149,20 @@ mass    ${c.mass.toFixed(0)} kg`;
           arc.push(W(wl.x + Math.cos(t) * R, sy, z));
         }
         this.polyFill(arc, [16, 15, 15]);
+        if (!d.wheelOff[i]) {
+          ctx.save();
+          ctx.beginPath();
+          arc.forEach((p, s2) => s2 ? ctx.lineTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])) : ctx.moveTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])));
+          ctx.closePath();
+          ctx.clip();
+          this.drawWheel(c, i);
+          ctx.restore();
+        }
         ctx.strokeStyle = css(mix(body, [0, 0, 0], 0.3));
         ctx.lineWidth = Math.max(1, iso.zm * 0.05);
         ctx.beginPath();
         arc.forEach((p, s) => s ? ctx.lineTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])) : ctx.moveTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])));
         ctx.stroke();
-        if (!d.wheelOff[i]) this.drawWheel(c, i);
       }
       if (d.loadout.cage !== "none") {
         for (const side of [-1, 1]) {
@@ -3329,7 +3337,7 @@ mass    ${c.mass.toFixed(0)} kg`;
         this.box(W, ex - blockL / 2, ex + blockL / 2, -0.34, 0.34, zt - 0.34, zt - 0.02, eng);
         this.box(W, ex - blockL * 0.3, ex + blockL * 0.3, -0.18, 0.18, zt - 0.02, zt + 0.06, mix(eng, [0, 0, 0], 0.3));
       }
-      if (m.spare && d.attached("boot") && -f.x - f.y > 0) {
+      if (m.spare && d.attached("boot") && -f.x - f.y > 0.25) {
         let k = 0, bd = 1e9;
         for (let j = 0; j < n; j++) {
           const q = df.base[j];
@@ -3339,7 +3347,7 @@ mass    ${c.mass.toFixed(0)} kg`;
             k = j;
           }
         }
-        const bx = shape[k].x - 0.1, zc = zs + m.bodyHeight * 0.55, rr = Math.min(0.36, m.bodyHeight * 0.48);
+        const rr = m.wheelRadius, bx = shape[k].x - 0.14, zc = Math.max(zs + rr * 0.8, zs + m.bodyHeight * 0.5);
         const disc = (rad2) => Array.from({ length: 14 }, (_, s) => {
           const t = s / 14 * Math.PI * 2;
           return W(bx, Math.cos(t) * rad2, zc + Math.sin(t) * rad2);

@@ -689,11 +689,14 @@ export class Renderer {
     const cs = Math.cos(c.angle), sn = Math.sin(c.angle);
     const W = (x: number, y: number, z: number) => [c.pos.x + x * cs - y * sn, c.pos.y + x * sn + y * cs, z + tilt(x, y)];
     const r = c.right, f = { x: cs, y: sn };
-    const sideVisible = (side: number) => (r.x + r.y) * side > 0;
+    // how squarely a side faces the camera; near zero it is edge-on and its arches are not drawn
+    const sideVisible = (side: number) => (r.x + r.y) * side > 0.25;
     const cf = m.cabinFront, cr = m.cabinRear;
 
     // far-side wheels sit behind the body; near-side ones are drawn later inside their arches
-    for (let i = 0; i < 4; i++) if (!d.wheelOff[i] && !sideVisible(i % 2 ? 1 : -1)) this.drawWheel(c, i);
+    // every wheel is drawn before the body, so the body always hides what it should; the near-side
+    // wheels are then shown again only through their arch openings
+    for (let i = 0; i < 4; i++) if (!d.wheelOff[i]) this.drawWheel(c, i);
 
     const shape = df.cur;
     const n = shape.length;
@@ -759,13 +762,21 @@ export class Renderer {
         arc.push(W(wl.x + Math.cos(t) * R, sy, z));
       }
       this.polyFill(arc, [16, 15, 15]);
+      if (!d.wheelOff[i]) {
+        ctx.save();
+        ctx.beginPath();
+        arc.forEach((p, s2) => (s2 ? ctx.lineTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])) : ctx.moveTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2]))));
+        ctx.closePath();
+        ctx.clip();
+        this.drawWheel(c, i);
+        ctx.restore();
+      }
       // lip of the arch
       ctx.strokeStyle = css(mix(body, [0, 0, 0], 0.3));
       ctx.lineWidth = Math.max(1, iso.zm * 0.05);
       ctx.beginPath();
       arc.forEach((p, s) => (s ? ctx.lineTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])) : ctx.moveTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2]))));
       ctx.stroke();
-      if (!d.wheelOff[i]) this.drawWheel(c, i);
     }
 
     // rollcage door bars show through an open door hole
@@ -894,10 +905,10 @@ export class Renderer {
     }
 
     // spare wheel on the tailgate
-    if (m.spare && d.attached('boot') && -f.x - f.y > 0) {
+    if (m.spare && d.attached('boot') && -f.x - f.y > 0.25) {
       let k = 0, bd = 1e9;
       for (let j = 0; j < n; j++) { const q = df.base[j]; const dd = (q.x + hl) ** 2 + q.y ** 2; if (dd < bd) { bd = dd; k = j; } }
-      const bx = shape[k].x - 0.1, zc = zs + m.bodyHeight * 0.55, rr = Math.min(0.36, m.bodyHeight * 0.48);
+      const rr = m.wheelRadius, bx = shape[k].x - 0.14, zc = Math.max(zs + rr * 0.8, zs + m.bodyHeight * 0.5);
       const disc = (rad: number) => Array.from({ length: 14 }, (_, s) => { const t = (s / 14) * Math.PI * 2; return W(bx, Math.cos(t) * rad, zc + Math.sin(t) * rad); });
       this.polyFill(disc(rr), [26, 26, 28]);
       this.polyFill(disc(rr * 0.55), [120, 120, 124]);
