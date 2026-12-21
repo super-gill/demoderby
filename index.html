@@ -52,6 +52,8 @@
       <button id="playYard">TEST YARD</button>
       <button id="playTrack">TEST CIRCUIT</button>
       <button id="play8">FIGURE 8</button>
+      <button id="playOval">OVAL</button>
+      <button id="playRx">RALLYCROSS</button>
       <button id="playPit">THE PIT: LAST CAR STANDING</button>
       <button class="alt" disabled>CAREER (LATER)</button>
     </div>
@@ -80,6 +82,17 @@
 <script>"use strict";
 (() => {
   // src/sim/arena.ts
+  function groundAt(a, p) {
+    let h = 0;
+    for (const j of a.jumps ?? []) {
+      const dx = p.x - j.p.x, dy = p.y - j.p.y;
+      const s = dx * j.dir.x + dy * j.dir.y, t = -dx * j.dir.y + dy * j.dir.x;
+      if (Math.abs(t) > j.width / 2) continue;
+      if (s > -j.up && s <= 0) h = Math.max(h, j.height * (1 + s / j.up));
+      else if (s > 0 && s < j.down) h = Math.max(h, j.height * (1 - s / j.down));
+    }
+    return h;
+  }
   function loop(pts, facingIn, height, colors, kind = "barrier") {
     let area = 0;
     for (let i = 0; i < pts.length; i++) {
@@ -250,7 +263,7 @@
     if (Math.hypot(out[out.length - 1].x - out[0].x, out[out.length - 1].y - out[0].y) < step * 0.5) out.pop();
     return out;
   }
-  function buildTrack(id, name, line, width) {
+  function buildTrack(id, name, line, width, opts = {}) {
     const n = line.length;
     const field = (x, y) => {
       let best = Infinity;
@@ -386,6 +399,13 @@
       spawns.push({ p: { x: base.x + px * col * Math.min(3.2, width / 4), y: base.y + py * col * Math.min(3.2, width / 4) }, angle: dir });
     }
     const outerRing = loops[0];
+    const jumps = (opts.jumps ?? []).map((i) => {
+      const a = line[(i + n - 1) % n], b = line[(i + 1) % n];
+      const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      return { p: line[i], dir: { x: (b.x - a.x) / l, y: (b.y - a.y) / l }, width: width + 2, up: 5.5, down: 16, height: 0.95 };
+    });
+    const tarmac = opts.tarmac;
+    const onTarmac = (idx) => !!tarmac?.some(([a, b]) => a <= b ? idx >= a && idx <= b : idx >= a || idx <= b);
     return {
       id,
       name,
@@ -399,6 +419,9 @@
       centerline: line,
       trackWidth: width,
       crossings,
+      jumps,
+      tarmac,
+      gripAt: tarmac ? (idx) => onTarmac(idx) ? 1.02 : 0.85 : void 0,
       inside: (p, m) => distToLine(line, p).d < width / 2 - m
     };
   }
@@ -429,6 +452,51 @@
     const startAt = line.reduce((bi, p, i) => p.x > line[bi].x ? i : bi, 0);
     const rotated = [...line.slice(startAt), ...line.slice(0, startAt)];
     return buildTrack("figure8", "Figure 8", rotated, 13);
+  }
+  function oval() {
+    const L = 86, R = 30;
+    const pts = [];
+    for (let x = 0; x < L / 2; x += 1) pts.push({ x, y: -R });
+    for (let k = 0; k <= 60; k++) {
+      const t = -Math.PI / 2 + k / 60 * Math.PI;
+      pts.push({ x: L / 2 + Math.cos(t) * R, y: Math.sin(t) * R });
+    }
+    for (let x = L / 2; x > -L / 2; x -= 1) pts.push({ x, y: R });
+    for (let k = 0; k <= 60; k++) {
+      const t = Math.PI / 2 + k / 60 * Math.PI;
+      pts.push({ x: -L / 2 + Math.cos(t) * R, y: Math.sin(t) * R });
+    }
+    for (let x = -L / 2; x < 0; x += 1) pts.push({ x, y: -R });
+    return buildTrack("oval", "Speedway Oval", resample(pts, 2), 18);
+  }
+  function rallycross() {
+    const ctrl = [
+      { x: -50, y: -34 },
+      { x: -10, y: -36 },
+      { x: 26, y: -32 },
+      { x: 46, y: -16 },
+      { x: 46, y: 4 },
+      { x: 32, y: 12 },
+      { x: 16, y: 4 },
+      { x: 4, y: -10 },
+      { x: -12, y: -12 },
+      { x: -20, y: 2 },
+      { x: -8, y: 18 },
+      { x: 12, y: 30 },
+      { x: -6, y: 44 },
+      { x: -36, y: 42 },
+      { x: -54, y: 26 },
+      { x: -62, y: 2 },
+      { x: -60, y: -22 }
+    ];
+    const raw = resample(spline(ctrl, 1), 2);
+    const s0 = raw.reduce((bi, p, i) => Math.hypot(p.x + 18, p.y + 35) < Math.hypot(raw[bi].x + 18, raw[bi].y + 35) ? i : bi, 0);
+    const line = [...raw.slice(s0), ...raw.slice(0, s0)];
+    const near = (x, y) => line.reduce((bi, p, i) => Math.hypot(p.x - x, p.y - y) < Math.hypot(line[bi].x - x, line[bi].y - y) ? i : bi, 0);
+    return buildTrack("rallycross", "Rallycross", line, 13, {
+      jumps: [near(-59, 12)],
+      tarmac: [[near(-58, -28), near(18, -34)], [near(-4, -12), near(-10, 14)]]
+    });
   }
 
   // src/sim/types.ts
@@ -1128,6 +1196,13 @@
       this.sinceContact = 0;
       /** race tracks: nearest centre-line index, laps done, lap timing */
       this.trackIdx = 0;
+      /** height above the flat floor, vertical speed, time off the ground, ground height last step */
+      this.z = 0;
+      this.vz = 0;
+      this.air = 0;
+      this.gPrev = 0;
+      /** visual pitch from ramps and flight (slope, + = nose up) */
+      this.airPitch = 0;
       this.laps = 0;
       this.lapStart = 0;
       this.lastLap = 0;
@@ -1146,6 +1221,9 @@
       this.damage = Damage.forModel(loadout, model);
       this.applyHandling();
       this.updateExtents();
+    }
+    get grounded() {
+      return this.air < 0.06;
     }
     /** advance lap state from the centre-line index; returns true on a completed lap */
     trackProgress(idx, n, time2) {
@@ -1275,7 +1353,7 @@
         staticF - longT - latT * h.rollBalance,
         staticR + longT + latT * (1 - h.rollBalance),
         staticR + longT - latT * (1 - h.rollBalance)
-      ].map((n) => Math.max(0, n));
+      ].map((n) => this.grounded ? Math.max(0, n) : 0);
       let sumF = 0, sumR = 0;
       for (let i = 0; i < 4; i++) {
         const wl = this.wheelLocal(i);
@@ -1551,7 +1629,10 @@
       const h = dt / this.substeps;
       const rnd = () => this.rng.next();
       for (let s = 0; s < this.substeps; s++) {
-        for (const c of this.cars) c.step(h, this.arena.surfaceGrip);
+        for (const c of this.cars) {
+          c.step(h, this.arena.gripAt ? this.arena.gripAt(c.trackIdx) : this.arena.surfaceGrip);
+          if (this.arena.jumps?.length) this.vertical(c, h, rnd);
+        }
         const contacts = [];
         for (let i = 0; i < this.cars.length; i++) {
           for (let j = i + 1; j < this.cars.length; j++) {
@@ -1607,6 +1688,45 @@
       let dealtB = 0;
       if (b) dealtB = this.damageCar(b, ct.p, { x: -ct.n.x, y: -ct.n.y }, r.impactSpeed, Math.sqrt(a.mass / b.mass), rnd, a);
       this.events.push({ t: "impact", x: ct.p.x, y: ct.p.y, s: r.impactSpeed, a: a.id, b: b ? b.id : -1, dmg: dealt + dealtB });
+    }
+    /** Ramps and flight: the car rides the ground, leaves it when the ground falls away faster than gravity, and lands hard. */
+    vertical(c, dt, rnd) {
+      const gh = groundAt(this.arena, c.pos);
+      const groundRate = (gh - c.gPrev) / dt;
+      c.vz -= 9.81 * dt;
+      c.z += c.vz * dt;
+      if (c.z <= gh) {
+        const rel = c.vz - groundRate;
+        if (c.air > 0.2 && rel < -2.5) {
+          this.events.push({ t: "impact", x: c.pos.x, y: c.pos.y, s: -rel, a: c.id, b: -1, dmg: 0 });
+          c.pitchRate -= rel * 0.25;
+          const over = -rel - 5;
+          if (over > 0 && !c.wrecked && !this.invincible.has(c.id)) {
+            const d = c.damage;
+            d.chassis -= over * 0.012;
+            for (let i = 0; i < 4; i++) {
+              if (d.wheelOff[i]) continue;
+              d.wheels[i] -= over * (0.03 + rnd() * 0.04);
+              d.toe[i] = clamp(d.toe[i] + (rnd() - 0.5) * over * 0.01, -0.12, 0.12);
+              if (d.wheels[i] <= 0) {
+                d.wheels[i] = 0;
+                d.wheelOff[i] = true;
+                this.events.push({ t: "wheeloff", car: c.id, i });
+              }
+            }
+            if (d.wrecked) this.wreck(c);
+          }
+        }
+        c.z = gh;
+        c.vz = groundRate;
+        c.air = 0;
+      } else c.air += dt;
+      c.gPrev = gh;
+      if (c.grounded) {
+        const f = c.forward;
+        const slope = (groundAt(this.arena, { x: c.pos.x + f.x * 0.8, y: c.pos.y + f.y * 0.8 }) - groundAt(this.arena, { x: c.pos.x - f.x * 0.8, y: c.pos.y - f.y * 0.8 })) / 1.6;
+        c.airPitch += (slope - c.airPitch) * Math.min(1, dt * 14);
+      } else c.airPitch = Math.max(-0.22, c.airPitch - 0.3 * dt);
     }
     damageCar(c, p, pushDir, speed, massFactor, rnd, other) {
       if (c.wrecked || this.invincible.has(c.id)) return 0;
@@ -2472,6 +2592,15 @@ mass    ${c.mass.toFixed(0)} kg`;
         g.lineWidth = a.trackWidth + 1.2;
         g.strokeStyle = css(base);
         g.stroke(band);
+        for (const [i0, i1] of a.tarmac ?? []) {
+          const seg = new Path2D();
+          const n = line.length;
+          for (let k = 0, i = i0; k <= (i1 - i0 + n) % n; k++, i = (i + 1) % n) k ? seg.lineTo(line[i].x, line[i].y) : seg.moveTo(line[i].x, line[i].y);
+          g.lineCap = "butt";
+          g.lineWidth = a.trackWidth + 0.4;
+          g.strokeStyle = "#4a4a4c";
+          g.stroke(seg);
+        }
         g.save();
       } else {
         g.fillStyle = css(base);
@@ -2479,12 +2608,19 @@ mass    ${c.mass.toFixed(0)} kg`;
         g.save();
         g.clip();
       }
-      const onTrack = a.centerline ? (x, y) => distToLine(a.centerline, { x, y }).d < a.trackWidth / 2 : () => true;
+      const n0 = a.centerline?.length ?? 1;
+      const tarIdx = (i) => !!a.tarmac?.some(([p, q]) => p <= q ? i >= p && i <= q : i >= p || i <= q);
+      const surf = a.centerline ? (x, y) => {
+        const r = distToLine(a.centerline, { x, y });
+        return r.d >= a.trackWidth / 2 ? 0 : tarIdx(r.idx % n0) ? 2 : 1;
+      } : () => 1;
+      const asphalt = [74, 74, 76];
       for (let i = 0; i < 9e3; i++) {
         const x = b.minX + rng.next() * (b.maxX - b.minX), y = b.minY + rng.next() * (b.maxY - b.minY);
-        if (!onTrack(x, y)) continue;
+        const k = surf(x, y);
+        if (!k) continue;
         const f = 0.75 + rng.next() * 0.45;
-        g.fillStyle = css(base, f, 0.35);
+        g.fillStyle = css(k === 2 ? asphalt : base, k === 2 ? 0.85 + rng.next() * 0.2 : f, k === 2 ? 0.25 : 0.35);
         const r = 0.1 + rng.next() * 0.9;
         g.beginPath();
         g.ellipse(x, y, r, r * (0.5 + rng.next()), rng.next() * 3, 0, 6.29);
@@ -2700,6 +2836,9 @@ mass    ${c.mass.toFixed(0)} kg`;
         ctx.fillStyle = css(p.c, 0.8);
         ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size * 0.7);
       }
+      iso.screen(ctx);
+      for (const j of this.arena.jumps ?? []) this.drawJump(j);
+      iso.plane(ctx, 0);
       ctx.fillStyle = "rgba(0,0,0,0.32)";
       for (const c of world2.cars) {
         ctx.save();
@@ -2829,6 +2968,28 @@ mass    ${c.mass.toFixed(0)} kg`;
         w.y = ny;
       }
       w.ang += w.spin * dt * Math.min(1, Math.hypot(w.vx, w.vy) / 3);
+    }
+    /** a dirt hump: steep kicker face, crest, long landing slope */
+    drawJump(j) {
+      const px = -j.dir.y, py = j.dir.x, hw = j.width / 2;
+      const P = (s, t, z) => [j.p.x + j.dir.x * s + px * t, j.p.y + j.dir.y * s + py * t, z];
+      const dirt = rgb(this.arena.floorColor);
+      const prof = [[-j.up, 0], [-j.up * 0.5, j.height * 0.5], [0, j.height], [j.down * 0.5, j.height * 0.5], [j.down, 0]];
+      const A = prof.map(([s, z]) => P(s, -hw, z)), B = prof.map(([s, z]) => P(s, hw, z));
+      this.loft(A, B, (i) => mix(dirt, i < 2 ? [255, 236, 200] : [0, 0, 0], i < 2 ? 0.3 : 0.1), false);
+      for (let k = 0; k < 10; k++) {
+        const t0 = -hw + k / 10 * j.width, t1 = t0 + j.width / 10;
+        this.polyFill([P(-0.9, t0, j.height * (1 - 0.9 / j.up)), P(-0.9, t1, j.height * (1 - 0.9 / j.up)), P(0, t1, j.height), P(0, t0, j.height)], k % 2 ? [30, 28, 26] : [235, 190, 40]);
+      }
+      for (const t of [-hw, hw]) this.polyFill(prof.map(([s, z]) => P(s, t, z)), mix(dirt, [0, 0, 0], 0.35));
+      const ctx = this.ctx, iso = this.iso;
+      const a = P(0, -hw, j.height), b = P(0, hw, j.height);
+      ctx.strokeStyle = "rgba(240,235,220,0.6)";
+      ctx.lineWidth = Math.max(1, iso.zm * 0.12);
+      ctx.beginPath();
+      ctx.moveTo(iso.px(a[0], a[1]), iso.py(a[0], a[1], a[2]));
+      ctx.lineTo(iso.px(b[0], b[1]), iso.py(b[0], b[1], b[2]));
+      ctx.stroke();
     }
     updatePanel(p, dt) {
       if (p.rest > 0.5) return;
@@ -3012,8 +3173,9 @@ mass    ${c.mass.toFixed(0)} kg`;
         for (let k = 0; k < N; k++) {
           const t = k / N * Math.PI * 2;
           const lx = Math.cos(t) * R, lz = R + Math.sin(t) * R;
-          const p = c.toWorld(ox + lx * ca - y * sa, oy + lx * sa + y * ca);
-          out.push([p.x, p.y, lz]);
+          const wx = ox + lx * ca - y * sa;
+          const p = c.toWorld(wx, oy + lx * sa + y * ca);
+          out.push([p.x, p.y, lz + c.z + c.airPitch * wx - (c.grounded ? 0 : 0.06)]);
         }
         return out;
       };
@@ -3066,10 +3228,11 @@ mass    ${c.mass.toFixed(0)} kg`;
       const glass = c.wrecked ? [30, 30, 30] : [58, 80, 102];
       const inner = c.wrecked ? [26, 24, 22] : [62, 58, 54];
       const cabinDark = [24, 23, 24];
-      const A = c.pitch * _Renderer.ROLL_VIS, B = c.roll * _Renderer.ROLL_VIS;
+      const A = c.pitch * _Renderer.ROLL_VIS + c.airPitch, B = c.roll * _Renderer.ROLL_VIS;
       const tilt = (x, y) => A * x + B * y;
       const cs = Math.cos(c.angle), sn = Math.sin(c.angle);
-      const W = (x, y, z) => [c.pos.x + x * cs - y * sn, c.pos.y + x * sn + y * cs, z + tilt(x, y)];
+      const cz = c.z;
+      const W = (x, y, z) => [c.pos.x + x * cs - y * sn, c.pos.y + x * sn + y * cs, z + cz + tilt(x, y)];
       const r = c.right, f = { x: cs, y: sn };
       const sideVisible = (side) => (r.x + r.y) * side > 0.25;
       const cf = m.cabinFront, cr = m.cabinRear;
@@ -3212,7 +3375,7 @@ mass    ${c.mass.toFixed(0)} kg`;
       ctx.fillStyle = css(body);
       ctx.fill();
       ctx.clip();
-      iso.tiltPlane(ctx, c.pos.x, c.pos.y, c.angle, zt - 0.03, A, B);
+      iso.tiltPlane(ctx, c.pos.x, c.pos.y, c.angle, zt - 0.03 + cz, A, B);
       const bonnetOff = !d.attached("bonnet");
       if (m.bed) {
         ctx.fillStyle = css(body, 0.42);
@@ -3422,7 +3585,7 @@ mass    ${c.mass.toFixed(0)} kg`;
         }
         ctx.stroke();
       }
-      iso.tiltPlane(ctx, c.pos.x, c.pos.y, c.angle, zr + 2e-3, A, B);
+      iso.tiltPlane(ctx, c.pos.x, c.pos.y, c.angle, zr + 2e-3 + cz, A, B);
       ctx.save();
       const rcx = (roofF + roofR) / 2;
       ctx.translate(rcx, 0);
@@ -3439,7 +3602,7 @@ mass    ${c.mass.toFixed(0)} kg`;
       ctx.restore();
       iso.screen(ctx);
       if (c.isPlayer && !c.wrecked) {
-        const x = iso.px(c.pos.x, c.pos.y), y = iso.py(c.pos.x, c.pos.y, zr + 1.1 + Math.sin(time2 * 5) * 0.1);
+        const x = iso.px(c.pos.x, c.pos.y), y = iso.py(c.pos.x, c.pos.y, zr + cz + 1.1 + Math.sin(time2 * 5) * 0.1);
         ctx.fillStyle = "#ffd23a";
         ctx.beginPath();
         ctx.moveTo(x - 7, y - 9);
@@ -3818,7 +3981,7 @@ mass    ${c.mass.toFixed(0)} kg`;
     lastVenue = venue;
     const mode = venue === "yard" ? "sandbox" : venue === "pit" ? "lcs" : "track";
     audio.init();
-    const arena = venue === "yard" ? testYard() : venue === "circuit" ? testCircuit() : venue === "figure8" ? figureEight() : bowl();
+    const arena = venue === "yard" ? testYard() : venue === "circuit" ? testCircuit() : venue === "figure8" ? figureEight() : venue === "oval" ? oval() : venue === "rallycross" ? rallycross() : bowl();
     const seed = Math.random() * 1e9 | 0;
     const w = new World(arena, mode, seed);
     const rng = new Rng(seed);
@@ -3893,6 +4056,8 @@ mass    ${c.mass.toFixed(0)} kg`;
   $("playPit").onclick = () => start("pit");
   $("playTrack").onclick = () => start("circuit");
   $("play8").onclick = () => start("figure8");
+  $("playOval").onclick = () => start("oval");
+  $("playRx").onclick = () => start("rallycross");
   $("again").onclick = () => start(lastVenue);
   $("toMenu").onclick = toMenu;
   buildMenu();
@@ -3901,6 +4066,9 @@ mass    ${c.mass.toFixed(0)} kg`;
     c.updateExtents();
     c.wreckedAt = -1;
     c.vel = { x: 0, y: 0 };
+    c.vz = 0;
+    c.air = 0;
+    c.airPitch = 0;
     c.angVel = 0;
     c.roll = c.pitch = c.rollRate = c.pitchRate = 0;
     const line = world.arena.centerline;

@@ -61,6 +61,14 @@ export class Car {
   sinceContact = 0;
   /** race tracks: nearest centre-line index, laps done, lap timing */
   trackIdx = 0;
+  /** height above the flat floor, vertical speed, time off the ground, ground height last step */
+  z = 0;
+  vz = 0;
+  air = 0;
+  gPrev = 0;
+  /** visual pitch from ramps and flight (slope, + = nose up) */
+  airPitch = 0;
+  get grounded() { return this.air < 0.06; }
   laps = 0;
   lapStart = 0;
   lastLap = 0;
@@ -216,7 +224,7 @@ export class Car {
     const loads = [
       staticF - longT + latT * h.rollBalance, staticF - longT - latT * h.rollBalance,
       staticR + longT + latT * (1 - h.rollBalance), staticR + longT - latT * (1 - h.rollBalance),
-    ].map((n) => Math.max(0, n));
+    ].map((n) => (this.grounded ? Math.max(0, n) : 0));
 
     let sumF = 0, sumR = 0;
     for (let i = 0; i < 4; i++) {

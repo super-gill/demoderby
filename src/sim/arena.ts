@@ -3,6 +3,21 @@ import { Vec } from './vec';
 export interface Wall { a: Vec; b: Vec; n: Vec; /** visual */ height: number; color: string; kind: 'barrier' | 'tyres'; /** perimeter fence (grandstands may go behind it) */ outer?: boolean }
 export interface Post { p: Vec; r: number; kind: 'tyres' | 'pillar' }
 export interface Spawn { p: Vec; angle: number }
+/** A hump across the track: a short steep kicker up to the crest, then a long gentle landing slope. */
+export interface Jump { p: Vec; dir: Vec; width: number; up: number; down: number; height: number }
+
+/** Height of the ground at a point (0 everywhere except on jumps). */
+export function groundAt(a: Arena, p: Vec): number {
+  let h = 0;
+  for (const j of a.jumps ?? []) {
+    const dx = p.x - j.p.x, dy = p.y - j.p.y;
+    const s = dx * j.dir.x + dy * j.dir.y, t = -dx * j.dir.y + dy * j.dir.x;
+    if (Math.abs(t) > j.width / 2) continue;
+    if (s > -j.up && s <= 0) h = Math.max(h, j.height * (1 + s / j.up));
+    else if (s > 0 && s < j.down) h = Math.max(h, j.height * (1 - s / j.down));
+  }
+  return h;
+}
 
 export interface Arena {
   id: string;
@@ -19,6 +34,11 @@ export interface Arena {
   trackWidth?: number;
   /** centre-line index pairs where the track crosses itself */
   crossings?: { a: number; b: number; p: Vec }[];
+  jumps?: Jump[];
+  /** centre-line index ranges laid with tarmac (the rest is dirt) */
+  tarmac?: [number, number][];
+  /** grip for a car at a centre-line index, if the surface varies */
+  gripAt?(idx: number): number;
   /** true if a point is inside the drivable area (used by AI) */
   inside(p: Vec, margin: number): boolean;
 }
@@ -200,7 +220,8 @@ function resample(pts: Vec[], step: number): Vec[] {
  * Build a race track from a closed centre line. Walls are traced from the track's shape with
  * marching squares, so tracks that cross themselves (figure 8s) or touch get correct fences.
  */
-function buildTrack(id: string, name: string, line: Vec[], width: number): Arena {
+interface TrackOpts { jumps?: number[]; tarmac?: [number, number][] }
+function buildTrack(id: string, name: string, line: Vec[], width: number, opts: TrackOpts = {}): Arena {
   const n = line.length;
   const field = (x: number, y: number) => {
     let best = Infinity;
@@ -300,9 +321,17 @@ function buildTrack(id: string, name: string, line: Vec[], width: number): Arena
     spawns.push({ p: { x: base.x + px * col * Math.min(3.2, width / 4), y: base.y + py * col * Math.min(3.2, width / 4) }, angle: dir });
   }
   const outerRing = loops[0];
+  const jumps: Jump[] = (opts.jumps ?? []).map((i) => {
+    const a = line[(i + n - 1) % n], b = line[(i + 1) % n];
+    const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    return { p: line[i], dir: { x: (b.x - a.x) / l, y: (b.y - a.y) / l }, width: width + 2, up: 5.5, down: 16, height: 0.95 };
+  });
+  const tarmac = opts.tarmac;
+  const onTarmac = (idx: number) => !!tarmac?.some(([a, b]) => (a <= b ? idx >= a && idx <= b : idx >= a || idx <= b));
   return {
     id, name, walls, posts: [], spawns, floor: outerRing, bounds: boundsOf(outerRing), surfaceGrip: 0.85, floorColor: '#8a6a4a',
-    centerline: line, trackWidth: width, crossings,
+    centerline: line, trackWidth: width, crossings, jumps, tarmac,
+    gripAt: tarmac ? (idx) => (onTarmac(idx) ? 1.02 : 0.85) : undefined,
     inside: (p, m) => distToLine(line, p).d < width / 2 - m,
   };
 }
@@ -331,4 +360,35 @@ export function figureEight(): Arena {
   const startAt = line.reduce((bi, p, i) => (p.x > line[bi].x ? i : bi), 0);
   const rotated = [...line.slice(startAt), ...line.slice(0, startAt)];
   return buildTrack('figure8', 'Figure 8', rotated, 13);
+}
+
+/** Speedway oval: two long straights and two constant-radius turns, wide enough to run three abreast. */
+export function oval(): Arena {
+  const L = 86, R = 30;
+  const pts: Vec[] = [];
+  // start halfway down the front straight, running +x
+  for (let x = 0; x < L / 2; x += 1) pts.push({ x, y: -R });
+  for (let k = 0; k <= 60; k++) { const t = -Math.PI / 2 + (k / 60) * Math.PI; pts.push({ x: L / 2 + Math.cos(t) * R, y: Math.sin(t) * R }); }
+  for (let x = L / 2; x > -L / 2; x -= 1) pts.push({ x, y: R });
+  for (let k = 0; k <= 60; k++) { const t = Math.PI / 2 + (k / 60) * Math.PI; pts.push({ x: -L / 2 + Math.cos(t) * R, y: Math.sin(t) * R }); }
+  for (let x = -L / 2; x < 0; x += 1) pts.push({ x, y: -R });
+  return buildTrack('oval', 'Speedway Oval', resample(pts, 2), 18);
+}
+
+/** Rallycross: a tarmac start straight into a dirt loop, a hairpin, a crest jump and a tarmac esse. */
+export function rallycross(): Arena {
+  const ctrl = [
+    { x: -50, y: -34 }, { x: -10, y: -36 }, { x: 26, y: -32 }, { x: 46, y: -16 }, { x: 46, y: 4 }, { x: 32, y: 12 },
+    { x: 16, y: 4 }, { x: 4, y: -10 }, { x: -12, y: -12 }, { x: -20, y: 2 }, { x: -8, y: 18 }, { x: 12, y: 30 },
+    { x: -6, y: 44 }, { x: -36, y: 42 }, { x: -54, y: 26 }, { x: -62, y: 2 }, { x: -60, y: -22 },
+  ];
+  const raw = resample(spline(ctrl, 1), 2);
+  // start line partway down the tarmac straight so the grid sits on tarmac, not in the corner
+  const s0 = raw.reduce((bi, p, i) => (Math.hypot(p.x + 18, p.y + 35) < Math.hypot(raw[bi].x + 18, raw[bi].y + 35) ? i : bi), 0);
+  const line = [...raw.slice(s0), ...raw.slice(0, s0)];
+  const near = (x: number, y: number) => line.reduce((bi, p, i) => (Math.hypot(p.x - x, p.y - y) < Math.hypot(line[bi].x - x, line[bi].y - y) ? i : bi), 0);
+  return buildTrack('rallycross', 'Rallycross', line, 13, {
+    jumps: [near(-59, 12)],
+    tarmac: [[near(-58, -28), near(18, -34)], [near(-4, -12), near(-10, 14)]],
+  });
 }

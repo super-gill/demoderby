@@ -1,4 +1,4 @@
-import { Arena, Wall, distToLine } from '../sim/arena';
+import { Arena, Jump, Wall, distToLine } from '../sim/arena';
 import { Car } from '../sim/car';
 import { Rng, Vec } from '../sim/vec';
 import { SimEvent, World } from '../sim/world';
@@ -146,6 +146,15 @@ export class Renderer {
       g.lineWidth = a.trackWidth + 1.2;
       g.strokeStyle = css(base);
       g.stroke(band);
+      for (const [i0, i1] of a.tarmac ?? []) {
+        const seg = new Path2D();
+        const n = line.length;
+        for (let k = 0, i = i0; k <= (i1 - i0 + n) % n; k++, i = (i + 1) % n) (k ? seg.lineTo(line[i].x, line[i].y) : seg.moveTo(line[i].x, line[i].y));
+        g.lineCap = 'butt';
+        g.lineWidth = a.trackWidth + 0.4;
+        g.strokeStyle = '#4a4a4c';
+        g.stroke(seg);
+      }
       g.save();
 
     } else {
@@ -154,12 +163,16 @@ export class Renderer {
       g.save();
       g.clip();
     }
-    const onTrack = a.centerline ? (x: number, y: number) => distToLine(a.centerline!, { x, y }).d < a.trackWidth! / 2 : () => true;
+    const n0 = a.centerline?.length ?? 1;
+    const tarIdx = (i: number) => !!a.tarmac?.some(([p, q]) => (p <= q ? i >= p && i <= q : i >= p || i <= q));
+    const surf = a.centerline ? (x: number, y: number) => { const r = distToLine(a.centerline!, { x, y }); return r.d >= a.trackWidth! / 2 ? 0 : tarIdx(r.idx % n0) ? 2 : 1; } : () => 1;
+    const asphalt: RGB = [74, 74, 76];
     for (let i = 0; i < 9000; i++) {
       const x = b.minX + rng.next() * (b.maxX - b.minX), y = b.minY + rng.next() * (b.maxY - b.minY);
-      if (!onTrack(x, y)) continue;
+      const k = surf(x, y);
+      if (!k) continue;
       const f = 0.75 + rng.next() * 0.45;
-      g.fillStyle = css(base, f, 0.35);
+      g.fillStyle = css(k === 2 ? asphalt : base, k === 2 ? 0.85 + rng.next() * 0.2 : f, k === 2 ? 0.25 : 0.35);
       const r = 0.1 + rng.next() * 0.9;
       g.beginPath(); g.ellipse(x, y, r, r * (0.5 + rng.next()), rng.next() * 3, 0, 6.29); g.fill();
     }
@@ -356,7 +369,10 @@ export class Renderer {
       ctx.fillStyle = css(p.c, 0.8);
       ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size * 0.7);
     }
-    // shadows
+    iso.screen(ctx);
+    for (const j of this.arena.jumps ?? []) this.drawJump(j);
+    iso.plane(ctx, 0);
+    // shadows (on the flat floor; a car in the air leaves its shadow behind on the ground below)
     ctx.fillStyle = 'rgba(0,0,0,0.32)';
     for (const c of world.cars) {
       ctx.save();
@@ -479,6 +495,30 @@ export class Renderer {
     if (!this.arena.inside({ x: nx, y: ny }, 0.4)) { w.vx *= -0.4; w.vy *= -0.4; }
     else { w.x = nx; w.y = ny; }
     w.ang += w.spin * dt * Math.min(1, Math.hypot(w.vx, w.vy) / 3);
+  }
+
+  /** a dirt hump: steep kicker face, crest, long landing slope */
+  private drawJump(j: Jump) {
+    const px = -j.dir.y, py = j.dir.x, hw = j.width / 2;
+    const P = (s: number, t: number, z: number) => [j.p.x + j.dir.x * s + px * t, j.p.y + j.dir.y * s + py * t, z];
+    const dirt = rgb(this.arena.floorColor);
+    const prof: [number, number][] = [[-j.up, 0], [-j.up * 0.5, j.height * 0.5], [0, j.height], [j.down * 0.5, j.height * 0.5], [j.down, 0]];
+    // slopes as bands across the track
+    const A = prof.map(([s, z]) => P(s, -hw, z)), B = prof.map(([s, z]) => P(s, hw, z));
+    this.loft(A, B, (i) => mix(dirt, i < 2 ? [255, 236, 200] : [0, 0, 0], i < 2 ? 0.3 : 0.1), false);
+    // hazard stripes along the lip of the kicker
+    for (let k = 0; k < 10; k++) {
+      const t0 = -hw + (k / 10) * j.width, t1 = t0 + j.width / 10;
+      this.polyFill([P(-0.9, t0, j.height * (1 - 0.9 / j.up)), P(-0.9, t1, j.height * (1 - 0.9 / j.up)), P(0, t1, j.height), P(0, t0, j.height)], k % 2 ? [30, 28, 26] : [235, 190, 40]);
+    }
+    // side walls of the hump
+    for (const t of [-hw, hw]) this.polyFill(prof.map(([s, z]) => P(s, t, z)), mix(dirt, [0, 0, 0], 0.35));
+    // the crest marked with a painted line and the kicker face with tyre-wall edging
+    const ctx = this.ctx, iso = this.iso;
+    const a = P(0, -hw, j.height), b = P(0, hw, j.height);
+    ctx.strokeStyle = 'rgba(240,235,220,0.6)';
+    ctx.lineWidth = Math.max(1, iso.zm * 0.12);
+    ctx.beginPath(); ctx.moveTo(iso.px(a[0], a[1]), iso.py(a[0], a[1], a[2])); ctx.lineTo(iso.px(b[0], b[1]), iso.py(b[0], b[1], b[2])); ctx.stroke();
   }
 
   private updatePanel(p: LoosePanel, dt: number) {
@@ -633,8 +673,10 @@ export class Renderer {
       for (let k = 0; k < N; k++) {
         const t = (k / N) * Math.PI * 2;
         const lx = Math.cos(t) * R, lz = R + Math.sin(t) * R;
-        const p = c.toWorld(ox + lx * ca - y * sa, oy + lx * sa + y * ca);
-        out.push([p.x, p.y, lz]);
+        const wx = ox + lx * ca - y * sa;
+        const p = c.toWorld(wx, oy + lx * sa + y * ca);
+        // in the air the wheels hang a little below the body
+        out.push([p.x, p.y, lz + c.z + c.airPitch * wx - (c.grounded ? 0 : 0.06)]);
       }
       return out;
     };
@@ -684,10 +726,11 @@ export class Renderer {
     const glass: RGB = c.wrecked ? [30, 30, 30] : [58, 80, 102];
     const inner: RGB = c.wrecked ? [26, 24, 22] : [62, 58, 54]; // bare inner skin where a panel came off
     const cabinDark: RGB = [24, 23, 24];
-    const A = c.pitch * Renderer.ROLL_VIS, B = c.roll * Renderer.ROLL_VIS;
+    const A = c.pitch * Renderer.ROLL_VIS + c.airPitch, B = c.roll * Renderer.ROLL_VIS;
     const tilt = (x: number, y: number) => A * x + B * y;
     const cs = Math.cos(c.angle), sn = Math.sin(c.angle);
-    const W = (x: number, y: number, z: number) => [c.pos.x + x * cs - y * sn, c.pos.y + x * sn + y * cs, z + tilt(x, y)];
+    const cz = c.z;
+    const W = (x: number, y: number, z: number) => [c.pos.x + x * cs - y * sn, c.pos.y + x * sn + y * cs, z + cz + tilt(x, y)];
     const r = c.right, f = { x: cs, y: sn };
     // how squarely a side faces the camera; near zero it is edge-on and its arches are not drawn
     const sideVisible = (side: number) => (r.x + r.y) * side > 0.25;
@@ -811,7 +854,7 @@ export class Renderer {
     ctx.fillStyle = css(body);
     ctx.fill();
     ctx.clip();
-    iso.tiltPlane(ctx, c.pos.x, c.pos.y, c.angle, zt - 0.03, A, B);
+    iso.tiltPlane(ctx, c.pos.x, c.pos.y, c.angle, zt - 0.03 + cz, A, B);
     const bonnetOff = !d.attached('bonnet');
     if (m.bed) {
       // open load bed behind the cab, with its inner walls
@@ -978,7 +1021,7 @@ export class Renderer {
       ctx.stroke();
     }
     // roof number
-    iso.tiltPlane(ctx, c.pos.x, c.pos.y, c.angle, zr + 0.002, A, B);
+    iso.tiltPlane(ctx, c.pos.x, c.pos.y, c.angle, zr + 0.002 + cz, A, B);
     ctx.save();
     const rcx = (roofF + roofR) / 2;
     ctx.translate(rcx, 0);
@@ -993,7 +1036,7 @@ export class Renderer {
     iso.screen(ctx);
 
     if (c.isPlayer && !c.wrecked) {
-      const x = iso.px(c.pos.x, c.pos.y), y = iso.py(c.pos.x, c.pos.y, zr + 1.1 + Math.sin(time * 5) * 0.1);
+      const x = iso.px(c.pos.x, c.pos.y), y = iso.py(c.pos.x, c.pos.y, zr + cz + 1.1 + Math.sin(time * 5) * 0.1);
       ctx.fillStyle = '#ffd23a';
       ctx.beginPath(); ctx.moveTo(x - 7, y - 9); ctx.lineTo(x + 7, y - 9); ctx.lineTo(x, y); ctx.closePath(); ctx.fill();
     }

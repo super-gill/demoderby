@@ -1,4 +1,4 @@
-import { bowl, testYard, testCircuit, figureEight, distToLine, Arena } from './sim/arena';
+import { bowl, testYard, testCircuit, figureEight, oval, rallycross, distToLine, Arena } from './sim/arena';
 import { Car } from './sim/car';
 import { CAR_MODELS, DRIVER_NAMES, PAINTS, modelHandling } from './sim/data';
 import { Damage, DEFAULT_LOADOUT, Loadout, PANEL_NAMES } from './sim/damage';
@@ -58,7 +58,7 @@ function buildMenu() {
   }
 }
 
-type Venue = 'yard' | 'pit' | 'circuit' | 'figure8';
+type Venue = 'yard' | 'pit' | 'circuit' | 'figure8' | 'oval' | 'rallycross';
 let lastVenue: Venue = 'yard';
 /** which AI brain each kind of event uses */
 const profileFor = (arena: Arena, mode: Mode): AIProfile =>
@@ -68,7 +68,7 @@ function start(venue: Venue) {
   lastVenue = venue;
   const mode: Mode = venue === 'yard' ? 'sandbox' : venue === 'pit' ? 'lcs' : 'track';
   audio.init();
-  const arena: Arena = venue === 'yard' ? testYard() : venue === 'circuit' ? testCircuit() : venue === 'figure8' ? figureEight() : bowl();
+  const arena: Arena = venue === 'yard' ? testYard() : venue === 'circuit' ? testCircuit() : venue === 'figure8' ? figureEight() : venue === 'oval' ? oval() : venue === 'rallycross' ? rallycross() : bowl();
   const seed = (Math.random() * 1e9) | 0;
   const w = new World(arena, mode, seed);
   const rng = new Rng(seed);
@@ -143,6 +143,8 @@ $('playYard').onclick = () => start('yard');
 $('playPit').onclick = () => start('pit');
 $('playTrack').onclick = () => start('circuit');
 $('play8').onclick = () => start('figure8');
+$('playOval').onclick = () => start('oval');
+$('playRx').onclick = () => start('rallycross');
 $('again').onclick = () => start(lastVenue);
 $('toMenu').onclick = toMenu;
 buildMenu();
@@ -152,6 +154,7 @@ function repair(c: Car) {
   c.updateExtents();
   c.wreckedAt = -1;
   c.vel = { x: 0, y: 0 };
+  c.vz = 0; c.air = 0; c.airPitch = 0;
   c.angVel = 0;
   c.roll = c.pitch = c.rollRate = c.pitchRate = 0;
   const line = world!.arena.centerline;

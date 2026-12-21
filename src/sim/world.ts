@@ -1,4 +1,4 @@
-import { Arena, distToLine, distToLineNear } from './arena';
+import { Arena, distToLine, distToLineNear, groundAt } from './arena';
 import { Car } from './car';
 import { carVsCar, carVsWorld, Contact, resolve } from './collide';
 import { ControlInput } from './types';
@@ -57,7 +57,10 @@ export class World {
     const h = dt / this.substeps;
     const rnd = () => this.rng.next();
     for (let s = 0; s < this.substeps; s++) {
-      for (const c of this.cars) c.step(h, this.arena.surfaceGrip);
+      for (const c of this.cars) {
+        c.step(h, this.arena.gripAt ? this.arena.gripAt(c.trackIdx) : this.arena.surfaceGrip);
+        if (this.arena.jumps?.length) this.vertical(c, h, rnd);
+      }
       const contacts: Contact[] = [];
       for (let i = 0; i < this.cars.length; i++) {
         for (let j = i + 1; j < this.cars.length; j++) {
@@ -119,6 +122,43 @@ export class World {
     let dealtB = 0;
     if (b) dealtB = this.damageCar(b, ct.p, { x: -ct.n.x, y: -ct.n.y }, r.impactSpeed, Math.sqrt(a.mass / b.mass), rnd, a);
     this.events.push({ t: 'impact', x: ct.p.x, y: ct.p.y, s: r.impactSpeed, a: a.id, b: b ? b.id : -1, dmg: dealt + dealtB });
+  }
+
+  /** Ramps and flight: the car rides the ground, leaves it when the ground falls away faster than gravity, and lands hard. */
+  private vertical(c: Car, dt: number, rnd: () => number) {
+    const gh = groundAt(this.arena, c.pos);
+    const groundRate = (gh - c.gPrev) / dt;
+    c.vz -= 9.81 * dt;
+    c.z += c.vz * dt;
+    if (c.z <= gh) {
+      const rel = c.vz - groundRate;
+      if (c.air > 0.2 && rel < -2.5) {
+        this.events.push({ t: 'impact', x: c.pos.x, y: c.pos.y, s: -rel, a: c.id, b: -1, dmg: 0 });
+        c.pitchRate -= rel * 0.25;
+        const over = -rel - 5;
+        if (over > 0 && !c.wrecked && !this.invincible.has(c.id)) {
+          const d = c.damage;
+          d.chassis -= over * 0.012;
+          for (let i = 0; i < 4; i++) {
+            if (d.wheelOff[i]) continue;
+            d.wheels[i] -= over * (0.03 + rnd() * 0.04);
+            d.toe[i] = clamp(d.toe[i] + (rnd() - 0.5) * over * 0.01, -0.12, 0.12);
+            if (d.wheels[i] <= 0) { d.wheels[i] = 0; d.wheelOff[i] = true; this.events.push({ t: 'wheeloff', car: c.id, i }); }
+          }
+          if (d.wrecked) this.wreck(c);
+        }
+      }
+      c.z = gh;
+      c.vz = groundRate;
+      c.air = 0;
+    } else c.air += dt;
+    c.gPrev = gh;
+    // body follows the slope it sits on, and noses down slowly in the air
+    if (c.grounded) {
+      const f = c.forward;
+      const slope = (groundAt(this.arena, { x: c.pos.x + f.x * 0.8, y: c.pos.y + f.y * 0.8 }) - groundAt(this.arena, { x: c.pos.x - f.x * 0.8, y: c.pos.y - f.y * 0.8 })) / 1.6;
+      c.airPitch += (slope - c.airPitch) * Math.min(1, dt * 14);
+    } else c.airPitch = Math.max(-0.22, c.airPitch - 0.3 * dt);
   }
 
   private damageCar(c: Car, p: { x: number; y: number }, pushDir: { x: number; y: number }, speed: number, massFactor: number, rnd: () => number, other: Car | null) {
