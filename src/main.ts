@@ -1,0 +1,230 @@
+import { bowl, testYard, Arena } from './sim/arena';
+import { Car } from './sim/car';
+import { CAR_MODELS, DRIVER_NAMES, PAINTS, modelHandling } from './sim/data';
+import { Damage, DEFAULT_LOADOUT, Loadout } from './sim/damage';
+import { ControlInput } from './sim/types';
+import { Rng } from './sim/vec';
+import { Mode, World } from './sim/world';
+import { AIController, Controller, Keyboard, PlayerController } from './game/controllers';
+import { Audio } from './game/audio';
+import { TunePanel } from './game/tune';
+import { Renderer } from './render/renderer';
+import { Hud } from './render/hud';
+
+const canvas = document.getElementById('c') as HTMLCanvasElement;
+const renderer = new Renderer(canvas);
+const hud = new Hud();
+const kb = new Keyboard();
+const audio = new Audio();
+const tune = new TunePanel();
+
+const $ = (id: string) => document.getElementById(id)!;
+const store = {
+  get(k: string): string | null { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k: string, v: string) { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } },
+};
+let modelIdx = +(store.get('demoderby.model') ?? 0) || 0;
+let paint = store.get('demoderby.paint') ?? PAINTS[0];
+const loadLoadout = (): Loadout => { try { return { ...DEFAULT_LOADOUT, ...JSON.parse(store.get('demoderby.loadout.v1') || '{}') }; } catch { return DEFAULT_LOADOUT; } };
+
+let world: World | null = null;
+let controllers: Controller[] = [];
+let player: Car | null = null;
+let lastMode: Mode = 'sandbox';
+let paused = true;
+
+function buildMenu() {
+  const cars = $('cars');
+  cars.innerHTML = '';
+  CAR_MODELS.forEach((m, i) => {
+    const h = modelHandling(m);
+    const d = document.createElement('div');
+    d.className = 'card' + (i === modelIdx ? ' sel' : '');
+    d.innerHTML = `<b>${m.name.toUpperCase()}</b><small>${m.blurb}</small><small>${h.mass} kg · ${h.enginePower} kW · ${h.drive}</small>`;
+    d.onclick = () => { modelIdx = i; store.set('demoderby.model', String(i)); buildMenu(); };
+    cars.appendChild(d);
+  });
+  const pp = $('paints');
+  pp.innerHTML = '<span style="margin-right:6px">PAINT</span>';
+  for (const p of PAINTS) {
+    const s = document.createElement('div');
+    s.className = 'swatch' + (p === paint ? ' sel' : '');
+    s.style.background = p;
+    s.onclick = () => { paint = p; store.set('demoderby.paint', p); buildMenu(); };
+    pp.appendChild(s);
+  }
+}
+
+function start(mode: Mode) {
+  audio.init();
+  lastMode = mode;
+  const arena: Arena = mode === 'sandbox' ? testYard() : bowl();
+  const seed = (Math.random() * 1e9) | 0;
+  const w = new World(arena, mode, seed);
+  const rng = new Rng(seed);
+  const model = CAR_MODELS[modelIdx];
+  const saved = tune.saved(model.id);
+  const sp = arena.spawns[0];
+  const me = new Car(model, 'You', paint, 7, sp.p, sp.angle, loadLoadout(), saved ? { ...modelHandling(model), ...saved } : undefined);
+  me.isPlayer = true;
+  w.cars.push(me);
+  controllers = [new PlayerController(me.id, kb)];
+  const names = [...DRIVER_NAMES].sort(() => rng.next() - 0.5);
+  const paints = PAINTS.filter((p) => p !== paint);
+  const n = mode === 'sandbox' ? 5 : 7;
+  const numbers = Array.from({ length: 89 }, (_, i) => i + 10).filter((x) => x !== 7).sort(() => rng.next() - 0.5);
+  for (let i = 0; i < n; i++) {
+    const s = arena.spawns[(i + 1) % arena.spawns.length];
+    const m = rng.pick(CAR_MODELS);
+    const lo: Loadout = {
+      bullBar: rng.next() < 0.3, radiator: rng.pick(['stock', 'stock', 'heavy', 'relocated']), cage: rng.pick(['none', 'half', 'full']),
+      tyres: rng.pick(['street', 'dirt', 'reinforced']), engineTune: rng.pick(['stock', 'stock', 'hot']), fuelCell: rng.next() < 0.4,
+    };
+    const c = new Car(m, names[i], paints[i % paints.length], numbers[i], s.p, s.angle, lo);
+    w.cars.push(c);
+    const ai = new AIController(c.id, seed + i * 77, 0.75 + rng.next() * 0.25);
+    if (mode === 'sandbox') { ai.passive = true; ai.aggression = 0.55; }
+    controllers.push(ai);
+  }
+  world = w;
+  player = me;
+  renderer.setArena(arena);
+  renderer.followId = me.id;
+  renderer.cam = { ...me.pos };
+  tune.attach(me, w.cars.filter((c) => c !== me));
+  if (tune.invincible) w.invincible.add(me.id);
+  $('menu').classList.add('hidden');
+  $('results').classList.add('hidden');
+  paused = false;
+  if (mode === 'lcs') hud.flash('READY', 1.2);
+  else hud.push('Test yard: press 1 to wake the other cars, T to tune', '#e8e2d0');
+}
+
+function toMenu() {
+  paused = true;
+  world = null;
+  $('results').classList.add('hidden');
+  $('menu').classList.remove('hidden');
+  tune.el.classList.add('hidden');
+  buildMenu();
+}
+
+function showResults(w: World) {
+  paused = true;
+  const ranked = [...w.cars].sort((a, b) => {
+    if (a.wrecked !== b.wrecked) return a.wrecked ? 1 : -1;
+    if (a.wrecked && b.wrecked) return b.wreckedAt - a.wreckedAt;
+    return b.score - a.score;
+  });
+  const winner = ranked[0];
+  if (!winner.wrecked) winner.score += 2000;
+  $('resTitle').textContent = winner.isPlayer ? 'LAST ONE RUNNING!' : `${winner.name.toUpperCase()} WINS`;
+  $('resTable').innerHTML = '<tr><th>#</th><th>Driver</th><th>Car</th><th>Status</th><th>Points</th></tr>' + ranked.map((c, i) =>
+    `<tr style="${c.isPlayer ? 'color:#ffd23a' : ''}"><td>${i + 1}</td><td>${c.name}</td><td>${c.model.name}</td><td>${c.wrecked ? 'Wrecked ' + fmt(c.wreckedAt) : 'Running'}</td><td>${c.score}</td></tr>`).join('');
+  $('results').classList.remove('hidden');
+}
+const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+
+$('playYard').onclick = () => start('sandbox');
+$('playPit').onclick = () => start('lcs');
+$('again').onclick = () => start(lastMode);
+$('toMenu').onclick = toMenu;
+buildMenu();
+
+function repair(c: Car) {
+  c.damage = new Damage(c.damage.loadout, c.model.armor, c.model.length, c.model.width);
+  c.updateExtents();
+  c.wreckedAt = -1;
+  c.vel = { x: 0, y: 0 };
+  c.angVel = 0;
+  const sp = world!.arena.spawns[0];
+  c.pos = { ...sp.p };
+  c.angle = sp.angle;
+  c.applyHandling();
+}
+
+const STEP = 1 / 60;
+let acc = 0;
+let last = performance.now();
+let time = 0;
+let ended = 0;
+function frame(now: number) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  if (!world || !player) return;
+  const w = world;
+
+  if (kb.hit('Escape')) { toMenu(); kb.endFrame(); return; }
+  if (kb.hit('KeyT')) tune.toggle();
+  if (kb.hit('KeyM')) audio.toggleMute();
+  if (kb.hit('KeyZ')) renderer.zoomMul = Math.min(2.2, renderer.zoomMul * 1.2);
+  if (kb.hit('KeyX')) renderer.zoomMul = Math.max(0.45, renderer.zoomMul / 1.2);
+  if (kb.hit('KeyR') && w.mode === 'sandbox') { repair(player); hud.push('Car repaired', '#58d16a'); }
+  if (kb.hit('Digit1') && w.mode === 'sandbox') {
+    const ais = controllers.filter((c): c is AIController => c instanceof AIController);
+    const wake = ais.some((a) => a.passive);
+    ais.forEach((a) => (a.passive = !wake));
+    for (const c of w.cars) if (c !== player && c.wrecked) repair2(c);
+    hud.push(wake ? 'They are coming for you' : 'Yard cars parked', wake ? '#ff6a4a' : '#e8e2d0');
+  }
+  if (tune.invincible) w.invincible.add(player.id); else w.invincible.delete(player.id);
+
+  if (!paused) {
+    acc += dt;
+    while (acc >= STEP) {
+      const inputs = new Map<number, ControlInput>();
+      for (const c of controllers) inputs.set(c.carId, c.update(w, STEP));
+      const wasCount = w.countdown;
+      w.step(STEP, inputs);
+      if (w.mode === 'lcs' && wasCount > 0) {
+        const a = Math.ceil(wasCount), b = Math.ceil(w.countdown);
+        if (a !== b) hud.flash(b > 0 ? String(b) : 'GO!', 0.9, b > 0 ? '#ffd23a' : '#58d16a');
+      }
+      acc -= STEP;
+    }
+    time += dt;
+  }
+
+  const events = w.events;
+  w.events = [];
+  renderer.handleEvents(w, events, player.id);
+  audio.events(events, w.car(renderer.followId) ?? player);
+  for (const e of events) {
+    if (e.t === 'wreck') {
+      const c = w.car(e.car)!, by = w.car(e.by);
+      hud.push(`${c.name.toUpperCase()} WRECKED${by ? ' BY ' + by.name.toUpperCase() : ''}`, c.isPlayer ? '#ff4a32' : '#ffd23a');
+      if (c.isPlayer) hud.flash('WRECKED', 2, '#ff4a32');
+    } else if (e.t === 'points' && e.car === player.id) hud.push(`${e.reason} +${e.pts}`);
+    else if (e.t === 'wheeloff' && e.car === player.id) hud.push('LOST A WHEEL', '#ff6a4a');
+    else if (e.t === 'fire' && e.car === player.id) hud.push('FUEL FIRE!', '#ff8a1a');
+  }
+  // spectate when wrecked
+  if (player.wrecked && w.mode === 'lcs') {
+    const f = w.car(renderer.followId);
+    if (!f || f.wrecked) { const next = w.alive[0]; if (next) renderer.followId = next.id; }
+  }
+  renderer.render(w, paused ? 0 : dt, time);
+  audio.update(w.car(renderer.followId), (renderer as unknown as { excitement: number }).excitement);
+  const hint = w.mode === 'sandbox'
+    ? 'T tune · R repair · 1 wake/park cars · Z/X zoom · Esc menu'
+    : player.wrecked ? 'You are out. Spectating. Esc for menu' : 'Esc menu · M mute';
+  renderer.iso.screen(renderer.ctx);
+  hud.draw(renderer.ctx, renderer.iso.W, renderer.iso.H, w, player, paused ? 0 : dt, time, hint, tune.visible ? 300 : 0);
+  tune.telemetry(player);
+
+  if (w.finished && !paused) {
+    ended += dt;
+    if (ended > 2.5) { ended = 0; showResults(w); }
+  }
+  kb.endFrame();
+}
+function repair2(c: Car) {
+  c.damage = new Damage(c.damage.loadout, c.model.armor, c.model.length, c.model.width);
+  c.updateExtents();
+  c.wreckedAt = -1;
+}
+requestAnimationFrame(frame);
+
+// expose for debugging and automated tests
+(window as unknown as Record<string, unknown>).__derby = { get world() { return world; }, get player() { return player; }, start, renderer };

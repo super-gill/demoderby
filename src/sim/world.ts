@@ -1,0 +1,142 @@
+import { Arena } from './arena';
+import { Car } from './car';
+import { carVsCar, carVsWorld, Contact, resolve } from './collide';
+import { ControlInput } from './types';
+import { Rng, clamp } from './vec';
+
+export type SimEvent =
+  | { t: 'impact'; x: number; y: number; s: number; a: number; b: number; dmg: number }
+  | { t: 'scrape'; x: number; y: number; s: number; a: number }
+  | { t: 'wheeloff'; car: number; i: number }
+  | { t: 'fire'; car: number }
+  | { t: 'misfire'; car: number }
+  | { t: 'wreck'; car: number; by: number }
+  | { t: 'points'; car: number; pts: number; reason: string };
+
+export type Mode = 'sandbox' | 'lcs';
+
+/**
+ * The whole simulation. Pure and deterministic given the same inputs and seed, so a future
+ * multiplayer build can run it in lockstep or on a server and send only ControlInputs.
+ */
+export class World {
+  cars: Car[] = [];
+  time = 0;
+  countdown: number;
+  events: SimEvent[] = [];
+  rng: Rng;
+  finished = false;
+  readonly substeps = 4;
+  private spinCooldown = new Map<number, number>();
+  /** cars that take no damage (sandbox option) */
+  invincible = new Set<number>();
+
+  constructor(public arena: Arena, public mode: Mode, seed = 1234, public timeLimit = 300) {
+    this.rng = new Rng(seed);
+    this.countdown = mode === 'lcs' ? 3.5 : 0;
+  }
+
+  car(id: number) { return this.cars.find((c) => c.id === id); }
+  get alive() { return this.cars.filter((c) => !c.wrecked); }
+
+  step(dt: number, inputs: Map<number, ControlInput>) {
+    if (this.finished) return;
+    if (this.countdown > 0) {
+      this.countdown -= dt;
+      for (const c of this.cars) c.controls = { throttle: 0, brake: 0, steer: inputs.get(c.id)?.steer ?? 0, handbrake: true };
+    } else {
+      for (const c of this.cars) {
+        const i = inputs.get(c.id);
+        if (i) c.controls = i;
+      }
+      this.time += dt;
+    }
+    const h = dt / this.substeps;
+    const rnd = () => this.rng.next();
+    for (let s = 0; s < this.substeps; s++) {
+      for (const c of this.cars) c.step(h, this.arena.surfaceGrip);
+      const contacts: Contact[] = [];
+      for (let i = 0; i < this.cars.length; i++) {
+        for (let j = i + 1; j < this.cars.length; j++) {
+          const ct = carVsCar(this.cars[i], this.cars[j]);
+          if (ct) contacts.push(ct);
+        }
+        carVsWorld(this.cars[i], this.arena, contacts);
+      }
+      for (const ct of contacts) this.handleContact(ct, rnd);
+    }
+
+    for (const c of this.cars) {
+      c.sinceContact += dt;
+      if (c.wrecked) continue;
+      const ev = c.damage.update(dt, c.controls.throttle, c.speed, rnd);
+      for (const e of ev) if (e === 'misfire') this.events.push({ t: 'misfire', car: c.id });
+      if (c.damage.wrecked) this.wreck(c);
+    }
+    for (const [k, v] of this.spinCooldown) this.spinCooldown.set(k, v - dt);
+
+    if (this.mode === 'lcs' && this.countdown <= 0) {
+      if (this.alive.length <= 1 || this.time >= this.timeLimit) this.finished = true;
+    }
+  }
+
+  private wreck(c: Car) {
+    c.wreckedAt = this.time;
+    const by = this.time - c.lastHitTime < 8 ? c.lastHitBy : -1;
+    this.events.push({ t: 'wreck', car: c.id, by });
+    const k = by >= 0 ? this.car(by) : undefined;
+    if (k && !k.wrecked) this.award(k, 1000, 'WRECKED ' + c.name.toUpperCase());
+  }
+
+  private award(c: Car, pts: number, reason: string) {
+    c.score += pts;
+    this.events.push({ t: 'points', car: c.id, pts, reason });
+  }
+
+  private handleContact(ct: Contact, rnd: () => number) {
+    const { a, b } = ct;
+    const r = resolve(ct, b ? 0.4 : 0.5);
+    if (r.tangentSpeed > 4 && r.impactSpeed < 3) this.events.push({ t: 'scrape', x: ct.p.x, y: ct.p.y, s: r.tangentSpeed, a: a.id });
+    if (r.impactSpeed < 1.8) return;
+    a.sinceContact = 0;
+    if (b) b.sinceContact = 0;
+    const dealt = this.damageCar(a, ct.p, ct.n, r.impactSpeed, b ? Math.sqrt(b.mass / a.mass) : 1.15, rnd, b);
+    let dealtB = 0;
+    if (b) dealtB = this.damageCar(b, ct.p, { x: -ct.n.x, y: -ct.n.y }, r.impactSpeed, Math.sqrt(a.mass / b.mass), rnd, a);
+    this.events.push({ t: 'impact', x: ct.p.x, y: ct.p.y, s: r.impactSpeed, a: a.id, b: b ? b.id : -1, dmg: dealt + dealtB });
+  }
+
+  private damageCar(c: Car, p: { x: number; y: number }, pushDir: { x: number; y: number }, speed: number, massFactor: number, rnd: () => number, other: Car | null) {
+    if (c.wrecked || this.invincible.has(c.id)) return 0;
+    const l = c.toLocal(p);
+    // n pushes `a` away from `b`; for the car being dented, the push direction is into its body
+    const ca = Math.cos(c.angle), sa = Math.sin(c.angle);
+    const dl = { x: pushDir.x * ca + pushDir.y * sa, y: -pushDir.x * sa + pushDir.y * ca };
+    // snap the contact point onto the body outline so the dent starts at the skin
+    const E = c.ext;
+    const lp = { x: clamp(l.x, -E.rear, E.front), y: clamp(l.y, -E.left, E.right) };
+    const wheels = [0, 1, 2, 3].map((i) => c.wheelLocal(i));
+    const res = c.damage.applyImpact(speed, massFactor, lp.x, lp.y, dl.x, dl.y, wheels, rnd);
+    c.updateExtents();
+    for (const e of res.ev) {
+      if (e.startsWith('wheeloff')) this.events.push({ t: 'wheeloff', car: c.id, i: +e.split(':')[1] });
+      if (e === 'fire') this.events.push({ t: 'fire', car: c.id });
+    }
+    if (other && res.dmg > 0.5) {
+      c.lastHitBy = other.id;
+      c.lastHitTime = this.time;
+      if (!other.wrecked && this.countdown <= 0) {
+        const pts = Math.round(res.dmg * 10);
+        other.score += pts;
+        if (pts >= 120) this.events.push({ t: 'points', car: other.id, pts, reason: pts >= 300 ? 'MONSTER HIT' : 'BIG HIT' });
+        const cd = this.spinCooldown.get(c.id) ?? 0;
+        if (Math.abs(c.angVel) > 3.2 && cd <= 0) {
+          this.spinCooldown.set(c.id, 2.5);
+          this.award(other, 150, 'SPUN ' + c.name.toUpperCase());
+        }
+      }
+    }
+    if (c.damage.wrecked && !c.wrecked) this.wreck(c);
+    return res.dmg;
+  }
+}

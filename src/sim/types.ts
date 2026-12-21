@@ -1,0 +1,80 @@
+/** Inputs for one car for one tick. Player keyboard, AI and (later) network peers all produce these. */
+export interface ControlInput {
+  throttle: number; // 0..1
+  brake: number; // 0..1, becomes reverse when nearly stopped
+  steer: number; // -1 (left) .. +1 (right)
+  handbrake: boolean;
+}
+export const NO_INPUT: ControlInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
+
+export type DriveType = 'RWD' | 'FWD' | 'AWD';
+
+/** Every number that shapes how a car drives. Exposed in the tuning panel. */
+export interface Handling {
+  mass: number; // kg
+  inertiaScale: number; // multiplies box inertia; lower = twitchier rotation
+  wheelbase: number; // m
+  cgFront: number; // 0..1, share of wheelbase from CG to rear axle (higher = nose heavy)
+  cgHeight: number; // m, drives weight transfer
+  enginePower: number; // kW-ish, sets force curve
+  maxDriveForce: number; // N, low speed traction cap of the engine
+  drag: number; // aero drag coefficient
+  rolling: number; // rolling resistance N
+  brakeForce: number; // N
+  reverseForce: number; // N
+  drive: DriveType;
+  gripFront: number; // tyre mu
+  gripRear: number;
+  peakSlip: number; // rad, slip angle at peak grip
+  slideGrip: number; // fraction of grip left once fully sliding (lower = drifty)
+  handbrakeGrip: number; // rear grip multiplier while handbrake held
+  steerMax: number; // rad
+  steerSpeed: number; // rad/s the wheel turns
+  steerHighSpeed: number; // fraction of lock left at 30 m/s
+  counterSteer: number; // 0..1 auto counter-steer assist
+  restitution: number; // bounciness of crashes
+  // suspension: the body is a damped spring in roll and pitch, and load moves with the body, so weight transfer lags
+  rollGain: number; // deg of body roll per g of cornering
+  rollFreq: number; // Hz, roll spring natural frequency (stiffness)
+  rollDamping: number; // damping ratio, <1 = wobbly
+  rollBalance: number; // share of roll stiffness at the front (higher = more understeer)
+  pitchGain: number; // deg of dive/squat per g
+  pitchFreq: number;
+  pitchDamping: number;
+  loadSensitivity: number; // 0..0.5, how much grip per kg drops on a heavily loaded tyre
+  relaxLength: number; // m, distance a tyre rolls before it builds full cornering force (lower = darty)
+}
+
+export const DEFAULT_HANDLING: Handling = {
+  mass: 1450,
+  inertiaScale: 1.0,
+  wheelbase: 2.8,
+  cgFront: 0.52,
+  cgHeight: 0.55,
+  enginePower: 170,
+  maxDriveForce: 9500,
+  drag: 2.9,
+  rolling: 180,
+  brakeForce: 15000,
+  reverseForce: 6000,
+  drive: 'RWD',
+  gripFront: 1.0,
+  gripRear: 1.02,
+  peakSlip: 0.2,
+  slideGrip: 0.84,
+  handbrakeGrip: 0.3,
+  steerMax: 0.6,
+  steerSpeed: 2.6,
+  steerHighSpeed: 0.6,
+  counterSteer: 0.3,
+  restitution: 0.22,
+  rollGain: 4.5,
+  rollFreq: 1.5,
+  rollDamping: 0.4,
+  rollBalance: 0.62,
+  pitchGain: 3,
+  pitchFreq: 1.7,
+  pitchDamping: 0.45,
+  loadSensitivity: 0.18,
+  relaxLength: 0.9,
+};

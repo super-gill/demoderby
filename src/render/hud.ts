@@ -1,0 +1,162 @@
+import { Car } from '../sim/car';
+import { World } from '../sim/world';
+
+interface Feed { text: string; t: number; color: string }
+
+const bar = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, v: number, label: string, warn = 0.35) => {
+  v = Math.max(0, Math.min(1, v));
+  ctx.fillStyle = 'rgba(255,255,255,0.12)';
+  ctx.fillRect(x, y, w, 7);
+  ctx.fillStyle = v < warn ? '#ff4a32' : v < 0.65 ? '#f2b630' : '#58d16a';
+  ctx.fillRect(x, y, w * v, 7);
+  ctx.fillStyle = '#e8e2d0';
+  ctx.font = '11px "Trebuchet MS", sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(label, x, y - 3);
+};
+
+const zoneColor = (crush: number) => (crush > 70 ? '#ff3b2a' : crush > 40 ? '#ff9a2a' : crush > 15 ? '#f4d04a' : '#4fcf63');
+
+export class Hud {
+  feed: Feed[] = [];
+  big = '';
+  bigT = 0;
+  bigColor = '#ffd23a';
+
+  push(text: string, color = '#ffd23a') {
+    this.feed.unshift({ text, t: 4, color });
+    if (this.feed.length > 6) this.feed.pop();
+  }
+  flash(text: string, secs = 1.5, color = '#ffd23a') { this.big = text; this.bigT = secs; this.bigColor = color; }
+
+  draw(ctx: CanvasRenderingContext2D, W: number, H: number, w: World, me: Car | undefined, dt: number, time: number, extra: string, rightInset = 0) {
+    ctx.save();
+    if (me) this.drawCarPanel(ctx, me, time);
+    // right side
+    const x = W - 220 - rightInset;
+    ctx.fillStyle = 'rgba(10,10,12,0.6)';
+    ctx.fillRect(x - 10, 10, 220, 40 + w.cars.length * 18);
+    ctx.fillStyle = '#ffd23a';
+    ctx.font = 'bold 18px Impact, sans-serif';
+    ctx.textAlign = 'left';
+    if (w.mode === 'lcs') {
+      const left = Math.max(0, w.timeLimit - w.time);
+      ctx.fillText(`${w.alive.length}/${w.cars.length} LEFT   ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`, x, 34);
+    } else ctx.fillText('TEST YARD', x, 34);
+    const sorted = [...w.cars].sort((a, b) => b.score - a.score);
+    ctx.font = '12px "Trebuchet MS", sans-serif';
+    sorted.forEach((c, i) => {
+      const y = 56 + i * 18;
+      ctx.fillStyle = c.wrecked ? '#7a7066' : c.isPlayer ? '#ffd23a' : '#e8e2d0';
+      ctx.fillText(`#${c.number} ${c.name}`, x, y);
+      ctx.textAlign = 'right';
+      ctx.fillText(String(c.score), x + 200, y);
+      ctx.textAlign = 'left';
+      if (c.wrecked) { ctx.fillRect(x, y - 4, 130, 1); }
+      else {
+        ctx.fillStyle = c.color;
+        ctx.fillRect(x - 8, y - 9, 4, 10);
+        ctx.fillStyle = 'rgba(255,255,255,0.15)';
+        ctx.fillRect(x + 120, y - 7, 40, 4);
+        const v = c.damage.condition;
+        ctx.fillStyle = v < 0.35 ? '#ff4a32' : v < 0.65 ? '#f2b630' : '#58d16a';
+        ctx.fillRect(x + 120, y - 7, 40 * v, 4);
+      }
+    });
+    // feed
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 16px Impact, sans-serif';
+    this.feed = this.feed.filter((f) => (f.t -= dt) > 0);
+    this.feed.forEach((f, i) => {
+      ctx.fillStyle = f.color;
+      ctx.globalAlpha = Math.min(1, f.t);
+      ctx.fillText(f.text, W / 2, H - 120 - i * 22);
+    });
+    ctx.globalAlpha = 1;
+    if (this.bigT > 0) {
+      this.bigT -= dt;
+      ctx.font = 'bold 64px Impact, sans-serif';
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = '#000';
+      ctx.strokeText(this.big, W / 2, H * 0.32);
+      ctx.fillStyle = this.bigColor;
+      ctx.fillText(this.big, W / 2, H * 0.32);
+    }
+    if (extra) {
+      ctx.font = '13px "Trebuchet MS", sans-serif';
+      ctx.fillStyle = 'rgba(232,226,208,0.7)';
+      ctx.fillText(extra, W / 2, H - 18);
+    }
+    ctx.restore();
+  }
+
+  private drawCarPanel(ctx: CanvasRenderingContext2D, c: Car, time: number) {
+    const d = c.damage;
+    ctx.fillStyle = 'rgba(10,10,12,0.6)';
+    ctx.fillRect(10, 10, 250, 268);
+    // top-down damage diagram
+    const cx = 60, cy = 120, L = 150, Wd = 62;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.fillStyle = '#26262a';
+    ctx.fillRect(-Wd / 2, -L / 2, Wd, L);
+    const zones: [keyof typeof d.crush, number, number, number, number][] = [
+      ['front', -Wd / 2, -L / 2, Wd, 26], ['rear', -Wd / 2, L / 2 - 26, Wd, 26], ['left', -Wd / 2, -L / 2 + 28, 14, L - 56], ['right', Wd / 2 - 14, -L / 2 + 28, 14, L - 56],
+    ];
+    for (const [z, x, y, w, h] of zones) { ctx.fillStyle = zoneColor(d.crush[z]); ctx.fillRect(x, y, w, h); }
+    // wheels: FL FR RL RR
+    const wp = [[-Wd / 2 - 9, -L / 2 + 22], [Wd / 2 + 1, -L / 2 + 22], [-Wd / 2 - 9, L / 2 - 52], [Wd / 2 + 1, L / 2 - 52]];
+    wp.forEach(([x, y], i) => {
+      if (d.wheelOff[i]) {
+        ctx.strokeStyle = '#ff3b2a'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 8, y + 30); ctx.moveTo(x + 8, y); ctx.lineTo(x, y + 30); ctx.stroke();
+      } else { ctx.fillStyle = zoneColor((1 - d.wheels[i]) * 100); ctx.fillRect(x, y, 8, 30); }
+    });
+    // engine + radiator markers
+    const radY = d.loadout.radiator === 'relocated' ? L / 2 - 40 : -L / 2 + 8;
+    ctx.fillStyle = '#111'; ctx.fillRect(-14, radY, 28, 8);
+    ctx.fillStyle = d.radiator > 0.5 ? '#5ab4ff' : '#ff4a32'; ctx.fillRect(-13, radY + 1, 26 * d.radiator, 6);
+    if (d.fire > 0 && Math.sin(time * 20) > 0) { ctx.fillStyle = '#ff8a1a'; ctx.beginPath(); ctx.arc(0, L / 2 - 14, 10, 0, 6.29); ctx.fill(); }
+    ctx.restore();
+    // bars
+    const bx = 112, bw = 135;
+    bar(ctx, bx, 34, bw, d.engine, 'ENGINE');
+    bar(ctx, bx, 62, bw, d.radiator, 'RADIATOR');
+    bar(ctx, bx, 90, bw, d.coolant, 'COOLANT');
+    bar(ctx, bx, 118, bw, d.steering, 'STEERING');
+    bar(ctx, bx, 146, bw, d.fuelTank, 'FUEL TANK');
+    bar(ctx, bx, 174, bw, d.chassis, 'CHASSIS');
+    // temperature gauge
+    const t = d.temp;
+    ctx.fillStyle = '#e8e2d0';
+    ctx.font = '11px "Trebuchet MS", sans-serif';
+    ctx.fillText('TEMP', bx, 199);
+    const tw = Math.max(0, Math.min(1, (t - 40) / 100));
+    const g = ctx.createLinearGradient(bx, 0, bx + bw, 0);
+    g.addColorStop(0, '#3a8cff'); g.addColorStop(0.55, '#58d16a'); g.addColorStop(0.75, '#f2b630'); g.addColorStop(1, '#ff3b2a');
+    ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(bx, 202, bw, 7);
+    ctx.fillStyle = g; ctx.fillRect(bx, 202, bw * tw, 7);
+    ctx.fillStyle = '#e8e2d0';
+    ctx.textAlign = 'right';
+    ctx.fillText(`${Math.round(t)}°C`, bx + bw, 199);
+    ctx.textAlign = 'left';
+    // speed
+    ctx.font = 'bold 30px Impact, sans-serif';
+    ctx.fillStyle = '#ffd23a';
+    ctx.fillText(String(Math.round(c.speed * 3.6)).padStart(3, ' '), 22, 256);
+    ctx.font = '12px "Trebuchet MS", sans-serif';
+    ctx.fillText('KM/H', 72, 256);
+    // warnings
+    const warns: string[] = [];
+    if (d.temp > 115) warns.push('OVERHEATING');
+    if (d.fire > 0) warns.push('ON FIRE');
+    if (d.wheelOff.some(Boolean)) warns.push('WHEEL LOST');
+    if (d.steering < 0.5) warns.push('STEERING BENT');
+    if (d.sputter > 0) warns.push('MISFIRE');
+    if (c.wrecked) warns.push('WRECKED');
+    ctx.font = 'bold 13px Impact, sans-serif';
+    warns.forEach((w, i) => {
+      if (Math.sin(time * 9 + i) > -0.3) { ctx.fillStyle = '#ff4a32'; ctx.fillText(w, bx + (i % 2) * 70, 232 + Math.floor(i / 2) * 18); }
+    });
+  }
+}

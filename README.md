@@ -1,0 +1,22 @@
+# Demo Derby
+
+An original isometric demolition derby game in the spirit of 1990s console derby games. Crash physics, per-system damage, keyboard controls.
+
+## Run it
+
+```
+npm install
+npm run build
+```
+
+Open `dist/index.html` in a browser. The build is one self-contained HTML file.
+
+## Layout
+
+- `src/sim/` deterministic simulation: car dynamics, tyres and suspension, collisions, deformable bodies, damage systems, arenas. Driven only by per-car `ControlInput`, so it can run in lockstep or on a server for multiplayer later.
+- `src/render/` canvas isometric renderer and HUD.
+- `src/game/` keyboard and AI controllers, synthesised audio, live tuning panel.
+
+## Controls
+
+Arrows or WASD to drive, Space handbrake, T tuning panel, R repair (test modes), 1 wake/park the other cars, Z/X zoom, M mute, Esc menu.
