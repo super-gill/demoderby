@@ -9,7 +9,9 @@ npm install
 npm run build
 ```
 
-Open `dist/index.html` in a browser. The build is one self-contained HTML file.
+Open `index.html` in a browser. The build is one self-contained HTML file, written to `dist/` and to the repo root, where GitHub Pages serves it: https://super-gill.github.io/demoderby/
+
+Run `npm run build` and commit `index.html` along with source changes so the live page stays current.
 
 ## Layout
 
