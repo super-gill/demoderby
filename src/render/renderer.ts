@@ -7,6 +7,7 @@ import { Iso } from './iso';
 
 type PKind = 'spark' | 'smoke' | 'steam' | 'fire' | 'dust' | 'debris' | 'glass';
 interface Particle { k: PKind; x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; size: number; c: RGB }
+interface LoosePanel { x: number; y: number; z: number; vx: number; vy: number; vz: number; ang: number; spin: number; flip: number; flipRate: number; l: number; w: number; col: RGB; rest: number }
 interface LooseWheel { x: number; y: number; vx: number; vy: number; z: number; vz: number; ang: number; spin: number }
 interface Drawable { key: number; draw: () => void }
 
@@ -22,6 +23,7 @@ export class Renderer {
   zoomMul = 1;
   private parts: Particle[] = [];
   private loose: LooseWheel[] = [];
+  private panels: LoosePanel[] = [];
   private floor!: HTMLCanvasElement;
   private fctx!: CanvasRenderingContext2D;
   private fb = { minX: 0, minY: 0 };
@@ -53,6 +55,7 @@ export class Renderer {
     this.arena = arena;
     this.parts = [];
     this.loose = [];
+    this.panels = [];
     this.prevWheels.clear();
     this.buildFloor(arena);
     // chunk walls so depth sorting works for long straights
@@ -245,6 +248,26 @@ export class Renderer {
         const r = c.right, side = e.i % 2 === 0 ? -1 : 1;
         this.loose.push({ x: p.x, y: p.y, vx: c.vel.x * 0.8 + r.x * side * 4, vy: c.vel.y * 0.8 + r.y * side * 4, z: 0.4, vz: 4, ang: c.angle, spin: (Math.random() - 0.5) * 8 });
         if (this.loose.length > 30) this.loose.shift();
+      } else if (e.t === 'panel') {
+        const c = world.car(e.car);
+        if (!c) continue;
+        const m = c.model, hl = m.length / 2, hw = m.width / 2;
+        const cf = m.cabinFront, cr = m.cabinRear;
+        const spec: Record<string, [number, number, number, number]> = {
+          bonnet: [(cf + hl) / 2, 0, hl - cf, hw * 2 - 0.3], boot: [(cr - hl) / 2, 0, Math.max(0.5, cr + hl), hw * 2 - 0.3],
+          wingL: [hl - 0.7, -hw, 0.95, 0.45], wingR: [hl - 0.7, hw, 0.95, 0.45],
+          doorL: [(cf + cr) / 2 + 0.2, -hw, 1.1, 0.6], doorR: [(cf + cr) / 2 + 0.2, hw, 1.1, 0.6],
+          bumperF: [hl, 0, 0.22, hw * 2 - 0.2], bumperR: [-hl, 0, 0.22, hw * 2 - 0.2],
+        };
+        const [lx, ly, l, w] = spec[e.panel];
+        const p = c.toWorld(lx, ly);
+        const ox = p.x - c.pos.x, oy = p.y - c.pos.y, ol = Math.hypot(ox, oy) || 1;
+        const bumper = e.panel.startsWith('bumper');
+        const col: RGB = bumper ? (m.bumper === 'chrome' ? [196, 196, 200] : [50, 50, 54]) : rgb(c.color);
+        this.panels.push({ x: p.x, y: p.y, z: m.rideHeight + m.bodyHeight * 0.7, vx: c.vel.x * 0.7 + (ox / ol) * 3, vy: c.vel.y * 0.7 + (oy / ol) * 3, vz: 3 + Math.random() * 2,
+          ang: c.angle, spin: (Math.random() - 0.5) * 6, flip: 0, flipRate: (Math.random() - 0.5) * 14, l, w, col, rest: 0 });
+        if (this.panels.length > 40) this.panels.shift();
+        for (let i = 0; i < 6; i++) this.emit('debris', p.x, p.y, 0.8, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4, 3, 0.7, 0.8, col);
       } else if (e.t === 'wreck') {
         const c = world.car(e.car);
         if (!c) continue;
@@ -377,6 +400,10 @@ export class Renderer {
       this.updateLoose(w, dt);
       list.push({ key: w.x + w.y, draw: () => this.drawLooseWheel(w) });
     }
+    for (const p of this.panels) {
+      this.updatePanel(p, dt);
+      list.push({ key: p.x + p.y - 0.2, draw: () => this.drawPanel(p) });
+    }
     list.sort((a, b) => a.key - b.key);
     for (const d of list) d.draw();
 
@@ -452,6 +479,37 @@ export class Renderer {
     if (!this.arena.inside({ x: nx, y: ny }, 0.4)) { w.vx *= -0.4; w.vy *= -0.4; }
     else { w.x = nx; w.y = ny; }
     w.ang += w.spin * dt * Math.min(1, Math.hypot(w.vx, w.vy) / 3);
+  }
+
+  private updatePanel(p: LoosePanel, dt: number) {
+    if (p.rest > 0.5) return;
+    p.vz -= 18 * dt;
+    p.z += p.vz * dt;
+    if (p.z < 0.02) { p.z = 0.02; p.vz = -p.vz * 0.25; p.flipRate *= 0.5; p.vx *= 0.6; p.vy *= 0.6; p.spin *= 0.6; }
+    p.flip += p.flipRate * dt;
+    // flat on the ground once it stops bouncing
+    if (p.z <= 0.03 && Math.abs(p.vz) < 0.6) { p.flip *= 0.85; p.rest += dt * (Math.hypot(p.vx, p.vy) < 0.3 ? 1 : 0); }
+    const f = Math.max(0, 1 - dt * 1.5);
+    p.vx *= f; p.vy *= f;
+    const nx = p.x + p.vx * dt, ny = p.y + p.vy * dt;
+    if (!this.arena.inside({ x: nx, y: ny }, 0.3)) { p.vx *= -0.3; p.vy *= -0.3; } else { p.x = nx; p.y = ny; }
+    p.ang += p.spin * dt;
+  }
+
+  private drawPanel(p: LoosePanel) {
+    const c = Math.cos(p.ang), s = Math.sin(p.ang), fl = Math.sin(p.flip), fc = Math.cos(p.flip);
+    const pts = [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([a, b]) => {
+      const lx = (a * p.l) / 2 * fc, ly = (b * p.w) / 2, lz = Math.abs((a * p.l) / 2 * fl);
+      return [p.x + lx * c - ly * s, p.y + lx * s + ly * c, p.z + lz];
+    });
+    this.polyFill(pts, p.col, fc > 0 ? 0.95 : 0.55);
+    const ctx = this.ctx, iso = this.iso;
+    ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    pts.forEach((q, k) => (k ? ctx.lineTo(iso.px(q[0], q[1]), iso.py(q[0], q[1], q[2])) : ctx.moveTo(iso.px(q[0], q[1]), iso.py(q[0], q[1], q[2]))));
+    ctx.closePath();
+    ctx.stroke();
   }
 
   private drawLooseWheel(w: LooseWheel) {
@@ -595,6 +653,24 @@ export class Renderer {
     this.polyFill(hub, c.wrecked ? [60, 55, 50] : [150, 150, 155], 0.9);
   }
 
+  /** contiguous run of outline vertex indices matching a filter, in ring order (handles wrap-around) */
+  private static run(n: number, f: (i: number) => boolean) {
+    let start = -1;
+    for (let i = 0; i < n; i++) if (f(i) && !f((i + n - 1) % n)) { start = i; break; }
+    const out: number[] = [];
+    if (start < 0) return out;
+    for (let k = 0; k < n; k++) { const i = (start + k) % n; if (!f(i)) break; out.push(i); }
+    return out;
+  }
+
+  /** axis-aligned box in car-local coordinates, leaning with the body */
+  private box(W: (x: number, y: number, z: number) => number[], x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, col: RGB) {
+    const rect = (z: number) => [W(x1, y0, z), W(x1, y1, z), W(x0, y1, z), W(x0, y0, z)];
+    const top = rect(z1);
+    this.loft(rect(z0), top, () => col);
+    this.polyFill(top, col, 1.05);
+  }
+
   private drawCar(c: Car, time: number) {
     const ctx = this.ctx, iso = this.iso;
     const d = c.damage;
@@ -606,13 +682,18 @@ export class Renderer {
     if (c.wrecked) body = mix(body, [25, 22, 20], 0.6);
     const metal: RGB = c.wrecked ? [40, 36, 34] : [128, 122, 116];
     const glass: RGB = c.wrecked ? [30, 30, 30] : [58, 80, 102];
+    const inner: RGB = c.wrecked ? [26, 24, 22] : [62, 58, 54]; // bare inner skin where a panel came off
+    const cabinDark: RGB = [24, 23, 24];
     const A = c.pitch * Renderer.ROLL_VIS, B = c.roll * Renderer.ROLL_VIS;
     const tilt = (x: number, y: number) => A * x + B * y;
     const cs = Math.cos(c.angle), sn = Math.sin(c.angle);
     const W = (x: number, y: number, z: number) => [c.pos.x + x * cs - y * sn, c.pos.y + x * sn + y * cs, z + tilt(x, y)];
+    const r = c.right, f = { x: cs, y: sn };
+    const sideVisible = (side: number) => (r.x + r.y) * side > 0;
+    const cf = m.cabinFront, cr = m.cabinRear;
 
-    // wheels sit under the body and do not lean with it
-    for (let i = 0; i < 4; i++) if (!d.wheelOff[i]) this.drawWheel(c, i);
+    // far-side wheels sit behind the body; near-side ones are drawn later inside their arches
+    for (let i = 0; i < 4; i++) if (!d.wheelOff[i] && !sideVisible(i % 2 ? 1 : -1)) this.drawWheel(c, i);
 
     const shape = df.cur;
     const n = shape.length;
@@ -628,14 +709,88 @@ export class Renderer {
     const ring2 = shape.map((p, i) => W(p.x, p.y, zt - m.shoulder - drop(p.x) - df.sag[i] * fold[i]));
     const topPts = shape.map((_, i) => inset(i, m.shoulder));
     const ring3 = topPts.map((p, i) => W(p.x, p.y, zt - drop(p.x) - df.sag[i] * fold[i]));
-    const sideCol = (i: number) => {
+    const hatch = !m.bed && cr - -hl < 0.6; // tailgate rather than a boot lid
+    const quadMid = (i: number) => { const a = df.base[i], b = df.base[(i + 1) % n]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
+    const panelCol = (i: number, lower: boolean): RGB => {
+      const q = quadMid(i);
+      const pid = d.panelAt(q.x, q.y);
+      if (pid && pid.startsWith('door') && !d.attached(pid)) return cabinDark;
+      if (pid && pid.startsWith('wing') && !d.attached(pid)) return inner;
+      if (hatch && q.x < -hl * 0.85 && Math.abs(q.y) < hw * 0.8 && !d.attached('boot')) return cabinDark;
       const e = Math.max(intr[i], intr[(i + 1) % n]);
+      if (lower && q.x > hl * 0.88 && Math.abs(q.y) < hw * m.grille && e < 0.2) return c.wrecked ? [20, 20, 20] : [36, 36, 38];
       return e > 0.04 ? mix(body, metal, Math.min(0.75, e * 1.6)) : body;
     };
     const dark = mix(body, [0, 0, 0], 0.45);
     this.loft(ring0, ring1, () => dark);
-    this.loft(ring1, ring2, sideCol);
-    this.loft(ring2, ring3, sideCol);
+    this.loft(ring1, ring2, (i) => panelCol(i, true));
+    this.loft(ring2, ring3, (i) => panelCol(i, false));
+
+    // bumpers: their own bolt-on strip at each end, gone once knocked off
+    const bumperCol: RGB = c.wrecked ? [30, 30, 30] : m.bumper === 'chrome' ? [196, 196, 200] : m.bumper === 'bar' ? [72, 72, 76] : [40, 40, 43];
+    for (const end of [1, -1]) {
+      if (!d.attached(end > 0 ? 'bumperF' : 'bumperR')) continue;
+      const ids = Renderer.run(n, (i) => df.base[i].x * end > hl * 0.8);
+      if (ids.length < 2) continue;
+      const bar = end > 0 && d.loadout.bullBar;
+      const out = bar ? 0.16 : m.bumper === 'bar' ? 0.07 : 0.045;
+      const z0 = zs + 0.02, z1 = zs + (bar ? 0.45 : m.bumper === 'bar' ? 0.26 : 0.2);
+      const pt = (i: number, o: number, z: number) => { const p = inset(i, -o); return W(p.x, p.y, z); };
+      const lo = ids.map((i) => pt(i, out, z0)), hi = ids.map((i) => pt(i, out, z1)), back = ids.map((i) => pt(i, 0, z1));
+      const col = bar ? [80, 80, 84] as RGB : bumperCol;
+      this.loft(lo, hi, () => col, false);
+      this.loft(back, hi, () => col, false);
+    }
+
+    // wheel arches and the near-side wheels
+    for (let i = 0; i < 4; i++) {
+      const side = i % 2 ? 1 : -1;
+      if (!sideVisible(side)) continue;
+      const wl = c.wheelLocal(i), wb = c.wheelBase(i);
+      let k = 0, bd = 1e9;
+      for (let j = 0; j < n; j++) { const q = df.base[j]; const dd = (q.x - wb.x) ** 2 + (q.y - side * hw) ** 2; if (dd < bd) { bd = dd; k = j; } }
+      const sy = shape[k].y + side * 0.012;
+      const R = m.wheelRadius + 0.07;
+      const zTop = zt - m.shoulder - 0.06;
+      const arc: number[][] = [];
+      for (let s = 0; s <= 12; s++) {
+        const t = (s / 12) * Math.PI;
+        const z = Math.min(zTop, Math.max(zs, m.wheelRadius + Math.sin(t) * R));
+        arc.push(W(wl.x + Math.cos(t) * R, sy, z));
+      }
+      this.polyFill(arc, [16, 15, 15]);
+      // lip of the arch
+      ctx.strokeStyle = css(mix(body, [0, 0, 0], 0.3));
+      ctx.lineWidth = Math.max(1, iso.zm * 0.05);
+      ctx.beginPath();
+      arc.forEach((p, s) => (s ? ctx.lineTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])) : ctx.moveTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2]))));
+      ctx.stroke();
+      if (!d.wheelOff[i]) this.drawWheel(c, i);
+    }
+
+    // rollcage door bars show through an open door hole
+    if (d.loadout.cage !== 'none') {
+      for (const side of [-1, 1]) {
+        if (!sideVisible(side) || d.attached(side < 0 ? 'doorL' : 'doorR')) continue;
+        // the bars sit just inside whatever is left of the side, dents included
+        const sideY = (x: number) => {
+          let k = 0, bd = 1e9;
+          for (let j = 0; j < n; j++) { const q = df.base[j]; if (q.y * side < hw * 0.7) continue; const dd = Math.abs(q.x - x); if (dd < bd) { bd = dd; k = j; } }
+          return shape[k].y - side * 0.1;
+        };
+        const P = (x: number, z: number) => { const p = W(x, sideY(x), z); return [iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])]; };
+        ctx.strokeStyle = css([170, 170, 168]);
+        ctx.lineWidth = Math.max(1.5, iso.zm * 0.07);
+        ctx.beginPath();
+        const x0 = d.cab.door + 0.1, x1 = cf - 0.05;
+        const seg = (xa: number, za: number, xb: number, zb2: number) => {
+          for (let s = 0; s <= 6; s++) { const t = s / 6; const q = P(xa + (xb - xa) * t, za + (zb2 - za) * t); if (s) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }
+        };
+        seg(x0, zs + 0.2, x1, zs + 0.2); seg(x0, zt - 0.12, x1, zt - 0.12);
+        if (d.loadout.cage === 'full') { seg(x0, zs + 0.2, x1, zt - 0.12); seg(x0, zt - 0.12, x1, zs + 0.2); }
+        ctx.stroke();
+      }
+    }
 
     // top surface: fill the true outline, clip, then paint decals on the tilted plane
     ctx.save();
@@ -646,22 +801,39 @@ export class Renderer {
     ctx.fill();
     ctx.clip();
     iso.tiltPlane(ctx, c.pos.x, c.pos.y, c.angle, zt - 0.03, A, B);
+    const bonnetOff = !d.attached('bonnet');
     if (m.bed) {
-      // open load bed behind the cab
+      // open load bed behind the cab, with its inner walls
       ctx.fillStyle = css(body, 0.42);
-      ctx.fillRect(-hl + 0.22, -hw + 0.24, m.cabinRear - 0.12 + hl - 0.22, hw * 2 - 0.48);
+      ctx.fillRect(-hl + 0.16, -hw + 0.18, cr - 0.1 + hl - 0.16, hw * 2 - 0.36);
+      ctx.fillStyle = css(body, 0.62);
+      ctx.fillRect(-hl + 0.16, -hw + 0.18, cr - 0.1 + hl - 0.16, 0.1);
+      ctx.fillRect(cr - 0.2, -hw + 0.18, 0.1, hw * 2 - 0.36);
       ctx.strokeStyle = 'rgba(0,0,0,0.3)';
       ctx.lineWidth = 0.05;
-      for (let x = -hl + 0.6; x < m.cabinRear - 0.2; x += 0.4) { ctx.beginPath(); ctx.moveTo(x, -hw + 0.3); ctx.lineTo(x, hw - 0.3); ctx.stroke(); }
+      for (let x = -hl + 0.5; x < cr - 0.3; x += 0.36) { ctx.beginPath(); ctx.moveTo(x, -hw + 0.3); ctx.lineTo(x, hw - 0.3); ctx.stroke(); }
+      if (!d.attached('boot')) { ctx.fillStyle = css(cabinDark); ctx.fillRect(-hl - 0.05, -hw + 0.18, 0.22, hw * 2 - 0.36); }
     }
     ctx.fillStyle = c.wrecked ? 'rgba(0,0,0,0.25)' : 'rgba(255,255,255,0.75)';
-    const stripeEnd = m.bed ? m.cabinRear : -hl;
-    ctx.fillRect(stripeEnd, -0.22, hl - stripeEnd, 0.15);
-    ctx.fillRect(stripeEnd, 0.07, hl - stripeEnd, 0.15);
-    // bonnet shut line
-    ctx.strokeStyle = 'rgba(0,0,0,0.18)';
+    const stripeEnd = m.bed ? cr : -hl;
+    const stripeStart = bonnetOff ? cf + 0.1 : hl;
+    if (stripeStart > stripeEnd) {
+      ctx.fillRect(stripeEnd, -0.22, stripeStart - stripeEnd, 0.15);
+      ctx.fillRect(stripeEnd, 0.07, stripeStart - stripeEnd, 0.15);
+    }
+    // panel shut lines: bonnet, and the boot lid on three-box cars
+    ctx.strokeStyle = 'rgba(0,0,0,0.2)';
     ctx.lineWidth = 0.035;
-    ctx.beginPath(); ctx.moveTo(m.cabinFront + 0.1, -hw + 0.3); ctx.lineTo(m.cabinFront + 0.1, hw - 0.3); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cf + 0.1, -hw + 0.3); ctx.lineTo(cf + 0.1, hw - 0.3); ctx.stroke();
+    const bootDeck = !m.bed && !hatch;
+    if (bootDeck) { ctx.beginPath(); ctx.moveTo(cr - 0.1, -hw + 0.3); ctx.lineTo(cr - 0.1, hw - 0.3); ctx.stroke(); }
+    // engine bay and boot well where those lids came off
+    if (bonnetOff) { ctx.fillStyle = css(cabinDark); ctx.fillRect(cf + 0.12, -hw + 0.2, hl - cf - 0.24, hw * 2 - 0.4); }
+    if (bootDeck && !d.attached('boot')) {
+      ctx.fillStyle = css(cabinDark); ctx.fillRect(-hl + 0.14, -hw + 0.22, cr - 0.12 + hl - 0.14, hw * 2 - 0.44);
+      ctx.strokeStyle = '#2c2c2e'; ctx.lineWidth = 0.14;
+      ctx.beginPath(); ctx.arc((cr - hl) / 2, 0, Math.min(0.3, (cr + hl) / 2 - 0.25), 0, 6.29); ctx.stroke();
+    }
     // crumpled metal: zig-zag fold lines following the dent
     for (let band = 0; band < 3; band++) {
       let open = false;
@@ -702,6 +874,35 @@ export class Renderer {
     ctx.restore();
     iso.screen(ctx);
 
+    // what sits under the bonnet
+    if (bonnetOff) {
+      // the bay is only as long as what is left of the nose: everything in it gets shoved back toward the firewall
+      let nose = hl;
+      for (let i = 0; i < n; i++) if (df.base[i].x > 0 && Math.abs(shape[i].y) < 0.6) nose = Math.min(nose, shape[i].x);
+      const x0 = cf + 0.2, x1 = Math.max(x0 + 0.25, Math.min(hl - 0.3, nose - 0.2));
+      const len = x1 - x0;
+      const blockL = Math.min(0.85, len * 0.62, len - 0.1);
+      const ex = x0 + blockL / 2 + 0.02;
+      const burnt = 1 - Math.max(0, d.engine);
+      const eng: RGB = d.fire > 0 ? [190, 90, 30] : mix([122, 120, 116], [42, 32, 26], burnt);
+      if (d.loadout.radiator !== 'relocated' && x1 - (ex + blockL / 2) > 0.1) {
+        const rc: RGB = mix([168, 118, 62], [60, 44, 30], 1 - d.radiator);
+        this.box(W, x1 - 0.08, x1, -hw + 0.32, hw - 0.32, zt - 0.38, zt - 0.06, rc);
+      }
+      this.box(W, ex - blockL / 2, ex + blockL / 2, -0.34, 0.34, zt - 0.34, zt - 0.02, eng);
+      this.box(W, ex - blockL * 0.3, ex + blockL * 0.3, -0.18, 0.18, zt - 0.02, zt + 0.06, mix(eng, [0, 0, 0], 0.3));
+    }
+
+    // spare wheel on the tailgate
+    if (m.spare && d.attached('boot') && -f.x - f.y > 0) {
+      let k = 0, bd = 1e9;
+      for (let j = 0; j < n; j++) { const q = df.base[j]; const dd = (q.x + hl) ** 2 + q.y ** 2; if (dd < bd) { bd = dd; k = j; } }
+      const bx = shape[k].x - 0.1, zc = zs + m.bodyHeight * 0.55, rr = Math.min(0.36, m.bodyHeight * 0.48);
+      const disc = (rad: number) => Array.from({ length: 14 }, (_, s) => { const t = (s / 14) * Math.PI * 2; return W(bx, Math.cos(t) * rad, zc + Math.sin(t) * rad); });
+      this.polyFill(disc(rr), [26, 26, 28]);
+      this.polyFill(disc(rr * 0.55), [120, 120, 124]);
+    }
+
     // glasshouse: rounded footprint lofted up to a roof pulled in by the screen rakes
     const shove = (q: Vec): Vec => {
       let sx = 0, sy = 0, sw = 0;
@@ -715,14 +916,21 @@ export class Renderer {
       const k = sw > 0 ? (Math.min(1, sw) / sw) * 0.75 : 0;
       return { x: q.x + sx * k, y: q.y + sy * k };
     };
-    const cf = m.cabinFront, cr = m.cabinRear, cwh = hw - m.shoulder - m.cabinInset;
+    const cwh = hw - m.shoulder - m.cabinInset;
     const rad = Math.min(0.3, (cf - cr) / 4);
     const foot: Vec[] = [];
     const corners: [number, number, number][] = [[cf - rad, -cwh + rad, -Math.PI / 2], [cf - rad, cwh - rad, 0], [cr + rad, cwh - rad, Math.PI / 2], [cr + rad, -cwh + rad, Math.PI]];
-    for (const [qx, qy, a0] of corners) for (let k = 0; k <= 3; k++) { const t = a0 + (k / 3) * (Math.PI / 2); foot.push({ x: qx + Math.cos(t) * rad, y: qy + Math.sin(t) * rad }); }
+    const steps = Math.max(2, Math.ceil((cf - cr - 2 * rad) / 0.1));
+    corners.forEach(([qx, qy, a0], ci) => {
+      for (let k = 0; k <= 3; k++) { const t = a0 + (k / 3) * (Math.PI / 2); foot.push({ x: qx + Math.cos(t) * rad, y: qy + Math.sin(t) * rad }); }
+      // long sides get extra points so pillars and door openings can be coloured
+      if (ci === 1) for (let s = 1; s < steps; s++) foot.push({ x: cf - rad - ((cf - cr - 2 * rad) * s) / steps, y: cwh });
+      if (ci === 3) for (let s = 1; s < steps; s++) foot.push({ x: cr + rad + ((cf - cr - 2 * rad) * s) / steps, y: -cwh });
+    });
     const roofF = cf - m.rakeFront, roofR = cr + m.rakeRear;
     const roofPt = (p: Vec): Vec => ({ x: roofR + ((p.x - cr) / (cf - cr)) * (roofF - roofR), y: p.y * (1 - m.tumble / cwh) });
-    const ch = m.cabinHeight * (0.62 + 0.38 * Math.max(0, d.chassis));
+    const caged = d.loadout.cage === 'full' ? 0.85 : d.loadout.cage === 'half' ? 0.75 : 0.62;
+    const ch = m.cabinHeight * (caged + (1 - caged) * Math.max(0, d.chassis));
     const zb = (x: number) => zt - drop(x) - 0.02;
     const cabBase = foot.map(shove);
     const cabRoof = foot.map((p) => shove(roofPt(p)));
@@ -730,15 +938,39 @@ export class Renderer {
     const zr = zt + ch;
     const g1 = cabRoof.map((p) => W(p.x, p.y, zr - 0.07));
     const g2 = cabRoof.map((p) => W(p.x, p.y, zr));
-    this.loft(g0, g1, () => glass);
+    const fn = foot.length;
+    const pillarW = 0.09;
+    const glassCol = (i: number): RGB => {
+      const a = foot[i], b = foot[(i + 1) % fn];
+      const onSide = Math.abs(a.y) > cwh - 1e-3 && Math.abs(b.y) > cwh - 1e-3;
+      if (!onSide) return !d.attached('boot') && hatch && a.x < cr + rad && b.x < cr + rad ? cabinDark : glass;
+      const mx = (a.x + b.x) / 2, frac = (mx - cr) / (cf - cr);
+      const side = a.y < 0 ? 'doorL' : 'doorR';
+      if (!d.attached(side) && mx > d.cab.door) return cabinDark;
+      if (m.glassFrom !== undefined && frac < m.glassFrom) return body;
+      if (m.glassFrom !== undefined && Math.abs(frac - m.glassFrom) * (cf - cr) < pillarW) return body;
+      for (const p of m.pillars ?? []) if (Math.abs(frac - p) * (cf - cr) < pillarW) return body;
+      return glass;
+    };
+    this.loft(g0, g1, glassCol);
     this.loft(g1, g2, () => body);
     this.polyFill(g2, mix(body, [255, 255, 255], 0.06));
+    const rw = cwh - m.tumble;
+    if (m.roofRails) {
+      ctx.strokeStyle = css(c.wrecked ? [30, 30, 30] : [44, 44, 46]);
+      ctx.lineWidth = Math.max(1.2, iso.zm * 0.06);
+      ctx.beginPath();
+      for (const side of [-1, 1]) {
+        const a = W(roofR + 0.15, side * (rw - 0.1), zr + 0.07), b = W(roofF - 0.15, side * (rw - 0.1), zr + 0.07);
+        ctx.moveTo(iso.px(a[0], a[1]), iso.py(a[0], a[1], a[2])); ctx.lineTo(iso.px(b[0], b[1]), iso.py(b[0], b[1], b[2]));
+      }
+      ctx.stroke();
+    }
     // roof number
     iso.tiltPlane(ctx, c.pos.x, c.pos.y, c.angle, zr + 0.002, A, B);
     ctx.save();
     const rcx = (roofF + roofR) / 2;
     ctx.translate(rcx, 0);
-    const rw = cwh - m.tumble;
     ctx.fillStyle = c.wrecked ? '#444' : '#f4f0e6';
     ctx.beginPath(); ctx.arc(0, 0, Math.max(0.2, Math.min(0.5, rw - 0.15, (roofF - roofR) / 2 - 0.05)), 0, 6.29); ctx.fill();
     ctx.rotate(Math.PI / 2);

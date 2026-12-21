@@ -1,5 +1,6 @@
 import { clamp } from './vec';
 import { Deform } from './deform';
+import type { CarModel } from './data';
 
 export type Zone = 'front' | 'rear' | 'left' | 'right';
 export const ZONES: Zone[] = ['front', 'rear', 'left', 'right'];
@@ -19,6 +20,15 @@ export const DEFAULT_LOADOUT: Loadout = {
 export const loadoutMass = (l: Loadout) =>
   (l.bullBar ? 70 : 0) + (l.radiator === 'heavy' ? 15 : 0) + (l.cage === 'half' ? 55 : l.cage === 'full' ? 110 : 0) + (l.fuelCell ? 20 : 0);
 
+/** Bolt-on panels that can be knocked off. The structure (frame, cage, engine, wheel mounts) stays. */
+export type PanelId = 'bonnet' | 'boot' | 'wingL' | 'wingR' | 'doorL' | 'doorR' | 'bumperF' | 'bumperR';
+export const PANELS: PanelId[] = ['bonnet', 'boot', 'wingL', 'wingR', 'doorL', 'doorR', 'bumperF', 'bumperR'];
+export const PANEL_NAMES: Record<PanelId, string> = {
+  bonnet: 'BONNET', boot: 'BOOT LID', wingL: 'LEFT WING', wingR: 'RIGHT WING', doorL: 'LEFT DOOR', doorR: 'RIGHT DOOR', bumperF: 'FRONT BUMPER', bumperR: 'REAR BUMPER',
+};
+/** how much crush a panel takes before its hinges or bolts let go (bigger = tougher) */
+const PANEL_TOUGH: Record<PanelId, number> = { bonnet: 3.2, boot: 2.8, wingL: 2.0, wingR: 2.0, doorL: 3.0, doorR: 3.0, bumperF: 2.3, bumperR: 2.3 };
+
 /** Health values are 0..1 (1 = perfect). Zone crush is 0..100 (100 = fully crushed). */
 export class Damage {
   crush: Record<Zone, number> = { front: 0, rear: 0, left: 0, right: 0 };
@@ -37,9 +47,39 @@ export class Damage {
   fire = 0; // seconds of fire left
   steerPull = 0; // -1..1, which way a bent rack pulls
   sputter = 0; // seconds of misfire left
+  /** 0..1 per panel; at 0 it falls off */
+  panel: Record<PanelId, number> = { bonnet: 1, boot: 1, wingL: 1, wingR: 1, doorL: 1, doorR: 1, bumperF: 1, bumperR: 1 };
+  /** how far each wheel's mount has been shoved by crushed structure, car-local m */
+  wheelShift = [0, 1, 2, 3].map(() => ({ x: 0, y: 0 }));
 
-  constructor(public loadout: Loadout = DEFAULT_LOADOUT, public armor = 1, length = 4.6, width = 1.9) {
+  static forModel(loadout: Loadout, m: CarModel) {
+    // doors run from the windscreen back; a panel van only has doors on the cab
+    const door = m.cabinRear + (m.cabinFront - m.cabinRear) * m.doorFrom;
+    return new Damage(loadout, m.armor, m.length, m.width, { front: m.cabinFront, rear: m.cabinRear, door });
+  }
+
+  constructor(public loadout: Loadout = DEFAULT_LOADOUT, public armor = 1, length = 4.6, width = 1.9, public cab = { front: 0.6, rear: -1.3, door: -1.1 }) {
     this.deform = new Deform(length / 2, width / 2);
+    // the cabin cell stops side intrusion; a cage brings that wall closer to the skin
+    const side = loadout.cage === 'full' ? 0.65 : loadout.cage === 'half' ? 0.8 : 1;
+    const df = this.deform;
+    for (let i = 0; i < df.base.length; i++) if (Math.abs(df.base[i].x) / df.hl <= 0.6) df.limit[i] *= side;
+  }
+
+  attached(p: PanelId) { return this.panel[p] > 0; }
+
+  /** which panel a body-outline vertex belongs to (side panels and the ends) */
+  panelAt(x: number, y: number): PanelId | null {
+    const { hl, hw } = this.deform;
+    if (Math.abs(y) > hw * 0.8) {
+      const s = y < 0 ? 'L' : 'R';
+      if (x > this.cab.front + 0.05 && x < hl - 0.25) return ('wing' + s) as PanelId;
+      if (x > this.cab.door && x <= this.cab.front + 0.05) return ('door' + s) as PanelId;
+      return null;
+    }
+    if (x > hl * 0.85) return 'bumperF';
+    if (x < -hl * 0.85) return 'bumperR';
+    return null;
   }
 
   get wrecked() { return this.engine <= 0 || this.chassis <= 0; }
@@ -107,7 +147,7 @@ export class Damage {
    * The dent forms exactly where the hit lands; components are damaged by how close the
    * deformed metal gets to them, so crumple zones soak up the first hits.
    */
-  applyImpact(impactSpeed: number, massFactor: number, lx: number, ly: number, dx: number, dy: number, wheelPos: { x: number; y: number }[], rnd: () => number) {
+  applyImpact(impactSpeed: number, massFactor: number, lx: number, ly: number, dx: number, dy: number, wheelPos: { x: number; y: number }[], rnd: () => number, wheelR = 0.35) {
     const ev: string[] = [];
     const over = impactSpeed - 1.8;
     if (over <= 0) return { dmg: 0, zone: 'front' as Zone, ev };
@@ -116,6 +156,8 @@ export class Damage {
     const L = this.loadout;
     let d = (0.85 * Math.pow(over, 1.3) * clamp(massFactor, 0.55, 1.7)) / this.armor;
     if (zone === 'front' && L.bullBar) d *= 0.6;
+    // a missing bumper leaves nothing to soak up the first few centimetres
+    if ((zone === 'front' && !this.attached('bumperF')) || (zone === 'rear' && !this.attached('bumperR'))) d *= 1.15;
     const amount = d * 0.03;
     const added = df.dent({ x: lx, y: ly }, { x: dx, y: dy }, amount, 0.55 + Math.min(0.9, d * 0.025));
     const cage = L.cage === 'full' ? 0.6 : L.cage === 'half' ? 0.8 : 1;
@@ -135,17 +177,42 @@ export class Damage {
     const comp = this.components();
     const radShield = L.bullBar && L.radiator !== 'relocated' ? 0.5 : 1;
     // one hit can hurt a part badly but not delete it outright
-    this.radiator -= Math.min(0.55, reach(comp.radiator) * 0.25 * radShield);
-    this.engine -= Math.min(0.3, reach(comp.engine, 0.7) * 0.2);
+    const bare = this.attached('bonnet') ? 1 : 1.25; // no bonnet, nothing between the hit and the engine bay
+    this.radiator -= Math.min(0.55, reach(comp.radiator) * 0.25 * radShield * bare);
+    this.engine -= Math.min(0.3, reach(comp.engine, 0.7) * 0.2 * bare);
     this.steering -= reach(comp.steering, 0.8) * 0.17;
     this.fuelTank -= reach(comp.fuel, 0.7) * (L.fuelCell ? 0.12 : 0.3);
     // side hits behind the front wheels fold the doors into the driver: extra chassis damage
-    if (zone === 'left' || zone === 'right') this.chassis -= (d / 100) * 0.08 * cage;
+    if (zone === 'left' || zone === 'right') {
+      const door = this.attached(zone === 'left' ? 'doorL' : 'doorR') ? 1 : 1.5;
+      this.chassis -= (d / 100) * 0.08 * cage * door;
+    }
+
+    // panels: each one soaks the crush that lands on it until its bolts or hinges give
+    const hit: Partial<Record<PanelId, number>> = {};
+    for (let i = 0; i < added.length; i++) {
+      if (!added[i]) continue;
+      const b = df.base[i];
+      const pid = this.panelAt(b.x, b.y);
+      if (pid) hit[pid] = (hit[pid] ?? 0) + added[i];
+      // the bonnet and boot lid buckle when either end folds
+      if (b.x > this.cab.front + 0.3) hit.bonnet = (hit.bonnet ?? 0) + added[i] * 0.45;
+      if (b.x < this.cab.rear - 0.3) hit.boot = (hit.boot ?? 0) + added[i] * 0.45;
+    }
+    for (const pid of PANELS) {
+      const h = hit[pid];
+      if (!h || !this.attached(pid)) continue;
+      this.panel[pid] -= (h * (0.75 + rnd() * 0.5)) / PANEL_TOUGH[pid];
+      if (this.panel[pid] <= 0) { this.panel[pid] = 0; ev.push('panel:' + pid); }
+    }
 
     const dur = L.tyres === 'reinforced' ? 1.6 : L.tyres === 'dirt' ? 0.9 : 1;
+    this.pushMounts(wheelPos, wheelR);
     for (let i = 0; i < 4; i++) {
       if (this.wheelOff[i]) continue;
-      const hit = reach(wheelPos[i], 0.7);
+      // a mount shoved this far has torn the suspension off the frame
+      if (Math.hypot(this.wheelShift[i].x, this.wheelShift[i].y) > 0.38) this.wheels[i] = 0;
+      const hit = reach({ x: wheelPos[i].x + this.wheelShift[i].x, y: wheelPos[i].y + this.wheelShift[i].y }, 0.7);
       if (hit <= 0.001) continue;
       this.wheels[i] -= (hit * 0.28) / dur;
       // bent suspension: wheel toes in the direction it was shoved
@@ -162,6 +229,37 @@ export class Damage {
     this.fuelTank = Math.max(0, this.fuelTank);
     this.updateCrush();
     return { dmg: d, zone, ev };
+  }
+
+  /**
+   * Wheels hang off the frame, not the skin. Wherever crushed metal reaches into a wheel's
+   * space, the mount is shoved with it, so a wheel can never be left standing outside the body.
+   */
+  pushMounts(wheelBase: { x: number; y: number }[], R = 0.35) {
+    const df = this.deform;
+    for (let w = 0; w < 4; w++) {
+      if (this.wheelOff[w]) continue;
+      const sh = this.wheelShift[w];
+      const cx = wheelBase[w].x + sh.x, cy = wheelBase[w].y + sh.y;
+      const hx = R + 0.04, hy = 0.12; // half size of the space the wheel needs, with a little arch clearance
+      let px = 0, py = 0;
+      for (let i = 0; i < df.cur.length; i++) {
+        const v = df.cur[i], b = df.base[i];
+        if (Math.hypot(v.x - b.x, v.y - b.y) < 0.02) continue;
+        const n = df.inward[i];
+        // how far past the near face of the wheel box this vertex has been pushed, along its inward normal
+        const reachN = Math.abs(n.x) * hx + Math.abs(n.y) * hy;
+        const t = (cx - v.x) * n.x + (cy - v.y) * n.y;
+        const lat = Math.abs((cx - v.x) * -n.y + (cy - v.y) * n.x);
+        const latR = Math.abs(n.y) * hx + Math.abs(n.x) * hy;
+        if (lat > latR + 0.1) continue;
+        const pen = reachN - t;
+        if (pen <= 0 || t < -0.2) continue;
+        if (Math.abs(n.x * pen) > Math.abs(px)) px = n.x * pen;
+        if (Math.abs(n.y * pen) > Math.abs(py)) py = n.y * pen;
+      }
+      sh.x += px; sh.y += py;
+    }
   }
 
   updateCrush() {

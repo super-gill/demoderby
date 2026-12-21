@@ -1,7 +1,7 @@
 import { bowl, testYard, testCircuit, figureEight, distToLine, Arena } from './sim/arena';
 import { Car } from './sim/car';
 import { CAR_MODELS, DRIVER_NAMES, PAINTS, modelHandling } from './sim/data';
-import { Damage, DEFAULT_LOADOUT, Loadout } from './sim/damage';
+import { Damage, DEFAULT_LOADOUT, Loadout, PANEL_NAMES } from './sim/damage';
 import { ControlInput } from './sim/types';
 import { Rng } from './sim/vec';
 import { Mode, World } from './sim/world';
@@ -148,7 +148,7 @@ $('toMenu').onclick = toMenu;
 buildMenu();
 
 function repair(c: Car) {
-  c.damage = new Damage(c.damage.loadout, c.model.armor, c.model.length, c.model.width);
+  c.damage = Damage.forModel(c.damage.loadout, c.model);
   c.updateExtents();
   c.wreckedAt = -1;
   c.vel = { x: 0, y: 0 };
@@ -223,6 +223,7 @@ function frame(now: number) {
       if (c.isPlayer) hud.flash('WRECKED', 2, '#ff4a32');
     } else if (e.t === 'points' && e.car === player.id) hud.push(`${e.reason} +${e.pts}`);
     else if (e.t === 'wheeloff' && e.car === player.id) hud.push('LOST A WHEEL', '#ff6a4a');
+    else if (e.t === 'panel' && e.car === player.id) hud.push(`LOST THE ${PANEL_NAMES[e.panel]}`, '#ffb24a');
     else if (e.t === 'lap' && e.car === player.id) hud.push(`LAP ${fmtLap(e.time)}${e.best ? '  BEST' : ''}`, e.best ? '#58d16a' : '#ffd23a');
     else if (e.t === 'fire' && e.car === player.id) hud.push('FUEL FIRE!', '#ff8a1a');
   }
@@ -247,7 +248,7 @@ function frame(now: number) {
   kb.endFrame();
 }
 function repair2(c: Car) {
-  c.damage = new Damage(c.damage.loadout, c.model.armor, c.model.length, c.model.width);
+  c.damage = Damage.forModel(c.damage.loadout, c.model);
   c.updateExtents();
   c.wreckedAt = -1;
 }

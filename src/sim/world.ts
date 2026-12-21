@@ -2,12 +2,14 @@ import { Arena, distToLine, distToLineNear } from './arena';
 import { Car } from './car';
 import { carVsCar, carVsWorld, Contact, resolve } from './collide';
 import { ControlInput } from './types';
+import type { PanelId } from './damage';
 import { Rng, clamp } from './vec';
 
 export type SimEvent =
   | { t: 'impact'; x: number; y: number; s: number; a: number; b: number; dmg: number }
   | { t: 'scrape'; x: number; y: number; s: number; a: number }
   | { t: 'wheeloff'; car: number; i: number }
+  | { t: 'panel'; car: number; panel: PanelId }
   | { t: 'fire'; car: number }
   | { t: 'misfire'; car: number }
   | { t: 'wreck'; car: number; by: number }
@@ -128,12 +130,13 @@ export class World {
     // snap the contact point onto the body outline so the dent starts at the skin
     const E = c.ext;
     const lp = { x: clamp(l.x, -E.rear, E.front), y: clamp(l.y, -E.left, E.right) };
-    const wheels = [0, 1, 2, 3].map((i) => c.wheelLocal(i));
-    const res = c.damage.applyImpact(speed, massFactor, lp.x, lp.y, dl.x, dl.y, wheels, rnd);
+    const wheels = [0, 1, 2, 3].map((i) => c.wheelBase(i));
+    const res = c.damage.applyImpact(speed, massFactor, lp.x, lp.y, dl.x, dl.y, wheels, rnd, c.model.wheelRadius);
     c.updateExtents();
     for (const e of res.ev) {
       if (e.startsWith('wheeloff')) this.events.push({ t: 'wheeloff', car: c.id, i: +e.split(':')[1] });
       if (e === 'fire') this.events.push({ t: 'fire', car: c.id });
+      if (e.startsWith('panel:')) this.events.push({ t: 'panel', car: c.id, panel: e.slice(6) as PanelId });
     }
     if (other && res.dmg > 0.5) {
       c.lastHitBy = other.id;

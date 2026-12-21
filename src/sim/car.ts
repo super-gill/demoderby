@@ -93,7 +93,7 @@ export class Car {
     this.halfL = model.length / 2;
     this.halfW = model.width / 2;
     this.handling = handling ? { ...handling } : modelHandling(model);
-    this.damage = new Damage(loadout, model.armor, model.length, model.width);
+    this.damage = Damage.forModel(loadout, model);
     this.applyHandling();
     this.updateExtents();
   }
@@ -132,7 +132,14 @@ export class Car {
   }
 
   /** Wheel positions in local coords: FL FR RL RR */
+  /** wheel position with any shove from crushed structure */
   wheelLocal(i: number): Vec {
+    const b = this.wheelBase(i), s = this.damage.wheelShift[i];
+    return { x: b.x + s.x, y: b.y + s.y };
+  }
+
+  /** where the wheel is mounted on an undamaged frame */
+  wheelBase(i: number): Vec {
     const h = this.handling;
     const a = h.wheelbase * (1 - h.cgFront);
     const b = h.wheelbase * h.cgFront;

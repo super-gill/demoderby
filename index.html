@@ -481,14 +481,18 @@
       shoulder: 0.12,
       noseDrop: 0.14,
       tailDrop: 0.04,
-      cabinFront: 0.55,
+      cabinFront: 0.85,
       cabinRear: -1.7,
       cabinInset: 0.12,
-      cabinHeight: 0.6,
-      rakeFront: 0.65,
-      rakeRear: 0.12,
+      cabinHeight: 0.62,
+      rakeFront: 0.75,
+      rakeRear: 0.14,
       tumble: 0.1,
-      wheelRadius: 0.3,
+      wheelRadius: 0.31,
+      pillars: [0.44],
+      doorFrom: 0.44,
+      grille: 0.45,
+      bumper: "black",
       armor: 0.75,
       handling: { mass: 1e3, wheelbase: 2.45, enginePower: 110, drive: "FWD", gripFront: 1.05, gripRear: 1, slideGrip: 0.85, cgFront: 0.6, cgHeight: 0.5, inertiaScale: 0.85, rollGain: 4, rollFreq: 1.7, rollBalance: 0.6 }
     },
@@ -504,14 +508,18 @@
       shoulder: 0.13,
       noseDrop: 0.1,
       tailDrop: 0.06,
-      cabinFront: 0.6,
-      cabinRear: -1.25,
+      cabinFront: 0.8,
+      cabinRear: -1.3,
       cabinInset: 0.14,
-      cabinHeight: 0.52,
-      rakeFront: 0.6,
-      rakeRear: 0.45,
+      cabinHeight: 0.54,
+      rakeFront: 0.62,
+      rakeRear: 0.48,
       tumble: 0.12,
-      wheelRadius: 0.33,
+      wheelRadius: 0.34,
+      pillars: [0.5],
+      doorFrom: 0.12,
+      grille: 0.7,
+      bumper: "chrome",
       armor: 1.15,
       handling: { mass: 1650, wheelbase: 2.95, enginePower: 170, gripRear: 1, slideGrip: 0.82, inertiaScale: 1.1, rollGain: 6.5, rollFreq: 1.2, rollDamping: 0.3, pitchGain: 4, pitchFreq: 1.3, rollBalance: 0.6 }
     },
@@ -527,14 +535,19 @@
       shoulder: 0.12,
       noseDrop: 0.1,
       tailDrop: 0.02,
-      cabinFront: 0.6,
-      cabinRear: -2.35,
+      cabinFront: 1,
+      cabinRear: -2.4,
       cabinInset: 0.13,
-      cabinHeight: 0.56,
-      rakeFront: 0.6,
+      cabinHeight: 0.58,
+      rakeFront: 0.62,
       rakeRear: 0.08,
       tumble: 0.1,
-      wheelRadius: 0.33,
+      wheelRadius: 0.34,
+      pillars: [0.68, 0.36],
+      doorFrom: 0.36,
+      roofRails: true,
+      grille: 0.6,
+      bumper: "chrome",
       armor: 1.25,
       handling: { mass: 1800, wheelbase: 3.05, enginePower: 160, gripFront: 0.98, gripRear: 1.04, inertiaScale: 1.2, slideGrip: 0.85, rollGain: 6, rollFreq: 1.3, rollBalance: 0.64 }
     },
@@ -545,20 +558,23 @@
       blurb: "Pickup truck. Heavy nose, light empty bed, so the tail steps out.",
       length: 5.3,
       width: 2,
-      rideHeight: 0.45,
+      rideHeight: 0.55,
       bodyHeight: 0.62,
-      shoulder: 0.08,
-      noseDrop: 0.06,
+      shoulder: 0.07,
+      noseDrop: 0.04,
       tailDrop: 0,
       bed: true,
-      cabinFront: 0.75,
-      cabinRear: -0.6,
+      cabinFront: 1.15,
+      cabinRear: -0.35,
       cabinInset: 0.1,
-      cabinHeight: 0.6,
+      cabinHeight: 0.62,
       rakeFront: 0.4,
       rakeRear: 0.04,
       tumble: 0.08,
-      wheelRadius: 0.38,
+      wheelRadius: 0.46,
+      doorFrom: 0.12,
+      grille: 0.85,
+      bumper: "bar",
       armor: 1.25,
       handling: { mass: 1850, wheelbase: 3.2, enginePower: 185, cgFront: 0.6, cgHeight: 0.7, gripFront: 1, gripRear: 0.94, slideGrip: 0.82, inertiaScale: 1.15, rollGain: 6, rollFreq: 1.4, rollBalance: 0.58 }
     },
@@ -569,19 +585,25 @@
       blurb: "Boxy four-wheel-drive SUV. Tall, tough, rolls like a ship.",
       length: 4.75,
       width: 2,
-      rideHeight: 0.5,
+      rideHeight: 0.58,
       bodyHeight: 0.62,
-      shoulder: 0.1,
-      noseDrop: 0.08,
+      shoulder: 0.08,
+      noseDrop: 0.05,
       tailDrop: 0,
-      cabinFront: 0.55,
+      cabinFront: 0.95,
       cabinRear: -2.05,
       cabinInset: 0.1,
-      cabinHeight: 0.66,
+      cabinHeight: 0.68,
       rakeFront: 0.45,
       rakeRear: 0.05,
       tumble: 0.08,
-      wheelRadius: 0.4,
+      wheelRadius: 0.47,
+      pillars: [0.62, 0.3],
+      doorFrom: 0.3,
+      roofRails: true,
+      spare: true,
+      grille: 0.75,
+      bumper: "bar",
       armor: 1.3,
       handling: { mass: 2050, wheelbase: 2.8, enginePower: 180, drive: "AWD", cgHeight: 0.85, gripFront: 1, gripRear: 1.02, slideGrip: 0.84, inertiaScale: 1.15, rollGain: 7.5, rollFreq: 1.3, rollDamping: 0.35, rollBalance: 0.62, pitchGain: 4.5 }
     },
@@ -589,7 +611,7 @@
       id: "hauler",
       cls: "van",
       name: "Hauler",
-      blurb: "Panel van. A brick on wheels: huge mass, huge body roll.",
+      blurb: "Panel van. Windows up front only, a brick on wheels with huge body roll.",
       length: 5,
       width: 2,
       rideHeight: 0.38,
@@ -597,14 +619,18 @@
       shoulder: 0.08,
       noseDrop: 0.08,
       tailDrop: 0,
-      cabinFront: 1.35,
+      cabinFront: 1.6,
       cabinRear: -2.45,
       cabinInset: 0.06,
-      cabinHeight: 0.95,
-      rakeFront: 0.55,
+      cabinHeight: 0.98,
+      rakeFront: 0.6,
       rakeRear: 0.02,
-      tumble: 0.06,
-      wheelRadius: 0.35,
+      tumble: 0.05,
+      wheelRadius: 0.36,
+      glassFrom: 0.78,
+      doorFrom: 0.72,
+      grille: 0.6,
+      bumper: "black",
       armor: 1.1,
       handling: { mass: 1950, wheelbase: 3.1, enginePower: 150, cgFront: 0.55, cgHeight: 0.9, gripFront: 0.98, gripRear: 1.02, slideGrip: 0.84, inertiaScale: 1.2, rollGain: 8, rollFreq: 1.2, rollDamping: 0.32, rollBalance: 0.63, pitchGain: 5 }
     },
@@ -627,7 +653,10 @@
       rakeFront: 0.65,
       rakeRear: 0.75,
       tumble: 0.12,
-      wheelRadius: 0.33,
+      wheelRadius: 0.34,
+      doorFrom: 0.3,
+      grille: 0.8,
+      bumper: "chrome",
       armor: 0.95,
       handling: { mass: 1400, wheelbase: 2.75, enginePower: 205, gripFront: 1.02, gripRear: 0.97, slideGrip: 0.8, inertiaScale: 0.95, cgFront: 0.54, cgHeight: 0.48, rollGain: 3.5, rollFreq: 1.9, rollBalance: 0.55 }
     }
@@ -814,11 +843,23 @@
     fuelCell: false
   };
   var loadoutMass = (l) => (l.bullBar ? 70 : 0) + (l.radiator === "heavy" ? 15 : 0) + (l.cage === "half" ? 55 : l.cage === "full" ? 110 : 0) + (l.fuelCell ? 20 : 0);
-  var Damage = class {
-    // seconds of misfire left
-    constructor(loadout = DEFAULT_LOADOUT, armor = 1, length = 4.6, width = 1.9) {
+  var PANELS = ["bonnet", "boot", "wingL", "wingR", "doorL", "doorR", "bumperF", "bumperR"];
+  var PANEL_NAMES = {
+    bonnet: "BONNET",
+    boot: "BOOT LID",
+    wingL: "LEFT WING",
+    wingR: "RIGHT WING",
+    doorL: "LEFT DOOR",
+    doorR: "RIGHT DOOR",
+    bumperF: "FRONT BUMPER",
+    bumperR: "REAR BUMPER"
+  };
+  var PANEL_TOUGH = { bonnet: 3.2, boot: 2.8, wingL: 2, wingR: 2, doorL: 3, doorR: 3, bumperF: 2.3, bumperR: 2.3 };
+  var Damage = class _Damage {
+    constructor(loadout = DEFAULT_LOADOUT, armor = 1, length = 4.6, width = 1.9, cab = { front: 0.6, rear: -1.3, door: -1.1 }) {
       this.loadout = loadout;
       this.armor = armor;
+      this.cab = cab;
       this.crush = { front: 0, rear: 0, left: 0, right: 0 };
       this.engine = 1;
       this.radiator = 1;
@@ -838,7 +879,35 @@
       this.steerPull = 0;
       // -1..1, which way a bent rack pulls
       this.sputter = 0;
+      // seconds of misfire left
+      /** 0..1 per panel; at 0 it falls off */
+      this.panel = { bonnet: 1, boot: 1, wingL: 1, wingR: 1, doorL: 1, doorR: 1, bumperF: 1, bumperR: 1 };
+      /** how far each wheel's mount has been shoved by crushed structure, car-local m */
+      this.wheelShift = [0, 1, 2, 3].map(() => ({ x: 0, y: 0 }));
       this.deform = new Deform(length / 2, width / 2);
+      const side = loadout.cage === "full" ? 0.65 : loadout.cage === "half" ? 0.8 : 1;
+      const df = this.deform;
+      for (let i = 0; i < df.base.length; i++) if (Math.abs(df.base[i].x) / df.hl <= 0.6) df.limit[i] *= side;
+    }
+    static forModel(loadout, m) {
+      const door = m.cabinRear + (m.cabinFront - m.cabinRear) * m.doorFrom;
+      return new _Damage(loadout, m.armor, m.length, m.width, { front: m.cabinFront, rear: m.cabinRear, door });
+    }
+    attached(p) {
+      return this.panel[p] > 0;
+    }
+    /** which panel a body-outline vertex belongs to (side panels and the ends) */
+    panelAt(x, y) {
+      const { hl, hw } = this.deform;
+      if (Math.abs(y) > hw * 0.8) {
+        const s = y < 0 ? "L" : "R";
+        if (x > this.cab.front + 0.05 && x < hl - 0.25) return "wing" + s;
+        if (x > this.cab.door && x <= this.cab.front + 0.05) return "door" + s;
+        return null;
+      }
+      if (x > hl * 0.85) return "bumperF";
+      if (x < -hl * 0.85) return "bumperR";
+      return null;
     }
     get wrecked() {
       return this.engine <= 0 || this.chassis <= 0;
@@ -903,7 +972,7 @@
      * The dent forms exactly where the hit lands; components are damaged by how close the
      * deformed metal gets to them, so crumple zones soak up the first hits.
      */
-    applyImpact(impactSpeed, massFactor, lx, ly, dx, dy, wheelPos, rnd) {
+    applyImpact(impactSpeed, massFactor, lx, ly, dx, dy, wheelPos, rnd, wheelR = 0.35) {
       const ev = [];
       const over = impactSpeed - 1.8;
       if (over <= 0) return { dmg: 0, zone: "front", ev };
@@ -912,6 +981,7 @@
       const L = this.loadout;
       let d = 0.85 * Math.pow(over, 1.3) * clamp(massFactor, 0.55, 1.7) / this.armor;
       if (zone === "front" && L.bullBar) d *= 0.6;
+      if (zone === "front" && !this.attached("bumperF") || zone === "rear" && !this.attached("bumperR")) d *= 1.15;
       const amount = d * 0.03;
       const added = df.dent({ x: lx, y: ly }, { x: dx, y: dy }, amount, 0.55 + Math.min(0.9, d * 0.025));
       const cage = L.cage === "full" ? 0.6 : L.cage === "half" ? 0.8 : 1;
@@ -928,19 +998,43 @@
       };
       const comp = this.components();
       const radShield = L.bullBar && L.radiator !== "relocated" ? 0.5 : 1;
-      this.radiator -= Math.min(0.55, reach(comp.radiator) * 0.25 * radShield);
-      this.engine -= Math.min(0.3, reach(comp.engine, 0.7) * 0.2);
+      const bare = this.attached("bonnet") ? 1 : 1.25;
+      this.radiator -= Math.min(0.55, reach(comp.radiator) * 0.25 * radShield * bare);
+      this.engine -= Math.min(0.3, reach(comp.engine, 0.7) * 0.2 * bare);
       this.steering -= reach(comp.steering, 0.8) * 0.17;
       this.fuelTank -= reach(comp.fuel, 0.7) * (L.fuelCell ? 0.12 : 0.3);
-      if (zone === "left" || zone === "right") this.chassis -= d / 100 * 0.08 * cage;
+      if (zone === "left" || zone === "right") {
+        const door = this.attached(zone === "left" ? "doorL" : "doorR") ? 1 : 1.5;
+        this.chassis -= d / 100 * 0.08 * cage * door;
+      }
+      const hit = {};
+      for (let i = 0; i < added.length; i++) {
+        if (!added[i]) continue;
+        const b = df.base[i];
+        const pid = this.panelAt(b.x, b.y);
+        if (pid) hit[pid] = (hit[pid] ?? 0) + added[i];
+        if (b.x > this.cab.front + 0.3) hit.bonnet = (hit.bonnet ?? 0) + added[i] * 0.45;
+        if (b.x < this.cab.rear - 0.3) hit.boot = (hit.boot ?? 0) + added[i] * 0.45;
+      }
+      for (const pid of PANELS) {
+        const h = hit[pid];
+        if (!h || !this.attached(pid)) continue;
+        this.panel[pid] -= h * (0.75 + rnd() * 0.5) / PANEL_TOUGH[pid];
+        if (this.panel[pid] <= 0) {
+          this.panel[pid] = 0;
+          ev.push("panel:" + pid);
+        }
+      }
       const dur = L.tyres === "reinforced" ? 1.6 : L.tyres === "dirt" ? 0.9 : 1;
+      this.pushMounts(wheelPos, wheelR);
       for (let i = 0; i < 4; i++) {
         if (this.wheelOff[i]) continue;
-        const hit = reach(wheelPos[i], 0.7);
-        if (hit <= 1e-3) continue;
-        this.wheels[i] -= hit * 0.28 / dur;
-        this.toe[i] = clamp(this.toe[i] + dy * hit * 0.06 * (i < 2 ? 1 : 0.6), -0.12, 0.12);
-        if (i < 2) this.steering -= hit * 0.06;
+        if (Math.hypot(this.wheelShift[i].x, this.wheelShift[i].y) > 0.38) this.wheels[i] = 0;
+        const hit2 = reach({ x: wheelPos[i].x + this.wheelShift[i].x, y: wheelPos[i].y + this.wheelShift[i].y }, 0.7);
+        if (hit2 <= 1e-3) continue;
+        this.wheels[i] -= hit2 * 0.28 / dur;
+        this.toe[i] = clamp(this.toe[i] + dy * hit2 * 0.06 * (i < 2 ? 1 : 0.6), -0.12, 0.12);
+        if (i < 2) this.steering -= hit2 * 0.06;
         if (this.wheels[i] <= 0) {
           this.wheels[i] = 0;
           this.wheelOff[i] = true;
@@ -959,6 +1053,36 @@
       this.fuelTank = Math.max(0, this.fuelTank);
       this.updateCrush();
       return { dmg: d, zone, ev };
+    }
+    /**
+     * Wheels hang off the frame, not the skin. Wherever crushed metal reaches into a wheel's
+     * space, the mount is shoved with it, so a wheel can never be left standing outside the body.
+     */
+    pushMounts(wheelBase, R = 0.35) {
+      const df = this.deform;
+      for (let w = 0; w < 4; w++) {
+        if (this.wheelOff[w]) continue;
+        const sh = this.wheelShift[w];
+        const cx = wheelBase[w].x + sh.x, cy = wheelBase[w].y + sh.y;
+        const hx = R + 0.04, hy = 0.12;
+        let px = 0, py = 0;
+        for (let i = 0; i < df.cur.length; i++) {
+          const v = df.cur[i], b = df.base[i];
+          if (Math.hypot(v.x - b.x, v.y - b.y) < 0.02) continue;
+          const n = df.inward[i];
+          const reachN = Math.abs(n.x) * hx + Math.abs(n.y) * hy;
+          const t = (cx - v.x) * n.x + (cy - v.y) * n.y;
+          const lat = Math.abs((cx - v.x) * -n.y + (cy - v.y) * n.x);
+          const latR = Math.abs(n.y) * hx + Math.abs(n.x) * hy;
+          if (lat > latR + 0.1) continue;
+          const pen = reachN - t;
+          if (pen <= 0 || t < -0.2) continue;
+          if (Math.abs(n.x * pen) > Math.abs(px)) px = n.x * pen;
+          if (Math.abs(n.y * pen) > Math.abs(py)) py = n.y * pen;
+        }
+        sh.x += px;
+        sh.y += py;
+      }
     }
     updateCrush() {
       const { hl, hw } = this.deform;
@@ -1019,7 +1143,7 @@
       this.halfL = model.length / 2;
       this.halfW = model.width / 2;
       this.handling = handling ? { ...handling } : modelHandling(model);
-      this.damage = new Damage(loadout, model.armor, model.length, model.width);
+      this.damage = Damage.forModel(loadout, model);
       this.applyHandling();
       this.updateExtents();
     }
@@ -1078,7 +1202,13 @@
       return l.x <= e.front + pad && l.x >= -e.rear - pad && l.y <= e.right + pad && l.y >= -e.left - pad;
     }
     /** Wheel positions in local coords: FL FR RL RR */
+    /** wheel position with any shove from crushed structure */
     wheelLocal(i) {
+      const b = this.wheelBase(i), s = this.damage.wheelShift[i];
+      return { x: b.x + s.x, y: b.y + s.y };
+    }
+    /** where the wheel is mounted on an undamaged frame */
+    wheelBase(i) {
       const h = this.handling;
       const a = h.wheelbase * (1 - h.cgFront);
       const b = h.wheelbase * h.cgFront;
@@ -1485,12 +1615,13 @@
       const dl = { x: pushDir.x * ca + pushDir.y * sa, y: -pushDir.x * sa + pushDir.y * ca };
       const E = c.ext;
       const lp = { x: clamp(l.x, -E.rear, E.front), y: clamp(l.y, -E.left, E.right) };
-      const wheels = [0, 1, 2, 3].map((i) => c.wheelLocal(i));
-      const res = c.damage.applyImpact(speed, massFactor, lp.x, lp.y, dl.x, dl.y, wheels, rnd);
+      const wheels = [0, 1, 2, 3].map((i) => c.wheelBase(i));
+      const res = c.damage.applyImpact(speed, massFactor, lp.x, lp.y, dl.x, dl.y, wheels, rnd, c.model.wheelRadius);
       c.updateExtents();
       for (const e of res.ev) {
         if (e.startsWith("wheeloff")) this.events.push({ t: "wheeloff", car: c.id, i: +e.split(":")[1] });
         if (e === "fire") this.events.push({ t: "fire", car: c.id });
+        if (e.startsWith("panel:")) this.events.push({ t: "panel", car: c.id, panel: e.slice(6) });
       }
       if (other && res.dmg > 0.5) {
         c.lastHitBy = other.id;
@@ -2228,6 +2359,7 @@ mass    ${c.mass.toFixed(0)} kg`;
       this.zoomMul = 1;
       this.parts = [];
       this.loose = [];
+      this.panels = [];
       this.fb = { minX: 0, minY: 0 };
       this.wallChunks = [];
       this.prevWheels = /* @__PURE__ */ new Map();
@@ -2252,6 +2384,7 @@ mass    ${c.mass.toFixed(0)} kg`;
       this.arena = arena;
       this.parts = [];
       this.loose = [];
+      this.panels = [];
       this.prevWheels.clear();
       this.buildFloor(arena);
       this.wallChunks = [];
@@ -2442,6 +2575,44 @@ mass    ${c.mass.toFixed(0)} kg`;
           const r = c.right, side = e.i % 2 === 0 ? -1 : 1;
           this.loose.push({ x: p.x, y: p.y, vx: c.vel.x * 0.8 + r.x * side * 4, vy: c.vel.y * 0.8 + r.y * side * 4, z: 0.4, vz: 4, ang: c.angle, spin: (Math.random() - 0.5) * 8 });
           if (this.loose.length > 30) this.loose.shift();
+        } else if (e.t === "panel") {
+          const c = world2.car(e.car);
+          if (!c) continue;
+          const m = c.model, hl = m.length / 2, hw = m.width / 2;
+          const cf = m.cabinFront, cr = m.cabinRear;
+          const spec = {
+            bonnet: [(cf + hl) / 2, 0, hl - cf, hw * 2 - 0.3],
+            boot: [(cr - hl) / 2, 0, Math.max(0.5, cr + hl), hw * 2 - 0.3],
+            wingL: [hl - 0.7, -hw, 0.95, 0.45],
+            wingR: [hl - 0.7, hw, 0.95, 0.45],
+            doorL: [(cf + cr) / 2 + 0.2, -hw, 1.1, 0.6],
+            doorR: [(cf + cr) / 2 + 0.2, hw, 1.1, 0.6],
+            bumperF: [hl, 0, 0.22, hw * 2 - 0.2],
+            bumperR: [-hl, 0, 0.22, hw * 2 - 0.2]
+          };
+          const [lx, ly, l, w] = spec[e.panel];
+          const p = c.toWorld(lx, ly);
+          const ox = p.x - c.pos.x, oy = p.y - c.pos.y, ol = Math.hypot(ox, oy) || 1;
+          const bumper = e.panel.startsWith("bumper");
+          const col = bumper ? m.bumper === "chrome" ? [196, 196, 200] : [50, 50, 54] : rgb(c.color);
+          this.panels.push({
+            x: p.x,
+            y: p.y,
+            z: m.rideHeight + m.bodyHeight * 0.7,
+            vx: c.vel.x * 0.7 + ox / ol * 3,
+            vy: c.vel.y * 0.7 + oy / ol * 3,
+            vz: 3 + Math.random() * 2,
+            ang: c.angle,
+            spin: (Math.random() - 0.5) * 6,
+            flip: 0,
+            flipRate: (Math.random() - 0.5) * 14,
+            l,
+            w,
+            col,
+            rest: 0
+          });
+          if (this.panels.length > 40) this.panels.shift();
+          for (let i = 0; i < 6; i++) this.emit("debris", p.x, p.y, 0.8, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4, 3, 0.7, 0.8, col);
         } else if (e.t === "wreck") {
           const c = world2.car(e.car);
           if (!c) continue;
@@ -2567,6 +2738,10 @@ mass    ${c.mass.toFixed(0)} kg`;
         this.updateLoose(w, dt);
         list.push({ key: w.x + w.y, draw: () => this.drawLooseWheel(w) });
       }
+      for (const p of this.panels) {
+        this.updatePanel(p, dt);
+        list.push({ key: p.x + p.y - 0.2, draw: () => this.drawPanel(p) });
+      }
       list.sort((a, b) => a.key - b.key);
       for (const d of list) d.draw();
       this.updateParticles(dt);
@@ -2654,6 +2829,51 @@ mass    ${c.mass.toFixed(0)} kg`;
         w.y = ny;
       }
       w.ang += w.spin * dt * Math.min(1, Math.hypot(w.vx, w.vy) / 3);
+    }
+    updatePanel(p, dt) {
+      if (p.rest > 0.5) return;
+      p.vz -= 18 * dt;
+      p.z += p.vz * dt;
+      if (p.z < 0.02) {
+        p.z = 0.02;
+        p.vz = -p.vz * 0.25;
+        p.flipRate *= 0.5;
+        p.vx *= 0.6;
+        p.vy *= 0.6;
+        p.spin *= 0.6;
+      }
+      p.flip += p.flipRate * dt;
+      if (p.z <= 0.03 && Math.abs(p.vz) < 0.6) {
+        p.flip *= 0.85;
+        p.rest += dt * (Math.hypot(p.vx, p.vy) < 0.3 ? 1 : 0);
+      }
+      const f = Math.max(0, 1 - dt * 1.5);
+      p.vx *= f;
+      p.vy *= f;
+      const nx = p.x + p.vx * dt, ny = p.y + p.vy * dt;
+      if (!this.arena.inside({ x: nx, y: ny }, 0.3)) {
+        p.vx *= -0.3;
+        p.vy *= -0.3;
+      } else {
+        p.x = nx;
+        p.y = ny;
+      }
+      p.ang += p.spin * dt;
+    }
+    drawPanel(p) {
+      const c = Math.cos(p.ang), s = Math.sin(p.ang), fl = Math.sin(p.flip), fc = Math.cos(p.flip);
+      const pts = [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([a, b]) => {
+        const lx = a * p.l / 2 * fc, ly = b * p.w / 2, lz = Math.abs(a * p.l / 2 * fl);
+        return [p.x + lx * c - ly * s, p.y + lx * s + ly * c, p.z + lz];
+      });
+      this.polyFill(pts, p.col, fc > 0 ? 0.95 : 0.55);
+      const ctx = this.ctx, iso = this.iso;
+      ctx.strokeStyle = "rgba(0,0,0,0.35)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      pts.forEach((q, k) => k ? ctx.lineTo(iso.px(q[0], q[1]), iso.py(q[0], q[1], q[2])) : ctx.moveTo(iso.px(q[0], q[1]), iso.py(q[0], q[1], q[2])));
+      ctx.closePath();
+      ctx.stroke();
     }
     drawLooseWheel(w) {
       const c = Math.cos(w.ang), s = Math.sin(w.ang);
@@ -2810,6 +3030,29 @@ mass    ${c.mass.toFixed(0)} kg`;
       });
       this.polyFill(hub, c.wrecked ? [60, 55, 50] : [150, 150, 155], 0.9);
     }
+    /** contiguous run of outline vertex indices matching a filter, in ring order (handles wrap-around) */
+    static run(n, f) {
+      let start2 = -1;
+      for (let i = 0; i < n; i++) if (f(i) && !f((i + n - 1) % n)) {
+        start2 = i;
+        break;
+      }
+      const out = [];
+      if (start2 < 0) return out;
+      for (let k = 0; k < n; k++) {
+        const i = (start2 + k) % n;
+        if (!f(i)) break;
+        out.push(i);
+      }
+      return out;
+    }
+    /** axis-aligned box in car-local coordinates, leaning with the body */
+    box(W, x0, x1, y0, y1, z0, z1, col) {
+      const rect = (z) => [W(x1, y0, z), W(x1, y1, z), W(x0, y1, z), W(x0, y0, z)];
+      const top = rect(z1);
+      this.loft(rect(z0), top, () => col);
+      this.polyFill(top, col, 1.05);
+    }
     drawCar(c, time2) {
       const ctx = this.ctx, iso = this.iso;
       const d = c.damage;
@@ -2821,11 +3064,16 @@ mass    ${c.mass.toFixed(0)} kg`;
       if (c.wrecked) body = mix(body, [25, 22, 20], 0.6);
       const metal = c.wrecked ? [40, 36, 34] : [128, 122, 116];
       const glass = c.wrecked ? [30, 30, 30] : [58, 80, 102];
+      const inner = c.wrecked ? [26, 24, 22] : [62, 58, 54];
+      const cabinDark = [24, 23, 24];
       const A = c.pitch * _Renderer.ROLL_VIS, B = c.roll * _Renderer.ROLL_VIS;
       const tilt = (x, y) => A * x + B * y;
       const cs = Math.cos(c.angle), sn = Math.sin(c.angle);
       const W = (x, y, z) => [c.pos.x + x * cs - y * sn, c.pos.y + x * sn + y * cs, z + tilt(x, y)];
-      for (let i = 0; i < 4; i++) if (!d.wheelOff[i]) this.drawWheel(c, i);
+      const r = c.right, f = { x: cs, y: sn };
+      const sideVisible = (side) => (r.x + r.y) * side > 0;
+      const cf = m.cabinFront, cr = m.cabinRear;
+      for (let i = 0; i < 4; i++) if (!d.wheelOff[i] && !sideVisible(i % 2 ? 1 : -1)) this.drawWheel(c, i);
       const shape = df.cur;
       const n = shape.length;
       const intr = shape.map((_, i) => df.intrusion(i));
@@ -2842,14 +3090,113 @@ mass    ${c.mass.toFixed(0)} kg`;
       const ring2 = shape.map((p, i) => W(p.x, p.y, zt - m.shoulder - drop(p.x) - df.sag[i] * fold[i]));
       const topPts = shape.map((_, i) => inset(i, m.shoulder));
       const ring3 = topPts.map((p, i) => W(p.x, p.y, zt - drop(p.x) - df.sag[i] * fold[i]));
-      const sideCol = (i) => {
+      const hatch = !m.bed && cr - -hl < 0.6;
+      const quadMid = (i) => {
+        const a = df.base[i], b = df.base[(i + 1) % n];
+        return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      };
+      const panelCol = (i, lower) => {
+        const q = quadMid(i);
+        const pid = d.panelAt(q.x, q.y);
+        if (pid && pid.startsWith("door") && !d.attached(pid)) return cabinDark;
+        if (pid && pid.startsWith("wing") && !d.attached(pid)) return inner;
+        if (hatch && q.x < -hl * 0.85 && Math.abs(q.y) < hw * 0.8 && !d.attached("boot")) return cabinDark;
         const e = Math.max(intr[i], intr[(i + 1) % n]);
+        if (lower && q.x > hl * 0.88 && Math.abs(q.y) < hw * m.grille && e < 0.2) return c.wrecked ? [20, 20, 20] : [36, 36, 38];
         return e > 0.04 ? mix(body, metal, Math.min(0.75, e * 1.6)) : body;
       };
       const dark = mix(body, [0, 0, 0], 0.45);
       this.loft(ring0, ring1, () => dark);
-      this.loft(ring1, ring2, sideCol);
-      this.loft(ring2, ring3, sideCol);
+      this.loft(ring1, ring2, (i) => panelCol(i, true));
+      this.loft(ring2, ring3, (i) => panelCol(i, false));
+      const bumperCol = c.wrecked ? [30, 30, 30] : m.bumper === "chrome" ? [196, 196, 200] : m.bumper === "bar" ? [72, 72, 76] : [40, 40, 43];
+      for (const end of [1, -1]) {
+        if (!d.attached(end > 0 ? "bumperF" : "bumperR")) continue;
+        const ids = _Renderer.run(n, (i) => df.base[i].x * end > hl * 0.8);
+        if (ids.length < 2) continue;
+        const bar2 = end > 0 && d.loadout.bullBar;
+        const out = bar2 ? 0.16 : m.bumper === "bar" ? 0.07 : 0.045;
+        const z0 = zs + 0.02, z1 = zs + (bar2 ? 0.45 : m.bumper === "bar" ? 0.26 : 0.2);
+        const pt = (i, o, z) => {
+          const p = inset(i, -o);
+          return W(p.x, p.y, z);
+        };
+        const lo = ids.map((i) => pt(i, out, z0)), hi = ids.map((i) => pt(i, out, z1)), back = ids.map((i) => pt(i, 0, z1));
+        const col = bar2 ? [80, 80, 84] : bumperCol;
+        this.loft(lo, hi, () => col, false);
+        this.loft(back, hi, () => col, false);
+      }
+      for (let i = 0; i < 4; i++) {
+        const side = i % 2 ? 1 : -1;
+        if (!sideVisible(side)) continue;
+        const wl = c.wheelLocal(i), wb = c.wheelBase(i);
+        let k = 0, bd = 1e9;
+        for (let j = 0; j < n; j++) {
+          const q = df.base[j];
+          const dd = (q.x - wb.x) ** 2 + (q.y - side * hw) ** 2;
+          if (dd < bd) {
+            bd = dd;
+            k = j;
+          }
+        }
+        const sy = shape[k].y + side * 0.012;
+        const R = m.wheelRadius + 0.07;
+        const zTop = zt - m.shoulder - 0.06;
+        const arc = [];
+        for (let s = 0; s <= 12; s++) {
+          const t = s / 12 * Math.PI;
+          const z = Math.min(zTop, Math.max(zs, m.wheelRadius + Math.sin(t) * R));
+          arc.push(W(wl.x + Math.cos(t) * R, sy, z));
+        }
+        this.polyFill(arc, [16, 15, 15]);
+        ctx.strokeStyle = css(mix(body, [0, 0, 0], 0.3));
+        ctx.lineWidth = Math.max(1, iso.zm * 0.05);
+        ctx.beginPath();
+        arc.forEach((p, s) => s ? ctx.lineTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])) : ctx.moveTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])));
+        ctx.stroke();
+        if (!d.wheelOff[i]) this.drawWheel(c, i);
+      }
+      if (d.loadout.cage !== "none") {
+        for (const side of [-1, 1]) {
+          if (!sideVisible(side) || d.attached(side < 0 ? "doorL" : "doorR")) continue;
+          const sideY = (x) => {
+            let k = 0, bd = 1e9;
+            for (let j = 0; j < n; j++) {
+              const q = df.base[j];
+              if (q.y * side < hw * 0.7) continue;
+              const dd = Math.abs(q.x - x);
+              if (dd < bd) {
+                bd = dd;
+                k = j;
+              }
+            }
+            return shape[k].y - side * 0.1;
+          };
+          const P = (x, z) => {
+            const p = W(x, sideY(x), z);
+            return [iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])];
+          };
+          ctx.strokeStyle = css([170, 170, 168]);
+          ctx.lineWidth = Math.max(1.5, iso.zm * 0.07);
+          ctx.beginPath();
+          const x0 = d.cab.door + 0.1, x1 = cf - 0.05;
+          const seg = (xa, za, xb, zb2) => {
+            for (let s = 0; s <= 6; s++) {
+              const t = s / 6;
+              const q = P(xa + (xb - xa) * t, za + (zb2 - za) * t);
+              if (s) ctx.lineTo(q[0], q[1]);
+              else ctx.moveTo(q[0], q[1]);
+            }
+          };
+          seg(x0, zs + 0.2, x1, zs + 0.2);
+          seg(x0, zt - 0.12, x1, zt - 0.12);
+          if (d.loadout.cage === "full") {
+            seg(x0, zs + 0.2, x1, zt - 0.12);
+            seg(x0, zt - 0.12, x1, zs + 0.2);
+          }
+          ctx.stroke();
+        }
+      }
       ctx.save();
       ctx.beginPath();
       ring3.forEach((p, k) => k ? ctx.lineTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])) : ctx.moveTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])));
@@ -2858,28 +3205,59 @@ mass    ${c.mass.toFixed(0)} kg`;
       ctx.fill();
       ctx.clip();
       iso.tiltPlane(ctx, c.pos.x, c.pos.y, c.angle, zt - 0.03, A, B);
+      const bonnetOff = !d.attached("bonnet");
       if (m.bed) {
         ctx.fillStyle = css(body, 0.42);
-        ctx.fillRect(-hl + 0.22, -hw + 0.24, m.cabinRear - 0.12 + hl - 0.22, hw * 2 - 0.48);
+        ctx.fillRect(-hl + 0.16, -hw + 0.18, cr - 0.1 + hl - 0.16, hw * 2 - 0.36);
+        ctx.fillStyle = css(body, 0.62);
+        ctx.fillRect(-hl + 0.16, -hw + 0.18, cr - 0.1 + hl - 0.16, 0.1);
+        ctx.fillRect(cr - 0.2, -hw + 0.18, 0.1, hw * 2 - 0.36);
         ctx.strokeStyle = "rgba(0,0,0,0.3)";
         ctx.lineWidth = 0.05;
-        for (let x = -hl + 0.6; x < m.cabinRear - 0.2; x += 0.4) {
+        for (let x = -hl + 0.5; x < cr - 0.3; x += 0.36) {
           ctx.beginPath();
           ctx.moveTo(x, -hw + 0.3);
           ctx.lineTo(x, hw - 0.3);
           ctx.stroke();
         }
+        if (!d.attached("boot")) {
+          ctx.fillStyle = css(cabinDark);
+          ctx.fillRect(-hl - 0.05, -hw + 0.18, 0.22, hw * 2 - 0.36);
+        }
       }
       ctx.fillStyle = c.wrecked ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.75)";
-      const stripeEnd = m.bed ? m.cabinRear : -hl;
-      ctx.fillRect(stripeEnd, -0.22, hl - stripeEnd, 0.15);
-      ctx.fillRect(stripeEnd, 0.07, hl - stripeEnd, 0.15);
-      ctx.strokeStyle = "rgba(0,0,0,0.18)";
+      const stripeEnd = m.bed ? cr : -hl;
+      const stripeStart = bonnetOff ? cf + 0.1 : hl;
+      if (stripeStart > stripeEnd) {
+        ctx.fillRect(stripeEnd, -0.22, stripeStart - stripeEnd, 0.15);
+        ctx.fillRect(stripeEnd, 0.07, stripeStart - stripeEnd, 0.15);
+      }
+      ctx.strokeStyle = "rgba(0,0,0,0.2)";
       ctx.lineWidth = 0.035;
       ctx.beginPath();
-      ctx.moveTo(m.cabinFront + 0.1, -hw + 0.3);
-      ctx.lineTo(m.cabinFront + 0.1, hw - 0.3);
+      ctx.moveTo(cf + 0.1, -hw + 0.3);
+      ctx.lineTo(cf + 0.1, hw - 0.3);
       ctx.stroke();
+      const bootDeck = !m.bed && !hatch;
+      if (bootDeck) {
+        ctx.beginPath();
+        ctx.moveTo(cr - 0.1, -hw + 0.3);
+        ctx.lineTo(cr - 0.1, hw - 0.3);
+        ctx.stroke();
+      }
+      if (bonnetOff) {
+        ctx.fillStyle = css(cabinDark);
+        ctx.fillRect(cf + 0.12, -hw + 0.2, hl - cf - 0.24, hw * 2 - 0.4);
+      }
+      if (bootDeck && !d.attached("boot")) {
+        ctx.fillStyle = css(cabinDark);
+        ctx.fillRect(-hl + 0.14, -hw + 0.22, cr - 0.12 + hl - 0.14, hw * 2 - 0.44);
+        ctx.strokeStyle = "#2c2c2e";
+        ctx.lineWidth = 0.14;
+        ctx.beginPath();
+        ctx.arc((cr - hl) / 2, 0, Math.min(0.3, (cr + hl) / 2 - 0.25), 0, 6.29);
+        ctx.stroke();
+      }
       for (let band = 0; band < 3; band++) {
         let open = false;
         ctx.beginPath();
@@ -2935,6 +3313,40 @@ mass    ${c.mass.toFixed(0)} kg`;
       }
       ctx.restore();
       iso.screen(ctx);
+      if (bonnetOff) {
+        let nose = hl;
+        for (let i = 0; i < n; i++) if (df.base[i].x > 0 && Math.abs(shape[i].y) < 0.6) nose = Math.min(nose, shape[i].x);
+        const x0 = cf + 0.2, x1 = Math.max(x0 + 0.25, Math.min(hl - 0.3, nose - 0.2));
+        const len = x1 - x0;
+        const blockL = Math.min(0.85, len * 0.62, len - 0.1);
+        const ex = x0 + blockL / 2 + 0.02;
+        const burnt = 1 - Math.max(0, d.engine);
+        const eng = d.fire > 0 ? [190, 90, 30] : mix([122, 120, 116], [42, 32, 26], burnt);
+        if (d.loadout.radiator !== "relocated" && x1 - (ex + blockL / 2) > 0.1) {
+          const rc = mix([168, 118, 62], [60, 44, 30], 1 - d.radiator);
+          this.box(W, x1 - 0.08, x1, -hw + 0.32, hw - 0.32, zt - 0.38, zt - 0.06, rc);
+        }
+        this.box(W, ex - blockL / 2, ex + blockL / 2, -0.34, 0.34, zt - 0.34, zt - 0.02, eng);
+        this.box(W, ex - blockL * 0.3, ex + blockL * 0.3, -0.18, 0.18, zt - 0.02, zt + 0.06, mix(eng, [0, 0, 0], 0.3));
+      }
+      if (m.spare && d.attached("boot") && -f.x - f.y > 0) {
+        let k = 0, bd = 1e9;
+        for (let j = 0; j < n; j++) {
+          const q = df.base[j];
+          const dd = (q.x + hl) ** 2 + q.y ** 2;
+          if (dd < bd) {
+            bd = dd;
+            k = j;
+          }
+        }
+        const bx = shape[k].x - 0.1, zc = zs + m.bodyHeight * 0.55, rr = Math.min(0.36, m.bodyHeight * 0.48);
+        const disc = (rad2) => Array.from({ length: 14 }, (_, s) => {
+          const t = s / 14 * Math.PI * 2;
+          return W(bx, Math.cos(t) * rad2, zc + Math.sin(t) * rad2);
+        });
+        this.polyFill(disc(rr), [26, 26, 28]);
+        this.polyFill(disc(rr * 0.55), [120, 120, 124]);
+      }
       const shove = (q) => {
         let sx = 0, sy = 0, sw = 0;
         for (let i = 0; i < n; i++) {
@@ -2949,17 +3361,23 @@ mass    ${c.mass.toFixed(0)} kg`;
         const k = sw > 0 ? Math.min(1, sw) / sw * 0.75 : 0;
         return { x: q.x + sx * k, y: q.y + sy * k };
       };
-      const cf = m.cabinFront, cr = m.cabinRear, cwh = hw - m.shoulder - m.cabinInset;
+      const cwh = hw - m.shoulder - m.cabinInset;
       const rad = Math.min(0.3, (cf - cr) / 4);
       const foot = [];
       const corners = [[cf - rad, -cwh + rad, -Math.PI / 2], [cf - rad, cwh - rad, 0], [cr + rad, cwh - rad, Math.PI / 2], [cr + rad, -cwh + rad, Math.PI]];
-      for (const [qx, qy, a0] of corners) for (let k = 0; k <= 3; k++) {
-        const t = a0 + k / 3 * (Math.PI / 2);
-        foot.push({ x: qx + Math.cos(t) * rad, y: qy + Math.sin(t) * rad });
-      }
+      const steps = Math.max(2, Math.ceil((cf - cr - 2 * rad) / 0.1));
+      corners.forEach(([qx, qy, a0], ci) => {
+        for (let k = 0; k <= 3; k++) {
+          const t = a0 + k / 3 * (Math.PI / 2);
+          foot.push({ x: qx + Math.cos(t) * rad, y: qy + Math.sin(t) * rad });
+        }
+        if (ci === 1) for (let s = 1; s < steps; s++) foot.push({ x: cf - rad - (cf - cr - 2 * rad) * s / steps, y: cwh });
+        if (ci === 3) for (let s = 1; s < steps; s++) foot.push({ x: cr + rad + (cf - cr - 2 * rad) * s / steps, y: -cwh });
+      });
       const roofF = cf - m.rakeFront, roofR = cr + m.rakeRear;
       const roofPt = (p) => ({ x: roofR + (p.x - cr) / (cf - cr) * (roofF - roofR), y: p.y * (1 - m.tumble / cwh) });
-      const ch = m.cabinHeight * (0.62 + 0.38 * Math.max(0, d.chassis));
+      const caged = d.loadout.cage === "full" ? 0.85 : d.loadout.cage === "half" ? 0.75 : 0.62;
+      const ch = m.cabinHeight * (caged + (1 - caged) * Math.max(0, d.chassis));
       const zb = (x) => zt - drop(x) - 0.02;
       const cabBase = foot.map(shove);
       const cabRoof = foot.map((p) => shove(roofPt(p)));
@@ -2967,14 +3385,39 @@ mass    ${c.mass.toFixed(0)} kg`;
       const zr = zt + ch;
       const g1 = cabRoof.map((p) => W(p.x, p.y, zr - 0.07));
       const g2 = cabRoof.map((p) => W(p.x, p.y, zr));
-      this.loft(g0, g1, () => glass);
+      const fn = foot.length;
+      const pillarW = 0.09;
+      const glassCol = (i) => {
+        const a = foot[i], b = foot[(i + 1) % fn];
+        const onSide = Math.abs(a.y) > cwh - 1e-3 && Math.abs(b.y) > cwh - 1e-3;
+        if (!onSide) return !d.attached("boot") && hatch && a.x < cr + rad && b.x < cr + rad ? cabinDark : glass;
+        const mx = (a.x + b.x) / 2, frac = (mx - cr) / (cf - cr);
+        const side = a.y < 0 ? "doorL" : "doorR";
+        if (!d.attached(side) && mx > d.cab.door) return cabinDark;
+        if (m.glassFrom !== void 0 && frac < m.glassFrom) return body;
+        if (m.glassFrom !== void 0 && Math.abs(frac - m.glassFrom) * (cf - cr) < pillarW) return body;
+        for (const p of m.pillars ?? []) if (Math.abs(frac - p) * (cf - cr) < pillarW) return body;
+        return glass;
+      };
+      this.loft(g0, g1, glassCol);
       this.loft(g1, g2, () => body);
       this.polyFill(g2, mix(body, [255, 255, 255], 0.06));
+      const rw = cwh - m.tumble;
+      if (m.roofRails) {
+        ctx.strokeStyle = css(c.wrecked ? [30, 30, 30] : [44, 44, 46]);
+        ctx.lineWidth = Math.max(1.2, iso.zm * 0.06);
+        ctx.beginPath();
+        for (const side of [-1, 1]) {
+          const a = W(roofR + 0.15, side * (rw - 0.1), zr + 0.07), b = W(roofF - 0.15, side * (rw - 0.1), zr + 0.07);
+          ctx.moveTo(iso.px(a[0], a[1]), iso.py(a[0], a[1], a[2]));
+          ctx.lineTo(iso.px(b[0], b[1]), iso.py(b[0], b[1], b[2]));
+        }
+        ctx.stroke();
+      }
       iso.tiltPlane(ctx, c.pos.x, c.pos.y, c.angle, zr + 2e-3, A, B);
       ctx.save();
       const rcx = (roofF + roofR) / 2;
       ctx.translate(rcx, 0);
-      const rw = cwh - m.tumble;
       ctx.fillStyle = c.wrecked ? "#444" : "#f4f0e6";
       ctx.beginPath();
       ctx.arc(0, 0, Math.max(0.2, Math.min(0.5, rw - 0.15, (roofF - roofR) / 2 - 0.05)), 0, 6.29);
@@ -3446,7 +3889,7 @@ mass    ${c.mass.toFixed(0)} kg`;
   $("toMenu").onclick = toMenu;
   buildMenu();
   function repair(c) {
-    c.damage = new Damage(c.damage.loadout, c.model.armor, c.model.length, c.model.width);
+    c.damage = Damage.forModel(c.damage.loadout, c.model);
     c.updateExtents();
     c.wreckedAt = -1;
     c.vel = { x: 0, y: 0 };
@@ -3524,6 +3967,7 @@ mass    ${c.mass.toFixed(0)} kg`;
         if (c.isPlayer) hud.flash("WRECKED", 2, "#ff4a32");
       } else if (e.t === "points" && e.car === player.id) hud.push(`${e.reason} +${e.pts}`);
       else if (e.t === "wheeloff" && e.car === player.id) hud.push("LOST A WHEEL", "#ff6a4a");
+      else if (e.t === "panel" && e.car === player.id) hud.push(`LOST THE ${PANEL_NAMES[e.panel]}`, "#ffb24a");
       else if (e.t === "lap" && e.car === player.id) hud.push(`LAP ${fmtLap(e.time)}${e.best ? "  BEST" : ""}`, e.best ? "#58d16a" : "#ffd23a");
       else if (e.t === "fire" && e.car === player.id) hud.push("FUEL FIRE!", "#ff8a1a");
     }
@@ -3550,7 +3994,7 @@ mass    ${c.mass.toFixed(0)} kg`;
     kb.endFrame();
   }
   function repair2(c) {
-    c.damage = new Damage(c.damage.loadout, c.model.armor, c.model.length, c.model.width);
+    c.damage = Damage.forModel(c.damage.loadout, c.model);
     c.updateExtents();
     c.wreckedAt = -1;
   }
