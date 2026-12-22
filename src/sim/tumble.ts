@@ -15,6 +15,13 @@ const G = 9.81;
 export const TIP_ROLL = 0.6, TIP_PITCH = 0.78;
 /** and how level it has to be again before it drives off, rad */
 const LEVEL = 0.42;
+/** nose (or tail) angle the driver holds a wheelie at, rad */
+const BALANCE = 0.8;
+/**
+ * What the driver does to hold it up on one axle, as a twist per kg towards the balance point.
+ * `up` is how far that end is off level, `rate` how fast it is rising. Limited, so a big hit still throws it over.
+ */
+export const holdUp = (up: number, rate: number) => clamp(30 * (BALANCE - up) - 15 * rate, -15, 15);
 const RIM = Array.from({ length: 12 }, (_, i) => [Math.cos((i / 12) * Math.PI * 2), Math.sin((i / 12) * Math.PI * 2)]);
 
 /**
@@ -35,6 +42,10 @@ export class Tumble {
   touching = 0;
   /** cars something other than a side-on shove is resting on */
   on: number[] = [];
+  /** balanced on one axle: 1 the rear (wheelie), -1 the front (nose stand), 0 neither */
+  stand = 0;
+  /** wheels with their tread on something */
+  private treads = 0;
   private body: V3[];
   private yaw = 0;
   private thud = 0;
@@ -94,6 +105,16 @@ export class Tumble {
 
     // --- wheels: springy along the truck's own up, just fat rubber any other way ---
     const w0 = 2 * Math.PI * h.pitchFreq, kSpring = (m * w0 * w0) / 4, sag = (m * G) / 4 / kSpring;
+    const treadsWere = Math.max(1, this.treads), stand = this.stand;
+    const heading = Math.hypot(F[0], F[1]) > 0.35 ? Math.atan2(F[1], F[0]) : t.angle;
+    const along = t.vel.x * Math.cos(heading) + t.vel.y * Math.sin(heading);
+    // how far the light end is up, right past vertical, and how fast it is rising
+    const tilt = stand * Math.atan2(F[2], Z[2]), rising = -stand * dot(w, Y), hold = stand > 0 ? thr : brk;
+    const drive = Math.min(h.maxDriveForce, (h.enginePower * 1000 * t.damage.powerFactor()) / Math.max(1, Math.abs(along)));
+    // ease off as it comes up to the balance point, or full power just throws it on its back
+    const ease = stand ? clamp(1 - (tilt - BALANCE) / 0.45, 0, 1) : 1;
+    const loaded: number[] = [];
+    this.treads = 0;
     const up = Math.max(0, Z[2]), soft = up * up, kRub = m * 90;
     for (let i = 0; i < 4; i++) {
       const wb = t.wheelBase(i), side = i % 2 ? 1 : -1;
@@ -120,14 +141,17 @@ export class Tumble {
           hardest = Math.max(hardest, -v[2] * 0.6);
           hx = r[0]; hy = r[1];
           // it still rolls along its tread, but drags on its sidewall
-          const st = i < 2 ? t.steerAngle : 0, cs = Math.cos(st), ss = Math.sin(st);
-          let dx = F[0] * cs + Y[0] * ss, dy = F[1] * cs + Y[1] * ss;
-          const dl = Math.hypot(dx, dy);
-          if (dl > 0.2) { dx /= dl; dy /= dl; } else { dx = 1; dy = 0; }
+          const st = i < 2 && !stand ? t.steerAngle : 0, cs = Math.cos(st), ss = Math.sin(st);
+          // a wheel pushes square to its axle whichever way the truck is pointing, straight up included
+          const ax = Y[0] * cs - F[0] * ss, ay = Y[1] * cs - F[1] * ss, dl = Math.hypot(ax, ay);
+          const dx = dl > 0.2 ? ay / dl : 1, dy = dl > 0.2 ? -ax / dl : 0;
           const tread = (1 - Math.abs(Y[2])) * (dl > 0.2 ? 1 : 0);
+          if (tread > 0.4) { this.treads++; loaded.push(i); }
           const vl = v[0] * dx + v[1] * dy, vs = -v[0] * dy + v[1] * dx, mu = 0.8 * N;
-          let fl = -mu * rub(vl) * clamp(1 - tread + (dead || (brk && vl > 0.5) ? 1 : 0), 0, 1);
-          fl += tread * Math.min(mu, h.maxDriveForce / 4) * (thr - (vl < 0.5 ? brk * 0.7 : 0));
+          const slowing = dead || (brk && vl > 0.5) ? (stand < 0 && !dead ? 0.6 * ease : 1) : 0;
+          let fl = -mu * rub(vl) * clamp(1 - tread + slowing, 0, 1);
+          // the engine's whole output goes to whichever wheels are down
+          fl += tread * Math.min(mu, drive / treadsWere) * (thr * (stand > 0 ? ease : 1) - (vl < 0.5 ? brk * (stand < 0 ? ease : 0.7) : 0));
           const fs = -mu * rub(vs);
           apply(r, [dx * fl - dy * fs, dy * fl + dx * fs, N]);
           if (who) { this.on.push(who.id); lean(who, t.pos.x + r[0], t.pos.y + r[1], N); }
@@ -154,9 +178,19 @@ export class Tumble {
       if (who) { this.on.push(who.id); lean(who, t.pos.x + r[0], t.pos.y + r[1], N); }
     }
     this.touching = touching;
+    const flat = Math.abs(Y[2]) < 0.45 && touching === loaded.length, end = Math.atan2(F[2], Z[2]);
+    this.stand = !dead && flat && loaded.length && Math.abs(end) > 0.3 && Math.abs(end) < 1.9
+      ? (end > 0 && loaded.every((i) => i > 1) ? 1 : end < 0 && loaded.every((i) => i < 2) ? -1 : 0) : 0;
 
     // --- driver: rock it on the ground, trim it in the air ---
-    if (touching && Z[2] < 0.8) {
+    if (this.stand) {
+      // up on one axle: throttle holds a wheelie, brake and reverse hold a nose stand, steering turns it
+      const nose = stand && hold ? holdUp(tilt, rising) * hold * stand * m : 0;
+      const roll = clamp(-Y[2] * 14 - dot(w, F) * 4, -7, 7) * m;
+      const yaw = steer * Math.min(1, 6 / Math.max(1, Math.abs(along))) * clamp(along / 3, -1, 1);
+      for (let k = 0; k < 3; k++) tq[k] += F[k] * roll - Y[k] * nose;
+      tq[2] += clamp((yaw - w[2]) * 12, -9, 9) * m;
+    } else if (touching && Z[2] < 0.8) {
       // steering throws weight across the truck, throttle and brake throw it end to end
       const roll = -steer * m * G * 1.12, nose = (thr - brk) * m * G * 0.55;
       for (let k = 0; k < 3; k++) tq[k] += F[k] * roll - Y[k] * nose;
