@@ -101,7 +101,7 @@ export class World {
           const a = this.cars[i], b = this.cars[j];
           if (!!a.mon !== !!b.mon) { a.mon ? a.mon.contacts(a, b, contacts) : b.mon!.contacts(b, a, contacts); continue; }
           const ct = carVsCar(a, b);
-          if (ct) contacts.push(ct);
+          if (ct && !(a.mon && this.arena.terrain && this.passing(a, b, ct))) contacts.push(ct);
         }
         carVsWorld(this.cars[i], this.arena, contacts);
       }
@@ -152,7 +152,7 @@ export class World {
       if (this.raceLaps && this.flagAt >= 0) {
         const running = this.cars.filter((c) => !c.wrecked && !c.finished);
         // everyone still running gets to finish the lap they are on, within reason
-        if (!running.length || this.time - this.flagAt > 40) this.finished = true;
+        if (!running.length || this.time - this.flagAt > (this.arena.course ? 120 : 40)) this.finished = true;
       }
       if (this.raceLaps && this.alive.length === 0) this.finished = true;
     }
@@ -170,6 +170,31 @@ export class World {
     if (this.mode === 'lcs' && this.countdown <= 0) {
       if (this.alive.length <= 1 || this.time >= this.timeLimit) this.finished = true;
     }
+  }
+
+  /** put a car back on the course where it left it, pointing the right way, or at the start if there is no course */
+  putBack(c: Car) {
+    c.vel = { x: 0, y: 0 };
+    c.z = 0; c.vz = 0; c.air = 0; c.airPitch = 0;
+    c.mon?.reset();
+    c.angVel = 0;
+    c.roll = c.pitch = c.rollRate = c.pitchRate = 0;
+    const line = this.arena.centerline;
+    if (line) {
+      const n = line.length;
+      let idx = this.arena.course ? c.trackIdx : distToLine(line, c.pos).idx;
+      // not on top of another truck: a little further back until there is room
+      if (this.arena.course) for (let k = 0; k < 6 && this.cars.some((o) => o !== c && Math.hypot(o.pos.x - line[idx].x, o.pos.y - line[idx].y) < 6); k++) idx = Math.max(0, idx - 4);
+      const a = line[idx], b = line[(idx + 2) % n];
+      c.pos = { ...a };
+      c.angle = Math.atan2(b.y - a.y, b.x - a.x);
+    } else {
+      const sp = this.arena.spawns[0];
+      c.pos = { ...sp.p };
+      c.angle = sp.angle;
+    }
+    c.applyHandling();
+    c.mon?.settle(c, this.arena);
   }
 
   /** race distance in centre-line samples: laps done plus how far round this lap (negative on the grid) */
@@ -223,6 +248,15 @@ export class World {
     if (this.show || this.event) return; // these keep their own score
     c.score += pts;
     this.events.push({ t: 'points', car: c.id, pts, reason });
+  }
+
+  /** Two trucks over jumps: one flying above the other misses it, and one that comes down on the other slides off instead of being thrown clear. */
+  private passing(a: Car, b: Car, ct: Contact) {
+    const high = (c: Car) => c.z - c.mon!.floor;
+    if (Math.abs(high(a) - high(b)) > 1.15) return true;
+    if (ct.depth < 0.35) return false;
+    for (const [c, s] of [[a, 1], [b, -1]] as const) { c.pos.x += ct.n.x * s * 0.012; c.pos.y += ct.n.y * s * 0.012; }
+    return true;
   }
 
   private handleContact(ct: Contact, rnd: () => number) {
