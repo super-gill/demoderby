@@ -28,7 +28,7 @@ function homeward(x: number) {
   let h = 0;
   for (let i = 0; i < 3; i++) h += 1.3 * swell(x, 88 - i * 26, 26);
   h += kicker(x, -11, -1, 24, 11, 2.4, 1.1);
-  h -= 0.95 * swell(x, -32, 15) + 0.95 * swell(x, -47, 15);
+  h -= 0.75 * swell(x, -36, 13) + 0.75 * swell(x, -49, 13);
   h += kicker(x, -66, -1, 11, 14, 1.3, 1.25);
   return h;
 }

@@ -832,7 +832,7 @@
     let h = 0;
     for (let i = 0; i < 3; i++) h += 1.3 * swell(x, 88 - i * 26, 26);
     h += kicker(x, -11, -1, 24, 11, 2.4, 1.1);
-    h -= 0.95 * swell(x, -32, 15) + 0.95 * swell(x, -47, 15);
+    h -= 0.75 * swell(x, -36, 13) + 0.75 * swell(x, -49, 13);
     h += kicker(x, -66, -1, 11, 14, 1.3, 1.25);
     return h;
   }
@@ -929,7 +929,7 @@
   };
 
   // src/sim/data.ts
-  var OFF_ROAD = { droop: 0.38, travel: 0.62, spread: [2.9, 1.25], rearSteer: 0.55, bar: 0, squat: 1, steady: 1, trim: 1.6, light: false };
+  var OFF_ROAD = { droop: 0.38, travel: 0.62, spread: [2.9, 1.25], rearSteer: 0.55, bar: 0, squat: 1, steady: 1, trim: 1.6, stunts: true, dig: 0, fragile: false, light: false };
   var CAR_MODELS = [
     {
       id: "pip",
@@ -1214,8 +1214,11 @@
       bar: 0.2,
       squat: 1.8,
       bounce: 0.15,
-      steady: 0.7,
-      trim: 2.4,
+      steady: 1,
+      trim: 0.8,
+      stunts: false,
+      dig: 0.45,
+      fragile: true,
       light: true
     },
     handling: {
@@ -1229,21 +1232,21 @@
       reverseForce: 9e3,
       drive: "AWD",
       cgFront: 0.5,
-      cgHeight: 0.85,
-      gripFront: 1.12,
-      gripRear: 1.26,
-      peakSlip: 0.24,
-      slideGrip: 0.92,
+      cgHeight: 0.72,
+      gripFront: 1,
+      gripRear: 1.06,
+      peakSlip: 0.17,
+      slideGrip: 0.82,
       handbrakeGrip: 0.35,
-      inertiaScale: 1.2,
+      inertiaScale: 1,
       steerMax: 0.62,
       steerSpeed: 3,
       steerHighSpeed: 0.42,
-      counterSteer: 0.65,
+      counterSteer: 0.7,
       pitchFreq: 0.95,
       pitchDamping: 0.78,
-      relaxLength: 1,
-      loadSensitivity: 0.12,
+      relaxLength: 0.7,
+      loadSensitivity: 0.25,
       restitution: 0.18
     }
   };
@@ -1482,7 +1485,7 @@
     bumperF: "FRONT BUMPER",
     bumperR: "REAR BUMPER"
   };
-  var panelName = (p, bus) => bus && p === "boot" ? "ENGINE COVER" : PANEL_NAMES[p];
+  var panelName = (p, bus, truck) => p === "boot" && bus ? "ENGINE COVER" : p === "boot" && truck ? "REAR BODYWORK" : PANEL_NAMES[p];
   var PANEL_TOUGH = { bonnet: 3.2, boot: 2.8, wingL: 2, wingR: 2, doorL: 3, doorR: 3, bumperF: 2.3, bumperR: 2.3 };
   var Damage = class _Damage {
     constructor(loadout = DEFAULT_LOADOUT, armor = 1, length = 4.6, width = 1.9, cab = { front: 0.6, rear: -1.3, door: -1.1 }, bus = false) {
@@ -2159,7 +2162,7 @@
       const ctl = t.controls, dead = t.wrecked;
       const thr = dead ? 0 : ctl.throttle, brk = dead ? 0 : ctl.brake, steer = dead ? 0 : ctl.steer;
       const force = [0, 0, -m * G], tq = [0, 0, 0];
-      let touching = 0, hardest = 0, hx = 0, hy = 0;
+      let touching = 0, hardest = 0, wheelHit = -1, hx = 0, hy = 0;
       const { travel, spread } = t.mon.sus, soak = t.mon.sus.bounce ?? (arena.bigAir ? SOAK : 1);
       this.base = t.mon.floor;
       this.on = [];
@@ -2274,7 +2277,10 @@
           N = clamp(N, 0, m * G * 3);
           if (N > 0) {
             touching++;
-            hardest = Math.max(hardest, -v[2] * 0.6);
+            if (-v[2] * 0.6 > hardest) {
+              hardest = -v[2] * 0.6;
+              wheelHit = i;
+            }
             hx = r[0];
             hy = r[1];
             const st = i < 2 && !stand ? t.steerAngle * EDGE.steer : 0, cs = Math.cos(st), ss = Math.sin(st);
@@ -2307,7 +2313,7 @@
         t.wheels[i].y = t.pos.y + p[1];
         t.wheels[i].slip = t.wheels[i].spin = 0;
       }
-      let bang = 0;
+      let bang = 0, struck = null;
       for (const b of this.body) {
         const r = world2(b), z = cz + r[2], [g, who] = floor(t.pos.x + r[0], t.pos.y + r[1], z), pen = g - z;
         const stuck = inside(t.pos.x + r[0], t.pos.y + r[1], z);
@@ -2327,6 +2333,7 @@
           bang = -into;
           hx = r[0];
           hy = r[1];
+          struck = b;
         }
         const rough = easy ? 0.2 : 0.5;
         apply(r, [-rough * N * rub(v[0]) - gx * N, -rough * N * rub(v[1]) - gy2 * N, N]);
@@ -2373,7 +2380,7 @@
       for (const id of this.on) this.over.add(id);
       if (!touching && t.air === 0) t.mon.leave(t, arena, F[2]);
       const end = Math.atan2(F[2], Z[2]), way = Math.sign(end), scraping = touching > loaded.length;
-      const leant = !dead && Math.abs(Y[2]) < 0.45 && Math.abs(end) > (scraping ? 1.2 : 0.3) && Math.abs(end) < (scraping ? 2.3 : 1.9);
+      const leant = !dead && t.mon.sus.stunts && Math.abs(Y[2]) < 0.45 && Math.abs(end) > (scraping ? 1.2 : 0.3) && Math.abs(end) < (scraping ? 2.3 : 1.9);
       this.slip = touching ? 0 : this.slip + dt;
       this.stand = leant && (loaded.length && loaded.every((i) => way > 0 ? i > 1 : i < 2) || this.resting && this.stand === way && !loaded.length && this.slip < 0.15) ? way : 0;
       this.resting = !!this.stand && scraping;
@@ -2432,7 +2439,10 @@
         this.thud = 0.18;
         const loud = t.mon.thump(hit);
         if (loud) events.push({ t: "land", car: t.id, x: t.pos.x + hx, y: t.pos.y + hy, s: hit, air: t.air, loud });
-        if (bang > 2.5 && !dead) t.damage.chassis -= (bang - 2.5) * 0.012;
+        if (t.mon.sus.fragile) {
+          if (struck && bang >= hardest) t.mon.knocks.push({ speed: bang, x: struck[0], y: struck[1], n: [F[2], Y[2], Z[2]] });
+          else if (wheelHit >= 0) t.mon.knocks.push({ speed: hardest / 0.6, wheel: wheelHit, x: 0, y: 0, n: [F[2], Y[2], Z[2]] });
+        } else if (bang > 2.5 && !dead) t.damage.chassis -= (bang - 2.5) * 0.012;
       }
       t.air = touching ? 0 : t.air + dt;
       const under = arena.terrain ? t.mon.lie(t, arena.terrain) : { pitch: 0, roll: 0 };
@@ -2520,6 +2530,8 @@
       /** hardest hit lately, fading, and seconds since one was last reported */
       this.din = 0;
       this.quiet = 9;
+      /** knocks taken since the world last dealt with them; only kept for a vehicle they can hurt */
+      this.knocks = [];
       /** counts down to the next crunch report */
       this.crunchT = 0;
       this.sus = { ...OFF_ROAD, ...spec };
@@ -2547,6 +2559,7 @@
       this.overFor = 0;
       this.stand = this.standT = 0;
       this.flipT = -1;
+      this.knocks = [];
     }
     /** leaving the ground: is this a jump it can be flipped off? Only if it was thrown up steeply, nose first */
     leave(t, arena, nose) {
@@ -2658,6 +2671,7 @@
       const k = m * w0 * w0 / 4, cd = 2 * h.pitchDamping * m * w0 / 4;
       const sag = m * G2 / 4 / k;
       const Ip = m * sus.spread[0], Ir = m * sus.spread[1], soak = sus.bounce ?? (arena.bigAir ? SOAK : 1);
+      const weak = (i) => sus.fragile ? 0.55 + 0.45 * t.damage.wheels[i] : 1;
       const f = t.forward, r = t.right;
       const sp = Math.sin(t.pitch), sr = Math.sin(t.roll), cp = Math.cos(t.pitch), cr = Math.cos(t.roll);
       const vF = t.vel.x * f.x + t.vel.y * f.y;
@@ -2721,10 +2735,11 @@
         let N = 0;
         if (comp > 0) {
           const vc = vFoot - vHang, vd = sus.blowOff ? vc / (1 + Math.abs(vc) / sus.blowOff) : vc;
-          N = k * comp + cd * (vc > 0 ? 0.8 : 1.3) * vd;
+          N = k * weak(i) * comp + cd * (vc > 0 ? 0.8 : 1.3) * vd;
           if (sus.bar) N += k * sus.bar * (comp - Math.max(0, was[i ^ 1])) / 2;
           if (comp > sus.travel) N += k * 7 * (comp - sus.travel) * (vc < 0 ? soak : 1);
           N = clamp(N, 0, m * G2 * (who ? 1 : 3));
+          if (sus.fragile && down && comp > sus.travel && this.comp[i] <= sus.travel) this.knocks.push({ speed: vc, wheel: i, x: wl.x, y: wl.y, n: [0, 0, 1] });
           if (down) {
             touching++;
             hardest = Math.max(hardest, vc);
@@ -2761,12 +2776,13 @@
         t.vel.y += r.y * slide / m * dt;
       }
       t.angVel += turn * t.invInertia * dt;
-      Tp += m * t.aLong * H * sus.squat + push * H * (land ? 1 : 0.6);
+      const ends = sus.squat === 1 ? 0 : clamp(Math.min(this.load[0] + this.load[1], this.load[2] + this.load[3]) / (m * G2 * 0.2), 0, 1);
+      Tp += m * t.aLong * H * (1 + (sus.squat - 1) * ends) + push * H * (land ? 1 : 0.6);
       Tr += m * t.aLat * H;
       if (slide) Tr += slide * H;
       const lean = land && touching ? this.lie(t, land) : LEVEL_GROUND, nose = t.pitch - lean.pitch;
       const [fl, fr, rl, rr] = this.load, high = clamp((Math.abs(nose) - 0.32) / 0.15, 0, 1);
-      this.stand = t.wrecked ? 0 : nose > 0 && fl + fr === 0 && rl + rr > 0 ? high : nose < 0 && rl + rr === 0 && fl + fr > 0 ? -high : 0;
+      this.stand = t.wrecked || !sus.stunts ? 0 : nose > 0 && fl + fr === 0 && rl + rr > 0 ? high : nose < 0 && rl + rr === 0 && fl + fr > 0 ? -high : 0;
       this.standT = this.stand ? this.standT + dt : 0;
       if (this.stand) {
         const s = Math.sign(this.stand), hold = s > 0 ? t.controls.throttle : t.controls.brake;
@@ -2792,6 +2808,8 @@
           this.din = Math.max(this.din, hardest);
           this.quiet = 0;
           this.crunchT = 0.15;
+          const skid = t.vel.x * r.x + t.vel.y * r.y, caught = sus.dig * Math.max(0, Math.abs(skid) - 7) * clamp((hardest - 3) / 3, 0, 1.2);
+          if (caught) t.rollRate = clamp(t.rollRate - Math.sign(skid) * caught, -4, 4);
         }
         t.air = 0;
       } else t.air += dt;
@@ -3656,6 +3674,7 @@
   // src/sim/world.ts
   var NO_HIT_LIMIT = 60;
   var OVER_LIMIT = 10;
+  var KNOCK = { wheel: 6.5, body: 2.2, dent: 1.7, wheelLeft: 0.4, cage: 0.55, shell: 0.6 };
   var World = class {
     constructor(arena, mode, seed = 1234, timeLimit = 300) {
       this.arena = arena;
@@ -3705,8 +3724,10 @@
       for (let s = 0; s < this.substeps; s++) {
         for (const c of this.cars) {
           c.step(h, this.arena.gripAt ? this.arena.gripAt(c.trackIdx) : this.arena.surfaceGrip);
-          if (c.mon) c.mon.step(c, h, this.arena, this.cars, this.events, rnd, (v, lost, lx, ly) => this.flatten(c, v, lost, lx, ly, rnd));
-          else if (this.arena.jumps?.length) this.vertical(c, h, rnd);
+          if (c.mon) {
+            c.mon.step(c, h, this.arena, this.cars, this.events, rnd, (v, lost, lx, ly) => this.flatten(c, v, lost, lx, ly, rnd));
+            for (const k of c.mon.knocks.splice(0)) this.knocked(c, k, rnd);
+          } else if (this.arena.jumps?.length) this.vertical(c, h, rnd);
         }
         const contacts = [];
         for (let i = 0; i < this.cars.length; i++) {
@@ -3940,6 +3961,47 @@
         }
       }
       if (d.wrecked) this.wreck(c);
+    }
+    /** a roll or a hard landing: bends the suspension, dents whatever met the ground, folds the roof, shakes panels loose */
+    knocked(c, k, rnd) {
+      if (c.wrecked || this.invincible.has(c.id)) return;
+      const d = c.damage;
+      if (k.wheel !== void 0) {
+        const over = k.speed - KNOCK.wheel, i = k.wheel;
+        if (over <= 0) return;
+        d.wheels[i] = Math.max(KNOCK.wheelLeft, d.wheels[i] - over * 0.045 * (0.7 + rnd() * 0.6));
+        d.toe[i] = clamp(d.toe[i] + (rnd() - 0.5) * over * 0.03, -0.12, 0.12);
+        if (i < 2) {
+          d.steering = Math.max(Math.min(d.steering, 0.5), d.steering - over * 0.015);
+          if (d.steering < 0.85 && !d.steerPull) d.steerPull = i ? -1 : 1;
+        }
+        d.chassis -= over * 4e-3;
+        if (k.n[2] < 0.6) this.loosen(c, i > 1 ? "boot" : i ? "wingR" : "wingL", over * 0.12 * (0.6 + rnd() * 0.8));
+        if (d.wrecked) this.wreck(c);
+        return;
+      }
+      if (k.speed <= KNOCK.body) return;
+      const [nx, ny, nz] = k.n, flat = Math.hypot(nx, ny);
+      if (flat > 0.35) {
+        const a = c.angle, p = c.toWorld(k.x, k.y), x = nx / flat, y = ny / flat;
+        this.damageCar(c, p, { x: x * Math.cos(a) - y * Math.sin(a), y: x * Math.sin(a) + y * Math.cos(a) }, k.speed * flat, KNOCK.dent, rnd, null);
+      }
+      const down = -nz * (k.speed - KNOCK.body);
+      if (down <= 0 || c.wrecked) return;
+      const m = c.model, sq = d.squash ?? (d.squash = new Squash(m.length / 2, m.width / 2)), cab = k.x < m.cabinFront && k.x > m.cabinRear;
+      const room = Math.max(0, cab ? sq.cabinAt(k.x, k.y) - KNOCK.cage : sq.bodyAt(k.x, k.y) - KNOCK.shell), fold = Math.min(room, down * (cab ? 0.13 : 0.06));
+      if (fold > 0) sq.press(k.x, k.y, cab ? fold : 0, cab ? 0 : fold);
+      d.chassis -= down * 5e-3;
+      const id = k.x > m.cabinFront ? "bonnet" : k.x < m.cabinRear ? "boot" : k.y < 0 ? "doorL" : "doorR";
+      this.loosen(c, id, down * 0.1 * (0.6 + rnd() * 0.8));
+      if (d.wrecked) this.wreck(c);
+    }
+    /** wear at a panel's fixings until it comes off */
+    loosen(c, id, by) {
+      const d = c.damage;
+      if (!d.attached(id)) return;
+      d.panel[id] = Math.max(0, d.panel[id] - by);
+      if (!d.attached(id)) this.events.push({ t: "panel", car: c.id, panel: id });
     }
     damageCar(c, p, pushDir, speed, massFactor, rnd, other) {
       if (c.wrecked || this.invincible.has(c.id)) return 0;
@@ -5470,13 +5532,25 @@ mass    ${c.mass.toFixed(0)} kg`;
       return shape[nearest(x, side * hw)].y;
     }
   }
-  function trophyTrim(T, c, W, zr) {
+  function trophyTrim(T, c, V, zr) {
+    const df = c.damage.deform, bent = df.cur.some((_, i) => df.intrusion(i) > 0.02);
+    const W = (x, y, z) => {
+      if (!bent) return V(x, y, z);
+      let sx = 0, sy = 0, sw = 0.05;
+      df.base.forEach((b, i) => {
+        const w = Math.exp(-((b.x - x) ** 2 + (b.y - y) ** 2) / 0.18);
+        sx += (df.cur[i].x - b.x) * w;
+        sy += (df.cur[i].y - b.y) * w;
+        sw += w;
+      });
+      return V(x + sx / sw, y + sy / sw, z);
+    };
     const m = c.model, wreck = c.wrecked, hl = m.length / 2, hw = m.width / 2, wy = m.monster.wheelY, zs = m.rideHeight, zt = zs + m.bodyHeight, R = m.wheelRadius;
     const paint2 = mix(rgb(c.color), [30, 26, 24], wreck ? 0.65 : 0), body = pack(paint2), dark = pack(mix(paint2, [0, 0, 0], 0.45)), white = pack(wreck ? [80, 76, 72] : [246, 240, 226]);
     const tube = pack(wreck ? [40, 38, 36] : [228, 226, 220]), alloy = pack(wreck ? [60, 58, 56] : [186, 188, 194]), black = pack([24, 24, 26]);
     for (let i = 0; i < 4; i++) {
       const s = i % 2 ? 1 : -1, front = i < 2, x = c.wheelBase(i).x, y0 = s * (hw - 0.08), y1 = s * (wy + 0.2);
-      if (front && !c.damage.attached(s < 0 ? "wingL" : "wingR")) continue;
+      if (!c.damage.attached(!front ? "boot" : s < 0 ? "wingL" : "wingR")) continue;
       const n = 8, r = R + 0.36, rise = front ? 0.62 : 0.72, arc = (y, grow, drop = 0) => Array.from({ length: n + 1 }, (_, k) => {
         const t = -0.12 + k / n * (Math.PI + 0.24);
         return W(x + Math.cos(t) * (r + grow), y, zs + 0.06 + Math.max(-0.05, Math.sin(t)) * (rise + grow) - drop);
@@ -5488,10 +5562,12 @@ mass    ${c.mass.toFixed(0)} kg`;
     T.quad(W(hl - 0.5, -0.5, zs - 0.1), W(hl - 0.5, 0.5, zs - 0.1), W(hl + 0.22, 0.42, zs + 0.24), W(hl + 0.22, -0.42, zs + 0.24), alloy);
     T.rod(W(hl + 0.2, -0.5, zs + 0.22), W(hl + 0.2, 0.5, zs + 0.22), 0.08, tube);
     for (const y of [-0.5, 0.5]) T.rod(W(hl + 0.2, y, zs + 0.22), W(hl - 0.1, y, zs + 0.42), 0.08, tube);
+    const sq = c.damage.squash;
     const lx = m.cabinFront - m.rakeFront - 0.05;
     T.rod(W(lx, -0.62, zr + 0.1), W(lx, 0.62, zr + 0.1), 0.06, black);
     for (let k = 0; k < 6; k++) {
       const y = -0.5 + k * 0.2;
+      if (sq && sq.cabinAt(lx, y) < 0.94) continue;
       T.box(W, lx - 0.04, lx + 0.09, y - 0.085, y + 0.085, zr + 0.03, zr + 0.2, wreck ? black : pack([255, 240, 170]), wreck ? void 0 : GLOW);
     }
     const xa = m.cabinRear - 0.05, xb = -hl + 0.2, zc = zr - 0.06;
@@ -5896,10 +5972,11 @@ mass    ${c.mass.toFixed(0)} kg`;
           const ox = p.x - c.pos.x, oy = p.y - c.pos.y, ol = Math.hypot(ox, oy) || 1;
           const bumper = e.panel.startsWith("bumper");
           const col = bumper ? m.bumper === "chrome" ? [196, 196, 200] : [50, 50, 54] : rgb(c.color);
+          const high = c.mon ? Math.max(0, c.z - groundAt(this.arena, c.pos)) : 0;
           this.panels.push({
             x: p.x,
             y: p.y,
-            z: m.rideHeight + m.bodyHeight * 0.7,
+            z: high + m.rideHeight + m.bodyHeight * 0.7,
             vx: c.vel.x * 0.7 + ox / ol * 3,
             vy: c.vel.y * 0.7 + oy / ol * 3,
             vz: 3 + Math.random() * 2,
@@ -7929,7 +8006,7 @@ void main() {
       w.show.helped();
       hud.push("Back to the start", "#e8e2d0");
     }
-    if (kb.hit("KeyR") && w.mode !== "lcs" && !w.show && !w.event && !player.wrecked) {
+    if (kb.hit("KeyR") && w.mode !== "lcs" && !w.show && !w.event && (!player.wrecked || w.arena.desert)) {
       const racing = w.raceLaps > 0;
       repair(player, !racing);
       hud.push(racing ? "Back on track" : "Car repaired", "#58d16a");
@@ -7976,12 +8053,13 @@ void main() {
         else if (e.why === "nohit") hud.push(`${c.name.toUpperCase()} OUT: NO CONTACT`, c.isPlayer ? "#ff4a32" : "#ffd23a");
         else hud.push(`${c.name.toUpperCase()} WRECKED${by ? " BY " + by.name.toUpperCase() : ""}`, c.isPlayer ? "#ff4a32" : "#ffd23a");
         if (c.isPlayer) hud.flash(e.why === "nohit" ? "OUT: NO CONTACT" : e.why === "over" ? "OUT: STUCK ON ITS ROOF" : "WRECKED", 2, "#ff4a32");
+        if (c.isPlayer && w.arena.desert) hud.push("Press R for a fresh truck", "#e8e2d0");
       } else if (e.t === "points" && e.car === player.id) hud.push(`${e.reason} +${e.pts}`);
       else if (e.t === "righted" && w.show) continue;
       else if (e.t === "over" && e.car === player.id) hud.push("OVER SHE GOES", "#ff6a4a");
       else if (e.t === "righted" && e.car === player.id) hud.push("BACK ON ITS WHEELS", "#58d16a");
       else if (e.t === "wheeloff" && e.car === player.id) hud.push("LOST A WHEEL", "#ff6a4a");
-      else if (e.t === "panel" && e.car === player.id) hud.push(`LOST THE ${panelName(e.panel, player.model.bus)}`, "#ffb24a");
+      else if (e.t === "panel" && e.car === player.id) hud.push(`LOST THE ${panelName(e.panel, player.model.bus, player.model.cls === "trophy")}`, "#ffb24a");
       else if (e.t === "lap" && e.car === player.id) {
         const of = w.raceLaps ? ` ${Math.min(player.laps, w.raceLaps)}/${w.raceLaps}` : "";
         hud.push(`LAP${of}  ${fmtLap(e.time)}${e.best ? "  BEST" : ""}`, e.best ? "#58d16a" : "#ffd23a");

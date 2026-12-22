@@ -18,6 +18,9 @@ const FLIP_RATE = 2.9;
 const SQUISH = 0.05;
 const LEVEL_GROUND = { pitch: 0, roll: 0 };
 
+/** something that hurt it from underneath or in a roll: a wheel slammed up (`wheel`), or bodywork meeting the ground at a point on it, pushed along `n`. All in its own frame */
+export interface Knock { speed: number; wheel?: number; x: number; y: number; n: [number, number, number] }
+
 export type CrushFn = (victim: Car, lost: { cabin: number; body: number }, lx: number, ly: number) => void;
 
 /** Points round the bottom of a tyre, as fractions of its radius fore (+) and aft (-) of the hub */
@@ -68,6 +71,8 @@ export class Monster {
   /** hardest hit lately, fading, and seconds since one was last reported */
   private din = 0;
   private quiet = 9;
+  /** knocks taken since the world last dealt with them; only kept for a vehicle they can hurt */
+  knocks: Knock[] = [];
   /** counts down to the next crunch report */
   private crunchT = 0;
 
@@ -94,6 +99,7 @@ export class Monster {
     this.overFor = 0;
     this.stand = this.standT = 0;
     this.flipT = -1;
+    this.knocks = [];
   }
 
   /** leaving the ground: is this a jump it can be flipped off? Only if it was thrown up steeply, nose first */
@@ -208,6 +214,8 @@ export class Monster {
     const k = (m * w0 * w0) / 4, cd = (2 * h.pitchDamping * m * w0) / 4;
     const sag = (m * G) / 4 / k;
     const Ip = m * sus.spread[0], Ir = m * sus.spread[1], soak = sus.bounce ?? (arena.bigAir ? SOAK : 1);
+    // a bent corner sits lower and has less left to soak up the next landing
+    const weak = (i: number) => (sus.fragile ? 0.55 + 0.45 * t.damage.wheels[i] : 1);
     const f = t.forward, r = t.right;
     const sp = Math.sin(t.pitch), sr = Math.sin(t.roll), cp = Math.cos(t.pitch), cr = Math.cos(t.roll);
     const vF = t.vel.x * f.x + t.vel.y * f.y;
@@ -262,10 +270,11 @@ export class Monster {
       let N = 0;
       if (comp > 0) {
         const vc = vFoot - vHang, vd = sus.blowOff ? vc / (1 + Math.abs(vc) / sus.blowOff) : vc;
-        N = k * comp + cd * (vc > 0 ? 0.8 : 1.3) * vd;
+        N = k * weak(i) * comp + cd * (vc > 0 ? 0.8 : 1.3) * vd;
         if (sus.bar) N += (k * sus.bar * (comp - Math.max(0, was[i ^ 1]))) / 2;
         if (comp > sus.travel) N += k * 7 * (comp - sus.travel) * (vc < 0 ? soak : 1);
         N = clamp(N, 0, m * G * (who ? 1 : 3));
+        if (sus.fragile && down && comp > sus.travel && this.comp[i] <= sus.travel) this.knocks.push({ speed: vc, wheel: i, x: wl.x, y: wl.y, n: [0, 0, 1] });
         if (down) { touching++; hardest = Math.max(hardest, vc); }
       }
       this.comp[i] = comp;
@@ -298,13 +307,15 @@ export class Monster {
     t.angVel += turn * t.invInertia * dt;
 
     // tyre forces act down at the ground, well below the middle of a very tall truck
-    Tp += m * t.aLong * H * sus.squat + push * H * (land ? 1 : 0.6);
+    // the extra squat and dive is only there while both axles are on the ground to feel it, or it would tip the truck up
+    const ends = sus.squat === 1 ? 0 : clamp(Math.min(this.load[0] + this.load[1], this.load[2] + this.load[3]) / (m * G * 0.2), 0, 1);
+    Tp += m * t.aLong * H * (1 + (sus.squat - 1) * ends) + push * H * (land ? 1 : 0.6);
     Tr += m * t.aLat * H;
     if (slide) Tr += slide * H;
     // how far over it is compared with the ground it stands on
     const lean = land && touching ? this.lie(t, land) : LEVEL_GROUND, nose = t.pitch - lean.pitch;
     const [fl, fr, rl, rr] = this.load, high = clamp((Math.abs(nose) - 0.32) / 0.15, 0, 1);
-    this.stand = t.wrecked ? 0 : nose > 0 && fl + fr === 0 && rl + rr > 0 ? high : nose < 0 && rl + rr === 0 && fl + fr > 0 ? -high : 0;
+    this.stand = t.wrecked || !sus.stunts ? 0 : nose > 0 && fl + fr === 0 && rl + rr > 0 ? high : nose < 0 && rl + rr === 0 && fl + fr > 0 ? -high : 0;
     this.standT = this.stand ? this.standT + dt : 0;
     if (this.stand) {
       const s = Math.sign(this.stand), hold = s > 0 ? t.controls.throttle : t.controls.brake;
@@ -333,6 +344,8 @@ export class Monster {
         this.din = Math.max(this.din, hardest);
         this.quiet = 0;
         this.crunchT = 0.15;
+        const skid = t.vel.x * r.x + t.vel.y * r.y, caught = sus.dig * Math.max(0, Math.abs(skid) - 7) * clamp((hardest - 3) / 3, 0, 1.2);
+        if (caught) t.rollRate = clamp(t.rollRate - Math.sign(skid) * caught, -4, 4);
       }
       t.air = 0;
     } else t.air += dt;

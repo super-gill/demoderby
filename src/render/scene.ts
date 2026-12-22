@@ -300,7 +300,8 @@ export abstract class Scene {
         const ox = p.x - c.pos.x, oy = p.y - c.pos.y, ol = Math.hypot(ox, oy) || 1;
         const bumper = e.panel.startsWith('bumper');
         const col: RGB = bumper ? (m.bumper === 'chrome' ? [196, 196, 200] : [50, 50, 54]) : rgb(c.color);
-        this.panels.push({ x: p.x, y: p.y, z: m.rideHeight + m.bodyHeight * 0.7, vx: c.vel.x * 0.7 + (ox / ol) * 3, vy: c.vel.y * 0.7 + (oy / ol) * 3, vz: 3 + Math.random() * 2,
+        const high = c.mon ? Math.max(0, c.z - groundAt(this.arena, c.pos)) : 0;
+        this.panels.push({ x: p.x, y: p.y, z: high + m.rideHeight + m.bodyHeight * 0.7, vx: c.vel.x * 0.7 + (ox / ol) * 3, vy: c.vel.y * 0.7 + (oy / ol) * 3, vz: 3 + Math.random() * 2,
           ang: c.angle, spin: (Math.random() - 0.5) * 6, flip: 0, flipRate: (Math.random() - 0.5) * 14, l, w, col, rest: 0 });
         if (this.panels.length > 40) this.panels.shift();
         for (let i = 0; i < 6; i++) this.emit('debris', p.x, p.y, 0.8, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4, 3, 0.7, 0.8, col);

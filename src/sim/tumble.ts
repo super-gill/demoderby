@@ -118,7 +118,7 @@ export class Tumble {
     const ctl = t.controls, dead = t.wrecked;
     const thr = dead ? 0 : ctl.throttle, brk = dead ? 0 : ctl.brake, steer = dead ? 0 : ctl.steer;
     const force: V3 = [0, 0, -m * G], tq: V3 = [0, 0, 0];
-    let touching = 0, hardest = 0, hx = 0, hy = 0;
+    let touching = 0, hardest = 0, wheelHit = -1, hx = 0, hy = 0;
     const { travel, spread } = t.mon!.sus, soak = t.mon!.sus.bounce ?? (arena.bigAir ? SOAK : 1);
     this.base = t.mon!.floor;
     this.on = [];
@@ -228,7 +228,7 @@ export class Tumble {
         N = clamp(N, 0, m * G * 3);
         if (N > 0) {
           touching++;
-          hardest = Math.max(hardest, -v[2] * 0.6);
+          if (-v[2] * 0.6 > hardest) { hardest = -v[2] * 0.6; wheelHit = i; }
           hx = r[0]; hy = r[1];
           // it still rolls along its tread, but drags on its sidewall
           const st = i < 2 && !stand ? t.steerAngle * EDGE.steer : 0, cs = Math.cos(st), ss = Math.sin(st);
@@ -258,7 +258,7 @@ export class Tumble {
     }
 
     // --- bodywork: hard, slides, takes damage ---
-    let bang = 0;
+    let bang = 0, struck: V3 | null = null;
     for (const b of this.body) {
       const r = world(b), z = cz + r[2], [g, who] = floor(t.pos.x + r[0], t.pos.y + r[1], z), pen = g - z;
       const stuck = inside(t.pos.x + r[0], t.pos.y + r[1], z);
@@ -273,7 +273,7 @@ export class Tumble {
       const N = clamp(m * (easy ? 260 : 520) * pen - m * (easy ? 24 : 15) * into, 0, m * G * 4);
       if (N <= 0) continue;
       touching++;
-      if (-into > bang) { bang = -into; hx = r[0]; hy = r[1]; }
+      if (-into > bang) { bang = -into; hx = r[0]; hy = r[1]; struck = b; }
       const rough = easy ? 0.2 : 0.5;
       apply(r, [-rough * N * rub(v[0]) - gx * N, -rough * N * rub(v[1]) - gy * N, N]);
       if (who) { this.on.push(who.id); lean(who, t.pos.x + r[0], t.pos.y + r[1], N); }
@@ -312,7 +312,7 @@ export class Tumble {
     // up on one axle, whether or not that end of the body is scraping along with it
     const end = Math.atan2(F[2], Z[2]), way = Math.sign(end), scraping = touching > loaded.length;
     // it takes tyres to get up there, but once up the body can carry it by itself
-    const leant = !dead && Math.abs(Y[2]) < 0.45 && Math.abs(end) > (scraping ? 1.2 : 0.3) && Math.abs(end) < (scraping ? 2.3 : 1.9);
+    const leant = !dead && t.mon!.sus.stunts && Math.abs(Y[2]) < 0.45 && Math.abs(end) > (scraping ? 1.2 : 0.3) && Math.abs(end) < (scraping ? 2.3 : 1.9);
     this.slip = touching ? 0 : this.slip + dt;
     this.stand = leant && ((loaded.length && loaded.every((i) => (way > 0 ? i > 1 : i < 2))) || (this.resting && this.stand === way && !loaded.length && this.slip < 0.15)) ? way : 0;
     this.resting = !!this.stand && scraping;
@@ -374,7 +374,11 @@ export class Tumble {
       this.thud = 0.18;
       const loud = t.mon!.thump(hit);
       if (loud) events.push({ t: 'land', car: t.id, x: t.pos.x + hx, y: t.pos.y + hy, s: hit, air: t.air, loud });
-      if (bang > 2.5 && !dead) t.damage.chassis -= (bang - 2.5) * 0.012;
+      if (t.mon!.sus.fragile) {
+        // the ground pushes straight up, whichever way up the truck is
+        if (struck && bang >= hardest) t.mon!.knocks.push({ speed: bang, x: struck[0], y: struck[1], n: [F[2], Y[2], Z[2]] });
+        else if (wheelHit >= 0) t.mon!.knocks.push({ speed: hardest / 0.6, wheel: wheelHit, x: 0, y: 0, n: [F[2], Y[2], Z[2]] });
+      } else if (bang > 2.5 && !dead) t.damage.chassis -= (bang - 2.5) * 0.012;
     }
     t.air = touching ? 0 : t.air + dt;
     const under = arena.terrain ? t.mon!.lie(t, arena.terrain) : { pitch: 0, roll: 0 };

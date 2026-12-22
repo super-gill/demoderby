@@ -370,13 +370,21 @@ export function buildBody(T: Tris, c: Car) {
 }
 
 /** what makes a pickup a trophy truck: high wide wings standing clear of the wheels, skid plate, light bar, and a cage at the back full of spare tyres */
-function trophyTrim(T: Tris, c: Car, W: (x: number, y: number, z: number) => P3, zr: number) {
+function trophyTrim(T: Tris, c: Car, V: (x: number, y: number, z: number) => P3, zr: number) {
+  // everything bolted to the body goes with the dents in it
+  const df = c.damage.deform, bent = df.cur.some((_, i) => df.intrusion(i) > 0.02);
+  const W = (x: number, y: number, z: number): P3 => {
+    if (!bent) return V(x, y, z);
+    let sx = 0, sy = 0, sw = 0.05;
+    df.base.forEach((b, i) => { const w = Math.exp(-((b.x - x) ** 2 + (b.y - y) ** 2) / 0.18); sx += (df.cur[i].x - b.x) * w; sy += (df.cur[i].y - b.y) * w; sw += w; });
+    return V(x + sx / sw, y + sy / sw, z);
+  };
   const m = c.model, wreck = c.wrecked, hl = m.length / 2, hw = m.width / 2, wy = m.monster!.wheelY, zs = m.rideHeight, zt = zs + m.bodyHeight, R = m.wheelRadius;
   const paint = mix(rgb(c.color), [30, 26, 24], wreck ? 0.65 : 0), body = pack(paint), dark = pack(mix(paint, [0, 0, 0], 0.45)), white = pack(wreck ? [80, 76, 72] : [246, 240, 226]);
   const tube = pack(wreck ? [40, 38, 36] : [228, 226, 220]), alloy = pack(wreck ? [60, 58, 56] : [186, 188, 194]), black = pack([24, 24, 26]);
   for (let i = 0; i < 4; i++) {
     const s = i % 2 ? 1 : -1, front = i < 2, x = c.wheelBase(i).x, y0 = s * (hw - 0.08), y1 = s * (wy + 0.2);
-    if (front && !c.damage.attached(s < 0 ? 'wingL' : 'wingR')) continue;
+    if (!c.damage.attached(!front ? 'boot' : s < 0 ? 'wingL' : 'wingR')) continue;
     // an arch over the wheel at full bump, thicker at its rim, running down to the sill at both ends
     const n = 8, r = R + 0.36, rise = front ? 0.62 : 0.72, arc = (y: number, grow: number, drop = 0) => Array.from({ length: n + 1 }, (_, k) => {
       const t = -0.12 + (k / n) * (Math.PI + 0.24);
@@ -390,10 +398,11 @@ function trophyTrim(T: Tris, c: Car, W: (x: number, y: number, z: number) => P3,
   T.quad(W(hl - 0.5, -0.5, zs - 0.1), W(hl - 0.5, 0.5, zs - 0.1), W(hl + 0.22, 0.42, zs + 0.24), W(hl + 0.22, -0.42, zs + 0.24), alloy);
   T.rod(W(hl + 0.2, -0.5, zs + 0.22), W(hl + 0.2, 0.5, zs + 0.22), 0.08, tube);
   for (const y of [-0.5, 0.5]) T.rod(W(hl + 0.2, y, zs + 0.22), W(hl - 0.1, y, zs + 0.42), 0.08, tube);
-  // light bar
+  // light bar: lamps smash where the roof has gone in
+  const sq = c.damage.squash;
   const lx = m.cabinFront - m.rakeFront - 0.05;
   T.rod(W(lx, -0.62, zr + 0.1), W(lx, 0.62, zr + 0.1), 0.06, black);
-  for (let k = 0; k < 6; k++) { const y = -0.5 + k * 0.2; T.box(W, lx - 0.04, lx + 0.09, y - 0.085, y + 0.085, zr + 0.03, zr + 0.2, wreck ? black : pack([255, 240, 170]), wreck ? undefined : GLOW); }
+  for (let k = 0; k < 6; k++) { const y = -0.5 + k * 0.2; if (sq && sq.cabinAt(lx, y) < 0.94) continue; T.box(W, lx - 0.04, lx + 0.09, y - 0.085, y + 0.085, zr + 0.03, zr + 0.2, wreck ? black : pack([255, 240, 170]), wreck ? undefined : GLOW); }
   // bed cage and two spares lying in it
   const xa = m.cabinRear - 0.05, xb = -hl + 0.2, zc = zr - 0.06;
   for (const y of [-0.6, 0.6]) {

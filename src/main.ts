@@ -499,7 +499,7 @@ function frame(now: number) {
     w.show.helped();
     hud.push('Back to the start', '#e8e2d0');
   }
-  if (kb.hit('KeyR') && w.mode !== 'lcs' && !w.show && !w.event && !player.wrecked) {
+  if (kb.hit('KeyR') && w.mode !== 'lcs' && !w.show && !w.event && (!player.wrecked || w.arena.desert)) {
     // in a race R only puts you back on the track; damage stays
     const racing = w.raceLaps > 0;
     repair(player, !racing);
@@ -549,12 +549,13 @@ function frame(now: number) {
       else if (e.why === 'nohit') hud.push(`${c.name.toUpperCase()} OUT: NO CONTACT`, c.isPlayer ? '#ff4a32' : '#ffd23a');
       else hud.push(`${c.name.toUpperCase()} WRECKED${by ? ' BY ' + by.name.toUpperCase() : ''}`, c.isPlayer ? '#ff4a32' : '#ffd23a');
       if (c.isPlayer) hud.flash(e.why === 'nohit' ? 'OUT: NO CONTACT' : e.why === 'over' ? 'OUT: STUCK ON ITS ROOF' : 'WRECKED', 2, '#ff4a32');
+      if (c.isPlayer && w.arena.desert) hud.push('Press R for a fresh truck', '#e8e2d0');
     } else if (e.t === 'points' && e.car === player.id) hud.push(`${e.reason} +${e.pts}`);
     else if (e.t === 'righted' && w.show) continue; // scored as a save instead
     else if (e.t === 'over' && e.car === player.id) hud.push('OVER SHE GOES', '#ff6a4a');
     else if (e.t === 'righted' && e.car === player.id) hud.push('BACK ON ITS WHEELS', '#58d16a');
     else if (e.t === 'wheeloff' && e.car === player.id) hud.push('LOST A WHEEL', '#ff6a4a');
-    else if (e.t === 'panel' && e.car === player.id) hud.push(`LOST THE ${panelName(e.panel, player.model.bus)}`, '#ffb24a');
+    else if (e.t === 'panel' && e.car === player.id) hud.push(`LOST THE ${panelName(e.panel, player.model.bus, player.model.cls === 'trophy')}`, '#ffb24a');
     else if (e.t === 'lap' && e.car === player.id) {
       const of = w.raceLaps ? ` ${Math.min(player.laps, w.raceLaps)}/${w.raceLaps}` : '';
       hud.push(`LAP${of}  ${fmtLap(e.time)}${e.best ? '  BEST' : ''}`, e.best ? '#58d16a' : '#ffd23a');
