@@ -34,3 +34,9 @@ Has its own menu buttons and is kept out of `CAR_MODELS`, so rivals and banger n
 ## Controls
 
 Arrows or WASD to drive, Space handbrake, T tuning panel, R repair (test modes), 1 wake/park the other cars, Z/X zoom, M mute, Esc menu.
+
+## 3D view (trial)
+
+`src/render/renderer3d.ts` draws the same simulation in WebGL2 with no library. It extends the flat renderer and
+shares its camera following, particles, loose parts and floor marks. `carmesh.ts` builds the cars, `gl.ts` holds the
+WebGL helpers. In the game: G swaps old and new views, V fixed or chase camera, Q/E turn the view.

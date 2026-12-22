@@ -6,16 +6,16 @@ import { css, mix, rgb, RGB } from './color';
 import { Iso } from './iso';
 
 type PKind = 'spark' | 'smoke' | 'steam' | 'fire' | 'dust' | 'debris' | 'glass';
-interface Particle { k: PKind; x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; size: number; c: RGB }
+export interface Particle { k: PKind; x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; size: number; c: RGB }
 interface LoosePanel { x: number; y: number; z: number; vx: number; vy: number; vz: number; ang: number; spin: number; flip: number; flipRate: number; l: number; w: number; col: RGB; rest: number }
 interface LooseWheel { x: number; y: number; vx: number; vy: number; z: number; vz: number; ang: number; spin: number }
 /** an axle as drawn: hub centre, which way it runs across the truck, which way is up from it, and the truck's own forward */
-interface Axle { o: number[]; L: number[]; U: number[]; F: number[] }
+export interface Axle { o: number[]; L: number[]; U: number[]; F: number[] }
 /** drawn suspension state of a monster truck, eased so wheels swing rather than jump */
 interface Rig { travel: number[]; tilt: number[]; spin: number[]; rate: number[] }
 interface Drawable { key: number; draw: () => void }
 
-const FLOOR_RES = 12; // px per metre on the floor texture
+export const FLOOR_RES = 12; // px per metre on the floor texture
 const MARGIN = 26;
 
 /** smallest convex outline round a set of points */
@@ -59,9 +59,9 @@ function sortHumps(js: Jump[]): Jump[] {
 }
 
 /** how thick the walls are drawn, m */
-const WALL_DEEP = 0.7;
+export const WALL_DEEP = 0.7;
 /** a short length of wall: its outline, and which of its four sides can be seen */
-interface Block extends Wall { pts: Vec[]; open: boolean[] }
+export interface Block extends Wall { pts: Vec[]; open: boolean[] }
 
 export class Renderer {
   ctx: CanvasRenderingContext2D;
@@ -70,25 +70,25 @@ export class Renderer {
   followId = -1;
   shake = 0;
   zoomMul = 1;
-  private parts: Particle[] = [];
-  private loose: LooseWheel[] = [];
-  private panels: LoosePanel[] = [];
-  private floor!: HTMLCanvasElement;
-  private fctx!: CanvasRenderingContext2D;
-  private fb = { minX: 0, minY: 0 };
-  private wallChunks: Block[] = [];
-  private prevWheels = new Map<number, Vec[]>();
-  private crowd: { x: number; y: number; z: number; c: string; ph: number }[] = [];
-  private stands: { pts: Vec[]; z0: number; z1: number; tier: number; key: number }[] = [];
-  private excitement = 0;
-  private rigs = new Map<number, Rig>();
-  private frameDt = 0;
+  protected parts: Particle[] = [];
+  protected loose: LooseWheel[] = [];
+  protected panels: LoosePanel[] = [];
+  protected floor!: HTMLCanvasElement;
+  protected fctx!: CanvasRenderingContext2D;
+  protected fb = { minX: 0, minY: 0 };
+  protected wallChunks: Block[] = [];
+  protected prevWheels = new Map<number, Vec[]>();
+  protected crowd: { x: number; y: number; z: number; c: string; ph: number }[] = [];
+  protected stands: { pts: Vec[]; z0: number; z1: number; tier: number; key: number }[] = [];
+  protected excitement = 0;
+  protected rigs = new Map<number, Rig>();
+  protected frameDt = 0;
   /** drawing something that may be lying at any angle, so faces are hidden by the camera's exact direction */
-  private anyWayUp = false;
-  private arena!: Arena;
+  protected anyWayUp = false;
+  protected arena!: Arena;
   /** humps in drawing order, far to near, and the faces of each that can be seen */
-  private humps: Jump[] = [];
-  private faces = new WeakMap<Jump, { q: number[][]; w: number[][]; g: [number, number]; kind: 'top' | 'side' | 'wall'; f: number }[]>();
+  protected humps: Jump[] = [];
+  protected faces = new WeakMap<Jump, { q: number[][]; w: number[][]; g: [number, number]; kind: 'top' | 'side' | 'wall'; f: number }[]>();
 
   constructor(public canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d')!;
@@ -170,7 +170,7 @@ export class Renderer {
     this.crowd.sort((a, b) => b.z - a.z || a.x + a.y - (b.x + b.y));
   }
 
-  private buildFloor(a: Arena) {
+  protected buildFloor(a: Arena) {
     const b = a.bounds;
     const minX = b.minX - MARGIN, minY = b.minY - MARGIN;
     const w = (b.maxX - b.minX + MARGIN * 2) * FLOOR_RES, h = (b.maxY - b.minY + MARGIN * 2) * FLOOR_RES;
@@ -301,13 +301,30 @@ export class Renderer {
   }
 
   /** stamp something onto the permanent floor layer (skids, oil, debris) */
-  private stamp(fn: (g: CanvasRenderingContext2D) => void) {
+  protected stamp(fn: (g: CanvasRenderingContext2D) => void) {
     const g = this.fctx;
     g.setTransform(FLOOR_RES, 0, 0, FLOOR_RES, -this.fb.minX * FLOOR_RES, -this.fb.minY * FLOOR_RES);
     fn(g);
   }
 
-  private emit(k: PKind, x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, c: RGB) {
+  /** a length of tyre mark or scrape; `ramp` when it is up on a hump rather than on the flat floor */
+  protected skid(a: Vec, b: Vec, width: number, c: RGB, alpha: number, ramp: boolean) {
+    if (ramp) return; // humps are drawn over the floor here
+    this.stamp((g) => {
+      g.lineCap = 'round'; g.strokeStyle = css(c, 1, alpha); g.lineWidth = width;
+      g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
+    });
+  }
+  /** a round stain */
+  protected blot(p: Vec, r: number, c: RGB, alpha: number) {
+    this.stamp((g) => { g.fillStyle = css(c, 1, alpha); g.beginPath(); g.arc(p.x, p.y, r, 0, 6.29); g.fill(); });
+  }
+  /** a flake of paint or glass left lying */
+  protected chip(p: Vec, size: number, c: RGB) {
+    this.stamp((g) => { g.fillStyle = css(c, 0.7, 0.8); g.fillRect(p.x - size / 2, p.y - size / 2, size, size * 0.7); });
+  }
+
+  protected emit(k: PKind, x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, c: RGB) {
     if (this.parts.length > 1800) this.parts.shift();
     this.parts.push({ k, x, y, z, vx, vy, vz, life, max: life, size, c });
   }
@@ -401,24 +418,19 @@ export class Renderer {
   }
 
   /** Per-frame continuous effects: skids, smoke, steam, fire, leaks. */
-  private carEffects(c: Car, dt: number) {
+  protected carEffects(c: Car, dt: number) {
     const prev = this.prevWheels.get(c.id);
     const cur = c.wheels.map((w) => ({ x: w.x, y: w.y }));
     const d = c.damage;
     if (prev) {
-      this.stamp((g) => {
-        g.lineCap = 'round';
-        for (let i = 0; i < 4; i++) {
-          const w = c.wheels[i];
-          const off = d.wheelOff[i];
-          const mark = Math.max(w.slip * 0.6, w.spin);
-          if ((mark > 0.12 || off) && c.speed > 1 && !(c.mon && c.mon.wz[i] > 0.1)) {
-            g.strokeStyle = off ? 'rgba(200,190,170,0.35)' : `rgba(35,25,15,${Math.min(0.32, mark * 0.3)})`;
-            g.lineWidth = off ? 0.12 : c.mon ? 0.8 : 0.28;
-            g.beginPath(); g.moveTo(prev[i].x, prev[i].y); g.lineTo(cur[i].x, cur[i].y); g.stroke();
-          }
-        }
-      });
+      for (let i = 0; i < 4; i++) {
+        const w = c.wheels[i];
+        const off = d.wheelOff[i];
+        const mark = Math.max(w.slip * 0.6, w.spin);
+        const up = c.mon ? c.mon.wz[i] : 0;
+        if ((mark > 0.12 || off) && c.speed > 1 && !(up > 0.1 && up - groundAt(this.arena, w) > 0.1))
+          this.skid(prev[i], cur[i], off ? 0.12 : c.mon ? 0.8 : 0.28, off ? [200, 190, 170] : [35, 25, 15], off ? 0.35 : Math.min(0.32, mark * 0.3), up > 0.1);
+      }
       for (let i = 0; i < 4; i++) {
         const w = c.wheels[i];
         if ((w.slip > 0.4 || w.spin > 0.3) && Math.random() < 0.35 * Math.min(1.5, w.slip + w.spin) && c.speed > 3)
@@ -444,11 +456,12 @@ export class Renderer {
       if (Math.random() < dt * 15) this.emit('smoke', rear.x, rear.y, 1.4, 0, 0, 1.8, 3, 1, [25, 25, 25]);
     }
     if (d.radiator < 0.75 && d.coolant > 0.02 && Math.random() < dt * 4)
-      this.stamp((g) => { g.fillStyle = 'rgba(40,70,40,0.25)'; g.beginPath(); g.arc(front.x, front.y, 0.25 + Math.random() * 0.3, 0, 6.29); g.fill(); });
+      this.blot(front, 0.25 + Math.random() * 0.3, [40, 70, 40], 0.25);
   }
 
-  render(world: World, dt: number, time: number) {
-    const ctx = this.ctx, iso = this.iso;
+  /** move the camera on and let every car leave its marks, smoke and dust */
+  protected advance(world: World, dt: number) {
+    const iso = this.iso;
     this.frameDt = dt;
     const follow = world.car(this.followId) ?? world.cars[0];
     // camera
@@ -466,6 +479,11 @@ export class Renderer {
     this.excitement = Math.max(0, this.excitement - dt * 0.4);
 
     for (const c of world.cars) this.carEffects(c, dt);
+  }
+
+  render(world: World, dt: number, time: number) {
+    const ctx = this.ctx, iso = this.iso;
+    this.advance(world, dt);
 
     iso.screen(ctx);
     ctx.fillStyle = '#1c201a';
@@ -536,7 +554,7 @@ export class Renderer {
   }
 
   /** Extruded convex-ish polygon. pts in world coords. `open` marks which sides can be seen at all. */
-  private prism(pts: Vec[], z0: number, z1: number, side: RGB, top: RGB, alpha = 1, open?: boolean[]) {
+  protected prism(pts: Vec[], z0: number, z1: number, side: RGB, top: RGB, alpha = 1, open?: boolean[]) {
     const ctx = this.ctx, iso = this.iso;
     let cx = 0, cy = 0;
     for (const p of pts) { cx += p.x; cy += p.y; }
@@ -571,13 +589,13 @@ export class Renderer {
     ctx.fill();
   }
 
-  private drawWall(w: Block) {
+  protected drawWall(w: Block) {
     const near = w.n.x + w.n.y < -0.3; // fence between camera and arena: draw it lighter so cars stay readable
     const c = rgb(w.color);
     this.prism(w.pts, 0, w.height, c, mix(c, [255, 255, 255], 0.15), near ? 0.85 : 1, w.open);
   }
 
-  private drawPost(p: Vec, r: number, kind: 'tyres' | 'pillar') {
+  protected drawPost(p: Vec, r: number, kind: 'tyres' | 'pillar') {
     const oct = (rad: number) => Array.from({ length: 8 }, (_, i) => ({ x: p.x + Math.cos((i / 8) * 6.283) * rad, y: p.y + Math.sin((i / 8) * 6.283) * rad }));
     if (kind === 'tyres') {
       for (let i = 0; i < 4; i++) this.prism(oct(r), i * 0.28, i * 0.28 + 0.26, [28, 28, 30], [45, 45, 48]);
@@ -592,7 +610,7 @@ export class Renderer {
     }
   }
 
-  private updateLoose(w: LooseWheel, dt: number) {
+  protected updateLoose(w: LooseWheel, dt: number) {
     w.vz -= 18 * dt;
     w.z += w.vz * dt;
     if (w.z < 0) { w.z = 0; w.vz = -w.vz * 0.35; }
@@ -605,7 +623,7 @@ export class Renderer {
   }
 
   /** a point on or above a hump, from its own along/across/up */
-  private static onHump(j: Jump, s: number, t: number, z: number) {
+  protected static onHump(j: Jump, s: number, t: number, z: number) {
     return [j.p.x + j.dir.x * s - j.dir.y * t, j.p.y + j.dir.y * s + j.dir.x * t, z];
   }
 
@@ -613,7 +631,7 @@ export class Renderer {
    * The faces of a hump turned towards the camera, far ones first. `q` runs along/across/up.
    * A sloped side is one more face per band; a sheer side is an upright wall.
    */
-  private humpFaces(j: Jump) {
+  protected humpFaces(j: Jump) {
     let out = this.faces.get(j);
     if (out) return out;
     const pr = profileOf(j), hw = j.width / 2, k = j.side, cam = 0.862;
@@ -642,7 +660,7 @@ export class Renderer {
   }
 
   /** a dirt hump: run-up, crest, landing slope, and banked or sheer sides */
-  private drawJump(j: Jump) {
+  protected drawJump(j: Jump) {
     const iso = this.iso, ctx = this.ctx;
     if (!this.onScreen(j)) return;
     const dirt = rgb(this.arena.floorColor), hw = j.width / 2, two = (j.flat ?? 0) > 0 && j.down > j.up * 0.6;
@@ -674,18 +692,18 @@ export class Renderer {
   }
 
   /** whether any of a long thing's outline could be in view; its corners may all be off screen */
-  private crosses(pts: Vec[], top: number) {
+  protected crosses(pts: Vec[], top: number) {
     const iso = this.iso, xs = pts.map((p) => iso.px(p.x, p.y)), ys = pts.map((p) => iso.py(p.x, p.y));
     return Math.max(...xs) > 0 && Math.min(...xs) < iso.W && Math.max(...ys) > 0 && Math.min(...ys) - top * iso.zm < iso.H;
   }
 
   /** whether something within `r` metres of a point could be in view */
-  private near(x: number, y: number, r: number) {
+  protected near(x: number, y: number, r: number) {
     const iso = this.iso, m = r * iso.zm, sx = iso.px(x, y), sy = iso.py(x, y);
     return sx > -m && sx < iso.W + m && sy > -m && sy < iso.H + m;
   }
 
-  private onScreen(j: Jump) {
+  protected onScreen(j: Jump) {
     const iso = this.iso, r = (Math.max(j.up, (j.flat ?? 0) + j.down) + j.width / 2 + j.height * 2) * iso.zm;
     const x = iso.px(j.p.x, j.p.y), y = iso.py(j.p.x, j.p.y);
     return x > -r && x < iso.W + r && y > -r && y < iso.H + r;
@@ -695,7 +713,7 @@ export class Renderer {
    * Draw something with whatever a hump hides of it cut away. The part of a hump on the camera's side of the
    * thing's whole footprint is in front of it however high either of them is, so that part's outline is taken out.
    */
-  private behindRamps(pts: Vec[], lift: number, draw: () => void) {
+  protected behindRamps(pts: Vec[], lift: number, draw: () => void) {
     const ctx = this.ctx, iso = this.iso;
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     for (const p of pts) { const x = iso.px(p.x, p.y), y = iso.py(p.x, p.y); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
@@ -751,7 +769,7 @@ export class Renderer {
     ctx.restore();
   }
 
-  private carShadows(cars: Car[]) {
+  protected carShadows(cars: Car[]) {
     const ctx = this.ctx;
     ctx.fillStyle = 'rgba(0,0,0,0.32)';
     for (const c of cars) {
@@ -787,7 +805,7 @@ export class Renderer {
   }
 
   /** the same shadows again, lying on the two slopes of a ramp and cut off at its edges */
-  private rampShadows(j: Jump, world: World) {
+  protected rampShadows(j: Jump, world: World) {
     const reach = Math.max(j.up, (j.flat ?? 0) + j.down) + j.width / 2 + j.height + 3;
     const near = world.cars.filter((c) => Math.hypot(c.pos.x - j.p.x, c.pos.y - j.p.y) < reach + c.halfL);
     if (!near.length || !this.onScreen(j)) return;
@@ -810,7 +828,7 @@ export class Renderer {
     }
   }
 
-  private updatePanel(p: LoosePanel, dt: number) {
+  protected updatePanel(p: LoosePanel, dt: number) {
     if (p.rest > 0.5) return;
     p.vz -= 18 * dt;
     p.z += p.vz * dt;
@@ -825,7 +843,7 @@ export class Renderer {
     p.ang += p.spin * dt;
   }
 
-  private drawPanel(p: LoosePanel) {
+  protected drawPanel(p: LoosePanel) {
     const c = Math.cos(p.ang), s = Math.sin(p.ang), fl = Math.sin(p.flip), fc = Math.cos(p.flip);
     const pts = [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([a, b]) => {
       const lx = (a * p.l) / 2 * fc, ly = (b * p.w) / 2, lz = Math.abs((a * p.l) / 2 * fl);
@@ -841,14 +859,14 @@ export class Renderer {
     ctx.stroke();
   }
 
-  private drawLooseWheel(w: LooseWheel) {
+  protected drawLooseWheel(w: LooseWheel) {
     const c = Math.cos(w.ang), s = Math.sin(w.ang);
     const pts = [[0.36, 0.14], [0.36, -0.14], [-0.36, -0.14], [-0.36, 0.14]].map(([x, y]) => ({ x: w.x + x * c - y * s, y: w.y + x * s + y * c }));
     this.prism(pts, w.z, w.z + 0.7, [25, 25, 27], [60, 60, 62]);
   }
 
   /** Extruded polygon with per-vertex heights and per-edge side colours (for leaning, dented bodies). */
-  private prismZ(pts: Vec[], z0: number[], z1: number[], sides: RGB[], top: RGB | null) {
+  protected prismZ(pts: Vec[], z0: number[], z1: number[], sides: RGB[], top: RGB | null) {
     const ctx = this.ctx, iso = this.iso;
     let cx = 0, cy = 0;
     for (const p of pts) { cx += p.x; cy += p.y; }
@@ -892,7 +910,7 @@ export class Renderer {
   static ROLL_VIS = 1.8;
 
   /** shade for a face with unit normal (nx, ny, nz): top faces full, camera-facing sides lit like before */
-  private static shadeN(nx: number, ny: number, nz: number) {
+  protected static shadeN(nx: number, ny: number, nz: number) {
     return 0.66 + (0.22 * (nx - ny)) / 1.414 * (1 - Math.abs(nz)) + 0.34 * nz;
   }
 
@@ -900,7 +918,7 @@ export class Renderer {
    * Draw the band of quads between two rings of 3D points (same vertex count). Used for sloped,
    * rounded surfaces: shoulders, windscreens, tyre treads.
    */
-  private loft(A: number[][], B: number[][], col: (i: number) => RGB, closed = true) {
+  protected loft(A: number[][], B: number[][], col: (i: number) => RGB, closed = true) {
     const ctx = this.ctx, iso = this.iso;
     const n = A.length;
     let cx = 0, cy = 0, cz = 0;
@@ -938,7 +956,7 @@ export class Renderer {
     }
   }
 
-  private polyFill(R: number[][], col: RGB, f = 1) {
+  protected polyFill(R: number[][], col: RGB, f = 1) {
     const ctx = this.ctx, iso = this.iso;
     ctx.fillStyle = css(col, f);
     ctx.beginPath();
@@ -948,7 +966,7 @@ export class Renderer {
   }
 
   /** a truck standing on cars is drawn after every one of them, wherever their centres are */
-  private monsterKey(c: Car, world: World) {
+  protected monsterKey(c: Car, world: World) {
     let k = c.pos.x + c.pos.y;
     for (const o of world.cars) {
       if (o === c) continue;
@@ -960,7 +978,7 @@ export class Renderer {
     return k;
   }
 
-  private stroke3(pts: number[][], col: RGB, w: number) {
+  protected stroke3(pts: number[][], col: RGB, w: number) {
     const ctx = this.ctx, iso = this.iso;
     ctx.strokeStyle = css(col);
     ctx.lineWidth = Math.max(1, iso.zm * w);
@@ -975,7 +993,7 @@ export class Renderer {
    * tied together: the axle slides up and down with the suspension and tips from side to side, but it always
    * stays its own length and under its own end of the truck.
    */
-  private axles(c: Car, W: (x: number, y: number, z: number) => number[]): Axle[] {
+  protected axles(c: Car, W: (x: number, y: number, z: number) => number[]): Axle[] {
     const mon = c.mon!, R = c.model.wheelRadius, wy = c.model.monster!.wheelY;
     let rig = this.rigs.get(c.id);
     const fresh = !rig;
@@ -1003,13 +1021,13 @@ export class Renderer {
   }
 
   /** how much a direction points at the camera */
-  private static toCamera(n: number[]) { return n[0] + n[1] + n[2] * 0.862; }
+  protected static toCamera(n: number[]) { return n[0] + n[1] + n[2] * 0.862; }
 
   /**
    * A monster truck tyre: fat, lugged, and turning. With `outer`, only the part that sticks out past the
    * bodywork, which is redrawn over the body on the near side.
    */
-  private drawBigWheel(c: Car, i: number, ax: Axle, outer = false) {
+  protected drawBigWheel(c: Car, i: number, ax: Axle, outer = false) {
     const m = c.model, mon = c.mon!, R = m.wheelRadius, tw = m.monster!.tyreWidth, wy = m.monster!.wheelY;
     const side = i % 2 ? 1 : -1;
     const ang = i < 2 ? c.steerAngle : mon.rearSteer;
@@ -1049,7 +1067,7 @@ export class Renderer {
   }
 
   /** the ground a big tyre covers, so a ramp can hide just what is behind it */
-  private tyrePrint(c: Car, ax: Axle, y: number): Vec[] {
+  protected tyrePrint(c: Car, ax: Axle, y: number): Vec[] {
     const R = c.model.wheelRadius * 0.75, h = c.model.monster!.tyreWidth / 2;
     const out: Vec[] = [];
     for (const a of [-R, R]) for (const b of [-h, h]) out.push({ x: ax.o[0] + ax.L[0] * (y + b) + ax.F[0] * a, y: ax.o[1] + ax.L[1] * (y + b) + ax.F[1] * a });
@@ -1057,7 +1075,7 @@ export class Renderer {
   }
 
   /** ladder frame, axles, links and shocks between the body and the wheels */
-  private drawUndercarriage(c: Car, W: (x: number, y: number, z: number) => number[], axles: Axle[]) {
+  protected drawUndercarriage(c: Car, W: (x: number, y: number, z: number) => number[], axles: Axle[]) {
     const wy = c.model.monster!.wheelY;
     const on = (a: number, y: number) => axles[a].o.map((q, k) => q + axles[a].L[k] * y);
     const tube: RGB = c.wrecked ? [40, 38, 36] : [214, 176, 52];
@@ -1079,7 +1097,7 @@ export class Renderer {
   }
 
   /** a tyre as a short cylinder lying on its side */
-  private drawWheel(c: Car, i: number) {
+  protected drawWheel(c: Car, i: number) {
     const d = c.damage, m = c.model;
     const wl = c.wheelLocal(i);
     const R = m.wheelRadius, W = 0.27;
@@ -1118,7 +1136,7 @@ export class Renderer {
   }
 
   /** contiguous run of outline vertex indices matching a filter, in ring order (handles wrap-around) */
-  private static run(n: number, f: (i: number) => boolean) {
+  static run(n: number, f: (i: number) => boolean) {
     let start = -1;
     for (let i = 0; i < n; i++) if (f(i) && !f((i + n - 1) % n)) { start = i; break; }
     const out: number[] = [];
@@ -1128,14 +1146,14 @@ export class Renderer {
   }
 
   /** axis-aligned box in car-local coordinates, leaning with the body */
-  private box(W: (x: number, y: number, z: number) => number[], x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, col: RGB) {
+  protected box(W: (x: number, y: number, z: number) => number[], x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, col: RGB) {
     const rect = (z: number) => [W(x1, y0, z), W(x1, y1, z), W(x0, y1, z), W(x0, y0, z)];
     const top = rect(z1);
     this.loft(rect(z0), top, () => col);
     this.polyFill(top, col, 1.05);
   }
 
-  private drawCar(c: Car, time: number) {
+  protected drawCar(c: Car, time: number) {
     const ctx = this.ctx, iso = this.iso;
     const d = c.damage;
     const df = d.deform;
@@ -1539,12 +1557,12 @@ export class Renderer {
     }
   }
 
-  private updateParticles(dt: number) {
+  protected updateParticles(dt: number) {
     const keep: Particle[] = [];
     for (const p of this.parts) {
       p.life -= dt;
       const settled = (p.k === 'debris' || p.k === 'glass') && p.z <= 0.02;
-      if (settled) { if (p.life > -14) keep.push(p); else this.stamp((g) => { g.fillStyle = css(p.c, 0.7, 0.8); g.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size * 0.7); }); continue; }
+      if (settled) { if (p.life > -14) keep.push(p); else this.chip(p, p.size, p.c); continue; }
       if (p.life <= 0 && !(p.k === 'debris' || p.k === 'glass')) continue;
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
       switch (p.k) {
@@ -1560,7 +1578,7 @@ export class Renderer {
     this.parts = keep;
   }
 
-  private drawParticles() {
+  protected drawParticles() {
     const ctx = this.ctx, iso = this.iso;
     for (const p of this.parts) {
       const t = Math.max(0, p.life / p.max);

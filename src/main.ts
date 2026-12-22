@@ -15,12 +15,12 @@ import { RaceProfile, Figure8Profile } from './game/ai/race';
 import { rollPersonality, describe } from './game/ai/personality';
 import { Audio } from './game/audio';
 import { TunePanel } from './game/tune';
-import { Renderer } from './render/renderer';
+import { Renderer3D } from './render/renderer3d';
 import { Hud } from './render/hud';
 import { Night, NIGHT_EVENTS, PIT_MINUTES, jobsFor, restBetweenEvents, Job } from './game/night';
 
 const canvas = document.getElementById('c') as HTMLCanvasElement;
-const renderer = new Renderer(canvas);
+const renderer = new Renderer3D(canvas, document.getElementById('gl') as HTMLCanvasElement);
 const hud = new Hud();
 const kb = new Keyboard();
 const audio = new Audio();
@@ -463,6 +463,11 @@ function frame(now: number) {
   if (kb.hit('KeyM')) audio.toggleMute();
   if (kb.hit('KeyZ')) renderer.zoomMul = Math.min(2.2, renderer.zoomMul * 1.2);
   if (kb.hit('KeyX')) renderer.zoomMul = Math.max(0.45, renderer.zoomMul / 1.2);
+  if (renderer.can3D) {
+    if (kb.hit('KeyG')) { renderer.flat = !renderer.flat; hud.push(renderer.flat ? 'OLD FLAT VIEW' : 'NEW 3D VIEW', '#58d16a'); }
+    if (kb.hit('KeyV')) { renderer.flat = false; renderer.chase = !renderer.chase; renderer.turn = 0; hud.push(renderer.chase ? 'CHASE CAMERA' : 'FIXED CAMERA', '#58d16a'); }
+    if (!renderer.flat) renderer.turn += ((kb.has('KeyE') ? 1 : 0) - (kb.has('KeyQ') ? 1 : 0)) * dt * 1.5;
+  }
   if (player.mon?.tumble && !player.wrecked && (w.mode === 'sandbox' || player.mon.tumble.settled) && kb.hit('KeyR')) {
     player.mon.flip(player);
     w.show?.helped();
@@ -561,8 +566,9 @@ function frame(now: number) {
     : w.mode !== 'lcs'
     ? 'T tune · R repair · 1 wake/park cars · Z/X zoom · Esc menu'
     : player.wrecked ? 'You are out. Spectating. Esc for menu' : 'Esc menu · M mute';
+  const views = renderer.can3D ? 'G old / new view · V camera · Q/E turn view · ' : '';
   renderer.iso.screen(renderer.ctx);
-  hud.draw(renderer.ctx, renderer.iso.W, renderer.iso.H, w, player, paused ? 0 : dt, time, hint, tune.visible ? 300 : 0);
+  hud.draw(renderer.ctx, renderer.iso.W, renderer.iso.H, w, player, paused ? 0 : dt, time, views + hint, tune.visible ? 300 : 0);
   tune.telemetry(player);
 
   if (w.finished && !paused) {

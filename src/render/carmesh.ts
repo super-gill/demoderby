@@ -1,0 +1,341 @@
+import { Car } from '../sim/car';
+import { Vec, clamp } from '../sim/vec';
+import { mix, rgb, RGB } from './color';
+import { GLOW, P3, Tris } from './gl';
+import { Renderer } from './renderer';
+
+const pack = Tris.pack;
+type Fn = (x: number, y: number) => number;
+
+/** changes whenever anything about how the body looks has changed */
+export function bodyLook(c: Car) {
+  const d = c.damage;
+  let h = 0, k = 1;
+  const add = (v: number) => { h += v * k; k = k > 1e4 ? 1 : k * 1.37; };
+  for (const p of d.deform.cur) { add(p.x); add(p.y); }
+  for (const s of d.deform.sag) add(s);
+  if (d.squash) { for (const v of d.squash.cabin) add(v); for (const v of d.squash.body) add(v); }
+  for (const v of Object.values(d.panel)) add(v > 0 ? 1 : 7);
+  add(Math.round(clamp(d.chassis, 0, 1) * 40)); add(Math.round(clamp(d.engine, 0, 1) * 20)); add(Math.round(d.radiator * 10));
+  add(d.fire > 0 ? 3 : 0); add(c.wrecked ? 5 : 0); add(c.controls.brake > 0 ? 9 : 0);
+  return h;
+}
+
+/** part of a polygon inside an upright rectangle */
+function clipRect(poly: Vec[], x0: number, x1: number, y0: number, y1: number): Vec[] {
+  let out = poly;
+  const cut = (inside: (p: Vec) => boolean, at: (a: Vec, b: Vec) => Vec) => {
+    const src = out;
+    out = [];
+    for (let i = 0; i < src.length; i++) {
+      const a = src[i], b = src[(i + 1) % src.length], ia = inside(a), ib = inside(b);
+      if (ia) out.push(a);
+      if (ia !== ib) out.push(at(a, b));
+    }
+  };
+  const atX = (x: number) => (a: Vec, b: Vec) => ({ x, y: a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x) });
+  const atY = (y: number) => (a: Vec, b: Vec) => ({ x: a.x + ((b.x - a.x) * (y - a.y)) / (b.y - a.y), y });
+  cut((p) => p.x >= x0, atX(x0)); cut((p) => p.x <= x1, atX(x1)); cut((p) => p.y >= y0, atY(y0)); cut((p) => p.y <= y1, atY(y1));
+  return out;
+}
+function within(p: Vec, poly: Vec[]) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i], b = poly[j];
+    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
+/** sorted grid lines: the ones asked for, with more between so no gap is wider than `gap` */
+function lines(at: number[], lo: number, hi: number, gap: number) {
+  const s = [lo, ...at.filter((v) => v > lo + 0.01 && v < hi - 0.01), hi].sort((a, b) => a - b), out = [lo];
+  for (const v of s.slice(1)) {
+    const a = out[out.length - 1], n = Math.ceil((v - a) / gap);
+    if (v - a < 0.005) continue;
+    for (let i = 1; i <= n; i++) out.push(a + ((v - a) * i) / n);
+  }
+  return out;
+}
+
+/**
+ * A sheet of metal over an outline, cut into small tiles so it can follow dents. Tiles with a `sink` lie that
+ * far below the sheet with upright walls round them: a load bed, or the hole where a bonnet was.
+ */
+function sheet(T: Tris, poly: Vec[], xs: number[], ys: number[], put: (x: number, y: number, z: number) => P3, z: Fn, col: (x: number, y: number) => number, sink: Fn = () => 0, wall = 0) {
+  const nodeIn = xs.map((x) => ys.map((y) => within({ x, y }, poly)));
+  const deep = (i: number, j: number) => (i < 0 || j < 0 || i > xs.length - 2 || j > ys.length - 2 ? 0 : sink((xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2));
+  const at = (x: number, y: number, s: number) => put(x, y, z(x, y) - s);
+  for (let i = 0; i < xs.length - 1; i++) for (let j = 0; j < ys.length - 1; j++) {
+    const x0 = xs[i], x1 = xs[i + 1], y0 = ys[j], y1 = ys[j + 1];
+    const whole = nodeIn[i][j] && nodeIn[i + 1][j] && nodeIn[i][j + 1] && nodeIn[i + 1][j + 1];
+    const s = deep(i, j), c = col((x0 + x1) / 2, (y0 + y1) / 2);
+    const ps = clipRect(poly, x0, x1, y0, y1);
+    if (ps.length > 2) { const w = ps.map((p) => at(p.x, p.y, s)); for (let k = 1; k < w.length - 1; k++) T.tri(w[0], w[k], w[k + 1], c); }
+    if (!whole) continue;
+    const sx = deep(i + 1, j), sy = deep(i, j + 1);
+    if (sx !== s) T.quad(at(x1, y0, s), at(x1, y1, s), at(x1, y1, sx), at(x1, y0, sx), wall);
+    if (sy !== s) T.quad(at(x0, y1, s), at(x1, y1, s), at(x1, y1, sy), at(x0, y1, sy), wall);
+    // the near edge of a hole that starts at the first tile
+    if (i && deep(i - 1, j) !== s && !(nodeIn[i - 1][j] && nodeIn[i - 1][j + 1])) T.quad(at(x0, y0, s), at(x0, y1, s), at(x0, y1, 0), at(x0, y0, 0), wall);
+  }
+}
+
+/** a tyre, or any short drum lying on its side: O the hub, A along the axle, F and U across it */
+export function drum(T: Tris, O: P3, F: P3, U: P3, A: P3, R: number, half: number, tyre: number, side: number, hub: number, N = 12) {
+  const ring = (y: number, r: number) => Array.from({ length: N }, (_, k) => {
+    const t = (k / N) * Math.PI * 2, c = Math.cos(t) * r, s = Math.sin(t) * r;
+    return [0, 1, 2].map((i) => O[i] + F[i] * c + U[i] * s + A[i] * y);
+  });
+  const a = ring(-half, R), b = ring(half, R);
+  T.loft(a, b, () => tyre);
+  for (const e of [-1, 1]) { T.fan(e < 0 ? a : b, side); T.fan(ring(e * (half + 0.012), R * 0.58), hub); }
+}
+
+/** the ordinary car's four wheels, in the car's own frame */
+export function buildWheels(T: Tris, c: Car) {
+  const d = c.damage, R = c.model.wheelRadius;
+  for (let i = 0; i < 4; i++) {
+    if (d.wheelOff[i]) continue;
+    const wl = c.wheelLocal(i), side = i % 2 ? 1 : -1, ang = (i < 2 ? c.steerAngle : 0) + d.toe[i];
+    const flat = d.squash ? d.squash.bodyAt(wl.x, wl.y) : 1, ca = Math.cos(ang), sa = Math.sin(ang);
+    // set out so the tyre fills its arch and just clears the bodywork
+    drum(T, [wl.x, wl.y + side * 0.115, R * flat], [ca, sa, 0], [0, 0, flat], [-sa, ca, 0], R, 0.135, pack([26, 26, 28]), pack([34, 34, 36]), pack(c.wrecked ? [60, 55, 50] : [150, 150, 155]));
+  }
+}
+
+/** A monster truck tyre lying along its axle (local y), spinning about it. `smear` 0..1 blurs the lugs at speed. */
+export function buildBigTyre(T: Tris, c: Car, smear: number) {
+  const m = c.model, R = m.wheelRadius, h = m.monster!.tyreWidth / 2, N = 24;
+  const mid: RGB = [41, 40, 40], lug = pack(mix([58, 56, 54], mid, smear)), gap = pack(mix([24, 24, 26], mid, smear));
+  const ring = (y: number, r: number, ph = 0) => Array.from({ length: N }, (_, k) => { const t = (k / N) * Math.PI * 2 + ph; return [Math.cos(t) * r, y, Math.sin(t) * r]; });
+  const prof: [number, number, number][] = [[-h, R * 0.86, 0.13], [-h * 0.72, R, 0.13], [0, R, 0], [h * 0.72, R, 0.13], [h, R * 0.86, 0.13]];
+  const rings = prof.map(([y, r, ph]) => ring(y, r, ph));
+  for (let q = 0; q < 4; q++) {
+    T.loft(rings[q], rings[q + 1], (k) => (k % 2 ? lug : gap));
+    if (smear > 0.6) continue;
+    // the lugs stand up off the tyre, so its outline is knobbly
+    const [ya, ra, pa] = prof[q], [yb, rb, pb] = prof[q + 1], up = 0.05 * (1 - smear);
+    const A = ring(ya, ra + up, pa), B = ring(yb, rb + up, pb);
+    for (let k = 1; k < N; k += 2) {
+      const j = (k + 1) % N;
+      T.quad(A[k], A[j], B[j], B[k], lug);
+      T.quad(rings[q][k], A[k], B[k], rings[q + 1][k], gap); T.quad(rings[q][j], A[j], B[j], rings[q + 1][j], gap);
+      T.quad(rings[q][k], rings[q][j], A[j], A[k], gap); T.quad(rings[q + 1][k], rings[q + 1][j], B[j], B[k], gap);
+    }
+  }
+  const silver: RGB = c.wrecked ? [60, 55, 50] : [205, 205, 208], dish: RGB = [122, 122, 127];
+  for (const e of [-1, 1]) {
+    // sidewall, then a rim set back into it with spokes across
+    const wall = ring(e * h, R * 0.86), lip = ring(e * h, R * 0.54), well = ring(e * (h - 0.16), R * 0.46);
+    T.loft(wall, lip, () => pack([36, 36, 38]));
+    T.loft(lip, well, () => pack(silver, 0.95));
+    T.fan(well, pack(mix([70, 70, 76], dish, smear)));
+    const hub = ring(e * (h - 0.06), R * 0.12), out = ring(e * (h - 0.1), R * 0.47);
+    if (smear < 0.95) for (let k = 0; k < N; k += 4) T.rod(hub[k], out[k], 0.1, pack(mix(silver, dish, smear)));
+    const cap = ring(e * (h - 0.02), R * 0.16);
+    T.loft(cap, ring(e * (h - 0.16), R * 0.16), () => pack(rgb(c.color), 0.8));
+    T.fan(cap, pack(rgb(c.color)));
+  }
+}
+
+/**
+ * The whole body in the car's own frame (x forward, y right, z up from the ground it stands on), with every dent,
+ * missing panel and flattened patch it has. The same shapes the flat view draws, but complete on every side.
+ */
+export function buildBody(T: Tris, c: Car) {
+  const d = c.damage, df = d.deform, m = c.model, hl = df.hl, hw = df.hw, sq = d.squash;
+  const wreck = c.wrecked, wear = 1 - Math.min(d.chassis, 1);
+  let body = mix(rgb(c.color), [45, 38, 32], wear * 0.4);
+  if (wreck) body = mix(body, [25, 22, 20], 0.6);
+  const metal: RGB = wreck ? [40, 36, 34] : [128, 122, 116], glass: RGB = wreck ? [30, 30, 30] : [58, 80, 102];
+  const inner: RGB = wreck ? [26, 24, 22] : [62, 58, 54], cabinDark: RGB = [24, 23, 24], black: RGB = [0, 0, 0];
+  const waist = m.rideHeight + m.bodyHeight;
+  const W = (x: number, y: number, z: number): P3 => [x, y, sq ? sq.warp(x, y, z, waist) : z];
+  const cf = m.cabinFront, cr = m.cabinRear, zs = m.rideHeight, zt = waist;
+  const shape = df.cur, n = shape.length, nrm = df.inward, intr = shape.map((_, i) => df.intrusion(i));
+  const drop = (x: number) => (x > hl * 0.4 ? m.noseDrop * Math.pow((x - hl * 0.4) / (hl * 0.6), 1.4) : x < -hl * 0.5 ? m.tailDrop * Math.pow((-x - hl * 0.5) / (hl * 0.5), 1.4) : 0);
+  // crushed ends tent upward like a folded bonnet, crushed sides sag
+  const sag = df.sag.map((s, i) => s * (Math.abs(df.base[i].x) > hl * 0.6 ? -1.3 : 1));
+  const inset = (i: number, a: number): Vec => ({ x: shape[i].x + nrm[i].x * a, y: shape[i].y + nrm[i].y * a });
+  const nearest = (x: number, y: number) => { let k = 0, bd = 1e9; df.base.forEach((q, j) => { const e = (q.x - x) ** 2 + (q.y - y) ** 2; if (e < bd) { bd = e; k = j; } }); return k; };
+
+  // --- lower body and shoulder ---
+  const ring0 = shape.map((_, i) => { const p = inset(i, 0.07); return W(p.x, p.y, zs); });
+  const ring1 = shape.map((p) => W(p.x, p.y, zs + 0.1));
+  const ring2 = shape.map((p, i) => W(p.x, p.y, zt - m.shoulder - drop(p.x) - sag[i]));
+  const edge = shape.map((_, i) => inset(i, m.shoulder));
+  const ring3 = edge.map((p, i) => W(p.x, p.y, zt - drop(p.x) - sag[i]));
+  const hatch = !m.bed && cr + hl < 0.6; // tailgate rather than a boot lid
+  const panelCol = (i: number, lower: boolean): RGB => {
+    const a = df.base[i], b = df.base[(i + 1) % n], x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
+    const pid = d.panelAt(x, y), e = Math.max(intr[i], intr[(i + 1) % n]);
+    if (pid?.startsWith('door') && !d.attached(pid)) return cabinDark;
+    if (pid?.startsWith('wing') && !d.attached(pid)) return inner;
+    if (hatch && x < -hl * 0.85 && Math.abs(y) < hw * 0.8 && !d.attached('boot')) return cabinDark;
+    if (lower && x > hl * 0.88 && Math.abs(y) < hw * m.grille && e < 0.2) return wreck ? [20, 20, 20] : [36, 36, 38];
+    return e > 0.04 ? mix(body, metal, Math.min(0.75, e * 1.6)) : body;
+  };
+  T.fan(ring0, pack([44, 41, 39]));
+  T.loft(ring0, ring1, () => pack(body, 0.55));
+  T.loft(ring1, ring2, (i) => pack(panelCol(i, true)));
+  T.loft(ring2, ring3, (i) => pack(panelCol(i, false)));
+
+  // --- bonnet, deck and load bed: one sheet that meets the shoulder exactly and creases where it is crushed ---
+  const blend = (v: number[]) => (x: number, y: number) => {
+    let s = 0, w = 0;
+    for (let i = 0; i < n; i++) { const q = 1 / ((edge[i].x - x) ** 2 + (edge[i].y - y) ** 2 + 1e-5) ** 2; s += v[i] * q; w += q; }
+    return s / w;
+  };
+  const hurt = intr.some((v) => v > 0.02), sagAt = hurt ? blend(sag) : () => 0, dentAt = hurt ? blend(intr) : () => 0;
+  const bonnetOff = !d.attached('bonnet'), bootOff = !d.attached('boot'), bootDeck = !m.bed && !hatch;
+  const bed = (x: number, y: number) => !!m.bed && x > -hl + 0.16 && x < cr - 0.1 && Math.abs(y) < hw - 0.18;
+  const bay = (x: number, y: number) => bonnetOff && x > cf + 0.12 && x < hl - 0.12 && Math.abs(y) < hw - 0.2;
+  const boot = (x: number, y: number) => bootDeck && bootOff && x > -hl + 0.14 && x < cr - 0.12 && Math.abs(y) < hw - 0.22;
+  const sink: Fn = (x, y) => (bed(x, y) ? 0.36 : bay(x, y) ? 0.42 : boot(x, y) ? 0.34 : 0);
+  const stripeEnd = m.bed ? cr : -hl, stripe = mix(body, wreck ? black : [255, 255, 255], wreck ? 0.25 : 0.75);
+  const xs = lines([-hl + 0.14, -hl + 0.16, cr - 0.12, cr - 0.1, cr - 0.08, cf + 0.08, cf + 0.12, hl - 0.12], -hl - 0.05, hl + 0.05, m.cls === 'coach' ? 0.6 : 0.32);
+  const ys = lines([-0.22, -0.07, 0.07, 0.22, hw - 0.22, 0.22 - hw, hw - 0.18, 0.18 - hw], -hw - 0.05, hw + 0.05, 0.4);
+  const node = new Map<number, number>();
+  if (hurt) xs.forEach((x, i) => ys.forEach((y, j) => node.set(Math.round(x * 1e3) * 1e5 + Math.round(y * 1e3), (i + j) % 2 ? 1 : -1)));
+  const deckZ: Fn = (x, y) => {
+    const zig = hurt ? node.get(Math.round(x * 1e3) * 1e5 + Math.round(y * 1e3)) ?? 0 : 0;
+    return zt - drop(x) - sagAt(x, y) + (zig ? zig * Math.min(0.08, dentAt(x, y) * 0.2) : 0);
+  };
+  sheet(T, edge, xs, ys, W, deckZ, (x, y) => {
+    if (bed(x, y)) return pack(body, bootOff && x < -hl + 0.4 ? 0.2 : 0.55);
+    if (bay(x, y) || boot(x, y)) return pack(cabinDark);
+    const e = dentAt(x, y);
+    if (Math.abs(x - cf - 0.1) < 0.02 || (bootDeck && Math.abs(x - cr + 0.1) < 0.02)) return pack(body, 0.8);
+    const base = Math.abs(y) > 0.07 && Math.abs(y) < 0.22 && x > stripeEnd ? stripe : body;
+    return pack(e > 0.05 ? mix(base, metal, Math.min(0.7, e * 1.3)) : base);
+  }, sink, pack(bonnetOff || bootOff ? mix(body, black, 0.6) : body, m.bed ? 0.7 : 1));
+  if (d.loadout.engineTune === 'hot' && !bonnetOff && hl - cf > 0.7) {
+    const x = cf + (hl - cf) * 0.3, z = zt - drop(x);
+    T.box(W, x, x + Math.min(0.7, (hl - cf) * 0.45), -0.28, 0.28, z - 0.05, z + 0.1, pack([28, 28, 30]));
+  }
+  if (boot((cr - hl) / 2, 0)) drum(T, W((cr - hl) / 2, 0, zt - 0.28), [1, 0, 0], [0, 1, 0], [0, 0, 1], Math.max(0.12, Math.min(0.3, (cr + hl) / 2 - 0.2)), 0.07, pack([44, 44, 46]), pack([44, 44, 46]), pack([90, 90, 94]));
+
+  // --- bumpers, lamps ---
+  const bumperCol: RGB = wreck ? [30, 30, 30] : m.bumper === 'chrome' ? [196, 196, 200] : m.bumper === 'bar' ? [72, 72, 76] : [40, 40, 43];
+  for (const end of [1, -1]) {
+    if (!d.attached(end > 0 ? 'bumperF' : 'bumperR')) continue;
+    const ids = Renderer.run(n, (i) => df.base[i].x * end > hl * 0.8);
+    if (ids.length < 2) continue;
+    const bar = end > 0 && d.loadout.bullBar, out = bar ? 0.16 : m.bumper === 'bar' ? 0.07 : 0.045;
+    const z0 = zs + 0.02, z1 = zs + (bar ? 0.45 : m.bumper === 'bar' ? 0.26 : 0.2);
+    const line = (o: number, z: number) => ids.map((i) => { const p = inset(i, -o); return W(p.x, p.y, z); });
+    const col = pack(bar ? [80, 80, 84] : bumperCol), lo = line(out, z0), hi = line(out, z1);
+    T.loft(lo, hi, () => col, false); T.loft(line(-0.02, z1), hi, () => col, false); T.loft(line(-0.02, z0), lo, () => col, false);
+  }
+  if (!wreck) for (const [x, y] of [[hl, -hw * 0.62], [hl, hw * 0.62], [-hl, -hw * 0.62], [-hl, hw * 0.62]]) {
+    const k = nearest(x, y), p = shape[k], e = Math.sign(x), z = zt - m.shoulder - drop(p.x) - sag[k];
+    if (intr[k] > 0.15) continue;
+    const col: RGB = x > 0 ? [255, 246, 200] : c.controls.brake > 0 ? [255, 48, 32] : [150, 28, 20];
+    T.box(W, Math.min(p.x - e * 0.1, p.x + e * 0.025), Math.max(p.x - e * 0.1, p.x + e * 0.025), p.y - 0.16, p.y + 0.16, z - 0.17, z + 0.01, pack(col), x > 0 || c.controls.brake > 0 ? GLOW : undefined);
+  }
+
+  // --- wheel arches: a dark opening on the skin, with the tyre standing just proud of it ---
+  if (!c.mon) for (let i = 0; i < 4; i++) {
+    const side = i % 2 ? 1 : -1, wl = c.wheelLocal(i), wb = c.wheelBase(i), y = shape[nearest(wb.x, side * hw)].y + side * 0.012;
+    const R = m.wheelRadius + 0.07, top = zt - m.shoulder - 0.06;
+    const arc = Array.from({ length: 13 }, (_, s) => { const t = (s / 12) * Math.PI; return W(wl.x + Math.cos(t) * R, y, clamp(m.wheelRadius + Math.sin(t) * R, zs, top)); });
+    T.fan(arc, pack([16, 15, 15]));
+    const lip = arc.map((p) => [p[0], p[1] + side * 0.03, p[2]]), up = lip.map((p) => [wl.x + (p[0] - wl.x) * 1.09, p[1], p[2] + 0.035]);
+    T.loft(lip, up, () => pack(mix(body, black, 0.3)), false);
+    T.loft(arc, lip, () => pack(mix(body, black, 0.5)), false);
+  }
+
+  // --- what shows through the holes ---
+  if (d.loadout.cage !== 'none') for (const side of [-1, 1]) {
+    if (d.attached(side < 0 ? 'doorL' : 'doorR')) continue;
+    const x0 = d.cab.door + 0.1, x1 = cf - 0.05, bar = pack([170, 170, 168]);
+    const P = (x: number, z: number) => W(x, shape[nearest(x, side * hw)].y + side * 0.03, z);
+    const seg = (xa: number, za: number, xb: number, zb: number) => { for (let s = 0; s < 3; s++) T.rod(P(xa + ((xb - xa) * s) / 3, za + ((zb - za) * s) / 3), P(xa + ((xb - xa) * (s + 1)) / 3, za + ((zb - za) * (s + 1)) / 3), 0.07, bar); };
+    seg(x0, zs + 0.2, x1, zs + 0.2); seg(x0, zt - 0.12, x1, zt - 0.12);
+    if (d.loadout.cage === 'full') { seg(x0, zs + 0.2, x1, zt - 0.12); seg(x0, zt - 0.12, x1, zs + 0.2); }
+  }
+  if (bonnetOff) {
+    // the bay is only as long as what is left of the nose: everything in it gets shoved back toward the firewall
+    let nose = hl;
+    for (let i = 0; i < n; i++) if (df.base[i].x > 0 && Math.abs(shape[i].y) < 0.6) nose = Math.min(nose, shape[i].x);
+    const x0 = cf + 0.2, x1 = Math.max(x0 + 0.25, Math.min(hl - 0.3, nose - 0.2)), len = x1 - x0;
+    const L = Math.min(0.85, len * 0.62, len - 0.1), ex = x0 + L / 2 + 0.02;
+    const eng: RGB = d.fire > 0 ? [190, 90, 30] : mix([122, 120, 116], [42, 32, 26], 1 - Math.max(0, d.engine));
+    if (d.loadout.radiator !== 'relocated' && x1 - ex - L / 2 > 0.1) T.box(W, x1 - 0.08, x1, -hw + 0.32, hw - 0.32, zt - 0.4, zt - 0.08, pack(mix([168, 118, 62], [60, 44, 30], 1 - d.radiator)));
+    T.box(W, ex - L / 2, ex + L / 2, -0.34, 0.34, zt - 0.4, zt - 0.06, pack(eng));
+    T.box(W, ex - L * 0.3, ex + L * 0.3, -0.18, 0.18, zt - 0.06, zt + 0.04, pack(eng, 0.7));
+  }
+  if (m.spare && !bootOff) {
+    const r = m.wheelRadius;
+    drum(T, W(shape[nearest(-hl, 0)].x - 0.12, 0, Math.max(zs + r * 0.8, zs + m.bodyHeight * 0.5)), [0, 1, 0], [0, 0, 1], [1, 0, 0], r, 0.1, pack([26, 26, 28]), pack([30, 30, 32]), pack([120, 120, 124]), 14);
+  }
+
+  // --- cabin: rounded footprint lofted up to a roof pulled in by the screen rakes ---
+  const cwh = hw - m.shoulder - m.cabinInset, roofF = cf - m.rakeFront, roofR = cr + m.rakeRear;
+  const caged = d.loadout.cage === 'full' ? 0.85 : d.loadout.cage === 'half' ? 0.75 : 0.62;
+  const zr = zt + m.cabinHeight * (caged + (1 - caged) * Math.max(0, d.chassis));
+  const shove = (q: Vec): Vec => {
+    let sx = 0, sy = 0, sw = 0;
+    for (let i = 0; i < n; i++) {
+      if (intr[i] < 0.02) continue;
+      const b = df.base[i], w = Math.exp(-((b.x - q.x) ** 2 + (b.y - q.y) ** 2) / 0.7);
+      sx += (shape[i].x - b.x) * w; sy += (shape[i].y - b.y) * w; sw += w;
+    }
+    const k = sw > 0 ? (Math.min(1, sw) / sw) * 0.75 : 0;
+    return { x: q.x + sx * k, y: q.y + sy * k };
+  };
+  const rad = Math.min(0.3, (cf - cr) / 4), foot: Vec[] = [], steps = Math.max(2, Math.ceil((cf - cr - 2 * rad) / 0.1));
+  ([[cf - rad, -cwh + rad, -Math.PI / 2], [cf - rad, cwh - rad, 0], [cr + rad, cwh - rad, Math.PI / 2], [cr + rad, -cwh + rad, Math.PI]] as const).forEach(([x, y, a0], ci) => {
+    for (let k = 0; k <= 3; k++) { const t = a0 + (k / 3) * (Math.PI / 2); foot.push({ x: x + Math.cos(t) * rad, y: y + Math.sin(t) * rad }); }
+    // long sides get extra points so pillars and door openings can be coloured
+    if (ci % 2) for (let s = 1; s < steps; s++) { const u = ((cf - cr - 2 * rad) * s) / steps; foot.push(ci === 1 ? { x: cf - rad - u, y: cwh } : { x: cr + rad + u, y: -cwh }); }
+  });
+  const base = foot.map(shove), roof = foot.map((p) => shove({ x: roofR + ((p.x - cr) / (cf - cr)) * (roofF - roofR), y: p.y * (1 - m.tumble / cwh) }));
+  const pillar = 0.09;
+  const glassCol = (i: number): RGB => {
+    const a = foot[i], b = foot[(i + 1) % foot.length];
+    if (Math.abs(a.y) < cwh - 1e-3 || Math.abs(b.y) < cwh - 1e-3) return bootOff && hatch && a.x < cr + rad && b.x < cr + rad ? cabinDark : glass;
+    const x = (a.x + b.x) / 2, frac = (x - cr) / (cf - cr), near = (p: number) => Math.abs(frac - p) * (cf - cr) < pillar;
+    if (!d.attached(a.y < 0 ? 'doorL' : 'doorR') && x > d.cab.door) return cabinDark;
+    if (m.glassFrom !== undefined && (frac < m.glassFrom || near(m.glassFrom))) return body;
+    return m.pillars?.some(near) ? body : glass;
+  };
+  const g1 = roof.map((p) => W(p.x, p.y, zr - 0.07));
+  T.loft(base.map((p) => W(p.x, p.y, zt - drop(p.x) - 0.06)), g1, (i) => pack(glassCol(i)));
+  T.loft(g1, roof.map((p) => W(p.x, p.y, zr)), () => pack(body));
+  const rw = cwh - m.tumble, rcx = (roofF + roofR) / 2;
+  const span = (k: 'x' | 'y', s: number) => s * Math.max(...roof.map((p) => p[k] * s));
+  const rx = lines([], span('x', -1), span('x', 1), 0.4), ry = lines([], span('y', -1), span('y', 1), 0.45);
+  sheet(T, roof, rx, ry, W, () => zr, () => pack(mix(body, [255, 255, 255], 0.06)));
+
+  // roof number on its white disc
+  const disc = Math.max(0.2, Math.min(0.5, rw - 0.15, (roofF - roofR) / 2 - 0.05));
+  sheet(T, Array.from({ length: 16 }, (_, k) => ({ x: rcx + Math.cos(k * 0.3927) * disc, y: Math.sin(k * 0.3927) * disc })), rx, ry, W, () => zr + (sq ? 0.03 : 0.012), () => pack(wreck ? [68, 68, 68] : [244, 240, 230]));
+  const digits = String(c.number), dw = 0.31 * (disc / 0.5) * 1.1, dh = dw * 1.55;
+  [...digits].forEach((g, i) => {
+    const y0 = (i - digits.length / 2) * dw, u = +g / 10, z = zr + (sq ? 0.05 : 0.02), ink = pack([17, 17, 17]);
+    const p = [W(rcx + dh / 2, y0, z), W(rcx + dh / 2, y0 + dw, z), W(rcx - dh / 2, y0 + dw, z), W(rcx - dh / 2, y0, z)], uv = [[u, 0], [u + 0.1, 0], [u + 0.1, 1], [u, 1]];
+    for (const k of [0, 1, 2, 0, 2, 3]) T.vert(p[k], ink, uv[k][0], uv[k][1], wreck ? 0.27 : 0.95);
+  });
+  if (m.roofRails) for (const side of [-1, 1]) T.rod(W(roofR + 0.15, side * (rw - 0.1), zr + 0.07), W(roofF - 0.15, side * (rw - 0.1), zr + 0.07), 0.07, pack(wreck ? [30, 30, 30] : [44, 44, 46]));
+
+  if (!c.mon) return;
+  // --- monster truck trimmings: roof lamps, exhaust stacks behind the cab, jagged stripe down the side ---
+  if (!wreck) for (const y of [-0.6, -0.2, 0.2, 0.6]) T.box(W, roofF - 0.22, roofF - 0.05, y - 0.13, y + 0.13, zr, zr + 0.2, pack([255, 232, 140]), GLOW);
+  for (const y of [-0.62, 0.62]) { T.rod(W(cr - 0.2, y, zt - 0.1), W(cr - 0.2, y, zr + 0.25), 0.13, pack([190, 190, 196])); T.rod(W(cr - 0.2, y, zr + 0.25), W(cr - 0.38, y, zr + 0.4), 0.13, pack([190, 190, 196])); }
+  const paint = pack(wreck ? [50, 46, 42] : [245, 236, 214]), teeth = 18, xa = hl - 0.4, xb = -hl + 0.3;
+  for (const side of [-1, 1]) {
+    const P = (k: number, z: number) => { const x = xa + ((xb - xa) * k) / teeth; return W(x, blendY(x, side) + side * 0.015, zs + z); };
+    for (let k = 0; k < teeth; k++) T.quad(P(k, 0.11), P(k + 1, 0.11), P(k + 1, (k + 1) % 2 ? 0.42 : 0.2), P(k, k % 2 ? 0.42 : 0.2), paint);
+  }
+  /** how far out the side is at a point along it, dents included */
+  function blendY(x: number, side: number) {
+    for (let i = 0; i < n; i++) {
+      const a = shape[i], b = shape[(i + 1) % n];
+      if (df.base[i].y * side < hw * 0.7 || df.base[(i + 1) % n].y * side < hw * 0.7) continue;
+      if ((a.x - x) * (b.x - x) <= 0 && a.x !== b.x) return a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x);
+    }
+    return shape[nearest(x, side * hw)].y;
+  }
+}
