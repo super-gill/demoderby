@@ -3692,8 +3692,7 @@
         const [s, q] = local(x, y), over = Math.abs(q) - half;
         let k = 1;
         while (k < prof.length - 1 && s > prof[k][0]) k++;
-        let g = (prof[k][1] - prof[k - 1][1]) / (prof[k][0] - prof[k - 1][0]);
-        if (back && s > flat || front && s < 0) g = 0;
+        const g = (prof[k][1] - prof[k - 1][1]) / (prof[k][0] - prof[k - 1][0]);
         const w = over > 0 && !sides ? -j.side * Math.sign(q) : 0;
         return unit3([-dir.x * g - L.x * w, -dir.y * g - L.y * w, 1]);
       },
@@ -4190,6 +4189,251 @@
     }
   };
 
+  // src/sim/wheels.ts
+  var G4 = 9.81;
+  var DEG2 = Math.PI / 180;
+  var WHEEL_MASS = 8e-3;
+  var REVS = 9;
+  var REV_FADE = 6;
+  var CATCH_UP = 0.35;
+  var TYRE_OUT = 0.115;
+  var CLIMB = 1.2;
+  function chassisOf(c) {
+    const h = c.handling, m = c.mass, H = h.cgHeight, L = h.wheelbase, a = L * (1 - h.cgFront), b = L * h.cgFront;
+    const y = c.model.width / 2 - 0.22, t = 2 * y, tip = m * G4 * H;
+    const mode = (gain, freq, damping, least) => {
+      const held = tip / (Math.max(0.8, gain) * DEG2), w = 2 * Math.PI * freq, I = Math.max(least * m, held / (w * w));
+      return { K: held + tip, C: 2 * damping * Math.sqrt(held * I), I };
+    };
+    const roll = mode(h.rollGain, h.rollFreq, h.rollDamping, 0.25), pitch = mode(h.pitchGain, h.pitchFreq, h.pitchDamping, 0.5);
+    const axle = (front) => {
+      const x = front ? a : b, share = front ? h.rollBalance : 1 - h.rollBalance;
+      const spring = pitch.K / (2 * L * x), damp = pitch.C / (2 * L * x);
+      const drive = h.drive === "AWD" ? 0.5 : h.drive === "FWD" === front ? 1 : 0;
+      return {
+        x: front ? a : -b,
+        y,
+        radius: c.model.wheelRadius,
+        width: 0.24,
+        steer: front ? 1 : 0,
+        drive,
+        brake: front ? 0.575 : 0.425,
+        hand: !front,
+        grip: front ? h.gripFront : h.gripRear,
+        lock: front ? h.diffFront : h.diffRear,
+        load: m * G4 * (front ? b : a) / L / 2,
+        spring,
+        damp,
+        bar: Math.max(-0.4 * spring, roll.K * share / (t * t) - spring / 2),
+        barDamp: Math.max(-0.4 * damp, roll.C * share / (t * t) - damp / 2)
+      };
+    };
+    const sag = m * G4 * a * b / pitch.K;
+    return { axles: [axle(true), axle(false)], centre: h.diffCentre, invI: [1 / roll.I, 1 / pitch.I, c.invInertia], droop: clamp(sag * 0.7, 0.07, 0.2), bump: 0.14, track: t };
+  }
+  var Wheels = class {
+    constructor() {
+      this.stops = [];
+      this.down = 0;
+      /** per wheel, left then right on each axle: how far it is pushed up from where it rests, m */
+      this.comp = [];
+      /** speed of the tread, m/s, and the angle it has turned through, rad */
+      this.tread = [];
+      this.turned = [];
+      /** which way each wheel is steered, rad */
+      this.steered = [];
+      /** N */
+      this.load = [];
+      /** sideways force each tyre has built up, N */
+      this.side = [];
+      /** wind-up between the wheels of each axle, and between one driven axle and the next, m of tread */
+      this.wind = [];
+      this.shaft = [];
+    }
+    reset() {
+      const n = this.spec.axles.length;
+      for (const k of ["comp", "tread", "steered", "load", "side"]) this[k] = new Array(n * 2).fill(0);
+      if (this.turned.length !== n * 2) this.turned = new Array(n * 2).fill(0);
+      this.wind = new Array(n).fill(0);
+      this.shaft = new Array(n).fill(0);
+      this.stops = [];
+    }
+    step(c, body, dt, under, flat, surface) {
+      const { axles, droop, bump } = this.spec, h = c.handling, d = c.damage, H = h.cgHeight, { F, Y, Z } = body, m = c.mass;
+      const ctl = c.wrecked ? { throttle: 0, brake: 0, steer: 0, handbrake: false } : c.controls;
+      const vF = dot3(body.v, F), vR = dot3(body.v, Y), speed = Math.hypot(body.v[0], body.v[1]);
+      const n = axles.length * 2;
+      this.stops = [];
+      this.down = 0;
+      const lock = h.steerMax * lerp(1, h.steerHighSpeed, clamp(speed / 30, 0, 1)) * d.steerLockFactor();
+      let target = ctl.steer * lock;
+      if (vF > 3 && h.counterSteer > 0 && Z[2] > 0.5) target += clamp(Math.atan2(vR, vF) * h.counterSteer * 1.6, -lock, lock);
+      target = clamp(target, -h.steerMax, h.steerMax) + (1 - d.steering) * d.steerPull * 0.07;
+      c.steerAngle += clamp(target - c.steerAngle, -h.steerSpeed * dt, h.steerSpeed * dt);
+      const at = [], norm = [], on = [], fade = [], rate = [], roll = [], step = new Array(n).fill(0), was = [...this.comp];
+      for (let i = 0; i < n; i++) {
+        const ax = axles[i >> 1], s = i % 2 ? 1 : -1, shove = d.wheelShift[i] ?? { x: 0, y: 0 };
+        const R = ax.radius - (d.wheelOff[i] ? 0.12 : 0), W = d.wheelOff[i] ? 0.1 : ax.width;
+        const st = this.steered[i] = c.steerAngle * ax.steer + (d.toe[i] ?? 0) * 0.45, cs = Math.cos(st), sn = Math.sin(st);
+        const Fw = [F[0] * cs + Y[0] * sn, F[1] * cs + Y[1] * sn, F[2] * cs + Y[2] * sn], Lw = [Y[0] * cs - F[0] * sn, Y[1] * cs - F[1] * sn, Y[2] * cs - F[2] * sn];
+        const hub = body.out(ax.x + shove.x, s * ax.y + shove.y, ax.radius - H - droop);
+        const low = unit3([Lw[0] * Lw[2], Lw[1] * Lw[2], Lw[2] * Lw[2] - 1]), fore = cross3(low, Lw);
+        let most = 0, best = null, bn = [0, 0, 1], bo = null;
+        const out = s * TYRE_OUT;
+        const feel = (a, y) => {
+          const k = Math.cos(a) * R, f = Math.sin(a) * R, r2 = [hub[0] + low[0] * k + fore[0] * f + Lw[0] * y, hub[1] + low[1] * k + fore[1] * f + Lw[1] * y, hub[2] + low[2] * k + fore[2] * f + Lw[2] * y];
+          const z = body.p[2] + r2[2], up = under.height(body.p[0] + r2[0] + Lw[0] * out, body.p[1] + r2[1] + Lw[1] * out, z + droop + bump) - z;
+          if (up > most) {
+            most = up;
+            best = r2;
+            bo = under.on;
+          }
+        };
+        if (flat) feel(0, 0);
+        else for (const a of [0, -0.35, 0.35, -0.75, 0.75, -1.15, 1.15]) for (const y of [-W * 0.5, W * 0.5]) feel(a, y);
+        if (best) {
+          const b = best;
+          bn = under.slope(body.p[0] + b[0] + Lw[0] * out, body.p[1] + b[1] + Lw[1] * out, body.p[2] + b[2] + droop + bump, bo);
+          most = most * bn[2] / Math.max(0.3, dot3(bn, Z));
+        }
+        const face = best ? dot3(bn, Z) : 0;
+        fade.push(best ? clamp((face - 0.35) / 0.25, 0, 1) : 0);
+        const lifted = best && face > 0.1 ? Math.min(most, droop + bump) : 0, r = best ? [best[0] + Z[0] * lifted, best[1] + Z[1] * lifted, best[2] + Z[2] * lifted] : hub;
+        at.push(r);
+        norm.push(bn);
+        on.push(bo);
+        roll.push(Fw);
+        const v = body.at(r);
+        if (bo) {
+          const u = bo.body.at([body.p[0] + r[0] - bo.body.p[0], body.p[1] + r[1] - bo.body.p[1], body.p[2] + r[2] - bo.body.p[2]]);
+          for (let k = 0; k < 3; k++) v[k] -= u[k];
+        }
+        rate.push(best ? clamp(-dot3(v, bn) / Math.max(0.3, face), -6, 6) : 0);
+        this.comp[i] = lifted - droop;
+        if (best && !flat) {
+          const more = this.comp[i] - was[i] - Math.max(0, rate[i]) * dt - 1e-3, most2 = Math.hypot(v[0], v[1]) * dt * CLIMB;
+          if (more > 0) {
+            step[i] = Math.min(more, most2);
+            this.comp[i] -= more - step[i];
+          }
+        }
+        if (best && (most > droop + bump || fade[i] < 1)) this.stops.push({ r, n: bn, deep: Math.max(0, (most - lifted) * face), wheel: i, on: bo });
+        c.wheels[i].x = body.p[0] + r[0];
+        c.wheels[i].y = body.p[1] + r[1];
+      }
+      for (let i = 0; i < n; i++) {
+        const ax = axles[i >> 1], j = i ^ 1;
+        if (!fade[i]) {
+          this.load[i] = 0;
+          continue;
+        }
+        const push = ax.load + ax.spring * this.comp[i] + ax.bar * (this.comp[i] - this.comp[j]);
+        const v = rate[i] / (1 + Math.abs(rate[i]) / 3), u = rate[j] / (1 + Math.abs(rate[j]) / 3);
+        this.load[i] = clamp(push + ax.damp * v + ax.barDamp * (v - u), 0, m * G4 * 2.5) * fade[i];
+        if (this.load[i] > 0) this.down++;
+      }
+      const power = h.enginePower * 1e3 * d.powerFactor() * (d.loadout.engineTune === "hot" ? 1.15 : 1);
+      let want = 0, brake = 0;
+      if (ctl.throttle > 0) {
+        if (vF < -0.5) brake = ctl.throttle;
+        else want = Math.min(h.maxDriveForce, power / Math.max(Math.abs(vF), 1)) * ctl.throttle;
+      }
+      if (ctl.brake > 0) {
+        if (vF > 0.8) brake = Math.max(brake, ctl.brake);
+        else want -= Math.min(h.reverseForce, power / Math.max(Math.abs(vF), 1)) * ctl.brake * d.powerFactor();
+      }
+      let mean = 0;
+      axles.forEach((ax, k) => {
+        mean += ax.drive * (this.tread[k * 2] + this.tread[k * 2 + 1]) / 2;
+      });
+      want *= clamp(1 - (Math.sign(want) * (mean - vF) - REVS) / REV_FADE, 0, 1);
+      const Mw = m * WHEEL_MASS, stiff = Mw * 1800, ease3 = Mw * 42;
+      const feed = new Array(n).fill(0);
+      let last2 = -1;
+      axles.forEach((ax, k) => {
+        if (!ax.drive) return;
+        const l = k * 2, r = l + 1, own = want * ax.drive;
+        const holds = (lock2, load, pull) => lock2 >= 0.99 ? load * 1.5 : lock2 * (0.35 * load + 0.9 * Math.abs(pull));
+        const tie = (cap, wound, ahead2) => {
+          const w2 = clamp(wound + ahead2 * dt, -cap / stiff, cap / stiff);
+          return [w2, clamp(stiff * w2 + ease3 * ahead2, -cap, cap)];
+        };
+        const [w, f] = tie(holds(ax.lock, ax.load, own / 2), this.wind[k], this.tread[l] - this.tread[r]);
+        this.wind[k] = w;
+        feed[l] += own / 2 - f;
+        feed[r] += own / 2 + f;
+        if (last2 >= 0) {
+          const p = last2 * 2, [w2, f2] = tie(holds(this.spec.centre, ax.load * 2, own), this.shaft[k], (this.tread[p] + this.tread[p + 1] - this.tread[l] - this.tread[r]) / 2);
+          this.shaft[k] = w2;
+          feed[p] -= f2 / 2;
+          feed[p + 1] -= f2 / 2;
+          feed[l] += f2 / 2;
+          feed[r] += f2 / 2;
+        }
+        last2 = k;
+      });
+      for (let i = 0; i < n; i++) {
+        const ax = axles[i >> 1], N = this.load[i], ws = c.wheels[i], nn = norm[i], r = at[i], o = on[i];
+        ws.load = N / ax.load;
+        let mu = ax.grip * d.wheelGrip(i) * surface * clamp(1 - h.loadSensitivity * (N / ax.load - 1), 0.5, 1.35);
+        if (d.loadout.tyres === "dirt") mu *= 1.06;
+        if (d.loadout.tyres === "reinforced") mu *= 0.96;
+        const hand = ctl.handbrake && ax.hand;
+        if (hand) mu *= h.handbrakeGrip;
+        const most = mu * N;
+        let hold = 0;
+        if (c.wrecked) hold = Math.max(most, ax.load * 0.3) * (c.model.bus ? 0.12 : 0.7);
+        else if (hand) hold = Math.max(most * 0.9, 1500);
+        else if (brake) hold = h.brakeForce * ax.brake * 0.5 * brake;
+        if (d.wheelOff[i]) hold += N * 0.6 + 800;
+        let got = 0, vl = vF;
+        ws.slip = ws.spin = 0;
+        if (N > 0) {
+          const lie = dot3(roll[i], nn), D = unit3([roll[i][0] - nn[0] * lie, roll[i][1] - nn[1] * lie, roll[i][2] - nn[2] * lie]), S = cross3(nn, D);
+          const v = body.at(r), or = o && [body.p[0] + r[0] - o.body.p[0], body.p[1] + r[1] - o.body.p[1], body.p[2] + r[2] - o.body.p[2]];
+          if (o) {
+            const u = o.body.at(or);
+            for (let k = 0; k < 3; k++) v[k] -= u[k];
+          }
+          vl = dot3(v, D);
+          const vs = dot3(v, S), slow = Math.abs(vl) * m * 0.25 / dt;
+          let Fx = feed[i] - Math.sign(vl) * Math.min(hold, slow);
+          const lag = (this.tread[i] - vl) * Math.sign(vl);
+          if (!hold || lag > 0) Fx += clamp((this.tread[i] - vl) * Mw * 0.5 / dt, -CATCH_UP * most, CATCH_UP * most);
+          const slip = Math.atan2(vs, Math.max(Math.abs(vl), 1.5)), q = Math.abs(slip) / h.peakSlip;
+          const curve = q < 1 ? Math.sin(q * Math.PI / 2) : Math.max(h.slideGrip, 1 - (1 - h.slideGrip) * Math.min(1, (q - 1) / 1.5));
+          this.side[i] += (-Math.sign(slip) * curve * most - this.side[i]) * Math.min(1, Math.hypot(vl, vs) * dt / Math.max(0.05, h.relaxLength) + dt * 4);
+          let Fy = this.side[i];
+          const tot = Math.hypot(Fx, Fy);
+          if (tot > most && tot > 0) {
+            const k = most / tot;
+            if (Math.abs(Fx) > most * 0.5) ws.spin = 1 - k;
+            Fx *= k;
+            Fy *= k;
+          }
+          if (hold > most) ws.spin = 1;
+          const cap = Math.abs(vs) / body.give(r, S) / dt;
+          if (Math.abs(Fy) > cap) this.side[i] = Fy = Math.sign(Fy) * cap;
+          ws.slip = q > 1 ? Math.min(2, q - 0.7) : 0;
+          got = Fx;
+          const j = [0, 1, 2].map((k) => (nn[k] * N + D[k] * Fx + S[k] * Fy) * dt);
+          body.push(j, r);
+          if (o) o.body.push([-j[0], -j[1], -j[2]], or);
+          const along2 = Math.hypot(v[0], v[1]);
+          if (step[i] > 0 && along2 > 0.1) {
+            const f = -Math.min(N * step[i] / along2, along2 / body.give(r, unit3([v[0], v[1], 0]))) / along2;
+            body.push([v[0] * f, v[1] * f, 0], r);
+          }
+        } else this.side[i] = 0;
+        let t = this.tread[i] + (feed[i] - got) / Mw * dt;
+        const drop = hold / Mw * dt + (N > 0 ? 0 : 0.6 * dt);
+        t = Math.abs(t) < drop ? 0 : t - Math.sign(t) * drop;
+        this.tread[i] = clamp(t, -45, 80);
+        this.turned[i] = (this.turned[i] + this.tread[i] / ax.radius * dt) % (Math.PI * 2);
+      }
+    }
+  };
+
   // src/sim/solid.ts
   function boxesOf(c) {
     const m = c.model, H = c.handling.cgHeight, e = c.ext, sq = c.damage.squash, waist = m.rideHeight + m.bodyHeight;
@@ -4372,8 +4616,10 @@
       const poke = (p, looks, line) => {
         const l = body.into([p[0] - mid[0], p[1] - mid[1], p[2] - mid[2]]);
         for (const q of boxes) {
-          const gaps = [q.hi[0] - l[0], l[0] - q.lo[0], q.hi[1] - l[1], l[1] - q.lo[1], q === hull && l[0] > cab.lo[0] && l[0] < cab.hi[0] && Math.abs(l[1]) < cab.hi[1] ? 9 : q.hi[2] - l[2], q === cab ? 9 : l[2] - q.lo[2]];
+          const gaps = [q.hi[0] - l[0], l[0] - q.lo[0], q.hi[1] - l[1], l[1] - q.lo[1], q.hi[2] - l[2], l[2] - q.lo[2]];
           if (Math.min(...gaps) <= 0) continue;
+          if (q === cab) gaps[5] = 9;
+          else if (l[0] > cab.lo[0] && l[0] < cab.hi[0] && Math.abs(l[1]) < cab.hi[1]) gaps[4] = 9;
           const ax = [body.F, body.Y, body.Z];
           const way = (k2) => {
             const a = ax[k2 >> 1], w = k2 % 2 ? 1 : -1;
@@ -4409,6 +4655,7 @@
       gather(hits, tall || b.posts[0]?.h || b.rim[0]?.a[2]);
     }
     s.beside = beside;
+    tyreSides(s, near, side);
     pts.forEach(({ p, wheel }, i) => {
       const { h, b } = floor[i], under = h - p[2];
       if (under <= 0 || p[2] > 45) return;
@@ -4422,6 +4669,30 @@
         if (t >= -0.02 && t <= 1.02 && d > 0 && d < 2.5) hits.push({ p, n: w.n, d });
       }
       gather(hits);
+    }
+  }
+  function tyreSides(s, near, side) {
+    const { car: c, body } = s, { gear } = c.rig, { axles, bump } = gear.spec;
+    if (!near.blocks.length || body.Z[2] < 0.6) return;
+    for (let i = 0; i < axles.length * 2; i++) {
+      if (c.damage.wheelOff[i]) continue;
+      const ax = axles[i >> 1], w = i % 2 ? 1 : -1, at = (x, y, z) => {
+        const r = body.out(ax.x + x, w * (ax.y + TYRE_OUT) + y, ax.radius - c.handling.cgHeight + gear.comp[i] + z);
+        return [body.p[0] + r[0], body.p[1] + r[1], body.p[2] + r[2]];
+      };
+      const R = ax.radius, foot = at(0, 0, -R)[2], climb = bump - gear.comp[i] + 0.05;
+      for (const b of near.blocks) {
+        let deep = 0, n = null;
+        for (const y of [-0.13, 0.13]) for (const [x, z] of [[0, -1], [-0.7, -0.7], [0.7, -0.7]]) {
+          const p = at(x * R, y, z * R), h = b.top(p[0], p[1]);
+          if (h <= p[2] || h - foot < climb) continue;
+          for (const e of b.out(p[0], p[1], p[2])) if (Math.abs(e.n.x * body.Y[0] + e.n.y * body.Y[1]) > 0.7 && e.d > deep && e.d < 0.25) {
+            deep = e.d;
+            n = e.n;
+          }
+        }
+        if (n) side(at(0, 0, 0), n, deep);
+      }
     }
   }
   function graze(a, b) {
@@ -4499,249 +4770,6 @@
     }
   }
   var OUT = 0.012;
-
-  // src/sim/wheels.ts
-  var G4 = 9.81;
-  var DEG2 = Math.PI / 180;
-  var WHEEL_MASS = 8e-3;
-  var REVS = 9;
-  var REV_FADE = 6;
-  var CATCH_UP = 0.35;
-  var CLIMB = 1.2;
-  function chassisOf(c) {
-    const h = c.handling, m = c.mass, H = h.cgHeight, L = h.wheelbase, a = L * (1 - h.cgFront), b = L * h.cgFront;
-    const y = c.model.width / 2 - 0.22, t = 2 * y, tip = m * G4 * H;
-    const mode = (gain, freq, damping, least) => {
-      const held = tip / (Math.max(0.8, gain) * DEG2), w = 2 * Math.PI * freq, I = Math.max(least * m, held / (w * w));
-      return { K: held + tip, C: 2 * damping * Math.sqrt(held * I), I };
-    };
-    const roll = mode(h.rollGain, h.rollFreq, h.rollDamping, 0.25), pitch = mode(h.pitchGain, h.pitchFreq, h.pitchDamping, 0.5);
-    const axle = (front) => {
-      const x = front ? a : b, share = front ? h.rollBalance : 1 - h.rollBalance;
-      const spring = pitch.K / (2 * L * x), damp = pitch.C / (2 * L * x);
-      const drive = h.drive === "AWD" ? 0.5 : h.drive === "FWD" === front ? 1 : 0;
-      return {
-        x: front ? a : -b,
-        y,
-        radius: c.model.wheelRadius,
-        width: 0.24,
-        steer: front ? 1 : 0,
-        drive,
-        brake: front ? 0.575 : 0.425,
-        hand: !front,
-        grip: front ? h.gripFront : h.gripRear,
-        lock: front ? h.diffFront : h.diffRear,
-        load: m * G4 * (front ? b : a) / L / 2,
-        spring,
-        damp,
-        bar: Math.max(-0.4 * spring, roll.K * share / (t * t) - spring / 2),
-        barDamp: Math.max(-0.4 * damp, roll.C * share / (t * t) - damp / 2)
-      };
-    };
-    const sag = m * G4 * a * b / pitch.K;
-    return { axles: [axle(true), axle(false)], centre: h.diffCentre, invI: [1 / roll.I, 1 / pitch.I, c.invInertia], droop: clamp(sag * 0.7, 0.07, 0.2), bump: 0.14, track: t };
-  }
-  var Wheels = class {
-    constructor() {
-      this.stops = [];
-      this.down = 0;
-      /** per wheel, left then right on each axle: how far it is pushed up from where it rests, m */
-      this.comp = [];
-      /** speed of the tread, m/s, and the angle it has turned through, rad */
-      this.tread = [];
-      this.turned = [];
-      /** which way each wheel is steered, rad */
-      this.steered = [];
-      /** N */
-      this.load = [];
-      /** sideways force each tyre has built up, N */
-      this.side = [];
-      /** wind-up between the wheels of each axle, and between one driven axle and the next, m of tread */
-      this.wind = [];
-      this.shaft = [];
-    }
-    reset() {
-      const n = this.spec.axles.length;
-      for (const k of ["comp", "tread", "steered", "load", "side"]) this[k] = new Array(n * 2).fill(0);
-      if (this.turned.length !== n * 2) this.turned = new Array(n * 2).fill(0);
-      this.wind = new Array(n).fill(0);
-      this.shaft = new Array(n).fill(0);
-      this.stops = [];
-    }
-    step(c, body, dt, under, flat, surface) {
-      const { axles, droop, bump } = this.spec, h = c.handling, d = c.damage, H = h.cgHeight, { F, Y, Z } = body, m = c.mass;
-      const ctl = c.wrecked ? { throttle: 0, brake: 0, steer: 0, handbrake: false } : c.controls;
-      const vF = dot3(body.v, F), vR = dot3(body.v, Y), speed = Math.hypot(body.v[0], body.v[1]);
-      const n = axles.length * 2;
-      this.stops = [];
-      this.down = 0;
-      const lock = h.steerMax * lerp(1, h.steerHighSpeed, clamp(speed / 30, 0, 1)) * d.steerLockFactor();
-      let target = ctl.steer * lock;
-      if (vF > 3 && h.counterSteer > 0 && Z[2] > 0.5) target += clamp(Math.atan2(vR, vF) * h.counterSteer * 1.6, -lock, lock);
-      target = clamp(target, -h.steerMax, h.steerMax) + (1 - d.steering) * d.steerPull * 0.07;
-      c.steerAngle += clamp(target - c.steerAngle, -h.steerSpeed * dt, h.steerSpeed * dt);
-      const at = [], norm = [], on = [], fade = [], rate = [], roll = [], step = new Array(n).fill(0), was = [...this.comp];
-      for (let i = 0; i < n; i++) {
-        const ax = axles[i >> 1], s = i % 2 ? 1 : -1, shove = d.wheelShift[i] ?? { x: 0, y: 0 };
-        const R = ax.radius - (d.wheelOff[i] ? 0.12 : 0), W = d.wheelOff[i] ? 0.1 : ax.width;
-        const st = this.steered[i] = c.steerAngle * ax.steer + (d.toe[i] ?? 0) * 0.45, cs = Math.cos(st), sn = Math.sin(st);
-        const Fw = [F[0] * cs + Y[0] * sn, F[1] * cs + Y[1] * sn, F[2] * cs + Y[2] * sn], Lw = [Y[0] * cs - F[0] * sn, Y[1] * cs - F[1] * sn, Y[2] * cs - F[2] * sn];
-        const hub = body.out(ax.x + shove.x, s * ax.y + shove.y, ax.radius - H - droop);
-        const low = unit3([Lw[0] * Lw[2], Lw[1] * Lw[2], Lw[2] * Lw[2] - 1]), fore = cross3(low, Lw);
-        let most = 0, best = null, bn = [0, 0, 1], bo = null;
-        const feel = (a, y) => {
-          const k = Math.cos(a) * R, f = Math.sin(a) * R, r2 = [hub[0] + low[0] * k + fore[0] * f + Lw[0] * y, hub[1] + low[1] * k + fore[1] * f + Lw[1] * y, hub[2] + low[2] * k + fore[2] * f + Lw[2] * y];
-          const z = body.p[2] + r2[2], up = under.height(body.p[0] + r2[0], body.p[1] + r2[1], z + droop + bump) - z;
-          if (up > most) {
-            most = up;
-            best = r2;
-            bo = under.on;
-          }
-        };
-        if (flat) feel(0, 0);
-        else for (const a of [0, -0.35, 0.35, -0.75, 0.75, -1.15, 1.15]) for (const y of [-W * 0.45, W * 0.45]) feel(a, y);
-        if (best) {
-          const b = best;
-          bn = under.slope(body.p[0] + b[0], body.p[1] + b[1], body.p[2] + b[2] + droop + bump, bo);
-          most = most * bn[2] / Math.max(0.3, dot3(bn, Z));
-        }
-        const face = best ? dot3(bn, Z) : 0;
-        fade.push(best ? clamp((face - 0.35) / 0.25, 0, 1) : 0);
-        const lifted = best && face > 0.1 ? Math.min(most, droop + bump) : 0, r = best ? [best[0] + Z[0] * lifted, best[1] + Z[1] * lifted, best[2] + Z[2] * lifted] : hub;
-        at.push(r);
-        norm.push(bn);
-        on.push(bo);
-        roll.push(Fw);
-        const v = body.at(r);
-        if (bo) {
-          const u = bo.body.at([body.p[0] + r[0] - bo.body.p[0], body.p[1] + r[1] - bo.body.p[1], body.p[2] + r[2] - bo.body.p[2]]);
-          for (let k = 0; k < 3; k++) v[k] -= u[k];
-        }
-        rate.push(best ? clamp(-dot3(v, bn) / Math.max(0.3, face), -6, 6) : 0);
-        this.comp[i] = lifted - droop;
-        if (best && !flat) {
-          const more = this.comp[i] - was[i] - Math.max(0, rate[i]) * dt - 1e-3, most2 = Math.hypot(v[0], v[1]) * dt * CLIMB;
-          if (more > 0) {
-            step[i] = Math.min(more, most2);
-            this.comp[i] -= more - step[i];
-          }
-        }
-        if (best && (most > droop + bump || fade[i] < 1)) this.stops.push({ r, n: bn, deep: Math.max(0, (most - lifted) * face), wheel: i, on: bo });
-        c.wheels[i].x = body.p[0] + r[0];
-        c.wheels[i].y = body.p[1] + r[1];
-      }
-      for (let i = 0; i < n; i++) {
-        const ax = axles[i >> 1], j = i ^ 1;
-        if (!fade[i]) {
-          this.load[i] = 0;
-          continue;
-        }
-        const push = ax.load + ax.spring * this.comp[i] + ax.bar * (this.comp[i] - this.comp[j]);
-        const v = rate[i] / (1 + Math.abs(rate[i]) / 3), u = rate[j] / (1 + Math.abs(rate[j]) / 3);
-        this.load[i] = clamp(push + ax.damp * v + ax.barDamp * (v - u), 0, m * G4 * 2.5) * fade[i];
-        if (this.load[i] > 0) this.down++;
-      }
-      const power = h.enginePower * 1e3 * d.powerFactor() * (d.loadout.engineTune === "hot" ? 1.15 : 1);
-      let want = 0, brake = 0;
-      if (ctl.throttle > 0) {
-        if (vF < -0.5) brake = ctl.throttle;
-        else want = Math.min(h.maxDriveForce, power / Math.max(Math.abs(vF), 1)) * ctl.throttle;
-      }
-      if (ctl.brake > 0) {
-        if (vF > 0.8) brake = Math.max(brake, ctl.brake);
-        else want -= Math.min(h.reverseForce, power / Math.max(Math.abs(vF), 1)) * ctl.brake * d.powerFactor();
-      }
-      let mean = 0;
-      axles.forEach((ax, k) => {
-        mean += ax.drive * (this.tread[k * 2] + this.tread[k * 2 + 1]) / 2;
-      });
-      want *= clamp(1 - (Math.sign(want) * (mean - vF) - REVS) / REV_FADE, 0, 1);
-      const Mw = m * WHEEL_MASS, stiff = Mw * 1800, ease3 = Mw * 42;
-      const feed = new Array(n).fill(0);
-      let last2 = -1;
-      axles.forEach((ax, k) => {
-        if (!ax.drive) return;
-        const l = k * 2, r = l + 1, own = want * ax.drive;
-        const holds = (lock2, load, pull) => lock2 >= 0.99 ? load * 1.5 : lock2 * (0.35 * load + 0.9 * Math.abs(pull));
-        const tie = (cap, wound, ahead2) => {
-          const w2 = clamp(wound + ahead2 * dt, -cap / stiff, cap / stiff);
-          return [w2, clamp(stiff * w2 + ease3 * ahead2, -cap, cap)];
-        };
-        const [w, f] = tie(holds(ax.lock, ax.load, own / 2), this.wind[k], this.tread[l] - this.tread[r]);
-        this.wind[k] = w;
-        feed[l] += own / 2 - f;
-        feed[r] += own / 2 + f;
-        if (last2 >= 0) {
-          const p = last2 * 2, [w2, f2] = tie(holds(this.spec.centre, ax.load * 2, own), this.shaft[k], (this.tread[p] + this.tread[p + 1] - this.tread[l] - this.tread[r]) / 2);
-          this.shaft[k] = w2;
-          feed[p] -= f2 / 2;
-          feed[p + 1] -= f2 / 2;
-          feed[l] += f2 / 2;
-          feed[r] += f2 / 2;
-        }
-        last2 = k;
-      });
-      for (let i = 0; i < n; i++) {
-        const ax = axles[i >> 1], N = this.load[i], ws = c.wheels[i], nn = norm[i], r = at[i], o = on[i];
-        ws.load = N / ax.load;
-        let mu = ax.grip * d.wheelGrip(i) * surface * clamp(1 - h.loadSensitivity * (N / ax.load - 1), 0.5, 1.35);
-        if (d.loadout.tyres === "dirt") mu *= 1.06;
-        if (d.loadout.tyres === "reinforced") mu *= 0.96;
-        const hand = ctl.handbrake && ax.hand;
-        if (hand) mu *= h.handbrakeGrip;
-        const most = mu * N;
-        let hold = 0;
-        if (c.wrecked) hold = Math.max(most, ax.load * 0.3) * (c.model.bus ? 0.12 : 0.7);
-        else if (hand) hold = Math.max(most * 0.9, 1500);
-        else if (brake) hold = h.brakeForce * ax.brake * 0.5 * brake;
-        if (d.wheelOff[i]) hold += N * 0.6 + 800;
-        let got = 0, vl = vF;
-        ws.slip = ws.spin = 0;
-        if (N > 0) {
-          const lie = dot3(roll[i], nn), D = unit3([roll[i][0] - nn[0] * lie, roll[i][1] - nn[1] * lie, roll[i][2] - nn[2] * lie]), S = cross3(nn, D);
-          const v = body.at(r), or = o && [body.p[0] + r[0] - o.body.p[0], body.p[1] + r[1] - o.body.p[1], body.p[2] + r[2] - o.body.p[2]];
-          if (o) {
-            const u = o.body.at(or);
-            for (let k = 0; k < 3; k++) v[k] -= u[k];
-          }
-          vl = dot3(v, D);
-          const vs = dot3(v, S), slow = Math.abs(vl) * m * 0.25 / dt;
-          let Fx = feed[i] - Math.sign(vl) * Math.min(hold, slow);
-          const lag = (this.tread[i] - vl) * Math.sign(vl);
-          if (!hold || lag > 0) Fx += clamp((this.tread[i] - vl) * Mw * 0.5 / dt, -CATCH_UP * most, CATCH_UP * most);
-          const slip = Math.atan2(vs, Math.max(Math.abs(vl), 1.5)), q = Math.abs(slip) / h.peakSlip;
-          const curve = q < 1 ? Math.sin(q * Math.PI / 2) : Math.max(h.slideGrip, 1 - (1 - h.slideGrip) * Math.min(1, (q - 1) / 1.5));
-          this.side[i] += (-Math.sign(slip) * curve * most - this.side[i]) * Math.min(1, Math.hypot(vl, vs) * dt / Math.max(0.05, h.relaxLength) + dt * 4);
-          let Fy = this.side[i];
-          const tot = Math.hypot(Fx, Fy);
-          if (tot > most && tot > 0) {
-            const k = most / tot;
-            if (Math.abs(Fx) > most * 0.5) ws.spin = 1 - k;
-            Fx *= k;
-            Fy *= k;
-          }
-          if (hold > most) ws.spin = 1;
-          const cap = Math.abs(vs) / body.give(r, S) / dt;
-          if (Math.abs(Fy) > cap) this.side[i] = Fy = Math.sign(Fy) * cap;
-          ws.slip = q > 1 ? Math.min(2, q - 0.7) : 0;
-          got = Fx;
-          const j = [0, 1, 2].map((k) => (nn[k] * N + D[k] * Fx + S[k] * Fy) * dt);
-          body.push(j, r);
-          if (o) o.body.push([-j[0], -j[1], -j[2]], or);
-          const along2 = Math.hypot(v[0], v[1]);
-          if (step[i] > 0 && along2 > 0.1) {
-            const f = -Math.min(N * step[i] / along2, along2 / body.give(r, unit3([v[0], v[1], 0]))) / along2;
-            body.push([v[0] * f, v[1] * f, 0], r);
-          }
-        } else this.side[i] = 0;
-        let t = this.tread[i] + (feed[i] - got) / Mw * dt;
-        const drop = hold / Mw * dt + (N > 0 ? 0 : 0.6 * dt);
-        t = Math.abs(t) < drop ? 0 : t - Math.sign(t) * drop;
-        this.tread[i] = clamp(t, -45, 80);
-        this.turned[i] = (this.turned[i] + this.tread[i] / ax.radius * dt) % (Math.PI * 2);
-      }
-    }
-  };
 
   // src/sim/rig.ts
   var G5 = 9.81;
@@ -7922,7 +7950,8 @@ void main() {
           const z = (u) => z0 + (z1 - z0) * u + lift, s = (u) => s0 + (s1 - s0) * u;
           t.quad(at(s(u0), a, z(u0)), at(s(u1), a, z(u1)), at(s(u1), b, z(u1)), at(s(u0), b, z(u0)), col, kind);
         };
-        for (const u of [-1.2, 1.2]) strip(0, 1, u - 0.5, u + 0.5, up, track);
+        const lane = Math.min(1.2, hw * 0.6), half = Math.min(0.5, hw * 0.3);
+        for (const u of [-lane, lane]) strip(0, 1, u - half, u + half, up, track);
         const lips = [];
         if (s1 === 0) lips.push([1 - Math.min(0.9, 0.9 / (s1 - s0)), 1]);
         if (two && s0 === j.flat) lips.push([0, 0.9 / j.down]);
@@ -8027,7 +8056,9 @@ void main() {
     }
     /** how much of its weight is on its wheels, 0 to 1. Eased, so what is drawn never jumps as a wheel leaves the ground */
     sat(c) {
-      const now = c.rig.gear.down > 2 ? 1 : 0, was = this.seat.get(c.id) ?? now, v = was + (now - was) * 0.12;
+      const rig = c.rig, over = (x, y) => rig.near.blocks.some((b) => b.top(x, y) > 0), { F, Y, p } = rig.body, l = c.halfL, w = c.halfW;
+      const clear = ![[l, w], [l, -w], [-l, w], [-l, -w], [0, w], [0, -w], [0, 0]].some(([x, y]) => over(p[0] + F[0] * x + Y[0] * y, p[1] + F[1] * x + Y[1] * y));
+      const now = rig.gear.down > 2 && clear ? 1 : 0, was = this.seat.get(c.id) ?? now, v = was + (now - was) * 0.12;
       this.seat.set(c.id, v);
       return v;
     }
@@ -8120,7 +8151,7 @@ void main() {
           gear.spec.axles.forEach((ax, k) => [0, 1].forEach((side) => {
             const i = k * 2 + side, s = side ? 1 : -1, sh = c.damage.wheelShift[i];
             if (c.damage.wheelOff[i]) return;
-            const o = body.out(ax.x + sh.x, s * (ax.y + 0.115) + sh.y, ax.radius - c.handling.cgHeight + gear.comp[i]);
+            const o = body.out(ax.x + sh.x, s * (ax.y + TYRE_OUT) + sh.y, ax.radius - c.handling.cgHeight + gear.comp[i]);
             const ca = Math.cos(gear.steered[i]), sa = Math.sin(gear.steered[i]), sc = Math.cos(gear.turned[i]), ss = Math.sin(gear.turned[i]);
             const f = F.map((q, j) => q * ca + Y[j] * sa), y = Y.map((q, j) => q * ca - F[j] * sa);
             out.push({ m: this.wheel(c), at: frame(f.map((q, j) => q * sc - Z[j] * ss), y, f.map((q, j) => q * ss + Z[j] * sc), o.map((q, j) => q + body.p[j])) });
@@ -8959,7 +8990,7 @@ void main() {
       }
     }
   };
-  var modelIdx = +(store.get("demoderby.model") ?? 0) || 0;
+  var modelIdx = +(store.get("demoderby.model") ?? PLAYER_MODELS.findIndex((m) => m.id === "longhorn")) || 0;
   var paint = store.get("demoderby.paint") ?? PAINTS[0];
   var loadLoadout = () => {
     try {

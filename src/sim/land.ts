@@ -54,8 +54,7 @@ function hump(j: Jump): Block {
     up(x, y) {
       const [s, q] = local(x, y), over = Math.abs(q) - half;
       let k = 1; while (k < prof.length - 1 && s > prof[k][0]) k++;
-      let g = (prof[k][1] - prof[k - 1][1]) / (prof[k][0] - prof[k - 1][0]);
-      if ((back && s > flat) || (front && s < 0)) g = 0;
+      const g = (prof[k][1] - prof[k - 1][1]) / (prof[k][0] - prof[k - 1][0]);
       const w = over > 0 && !sides ? -j.side! * Math.sign(q) : 0;
       return unit3([-dir.x * g - L.x * w, -dir.y * g - L.y * w, 1]);
     },

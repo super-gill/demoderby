@@ -37,6 +37,8 @@ export const WHEEL_MASS = 0.008;
 const REVS = 9, REV_FADE = 6;
 /** most of a tyre's grip that goes into bringing it back to road speed, over and above what the engine and brakes are asking of it */
 const CATCH_UP = 0.35;
+/** how far outside the line it is sprung on the middle of a tyre is, m */
+export const TYRE_OUT = 0.115;
 /** steepest that a tyre climbs an edge, rise over run */
 const CLIMB = 1.2;
 
@@ -145,15 +147,17 @@ export class Wheels implements Gear {
       // the way down, in the plane of the wheel
       const low = unit3([Lw[0] * Lw[2], Lw[1] * Lw[2], Lw[2] * Lw[2] - 1]), fore = cross3(low, Lw);
       let most = 0, best: V3 | null = null, bn: V3 = [0, 0, 1], bo: Solid | null = null;
+      // the tyre stands a little outside the line its weight is carried on
+      const out = s * TYRE_OUT;
       const feel = (a: number, y: number) => {
         const k = Math.cos(a) * R, f = Math.sin(a) * R, r: V3 = [hub[0] + low[0] * k + fore[0] * f + Lw[0] * y, hub[1] + low[1] * k + fore[1] * f + Lw[1] * y, hub[2] + low[2] * k + fore[2] * f + Lw[2] * y];
-        const z = body.p[2] + r[2], up = under.height(body.p[0] + r[0], body.p[1] + r[1], z + droop + bump) - z;
+        const z = body.p[2] + r[2], up = under.height(body.p[0] + r[0] + Lw[0] * out, body.p[1] + r[1] + Lw[1] * out, z + droop + bump) - z;
         if (up > most) { most = up; best = r; bo = under.on; }
       };
       // on the level the lowest point of the tyre is the only one that matters
       if (flat) feel(0, 0);
-      else for (const a of [0, -0.35, 0.35, -0.75, 0.75, -1.15, 1.15]) for (const y of [-W * 0.45, W * 0.45]) feel(a, y);
-      if (best) { const b = best as V3; bn = under.slope(body.p[0] + b[0], body.p[1] + b[1], body.p[2] + b[2] + droop + bump, bo); most = (most * bn[2]) / Math.max(0.3, dot3(bn, Z)); }
+      else for (const a of [0, -0.35, 0.35, -0.75, 0.75, -1.15, 1.15]) for (const y of [-W * 0.5, W * 0.5]) feel(a, y);
+      if (best) { const b = best as V3; bn = under.slope(body.p[0] + b[0] + Lw[0] * out, body.p[1] + b[1] + Lw[1] * out, body.p[2] + b[2] + droop + bump, bo); most = (most * bn[2]) / Math.max(0.3, dot3(bn, Z)); }
       const face = best ? dot3(bn, Z) : 0;
       fade.push(best ? clamp((face - 0.35) / 0.25, 0, 1) : 0);
       const lifted = best && face > 0.1 ? Math.min(most, droop + bump) : 0, r: V3 = best ? [best[0] + Z[0] * lifted, best[1] + Z[1] * lifted, best[2] + Z[2] * lifted] : hub;

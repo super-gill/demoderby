@@ -1,7 +1,7 @@
 import { Body, V3, cross3, dot3 } from './body';
 import type { Car } from './car';
 import type { Block, Exit, Land, Patch } from './land';
-import type { Stop } from './wheels';
+import { Stop, TYRE_OUT } from './wheels';
 import { Vec, clamp } from './vec';
 
 /** a solid block of a vehicle, in its own frame, measured from its centre of mass */
@@ -203,8 +203,10 @@ export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], ou
     const poke = (p: V3, looks: Vec[], line: V3 | null) => {
       const l = body.into([p[0] - mid[0], p[1] - mid[1], p[2] - mid[2]]);
       for (const q of boxes) {
-        const gaps = [q.hi[0] - l[0], l[0] - q.lo[0], q.hi[1] - l[1], l[1] - q.lo[1], q === hull && l[0] > cab.lo[0] && l[0] < cab.hi[0] && Math.abs(l[1]) < cab.hi[1] ? 9 : q.hi[2] - l[2], q === cab ? 9 : l[2] - q.lo[2]];
+        const gaps = [q.hi[0] - l[0], l[0] - q.lo[0], q.hi[1] - l[1], l[1] - q.lo[1], q.hi[2] - l[2], l[2] - q.lo[2]];
         if (Math.min(...gaps) <= 0) continue;
+        // body and cab are one piece: there is no way out through where they join
+        if (q === cab) gaps[5] = 9; else if (l[0] > cab.lo[0] && l[0] < cab.hi[0] && Math.abs(l[1]) < cab.hi[1]) gaps[4] = 9;
         const ax = [body.F, body.Y, body.Z];
         // no way out along the edge itself, there is more of it there, nor back through the block it is the edge of
         const way = (k: number) => {
@@ -234,6 +236,7 @@ export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], ou
     gather(hits, tall || b.posts[0]?.h || b.rim[0]?.a[2]);
   }
   s.beside = beside;
+  tyreSides(s, near, side);
   pts.forEach(({ p, wheel }, i) => {
     const { h, b } = floor[i], under = h - p[2];
     if (under <= 0 || p[2] > 45) return;
@@ -251,6 +254,26 @@ export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], ou
     gather(hits);
   }
 }
+/** The flanks of the tyres, hanging beside something too tall for them to climb: up against it, not inside it */
+function tyreSides(s: Solid, near: Patch, side: (p: V3, n: Vec, deep: number) => void) {
+  const { car: c, body } = s, { gear } = c.rig!, { axles, bump } = gear.spec;
+  if (!near.blocks.length || body.Z[2] < 0.6) return;
+  for (let i = 0; i < axles.length * 2; i++) {
+    if (c.damage.wheelOff[i]) continue;
+    const ax = axles[i >> 1], w = i % 2 ? 1 : -1, at = (x: number, y: number, z: number) => { const r = body.out(ax.x + x, w * (ax.y + TYRE_OUT) + y, ax.radius - c.handling.cgHeight + gear.comp[i] + z); return [body.p[0] + r[0], body.p[1] + r[1], body.p[2] + r[2]] as V3; };
+    const R = ax.radius, foot = at(0, 0, -R)[2], climb = bump - gear.comp[i] + 0.05;
+    for (const b of near.blocks) {
+      let deep = 0, n: Vec | null = null;
+      for (const y of [-0.13, 0.13]) for (const [x, z] of [[0, -1], [-0.7, -0.7], [0.7, -0.7]]) {
+        const p = at(x * R, y, z * R), h = b.top(p[0], p[1]);
+        if (h <= p[2] || h - foot < climb) continue;
+        for (const e of b.out(p[0], p[1], p[2])) if (Math.abs(e.n.x * body.Y[0] + e.n.y * body.Y[1]) > 0.7 && e.d > deep && e.d < 0.25) { deep = e.d; n = e.n; }
+      }
+      if (n) side(at(0, 0, 0), n, deep);
+    }
+  }
+}
+
 /** Corners are round: out past the nearer of two faces, or off the curve between them. Null if it has not reached the curve */
 function graze(a: Exit, b: Exit): Exit | null {
   const p = ROUND - a.d, q = ROUND - b.d;

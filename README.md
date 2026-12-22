@@ -60,6 +60,7 @@ Nothing in it may depend on the game mode or the venue. Put differences in the v
 
 - `node checks/go.mjs compare longhorn` old against new, drive by drive (`all` for every car).
 - `node checks/go.mjs hits` every car driven badly into every ramp face, wall, edge and corner, from all round. No hit may add energy or move a car out of nowhere. Name a car to run just that one.
+- `node checks/go.mjs edges` every car half on and half off ramps, walls and fences: no shove sideways, nothing solid showing through the bodywork or tyres.
 - `node checks/go.mjs sound` rolls, landings, resting and eight cars at once on every kind of map. Slow; name a part, such as `sound ramp`, to run just that.
 - `node checks/go.mjs derby 6` rounds of The Pit between rivals, old against new.
 

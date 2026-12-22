@@ -1,3 +1,4 @@
+import { TYRE_OUT } from '../sim/wheels';
 import { Arena, Jump, groundAt, profileOf, wallTopAt } from '../sim/arena';
 import { Car } from '../sim/car';
 import { Rng, Vec } from '../sim/vec';
@@ -280,7 +281,9 @@ export class Renderer extends Scene {
         t.quad(at(s(u0), a, z(u0)), at(s(u1), a, z(u1)), at(s(u1), b, z(u1)), at(s(u0), b, z(u0)), col, kind);
       };
       // packed tracks where trucks have run up it, and hazard stripes along each lip that gets launched from
-      for (const u of [-1.2, 1.2]) strip(0, 1, u - 0.5, u + 0.5, up, track);
+      // (never wider than the ramp itself: what is drawn has to be what is solid)
+      const lane = Math.min(1.2, hw * 0.6), half = Math.min(0.5, hw * 0.3);
+      for (const u of [-lane, lane]) strip(0, 1, u - half, u + half, up, track);
       const lips: [number, number][] = [];
       if (s1 === 0) lips.push([1 - Math.min(0.9, 0.9 / (s1 - s0)), 1]);
       if (two && s0 === j.flat) lips.push([0, 0.9 / j.down]);
@@ -383,7 +386,10 @@ export class Renderer extends Scene {
 
   /** how much of its weight is on its wheels, 0 to 1. Eased, so what is drawn never jumps as a wheel leaves the ground */
   private sat(c: Car) {
-    const now = c.rig!.gear.down > 2 ? 1 : 0, was = this.seat.get(c.id) ?? now, v = was + (now - was) * 0.12;
+    const rig = c.rig!, over = (x: number, y: number) => rig.near.blocks.some((b) => b.top(x, y) > 0), { F, Y, p } = rig.body, l = c.halfL, w = c.halfW;
+    // only on open ground: beside or astride something solid, a bigger lean would put the bodywork through it
+    const clear = ![[l, w], [l, -w], [-l, w], [-l, -w], [0, w], [0, -w], [0, 0]].some(([x, y]) => over(p[0] + F[0] * x + Y[0] * y, p[1] + F[1] * x + Y[1] * y));
+    const now = rig.gear.down > 2 && clear ? 1 : 0, was = this.seat.get(c.id) ?? now, v = was + (now - was) * 0.12;
     this.seat.set(c.id, v);
     return v;
   }
@@ -462,7 +468,7 @@ export class Renderer extends Scene {
         gear.spec.axles.forEach((ax, k) => [0, 1].forEach((side) => {
           const i = k * 2 + side, s = side ? 1 : -1, sh = c.damage.wheelShift[i];
           if (c.damage.wheelOff[i]) return;
-          const o = body.out(ax.x + sh.x, s * (ax.y + 0.115) + sh.y, ax.radius - c.handling.cgHeight + gear.comp[i]);
+          const o = body.out(ax.x + sh.x, s * (ax.y + TYRE_OUT) + sh.y, ax.radius - c.handling.cgHeight + gear.comp[i]);
           const ca = Math.cos(gear.steered[i]), sa = Math.sin(gear.steered[i]), sc = Math.cos(gear.turned[i]), ss = Math.sin(gear.turned[i]);
           const f = F.map((q, j) => q * ca + Y[j] * sa), y = Y.map((q, j) => q * ca - F[j] * sa);
           out.push({ m: this.wheel(c), at: frame(f.map((q, j) => q * sc - Z[j] * ss), y, f.map((q, j) => q * ss + Z[j] * sc), o.map((q, j) => q + body.p[j])) });

@@ -37,7 +37,7 @@ const store = {
   get(k: string): string | null { try { return localStorage.getItem(k); } catch { return null; } },
   set(k: string, v: string) { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } },
 };
-let modelIdx = +(store.get('demoderby.model') ?? 0) || 0;
+let modelIdx = +(store.get('demoderby.model') ?? PLAYER_MODELS.findIndex((m) => m.id === 'longhorn')) || 0;
 let paint = store.get('demoderby.paint') ?? PAINTS[0];
 const loadLoadout = (): Loadout => { try { return { ...DEFAULT_LOADOUT, ...JSON.parse(store.get('demoderby.loadout.v1') || '{}') }; } catch { return DEFAULT_LOADOUT; } };
 
