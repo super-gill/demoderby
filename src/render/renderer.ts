@@ -4,9 +4,9 @@ import { Rng, Vec } from '../sim/vec';
 import { World } from '../sim/world';
 import { bodyLook, buildBigTyre, buildBody, buildWheels } from './carmesh';
 import { mix, rgb, RGB } from './color';
-import { LEVEL, buildCliff, buildScenery, buildTerrain } from './desert';
+import { LEVEL, buildCliff, buildRock, buildScenery, buildTerrain } from './desert';
 import { CROWD, Eye, GLOW, IDENTITY, Mat, Mesh, P3, Program, Tris, eyeAt, frame, ortho, perspective, toScreen } from './gl';
-import { FLOOR_RES, Scene } from './scene';
+import { Scene } from './scene';
 
 const pack = Tris.pack;
 /** surfaces that show tyre marks: packed dirt, and the arena floor with its painted texture */
@@ -196,7 +196,7 @@ export class Renderer extends Scene {
   private load() {
     const gl = this.gl, arena = this.arena;
     const w = this.floor.width, h = this.floor.height;
-    this.area = [this.fb.minX, this.fb.minY, w / FLOOR_RES, h / FLOOR_RES];
+    this.area = [this.fb.minX, this.fb.minY, w / this.res, h / this.res];
     gl.bindTexture(gl.TEXTURE_2D, this.floorTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.floor);
     gl.generateMipmap(gl.TEXTURE_2D);
@@ -224,7 +224,7 @@ export class Renderer extends Scene {
     t.reset();
     for (const { wall, pts } of this.walls) { const c = rgb(wall.color); t.prism(pts, 0, wall.height, pack(c), pack(mix(c, [255, 255, 255], 0.15))); }
     this.buildBanks(t);
-    for (const p of arena.posts) this.buildPost(t, p.p, p.r, p.kind);
+    for (const p of arena.posts) if (p.kind === 'rock') buildRock(t, p.p, p.r, groundAt(arena, p.p)); else this.buildPost(t, p.p, p.r, p.kind);
     for (const j of arena.jumps ?? []) this.buildHump(t, j);
     if (arena.desert) buildScenery(t, arena);
     this.world3.set(t);
@@ -236,6 +236,7 @@ export class Renderer extends Scene {
   private buildBanks(t: Tris) {
     const dirt = pack(mix(rgb(this.arena.floorColor), [255, 236, 200], 0.1));
     for (const w of this.arena.tops ?? []) {
+      if (w.sheer) continue;
       const n = w.poly.length, z = w.height;
       const area = w.poly.reduce((s, p, i) => { const q = w.poly[(i + 1) % n]; return s + p.x * q.y - q.x * p.y; }, 0);
       if (!w.bank) { t.fan(w.poly.map((p) => [p.x, p.y, z - 0.02]), dirt, DIRT); continue; }
