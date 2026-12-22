@@ -259,7 +259,10 @@ export class Tumble {
       const stuck = inside(t.pos.x + r[0], t.pos.y + r[1], z);
       if (stuck) bang = Math.max(bang, shove(r, stuck));
       if (pen <= 0) continue;
-      const v = velAt(r), [gx, gy] = who ? lie(t.pos.x + r[0], t.pos.y + r[1], who) : slope(t.pos.x + r[0], t.pos.y + r[1], z, who), into = v[2] - gx * v[0] - gy * v[1];
+      // on top of something moving it is that it slides against, not the ground
+      const v = velAt(r);
+      if (who) { v[0] -= who.vel.x; v[1] -= who.vel.y; }
+      const [gx, gy] = who ? lie(t.pos.x + r[0], t.pos.y + r[1], who) : slope(t.pos.x + r[0], t.pos.y + r[1], z, who), into = v[2] - gx * v[0] - gy * v[1];
       // set down gently from a wheelie or nose stand it settles; thrown down it hits hard
       const easy = this.stand && into > -2.5;
       const N = clamp(m * (easy ? 260 : 520) * pen - m * (easy ? 24 : 15) * into, 0, m * G * 4);
