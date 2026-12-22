@@ -233,6 +233,7 @@ export class Wheels implements Gear {
       if (c.wrecked) hold = Math.max(most, ax.load * 0.3) * (c.model.bus ? 0.12 : 0.7);
       else if (hand) hold = Math.max(most * 0.9, 1500);
       else if (brake) hold = h.brakeForce * ax.brake * 0.5 * brake;
+      const locked = hold > most;
       if (d.wheelOff[i]) hold += N * 0.6 + 800;
       let got = 0, vl = vF;
       ws.slip = ws.spin = 0;
@@ -259,7 +260,7 @@ export class Wheels implements Gear {
           if (Math.abs(Fx) > most * 0.5) ws.spin = 1 - k;
           Fx *= k; Fy *= k;
         }
-        if (hold > most) ws.spin = 1;
+        if (locked) ws.spin = 1;
         // never enough to throw it back the other way in one step, which would make it shiver at a standstill
         const cap = Math.abs(vs) / body.give(r, S) / dt;
         if (Math.abs(Fy) > cap) this.side[i] = Fy = Math.sign(Fy) * cap;

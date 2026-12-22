@@ -4409,6 +4409,7 @@
         if (c.wrecked) hold = Math.max(most, ax.load * 0.3) * (c.model.bus ? 0.12 : 0.7);
         else if (hand) hold = Math.max(most * 0.9, 1500);
         else if (brake) hold = h.brakeForce * ax.brake * 0.5 * brake;
+        const locked = hold > most;
         if (d.wheelOff[i]) hold += N * 0.6 + 800;
         let got = 0, vl = vF;
         ws.slip = ws.spin = 0;
@@ -4435,7 +4436,7 @@
             Fx *= k;
             Fy *= k;
           }
-          if (hold > most) ws.spin = 1;
+          if (locked) ws.spin = 1;
           const cap = Math.abs(vs) / body.give(r, S) / dt;
           if (Math.abs(Fy) > cap) this.side[i] = Fy = Math.sign(Fy) * cap;
           ws.slip = q > 1 ? Math.min(2, q - 0.7) : 0;
@@ -4809,8 +4810,11 @@
       /** seconds spent over on its side or roof, and lying still like that */
       this.overFor = 0;
       this.still = 0;
-      /** seconds spent where a race cannot go on */
+      /** in a race: seconds spent off the course, seconds since it last got anywhere and from where, and how often it has been fetched from there */
       this.lost = 0;
+      this.idle = 0;
+      this.mark = { x: 0, y: 0 };
+      this.fetched = 0;
       /** touching anything at all */
       this.touching = false;
       this.tuned = "";
@@ -5200,9 +5204,15 @@
         const r = c.rig;
         if (!r || c.isPlayer || c.wrecked) continue;
         r.lost = line && !this.arena.inside(c.pos, 0) ? r.lost + dt : 0;
-        if (r.lost > _World.RIGHTING) {
-          r.lost = 0;
+        if (Math.hypot(c.pos.x - r.mark.x, c.pos.y - r.mark.y) > 8) {
+          r.mark = { ...c.pos };
+          r.idle = r.fetched = 0;
+        } else if (this.raceLaps && !c.finished && this.countdown <= 0) r.idle += dt;
+        if (r.lost > _World.RIGHTING || r.idle > _World.FETCH && r.fetched < 2) {
+          r.lost = r.idle = 0;
           this.putBack(c);
+          r.mark = { ...c.pos };
+          r.fetched++;
           continue;
         }
         if (r.still <= _World.RIGHTING) continue;
@@ -5449,6 +5459,8 @@
   };
   /** seconds a rival lies still on its side or roof before its crew has it back on its wheels */
   _World.RIGHTING = 3;
+  /** seconds a rival can get nowhere in a race before it is fetched and put back on the course */
+  _World.FETCH = 10;
   var World = _World;
 
   // src/game/controllers.ts
@@ -5934,7 +5946,8 @@
     for (let i = 0; i < n; i++) raw[i] = clamp(ks[i] * 90, -1, 1) * half;
     const off = smooth(raw, 7);
     const h = me.handling;
-    const mu = Math.min(h.gripFront, h.gripRear) * arena.surfaceGrip * 0.92;
+    const tips = me.rig ? 0.8 * (me.model.width / 2 - 0.22) / h.cgHeight : Infinity;
+    const mu = Math.min(Math.min(h.gripFront, h.gripRear) * arena.surfaceGrip * 0.92, tips);
     const pace = 0.74 + d.p.skill * 0.22;
     const vmax = new Float32Array(n);
     for (let i = 0; i < n; i++) {
@@ -5983,13 +5996,15 @@
         const headingErr = wrapAngle(trackAng - me.angle);
         if ((m.unstick ?? 0) > 0) {
           m.unstick -= dt;
-          return { throttle: 0, brake: 1, steer: m.unstickSteer, handbrake: false };
+          return m.unstickFwd ? { throttle: 1, brake: 0, steer: -m.unstickSteer, handbrake: false } : { throttle: 0, brake: 1, steer: m.unstickSteer, handbrake: false };
         }
+        const backing = Math.abs(headingErr) > 2 && speed < 9;
         if (d.stuckCheck(me, dt, 1.2)) {
           m.unstick = 1.1;
+          m.unstickFwd = backing && me.rig ? 1 : 0;
           m.unstickSteer = headingErr > 0 ? -1 : 1;
         }
-        if (Math.abs(headingErr) > 2 && speed < 9) {
+        if (backing) {
           return { throttle: 0, brake: 1, steer: headingErr > 0 ? -1 : 1, handbrake: false };
         }
         const half = (w.arena.trackWidth ?? 14) / 2 - 1.8;
@@ -6088,10 +6103,12 @@
         const rearSpin = Math.max(me.wheels[2].spin, me.wheels[3].spin);
         const vR = me.vel.x * -f.y + me.vel.y * f.x;
         const beta = Math.abs(Math.atan2(vR, Math.max(Math.abs(vF), 1)));
-        if (rearSpin > 0.25 || beta > 0.35) throttle *= 0.35 + 0.4 * (1 - p.skill);
+        const loose = me.rig ? 0.15 : 0.25;
+        if (rearSpin > 0.25 || beta > loose + 0.1) throttle *= 0.35 + 0.4 * (1 - p.skill);
+        if (me.rig && me.handling.drive === "RWD" && speed > 6) throttle *= 1 - (me.handling.gripRear < me.handling.gripFront ? 0.7 : 0.35) * clamp(Math.abs(me.angVel) * speed / (Math.min(me.handling.gripFront, me.handling.gripRear) * w.arena.surfaceGrip * G7) / 0.35 - 1.4, 0, 1);
         const slide = Math.atan2(vR, Math.max(Math.abs(vF), 1));
-        if (beta > 0.25 && speed > 5) {
-          const k = clamp((beta - 0.25) / 0.4, 0, 1) * (0.4 + 0.4 * p.skill);
+        if (beta > loose && speed > 5) {
+          const k = clamp((beta - loose) / 0.4, 0, 1) * (0.4 + 0.4 * p.skill);
           steer = clamp(steer * (1 - k) + clamp(slide * 1.6, -1, 1) * k, -1, 1);
         }
         const hot = me.damage.temp - (104 - p.caution * 8);
@@ -8794,21 +8811,17 @@ void main() {
         ctx.fillStyle = Math.floor(me.sinceCarHit * 3) % 2 ? "#ff4a32" : "#ffd23a";
         ctx.fillText(`HIT SOMEONE OR YOU'RE OUT  ${left}`, W / 2, 96);
       }
-      if (me?.mon?.tumble && !me.wrecked && me.mon.overFor > 0.8) {
+      const lying = me?.rig?.over ? me.rig : me?.mon?.tumble ? { overFor: me.mon.overFor, settled: me.mon.tumble.settled } : null;
+      if (me && lying && !me.wrecked && lying.overFor > 0.8) {
         ctx.font = "bold 26px Impact, sans-serif";
         ctx.fillStyle = Math.floor(time2 * 3) % 2 ? "#ff4a32" : "#ffd23a";
-        const left = Math.max(0, Math.ceil(OVER_LIMIT - me.mon.overFor));
-        const say = w.mode === "sandbox" ? "PRESS R TO FLIP IT UPRIGHT" : show || board ? me.mon.tumble.settled ? "PRESS R TO FLIP IT UPRIGHT" : "STILL MOVING" : me.mon.tumble.settled ? `PRESS R TO FLIP IT UPRIGHT  ${left}` : `STILL MOVING  ${left}`;
+        const left = Math.max(0, Math.ceil(OVER_LIMIT - lying.overFor));
+        const say = w.raceLaps ? "PRESS R TO GET BACK ON TRACK" : w.mode === "sandbox" ? "PRESS R TO FLIP IT UPRIGHT" : show || board ? lying.settled ? "PRESS R TO FLIP IT UPRIGHT" : "STILL MOVING" : lying.settled ? `PRESS R TO FLIP IT UPRIGHT  ${left}` : `STILL MOVING  ${left}`;
         const tw = ctx.measureText(say).width, ink = ctx.fillStyle;
         ctx.fillStyle = "rgba(0,0,0,0.6)";
         ctx.fillRect(W / 2 - tw / 2 - 14, 70, tw + 28, 36);
         ctx.fillStyle = ink;
         ctx.fillText(say, W / 2, 97);
-      }
-      if (me?.rig?.over && !me.wrecked && me.rig.overFor > 0.8) {
-        ctx.font = "bold 26px Impact, sans-serif";
-        ctx.fillStyle = Math.floor(time2 * 3) % 2 ? "#ff4a32" : "#ffd23a";
-        ctx.fillText("PRESS R TO FLIP IT UPRIGHT", W / 2, 97);
       }
       if (this.bigT > 0) {
         this.bigT -= dt;
@@ -9280,8 +9293,10 @@ void main() {
   var RACE_LAPS = { circuit: 6, figure8: 5, oval: 6, rallycross: 4, baja: 2 };
   var lastVenue = "yard";
   var inTruck = false;
+  var TRIAL = /* @__PURE__ */ new Set(["yard", "pit", "circuit", "figure8", "oval", "rallycross"]);
+  var onTrial = false;
   var newPhysics = true;
-  var TUNED = new Set(CAR_MODELS.map((m) => m.id));
+  var TUNED = new Set(PLAYER_MODELS.map((m) => m.id));
   var practice = false;
   var lentChase = false;
   var timer = null;
@@ -9381,7 +9396,8 @@ void main() {
       controllers.push(new TruckRacer(rival.id, seed, RIVAL_SKILL[round], Math.sign(s.p.y)));
       w.event = new Sprint(w, SPRINT.postX, SPRINT.postY, SPRINT.startX + 4);
     }
-    if (venue === "yard" && newPhysics) w.useRigs();
+    onTrial = TRIAL.has(venue) && !inTruck;
+    if (onTrial && newPhysics) w.useRigs();
     world = w;
     player = me;
     timer = arena.sections ? new LapTimer(w, me, store) : null;
@@ -9412,7 +9428,7 @@ void main() {
       hud.push(timer ? "The clock starts at the line. Six sections, each with its own rhythm to find" : "Follow the flags. Find the speed that floats the whoops, and lift where a jump would throw you too far", "#ffd23a");
       hud.push("CHASE CAMERA: move the mouse to look around, V to change", "#58d16a");
     } else if (!w.show && arena.parked) hud.push("Drive over things. 1 brings in fresh cars", "#ffd23a");
-    else if (me.rig) {
+    else if (me.rig && venue === "yard") {
       hud.push(TUNED.has(me.model.id) ? "NEW PHYSICS. The ramp by the top fence rolls it. Press 1 to wake the others" : `The ${me.model.name} is not tuned for the new physics yet, so it will feel off`, "#ffd23a");
       hud.push("P swaps old and new while you drive, L changes the diff", "#58d16a");
     } else if (mode === "sandbox") hud.push("Test yard: the other cars are parked. Press 1 to wake them", "#ffd23a");
@@ -9535,10 +9551,7 @@ void main() {
   }
   var fmtLap = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, "0")}`;
   var fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
-  $("playYard").onclick = () => {
-    newPhysics = true;
-    start("yard");
-  };
+  $("playYard").onclick = () => start("yard");
   $("truckShow").onclick = () => start("stadium", false, true);
   $("truckPractice").onclick = () => start("stadium", false, true, true);
   var newJump = () => {
@@ -9680,7 +9693,7 @@ void main() {
         c.vel = { x: 0, y: 0 };
       }
     }
-    hud.push("OLD PHYSICS. It cannot take the ramps: they throw it in the air", "#ffb24a");
+    hud.push(`OLD PHYSICS${w.arena.jumps ? ". It cannot take the ramps: they throw it in the air" : ""}`, "#ffb24a");
   }
   var DIFFS = [["OPEN: each wheel turns as it likes", 0], ["WELDED: both wheels always turn together", 1], ["AS STANDARD", null]];
   var diff = 2;
@@ -9716,7 +9729,7 @@ void main() {
       renderer.resetView();
       hud.push(renderer.chase ? "CHASE CAMERA: move the mouse to look around, wheel to zoom" : "FIXED CAMERA", "#58d16a");
     }
-    const m = mouse.take(), trial = w.arena.id === "yard" && !!w.arena.jumps;
+    const m = mouse.take();
     renderer.steerView(((kb.has("KeyE") ? 1 : 0) - (kb.has("KeyQ") ? 1 : 0)) * dt * 1.5 + m.x * 45e-4, m.y * 35e-4);
     if (m.wheel) renderer.zoomView(Math.pow(1.12, m.wheel));
     if (paused || tune.visible || !renderer.chase) mouse.release();
@@ -9725,11 +9738,11 @@ void main() {
       w.show?.helped();
       hud.push("Back on its wheels", "#58d16a");
     }
-    if (player.rig?.over && !player.wrecked && kb.hit("KeyR")) {
+    if (player.rig?.over && !player.wrecked && !w.raceLaps && (w.mode === "sandbox" || player.rig.settled) && kb.hit("KeyR")) {
       player.rig.right(landOf(w.arena));
       hud.push("Back on its wheels", "#58d16a");
     }
-    if (trial && kb.hit("KeyP")) swapPhysics(w);
+    if (onTrial && kb.hit("KeyP")) swapPhysics(w);
     if (player.rig && kb.hit("KeyL")) nextDiff(player);
     if (w.show && !w.finished && !player.wrecked && !player.mon?.tumble && player.speed < 3 && kb.hit("KeyR")) {
       repair(player, false);
@@ -9815,10 +9828,10 @@ void main() {
     }
     renderer.render(w, paused ? 0 : dt, time);
     audio.update(w.car(renderer.followId), renderer.excitement);
-    const hint = w.mode === "track" ? "R back on track \xB7 T tune \xB7 Z/X zoom \xB7 Esc menu" : w.show ? "R rights it once it stops, or back to the start if stuck \xB7 1 fresh cars \xB7 T tune \xB7 Z/X zoom \xB7 Esc menu" : w.event ? "R rights it once it stops \xB7 T tune \xB7 Z/X zoom \xB7 Esc menu" : w.arena.terrain ? "R flip it upright, or back on course if stuck \xB7 T tune \xB7 Z/X zoom \xB7 Esc menu" : w.arena.parked ? "R repair and reset \xB7 1 fresh cars \xB7 T tune \xB7 Z/X zoom \xB7 Esc menu" : trial ? `P swaps old and new physics${player.rig ? " \xB7 L diff" : ""} \xB7 R repair or flip \xB7 1 wake/park cars \xB7 T tune \xB7 Esc menu` : w.mode !== "lcs" ? "T tune \xB7 R repair \xB7 1 wake/park cars \xB7 Z/X zoom \xB7 Esc menu" : player.wrecked ? "You are out. Spectating. Esc for menu" : "Esc menu \xB7 M mute";
+    const hint = w.mode === "track" ? `R back on track${onTrial ? " \xB7 P old/new physics" : ""} \xB7 T tune \xB7 Z/X zoom \xB7 Esc menu` : w.show ? "R rights it once it stops, or back to the start if stuck \xB7 1 fresh cars \xB7 T tune \xB7 Z/X zoom \xB7 Esc menu" : w.event ? "R rights it once it stops \xB7 T tune \xB7 Z/X zoom \xB7 Esc menu" : w.arena.terrain ? "R flip it upright, or back on course if stuck \xB7 T tune \xB7 Z/X zoom \xB7 Esc menu" : w.arena.parked ? "R repair and reset \xB7 1 fresh cars \xB7 T tune \xB7 Z/X zoom \xB7 Esc menu" : onTrial && w.mode === "sandbox" ? `P swaps old and new physics${player.rig ? " \xB7 L diff" : ""} \xB7 R repair or flip \xB7 1 wake/park cars \xB7 T tune \xB7 Esc menu` : w.mode !== "lcs" ? "T tune \xB7 R repair \xB7 1 wake/park cars \xB7 Z/X zoom \xB7 Esc menu" : player.wrecked ? "You are out. Spectating. Esc for menu" : `${player.rig ? "R flips it upright once it stops \xB7 " : ""}${onTrial ? "P old/new physics \xB7 " : ""}Esc menu \xB7 M mute`;
     const views = "V camera" + (renderer.chase ? " \xB7 Mouse look, click to hold it" : " \xB7 Q/E turn view") + " \xB7 ";
     hud.draw(renderer.ctx, renderer.W, renderer.H, w, player, paused ? 0 : dt, time, views + hint, tune.visible ? 300 : 0, timer);
-    const badge = $("engine"), on = !trial ? "" : !player.rig ? "OLD PHYSICS" : TUNED.has(player.model.id) ? "NEW PHYSICS" : `NEW PHYSICS: ${player.model.name.toUpperCase()} NOT TUNED`;
+    const badge = $("engine"), on = !onTrial ? "" : !player.rig ? "OLD PHYSICS" : TUNED.has(player.model.id) ? "NEW PHYSICS" : `NEW PHYSICS: ${player.model.name.toUpperCase()} NOT TUNED`;
     if (badge.textContent !== on) {
       badge.textContent = on;
       badge.style.background = !player.rig ? "#b8621b" : TUNED.has(player.model.id) ? "#2f7d4a" : "#8a7a1c";

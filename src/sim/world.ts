@@ -265,6 +265,8 @@ export class World {
 
   /** seconds a rival lies still on its side or roof before its crew has it back on its wheels */
   static readonly RIGHTING = 3;
+  /** seconds a rival can get nowhere in a race before it is fetched and put back on the course */
+  static readonly FETCH = 10;
   private rightRivals(dt: number) {
     const line = this.arena.centerline;
     for (const c of this.cars) {
@@ -272,7 +274,10 @@ export class World {
       if (!r || c.isPlayer || c.wrecked) continue;
       // up on the bank beside a track: nothing to race on up there
       r.lost = line && !this.arena.inside(c.pos, 0) ? r.lost + dt : 0;
-      if (r.lost > World.RIGHTING) { r.lost = 0; this.putBack(c); continue; }
+      // or wedged in a heap that nobody in it can drive out of
+      if (Math.hypot(c.pos.x - r.mark.x, c.pos.y - r.mark.y) > 8) { r.mark = { ...c.pos }; r.idle = r.fetched = 0; }
+      else if (this.raceLaps && !c.finished && this.countdown <= 0) r.idle += dt;
+      if (r.lost > World.RIGHTING || (r.idle > World.FETCH && r.fetched < 2)) { r.lost = r.idle = 0; this.putBack(c); r.mark = { ...c.pos }; r.fetched++; continue; }
       if (r.still <= World.RIGHTING) continue;
       if (line) { const a = line[c.trackIdx], b = line[(c.trackIdx + 2) % line.length]; c.angle = Math.atan2(b.y - a.y, b.x - a.x); }
       r.right(landOf(this.arena));

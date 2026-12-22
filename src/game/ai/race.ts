@@ -45,7 +45,9 @@ function buildPlan(arena: Arena, me: Car, d: AIDriver): Plan {
   const off = smooth(raw, 7);
   // grip this car can count on, and how close to it this driver dares to go
   const h = me.handling;
-  const mu = Math.min(h.gripFront, h.gripRear) * arena.surfaceGrip * 0.92;
+  // (a tall one goes up on two wheels before its tyres let go)
+  const tips = me.rig ? (0.8 * (me.model.width / 2 - 0.22)) / h.cgHeight : Infinity;
+  const mu = Math.min(Math.min(h.gripFront, h.gripRear) * arena.surfaceGrip * 0.92, tips);
   const pace = 0.74 + d.p.skill * 0.22;
   const vmax = new Float32Array(n);
   for (let i = 0; i < n; i++) {
@@ -113,10 +115,12 @@ export function makeRaceProfile(opts: RaceOptions): AIProfile {
       // --- recovery: backing out of a wall, or turning round after a spin ---
       if ((m.unstick ?? 0) > 0) {
         m.unstick -= dt;
-        return { throttle: 0, brake: 1, steer: m.unstickSteer, handbrake: false };
+        return m.unstickFwd ? { throttle: 1, brake: 0, steer: -m.unstickSteer, handbrake: false } : { throttle: 0, brake: 1, steer: m.unstickSteer, handbrake: false };
       }
-      if (d.stuckCheck(me, dt, 1.2)) { m.unstick = 1.1; m.unstickSteer = headingErr > 0 ? -1 : 1; }
-      if (Math.abs(headingErr) > 2.0 && speed < 9) {
+      // whichever way it was trying to go is blocked, so try the other
+      const backing = Math.abs(headingErr) > 2.0 && speed < 9;
+      if (d.stuckCheck(me, dt, 1.2)) { m.unstick = 1.1; m.unstickFwd = backing && me.rig ? 1 : 0; m.unstickSteer = headingErr > 0 ? -1 : 1; }
+      if (backing) {
         // facing the wrong way: reverse-steer round (three-point turn)
         return { throttle: 0, brake: 1, steer: headingErr > 0 ? -1 : 1, handbrake: false };
       }
@@ -235,11 +239,15 @@ export function makeRaceProfile(opts: RaceOptions): AIProfile {
       const rearSpin = Math.max(me.wheels[2].spin, me.wheels[3].spin);
       const vR = me.vel.x * -f.y + me.vel.y * f.x;
       const beta = Math.abs(Math.atan2(vR, Math.max(Math.abs(vF), 1)));
-      if (rearSpin > 0.25 || beta > 0.35) throttle *= 0.35 + 0.4 * (1 - p.skill);
+      // (on the new engine a slide builds instead of settling by itself, so it is caught sooner)
+      const loose = me.rig ? 0.15 : 0.25;
+      if (rearSpin > 0.25 || beta > loose + 0.1) throttle *= 0.35 + 0.4 * (1 - p.skill);
+      // and feed the power in gently while cornering hard: the back wheels only have so much to give
+      if (me.rig && me.handling.drive === 'RWD' && speed > 6) throttle *= 1 - (me.handling.gripRear < me.handling.gripFront ? 0.7 : 0.35) * clamp((Math.abs(me.angVel) * speed) / (Math.min(me.handling.gripFront, me.handling.gripRear) * w.arena.surfaceGrip * G) / 0.35 - 1.4, 0, 1);
       // catch a slide: steer toward where the car is actually going (beta > 0 = sliding to its left)
       const slide = Math.atan2(vR, Math.max(Math.abs(vF), 1));
-      if (beta > 0.25 && speed > 5) {
-        const k = clamp((beta - 0.25) / 0.4, 0, 1) * (0.4 + 0.4 * p.skill);
+      if (beta > loose && speed > 5) {
+        const k = clamp((beta - loose) / 0.4, 0, 1) * (0.4 + 0.4 * p.skill);
         steer = clamp(steer * (1 - k) + clamp(slide * 1.6, -1, 1) * k, -1, 1);
       }
       // overheating: everyone lifts before the engine cooks, careful drivers earlier

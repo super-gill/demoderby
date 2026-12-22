@@ -47,12 +47,14 @@ Rivals on rolling ground are `RoughProfile` in `src/game/ai/rough.ts`. It reads 
 
 ## One physics engine (in progress)
 
-`src/sim/rig.ts` is meant to replace both the flat car model (`Car.step`) and the truck model (`monster.ts` with `tumble.ts`) for every sit-in vehicle, on every map. So far it runs only in the Test Yard, and the seven ordinary cars have been matched to how they used to feel; the coach and trucks have not.
+`src/sim/rig.ts` is meant to replace both the flat car model (`Car.step`) and the truck model (`monster.ts` with `tumble.ts`) for every sit-in vehicle, on every map. So far it runs everything the cars and the coach drive in: Test Yard, derbies, races and banger nights (`TRIAL` in `src/main.ts`). The trucks and their events are still on the old models.
 
 - `body.ts` one rigid body, the same model whichever way up it is.
 - `wheels.ts` what touches the ground: axles of sprung wheels, each spinning at its own speed, joined by front, rear and centre diffs (`diffFront`, `diffRear`, `diffCentre`: 0 open, 1 welded). It sits behind the `Gear` interface, so tracks could be another one. `revs` is how far the wheels can spin past road speed before the engine gives up. The tyre law is the one in `Car.step`, and the old suspension settings are turned into springs, bars and inertias.
 - `land.ts` the ground under a point: humps, terrain, and the tops of walls, worked out from the walls themselves on any arena.
 - `solid.ts` body and cab as 3D boxes against the ground, walls and each other. For each thing a vehicle touches there is one decision for the whole vehicle: out over the top, or back out of the side it came in by.
+
+Getting back up: in a derby R rights a car once it has stopped, `OVER_LIMIT` seconds over and it is out, and rivals right themselves (`World.rightRivals`). In a race R puts it back on the track; rivals that are wedged or up on the bank are fetched.
 
 Nothing in it may depend on the game mode or the venue. Put differences in the vehicle's data or in the ground.
 
@@ -65,9 +67,11 @@ Nothing in it may depend on the game mode or the venue. Put differences in the v
 - `node checks/go.mjs edges` every car half on and half off ramps, walls and fences: no shove sideways, nothing solid showing through the bodywork or tyres.
 - `node checks/go.mjs sound` rolls, landings, resting and eight cars at once on every kind of map. Slow; name a part, such as `sound ramp`, to run just that.
 - `node checks/go.mjs derby 6` rounds of The Pit between rivals, old against new.
+- `node checks/go.mjs race oval 3` whole races between rivals, old against new (`oval`, `figure8`, `circuit`, `rallycross` or `all`).
+- `node checks/go.mjs night 3` whole banger nights with the damage and pit work carried through (`night 3 duchess` with the coach in them).
 
 ## Controls
 
-Arrows or WASD to drive, Space handbrake, T tuning panel, R repair (test modes), 1 wake/park the other cars, Z/X zoom, M mute, Esc menu. In the new physics yard (the badge at the top says which is on): P swaps old and new physics, L changes the diff, R also flips the car back over.
+Arrows or WASD to drive, Space handbrake, T tuning panel, R repair (test modes), 1 wake/park the other cars, Z/X zoom, M mute, Esc menu. Where the new physics is on trial (the badge at the top says which is on): P swaps old and new physics, L changes the diff, R also flips the car back over.
 
 Commit `bba2a0f` is the last version with the old flat renderer.
