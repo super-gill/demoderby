@@ -59,6 +59,8 @@ export class Car {
   lastHitTime = -99;
   wreckedAt = -1;
   sinceContact = 0;
+  /** seconds since this car hit, or was hit by, another car (derby no-contact rule) */
+  sinceCarHit = 0;
   /** race tracks: nearest centre-line index, laps done, lap timing */
   trackIdx = 0;
   /** height above the flat floor, vertical speed, time off the ground, ground height last step */

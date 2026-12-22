@@ -12,10 +12,13 @@ export type SimEvent =
   | { t: 'panel'; car: number; panel: PanelId }
   | { t: 'fire'; car: number }
   | { t: 'misfire'; car: number }
-  | { t: 'wreck'; car: number; by: number }
+  | { t: 'wreck'; car: number; by: number; why?: 'nohit' }
   | { t: 'points'; car: number; pts: number; reason: string }
   | { t: 'lap'; car: number; time: number; best: boolean }
   | { t: 'finish'; car: number; pos: number; time: number };
+
+/** seconds a derby car may go without touching another car before it is ruled out */
+export const NO_HIT_LIMIT = 60;
 
 export type Mode = 'sandbox' | 'lcs' | 'track';
 
@@ -82,6 +85,11 @@ export class World {
     for (const c of this.cars) {
       c.sinceContact += dt;
       if (c.wrecked) continue;
+      if (this.mode === 'lcs' && this.countdown <= 0) {
+        c.sinceCarHit += dt;
+        // derby rule: make contact with another car every so often or you're out. stops two lame cars hiding forever
+        if (c.sinceCarHit > NO_HIT_LIMIT && this.alive.length > 1) { this.wreck(c, 'nohit'); continue; }
+      }
       const ev = c.damage.update(dt, c.controls.throttle, c.speed, rnd);
       for (const e of ev) if (e === 'misfire') this.events.push({ t: 'misfire', car: c.id });
       if (c.damage.wrecked) this.wreck(c);
@@ -163,10 +171,10 @@ export class World {
     return Math.floor((this.progress(leader) - this.progress(c)) / n);
   }
 
-  private wreck(c: Car) {
+  private wreck(c: Car, why?: 'nohit') {
     c.wreckedAt = this.time;
-    const by = this.time - c.lastHitTime < 8 ? c.lastHitBy : -1;
-    this.events.push({ t: 'wreck', car: c.id, by });
+    const by = why ? -1 : this.time - c.lastHitTime < 8 ? c.lastHitBy : -1;
+    this.events.push({ t: 'wreck', car: c.id, by, why });
     const k = by >= 0 ? this.car(by) : undefined;
     if (k && !k.wrecked) this.award(k, 1000, 'WRECKED ' + c.name.toUpperCase());
   }
@@ -182,7 +190,7 @@ export class World {
     if (r.tangentSpeed > 4 && r.impactSpeed < 3) this.events.push({ t: 'scrape', x: ct.p.x, y: ct.p.y, s: r.tangentSpeed, a: a.id });
     if (r.impactSpeed < 1.8) return;
     a.sinceContact = 0;
-    if (b) b.sinceContact = 0;
+    if (b) { b.sinceContact = 0; if (r.impactSpeed > 2.5) { a.sinceCarHit = 0; b.sinceCarHit = 0; } }
     const dealt = this.damageCar(a, ct.p, ct.n, r.impactSpeed, b ? Math.sqrt(b.mass / a.mass) : 1.15, rnd, b);
     let dealtB = 0;
     if (b) dealtB = this.damageCar(b, ct.p, { x: -ct.n.x, y: -ct.n.y }, r.impactSpeed, Math.sqrt(a.mass / b.mass), rnd, a);
@@ -236,7 +244,7 @@ export class World {
     const E = c.ext;
     const lp = { x: clamp(l.x, -E.rear, E.front), y: clamp(l.y, -E.left, E.right) };
     const wheels = [0, 1, 2, 3].map((i) => c.wheelBase(i));
-    const res = c.damage.applyImpact(speed, massFactor, lp.x, lp.y, dl.x, dl.y, wheels, rnd, c.model.wheelRadius, this.mode === 'lcs' ? 1.75 : 1);
+    const res = c.damage.applyImpact(speed, massFactor, lp.x, lp.y, dl.x, dl.y, wheels, rnd, c.model.wheelRadius, this.mode === 'lcs' ? 1.35 : 1);
     c.updateExtents();
     for (const e of res.ev) {
       if (e.startsWith('wheeloff')) this.events.push({ t: 'wheeloff', car: c.id, i: +e.split(':')[1] });

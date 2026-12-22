@@ -1222,6 +1222,8 @@
       this.lastHitTime = -99;
       this.wreckedAt = -1;
       this.sinceContact = 0;
+      /** seconds since this car hit, or was hit by, another car (derby no-contact rule) */
+      this.sinceCarHit = 0;
       /** race tracks: nearest centre-line index, laps done, lap timing */
       this.trackIdx = 0;
       /** height above the flat floor, vertical speed, time off the ground, ground height last step */
@@ -1652,6 +1654,7 @@
   }
 
   // src/sim/world.ts
+  var NO_HIT_LIMIT = 60;
   var World = class {
     constructor(arena, mode, seed = 1234, timeLimit = 300) {
       this.arena = arena;
@@ -1712,6 +1715,13 @@
       for (const c of this.cars) {
         c.sinceContact += dt;
         if (c.wrecked) continue;
+        if (this.mode === "lcs" && this.countdown <= 0) {
+          c.sinceCarHit += dt;
+          if (c.sinceCarHit > NO_HIT_LIMIT && this.alive.length > 1) {
+            this.wreck(c, "nohit");
+            continue;
+          }
+        }
         const ev = c.damage.update(dt, c.controls.throttle, c.speed, rnd);
         for (const e of ev) if (e === "misfire") this.events.push({ t: "misfire", car: c.id });
         if (c.damage.wrecked) this.wreck(c);
@@ -1785,10 +1795,10 @@
       const n = this.arena.centerline?.length ?? 1;
       return Math.floor((this.progress(leader) - this.progress(c)) / n);
     }
-    wreck(c) {
+    wreck(c, why) {
       c.wreckedAt = this.time;
-      const by = this.time - c.lastHitTime < 8 ? c.lastHitBy : -1;
-      this.events.push({ t: "wreck", car: c.id, by });
+      const by = why ? -1 : this.time - c.lastHitTime < 8 ? c.lastHitBy : -1;
+      this.events.push({ t: "wreck", car: c.id, by, why });
       const k = by >= 0 ? this.car(by) : void 0;
       if (k && !k.wrecked) this.award(k, 1e3, "WRECKED " + c.name.toUpperCase());
     }
@@ -1802,7 +1812,13 @@
       if (r.tangentSpeed > 4 && r.impactSpeed < 3) this.events.push({ t: "scrape", x: ct.p.x, y: ct.p.y, s: r.tangentSpeed, a: a.id });
       if (r.impactSpeed < 1.8) return;
       a.sinceContact = 0;
-      if (b) b.sinceContact = 0;
+      if (b) {
+        b.sinceContact = 0;
+        if (r.impactSpeed > 2.5) {
+          a.sinceCarHit = 0;
+          b.sinceCarHit = 0;
+        }
+      }
       const dealt = this.damageCar(a, ct.p, ct.n, r.impactSpeed, b ? Math.sqrt(b.mass / a.mass) : 1.15, rnd, b);
       let dealtB = 0;
       if (b) dealtB = this.damageCar(b, ct.p, { x: -ct.n.x, y: -ct.n.y }, r.impactSpeed, Math.sqrt(a.mass / b.mass), rnd, a);
@@ -1855,7 +1871,7 @@
       const E = c.ext;
       const lp = { x: clamp(l.x, -E.rear, E.front), y: clamp(l.y, -E.left, E.right) };
       const wheels = [0, 1, 2, 3].map((i) => c.wheelBase(i));
-      const res = c.damage.applyImpact(speed, massFactor, lp.x, lp.y, dl.x, dl.y, wheels, rnd, c.model.wheelRadius, this.mode === "lcs" ? 1.75 : 1);
+      const res = c.damage.applyImpact(speed, massFactor, lp.x, lp.y, dl.x, dl.y, wheels, rnd, c.model.wheelRadius, this.mode === "lcs" ? 1.35 : 1);
       c.updateExtents();
       for (const e of res.ev) {
         if (e.startsWith("wheeloff")) this.events.push({ t: "wheeloff", car: c.id, i: +e.split(":")[1] });
@@ -1942,7 +1958,10 @@
     update(w, dt) {
       const me = w.car(this.carId);
       if (!me || me.wrecked || this.passive) return NO_INPUT;
-      if (w.countdown > 0) this.mem.stuck = 0;
+      if (w.countdown > 0) {
+        this.mem.stuck = 0;
+        this.mem.pinned = 0;
+      }
       return this.profile.drive(this, w, me, dt);
     }
     /** shared helper: count time spent not moving while trying to; returns true when it is time to back out */
@@ -1973,27 +1992,52 @@
       if (!target) return { throttle: 0, brake: 0, steer: 0, handbrake: false };
       const speed = me.speed, f = me.forward;
       const dm = me.damage;
-      const frontHurt = dm.crush.front > 75 - p.caution * 35 || dm.loadout.radiator !== "relocated" && dm.radiator < 0.2 + p.caution * 0.3 || dm.temp > 118;
-      if ((m.unstick ?? 0) > 0) {
-        m.unstick -= dt;
-        return frontHurt ? { throttle: 1, brake: 0, steer: m.unstickSteer, handbrake: false } : { throttle: 0, brake: 1, steer: m.unstickSteer, handbrake: false };
-      }
-      if (d.stuckCheck(me, dt, 1.3)) {
-        m.unstick = 0.8 + d.rng.next() * 0.6;
-        m.unstickSteer = d.rng.next() < 0.5 ? -1 : 1;
-      }
+      const offF = +dm.wheelOff[0] + +dm.wheelOff[1], offR = +dm.wheelOff[2] + +dm.wheelOff[3];
+      const frontHurt = offR > offF ? false : offF > offR ? true : dm.crush.front > 75 - p.caution * 35 || dm.loadout.radiator !== "relocated" && dm.radiator < 0.2 + p.caution * 0.3 || dm.temp > 118;
       const dist = Math.hypot(target.pos.x - me.pos.x, target.pos.y - me.pos.y);
-      if ((m.backoff ?? 0) > 0) {
-        m.backoff -= dt;
-        const room = w.arena.inside({ x: me.pos.x - f.x * 5, y: me.pos.y - f.y * 5 }, 2);
-        if (room) return frontHurt ? { throttle: 1, brake: 0, steer: 0, handbrake: false } : { throttle: 0, brake: 1, steer: 0, handbrake: false };
-        m.backoff = 0;
+      if ((m.escape ?? 0) > 0) {
+        m.escape -= dt;
+        m.escAng = freeAngle(w, me, m.escAng);
+        m.escStill = speed < 0.35 ? (m.escStill ?? 0) + dt : 0;
+        if (m.escStill > 0.8) {
+          m.escFwd = m.escFwd ? 0 : 1;
+          m.escStill = 0;
+          m.escape = Math.max(m.escape, 1.2);
+        }
+        const clear = Math.hypot(me.pos.x - m.escX, me.pos.y - m.escY) > 5;
+        if (clear && m.escape < 1.5) m.escape = Math.min(m.escape, 0);
+        if (m.escape <= 0) m.regroup = 1.5 + d.rng.next() * 1.5 - p.aggression * 0.8;
+        return escapeDrive(me, m.escAng, !!m.escFwd);
       }
-      m.shove = dist < 6.5 && speed < 4.5 ? (m.shove ?? 0) + dt : 0;
-      if (m.shove > 0.5 - p.aggression * 0.2) {
-        m.shove = 0;
-        m.backoff = 0.9 + d.rng.next() * 0.6;
-        d.mem.stuck = 0;
+      const boxed = w.cars.some((o) => o !== me && Math.hypot(o.pos.x - me.pos.x, o.pos.y - me.pos.y) < 7) || !w.arena.inside(me.pos, 3.5);
+      m.pinned = speed < 2.2 && boxed ? (m.pinned ?? 0) + dt : Math.max(0, (m.pinned ?? 0) - dt * 2);
+      if (m.pinned > 0.6 + p.caution * 0.4 - p.aggression * 0.2) {
+        m.pinned = 0;
+        m.escAng = freeAngle(w, me, NaN);
+        const rel = wrapAngle(m.escAng - me.angle);
+        m.escFwd = Math.abs(rel) < Math.PI / 2 ? 1 : 0;
+        m.escStill = 0;
+        m.escape = 2.6 + d.rng.next() * 0.8;
+        m.escX = me.pos.x;
+        m.escY = me.pos.y;
+        m.target = -1;
+        m.retarget = 0;
+        const t2 = pickTarget(d, w, me, target.id);
+        if (t2) {
+          m.target = t2.id;
+          m.retarget = 3 + d.rng.next() * 4;
+        }
+        return escapeDrive(me, m.escAng, !!m.escFwd);
+      }
+      if (me.sinceCarHit > 40) m.regroup = 0;
+      if ((m.regroup ?? 0) > 0) {
+        m.regroup -= dt;
+        if (dist < 16) {
+          const away = freeAngle(w, me, Math.atan2(me.pos.y - target.pos.y, me.pos.x - target.pos.x), 0.5);
+          const rel = wrapAngle(away - me.angle);
+          return { throttle: Math.abs(rel) > 1.6 ? 0.5 : 0.85, brake: 0, steer: clamp(rel * 2, -1, 1), handbrake: false };
+        }
+        m.regroup = 0;
       }
       const lead = clamp(dist / Math.max(speed + 6, 8), 0, 1.4) * (0.5 + p.skill * 0.5);
       const tx = target.pos.x + target.vel.x * lead, ty = target.pos.y + target.vel.y * lead;
@@ -2026,13 +2070,17 @@
       return { throttle, brake, steer, handbrake };
     }
   };
-  function pickTarget(d, w, me) {
+  function pickTarget(d, w, me, avoid = -1) {
     let best, bestScore = Infinity;
     for (const c of w.cars) {
       if (c === me || c.wrecked) continue;
+      if (c.id === avoid && d.rng.next() < 0.8) continue;
       const dist = Math.hypot(c.pos.x - me.pos.x, c.pos.y - me.pos.y);
       let s = dist * (0.7 + d.rng.next() * 0.6);
       if (c.isPlayer) s *= 0.8;
+      let crowd = 0;
+      for (const o of w.cars) if (o !== c && o !== me && !o.wrecked && Math.hypot(o.pos.x - c.pos.x, o.pos.y - c.pos.y) < 7) crowd++;
+      s *= 1 + crowd * 0.45;
       s *= 1 - d.p.aggression * 0.4 * (1 - c.damage.condition);
       if (s < bestScore) {
         bestScore = s;
@@ -2040,6 +2088,42 @@
       }
     }
     return best;
+  }
+  function freeAngle(w, me, prev, bias = 0.25) {
+    let ex = 0, ey = 0;
+    for (const o of w.cars) {
+      if (o === me) continue;
+      const dx = me.pos.x - o.pos.x, dy = me.pos.y - o.pos.y, dd = Math.hypot(dx, dy);
+      if (dd > 10 || dd < 1e-3) continue;
+      const k = 1 / (dd * dd);
+      ex += dx / dd * k * 10;
+      ey += dy / dd * k * 10;
+    }
+    for (let i = 0; i < 12; i++) {
+      const a = i / 12 * Math.PI * 2, cx = Math.cos(a), cy = Math.sin(a);
+      if (!w.arena.inside({ x: me.pos.x + cx * 5, y: me.pos.y + cy * 5 }, 1.5)) {
+        ex -= cx * 0.6;
+        ey -= cy * 0.6;
+      }
+      if (!w.arena.inside({ x: me.pos.x + cx * 10, y: me.pos.y + cy * 10 }, 1.5)) {
+        ex -= cx * 0.2;
+        ey -= cy * 0.2;
+      }
+    }
+    if (Number.isFinite(prev)) {
+      ex += Math.cos(prev) * bias;
+      ey += Math.sin(prev) * bias;
+    }
+    if (Math.hypot(ex, ey) < 1e-4) return Number.isFinite(prev) ? prev : me.angle + Math.PI;
+    return Math.atan2(ey, ex);
+  }
+  function escapeDrive(me, ang, fwd) {
+    if (fwd) {
+      const rel2 = wrapAngle(ang - me.angle);
+      return { throttle: 1, brake: 0, steer: clamp(rel2 * 2.2, -1, 1), handbrake: false };
+    }
+    const rel = wrapAngle(ang - (me.angle + Math.PI));
+    return { throttle: 0, brake: 1, steer: clamp(-rel * 2.2, -1, 1), handbrake: false };
   }
 
   // src/game/ai/race.ts
@@ -3989,6 +4073,12 @@ mass    ${c.mass.toFixed(0)} kg`;
         ctx.fillText(f.text, W / 2, H - 120 - i * 22);
       });
       ctx.globalAlpha = 1;
+      if (w.mode === "lcs" && me && !me.wrecked && w.alive.length > 1 && me.sinceCarHit > NO_HIT_LIMIT - 15) {
+        const left = Math.ceil(NO_HIT_LIMIT - me.sinceCarHit);
+        ctx.font = "bold 26px Impact, sans-serif";
+        ctx.fillStyle = Math.floor(me.sinceCarHit * 3) % 2 ? "#ff4a32" : "#ffd23a";
+        ctx.fillText(`HIT SOMEONE OR YOU'RE OUT  ${left}`, W / 2, 96);
+      }
       if (this.bigT > 0) {
         this.bigT -= dt;
         ctx.font = "bold 64px Impact, sans-serif";
@@ -4715,8 +4805,9 @@ mass    ${c.mass.toFixed(0)} kg`;
     for (const e of events) {
       if (e.t === "wreck") {
         const c = w.car(e.car), by = w.car(e.by);
-        hud.push(`${c.name.toUpperCase()} WRECKED${by ? " BY " + by.name.toUpperCase() : ""}`, c.isPlayer ? "#ff4a32" : "#ffd23a");
-        if (c.isPlayer) hud.flash("WRECKED", 2, "#ff4a32");
+        if (e.why === "nohit") hud.push(`${c.name.toUpperCase()} OUT: NO CONTACT`, c.isPlayer ? "#ff4a32" : "#ffd23a");
+        else hud.push(`${c.name.toUpperCase()} WRECKED${by ? " BY " + by.name.toUpperCase() : ""}`, c.isPlayer ? "#ff4a32" : "#ffd23a");
+        if (c.isPlayer) hud.flash(e.why === "nohit" ? "OUT: NO CONTACT" : "WRECKED", 2, "#ff4a32");
       } else if (e.t === "points" && e.car === player.id) hud.push(`${e.reason} +${e.pts}`);
       else if (e.t === "wheeloff" && e.car === player.id) hud.push("LOST A WHEEL", "#ff6a4a");
       else if (e.t === "panel" && e.car === player.id) hud.push(`LOST THE ${PANEL_NAMES[e.panel]}`, "#ffb24a");

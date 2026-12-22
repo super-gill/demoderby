@@ -1,5 +1,5 @@
 import { Car } from '../sim/car';
-import { World } from '../sim/world';
+import { World, NO_HIT_LIMIT } from '../sim/world';
 
 interface Feed { text: string; t: number; color: string }
 
@@ -103,6 +103,13 @@ export class Hud {
       ctx.fillText(f.text, W / 2, H - 120 - i * 22);
     });
     ctx.globalAlpha = 1;
+    // derby no-contact rule: warn the player before they get ruled out
+    if (w.mode === 'lcs' && me && !me.wrecked && w.alive.length > 1 && me.sinceCarHit > NO_HIT_LIMIT - 15) {
+      const left = Math.ceil(NO_HIT_LIMIT - me.sinceCarHit);
+      ctx.font = 'bold 26px Impact, sans-serif';
+      ctx.fillStyle = Math.floor(me.sinceCarHit * 3) % 2 ? '#ff4a32' : '#ffd23a';
+      ctx.fillText(`HIT SOMEONE OR YOU'RE OUT  ${left}`, W / 2, 96);
+    }
     if (this.bigT > 0) {
       this.bigT -= dt;
       ctx.font = 'bold 64px Impact, sans-serif';

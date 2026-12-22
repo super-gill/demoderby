@@ -372,8 +372,9 @@ function frame(now: number) {
   for (const e of events) {
     if (e.t === 'wreck') {
       const c = w.car(e.car)!, by = w.car(e.by);
-      hud.push(`${c.name.toUpperCase()} WRECKED${by ? ' BY ' + by.name.toUpperCase() : ''}`, c.isPlayer ? '#ff4a32' : '#ffd23a');
-      if (c.isPlayer) hud.flash('WRECKED', 2, '#ff4a32');
+      if (e.why === 'nohit') hud.push(`${c.name.toUpperCase()} OUT: NO CONTACT`, c.isPlayer ? '#ff4a32' : '#ffd23a');
+      else hud.push(`${c.name.toUpperCase()} WRECKED${by ? ' BY ' + by.name.toUpperCase() : ''}`, c.isPlayer ? '#ff4a32' : '#ffd23a');
+      if (c.isPlayer) hud.flash(e.why === 'nohit' ? 'OUT: NO CONTACT' : 'WRECKED', 2, '#ff4a32');
     } else if (e.t === 'points' && e.car === player.id) hud.push(`${e.reason} +${e.pts}`);
     else if (e.t === 'wheeloff' && e.car === player.id) hud.push('LOST A WHEEL', '#ff6a4a');
     else if (e.t === 'panel' && e.car === player.id) hud.push(`LOST THE ${PANEL_NAMES[e.panel]}`, '#ffb24a');
