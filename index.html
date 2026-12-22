@@ -1713,7 +1713,12 @@
   var TIP_PITCH = 0.78;
   var LEVEL = 0.42;
   var BALANCE = 0.8;
-  var holdUp = (up, rate) => clamp(30 * (BALANCE - up) - 15 * rate, -15, 15);
+  var STAND = { rise: 0.5, drop: 0.7, gone: 1.45, after: 0.4 };
+  var holdUp = (up, rate, pedal, t) => {
+    const riding = t > STAND.after;
+    if (pedal) return pedal * clamp(15 * (Math.max(2 * (BALANCE - up), riding ? STAND.rise : -Infinity) - rate), -15, 15);
+    return riding && up > BALANCE && up < STAND.gone ? clamp(15 * (-STAND.drop - rate), -15, 0) * clamp((up - BALANCE) / 0.15, 0, 1) : 0;
+  };
   var RIM = Array.from({ length: 12 }, (_, i) => [Math.cos(i / 12 * Math.PI * 2), Math.sin(i / 12 * Math.PI * 2)]);
   var Tumble = class {
     constructor(t) {
@@ -1731,6 +1736,9 @@
       this.on = [];
       /** balanced on one axle: 1 the rear (wheelie), -1 the front (nose stand), 0 neither */
       this.stand = 0;
+      /** a wheelie (1) or nose stand (-1) that has gone past saving and is on its way over, and for how long */
+      this.going = 0;
+      this.goingT = 0;
       /** wheels with their tread on something */
       this.treads = 0;
       /** it has come to rest, so it can be flipped back over in a round */
@@ -1804,7 +1812,8 @@
       const along = t.vel.x * Math.cos(heading) + t.vel.y * Math.sin(heading);
       const tilt = stand * Math.atan2(F[2], Z[2]), rising = -stand * dot(w, Y), hold = stand > 0 ? thr : brk;
       const drive = Math.min(h.maxDriveForce, h.enginePower * 1e3 * t.damage.powerFactor() / Math.max(1, Math.abs(along)));
-      const ease2 = stand ? clamp(1 - (tilt - BALANCE) / 0.45, 0, 1) : 1;
+      const riding = t.mon.standT > STAND.after;
+      const ease2 = stand ? clamp(1 - (tilt - BALANCE) / 0.45, riding ? 0.35 : 0, 1) : 1;
       const loaded = [];
       this.treads = 0;
       const up = Math.max(0, Z[2]), soft = up * up, kRub = m * 90;
@@ -1888,12 +1897,23 @@
       if (!touching && t.air === 0) t.mon.leave(t, arena, F[2]);
       const flat = Math.abs(Y[2]) < 0.45 && touching === loaded.length, end = Math.atan2(F[2], Z[2]);
       this.stand = !dead && flat && loaded.length && Math.abs(end) > 0.3 && Math.abs(end) < 1.9 ? end > 0 && loaded.every((i) => i > 1) ? 1 : end < 0 && loaded.every((i) => i < 2) ? -1 : 0 : 0;
+      const past = Math.sign(this.going || this.stand) * end;
+      t.mon.standT = this.stand ? t.mon.standT + dt : Math.max(0, t.mon.standT - dt * 3);
+      if (this.stand && riding && past > STAND.gone) {
+        if (!this.going) this.goingT = 0;
+        this.going = this.stand;
+      }
+      this.goingT += dt;
+      if (this.going && (dead || past < STAND.gone - 0.1 || past > 2.4 || this.goingT > 3 || !touching && t.air > 0.3)) this.going = 0;
       const pace = Math.hypot(t.vel.x, t.vel.y, t.vz), turning = Math.hypot(w[0], w[1], w[2]);
       this.downFor = this.stand ? 0 : this.downFor + dt;
       this.calm = touching && !this.stand && pace < 1 && turning < 0.7 ? this.calm + dt : 0;
       this.settled = this.calm > 0.4 || this.downFor > 3 && pace < 3 && turning < 2;
-      if (this.stand) {
-        const nose = stand && hold ? holdUp(tilt, rising) * hold * stand * m : 0;
+      if (this.going) {
+        const rate = -this.going * dot(w, Y);
+        for (let k = 0; k < 3; k++) tq[k] -= Y[k] * this.going * clamp((1.6 - rate) * 22, 0, 30) * m;
+      } else if (this.stand) {
+        const nose = holdUp(tilt, rising, hold, t.mon.standT) * this.stand * m;
         const roll = clamp(-Y[2] * 14 - dot(w, F) * 4, -7, 7) * m;
         const yaw = steer * Math.min(1, 6 / Math.max(1, Math.abs(along))) * clamp(along / 3, -1, 1);
         for (let k = 0; k < 3; k++) tq[k] += F[k] * roll - Y[k] * nose;
@@ -1987,6 +2007,8 @@
       this.rearSteer = 0;
       /** 0..1, up on one axle with the other in the air: rear axle positive, front negative */
       this.stand = 0;
+      /** seconds it has been up like that */
+      this.standT = 0;
       /** set while it is too far over to drive */
       this.tumble = null;
       /** seconds spent lying on its side or roof */
@@ -2008,7 +2030,7 @@
       this.on = [[], [], [], []];
       this.tumble = null;
       this.overFor = 0;
-      this.stand = 0;
+      this.stand = this.standT = 0;
       this.flipT = -1;
     }
     /** leaving the ground: is this a jump it can be flipped off? Only if it was thrown up steeply, nose first */
@@ -2165,10 +2187,11 @@
       Tr += m * t.aLat * H;
       const [fl, fr, rl, rr] = this.load, high = clamp((Math.abs(t.pitch) - 0.32) / 0.15, 0, 1);
       this.stand = t.wrecked ? 0 : t.pitch > 0 && fl + fr === 0 && rl + rr > 0 ? high : t.pitch < 0 && rl + rr === 0 && fl + fr > 0 ? -high : 0;
+      this.standT = this.stand ? this.standT + dt : 0;
       if (this.stand) {
         const s = Math.sign(this.stand), hold = s > 0 ? t.controls.throttle : t.controls.brake;
         Tp += m * t.aLong * Math.abs(sp) * h.wheelbase / 2 * high;
-        if (hold) Tp += s * m * high * hold * holdUp(s * t.pitch, s * t.pitchRate);
+        if (hold) Tp += s * m * high * holdUp(s * t.pitch, s * t.pitchRate, hold, this.standT);
       }
       if (!touching) {
         if (t.air === 0) this.leave(t, arena, Math.sin(t.pitch));

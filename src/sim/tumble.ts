@@ -15,13 +15,22 @@ const G = 9.81;
 export const TIP_ROLL = 0.6, TIP_PITCH = 0.78;
 /** and how level it has to be again before it drives off, rad */
 const LEVEL = 0.42;
-/** nose (or tail) angle the driver holds a wheelie at, rad */
+/** angle where the truck balances on one axle, rad: less and it wants to drop, more and it wants to go over */
 const BALANCE = 0.8;
+/** `rise` and `drop`: how fast the raised end climbs on the pedal and comes down off it, rad/s; past `gone` there is
+ * no saving it. All of that starts once it has been up for `after` seconds, so tipping over the lip of a ramp is no wheelie. */
+export const STAND = { rise: 0.5, drop: 0.7, gone: 1.45, after: 0.4 };
 /**
- * What the driver does to hold it up on one axle, as a twist per kg towards the balance point.
- * `up` is how far that end is off level, `rate` how fast it is rising. Limited, so a big hit still throws it over.
+ * What the driver does up on one axle, as a twist per kg that raises the light end. `up` is how far that end
+ * is off level, `rate` how fast it is rising, `pedal` the throttle in a wheelie or the brake in a nose stand, `t` how long it has been up.
+ * There is no angle it stops at: on the pedal it keeps climbing, right over in the end, and off it the end
+ * comes back down unless it is already as good as over. Limited, so a big hit still throws it.
  */
-export const holdUp = (up: number, rate: number) => clamp(30 * (BALANCE - up) - 15 * rate, -15, 15);
+export const holdUp = (up: number, rate: number, pedal: number, t: number) => {
+  const riding = t > STAND.after;
+  if (pedal) return pedal * clamp(15 * (Math.max(2 * (BALANCE - up), riding ? STAND.rise : -Infinity) - rate), -15, 15);
+  return riding && up > BALANCE && up < STAND.gone ? clamp(15 * (-STAND.drop - rate), -15, 0) * clamp((up - BALANCE) / 0.15, 0, 1) : 0;
+};
 const RIM = Array.from({ length: 12 }, (_, i) => [Math.cos((i / 12) * Math.PI * 2), Math.sin((i / 12) * Math.PI * 2)]);
 
 /**
@@ -44,6 +53,9 @@ export class Tumble {
   on: number[] = [];
   /** balanced on one axle: 1 the rear (wheelie), -1 the front (nose stand), 0 neither */
   stand = 0;
+  /** a wheelie (1) or nose stand (-1) that has gone past saving and is on its way over, and for how long */
+  private going = 0;
+  private goingT = 0;
   /** wheels with their tread on something */
   private treads = 0;
   /** it has come to rest, so it can be flipped back over in a round */
@@ -120,8 +132,9 @@ export class Tumble {
     // how far the light end is up, right past vertical, and how fast it is rising
     const tilt = stand * Math.atan2(F[2], Z[2]), rising = -stand * dot(w, Y), hold = stand > 0 ? thr : brk;
     const drive = Math.min(h.maxDriveForce, (h.enginePower * 1000 * t.damage.powerFactor()) / Math.max(1, Math.abs(along)));
+    const riding = t.mon!.standT > STAND.after;
     // ease off as it comes up to the balance point, or full power just throws it on its back
-    const ease = stand ? clamp(1 - (tilt - BALANCE) / 0.45, 0, 1) : 1;
+    const ease = stand ? clamp(1 - (tilt - BALANCE) / 0.45, riding ? 0.35 : 0, 1) : 1;
     const loaded: number[] = [];
     this.treads = 0;
     const up = Math.max(0, Z[2]), soft = up * up, kRub = m * 90;
@@ -193,15 +206,25 @@ export class Tumble {
     this.stand = !dead && flat && loaded.length && Math.abs(end) > 0.3 && Math.abs(end) < 1.9
       ? (end > 0 && loaded.every((i) => i > 1) ? 1 : end < 0 && loaded.every((i) => i < 2) ? -1 : 0) : 0;
 
+    // too far up to save: it carries on over the tail (or nose) and onto its roof instead of perching there
+    const past = Math.sign(this.going || this.stand) * end;
+    t.mon!.standT = this.stand ? t.mon!.standT + dt : Math.max(0, t.mon!.standT - dt * 3);
+    if (this.stand && riding && past > STAND.gone) { if (!this.going) this.goingT = 0; this.going = this.stand; }
+    this.goingT += dt;
+    if (this.going && (dead || past < STAND.gone - 0.1 || past > 2.4 || this.goingT > 3 || (!touching && t.air > 0.3))) this.going = 0;
+
     // --- driver: balance it on one axle, trim it in the air. Lying down, the controls only turn the wheels ---
     // lain still a moment. Rivals can keep nudging it, so after a few seconds nearly still will do.
     const pace = Math.hypot(t.vel.x, t.vel.y, t.vz), turning = Math.hypot(w[0], w[1], w[2]);
     this.downFor = this.stand ? 0 : this.downFor + dt;
     this.calm = touching && !this.stand && pace < 1 && turning < 0.7 ? this.calm + dt : 0;
     this.settled = this.calm > 0.4 || (this.downFor > 3 && pace < 3 && turning < 2);
-    if (this.stand) {
+    if (this.going) {
+      const rate = -this.going * dot(w, Y);
+      for (let k = 0; k < 3; k++) tq[k] -= Y[k] * this.going * clamp((1.6 - rate) * 22, 0, 30) * m;
+    } else if (this.stand) {
       // up on one axle: throttle holds a wheelie, brake and reverse hold a nose stand, steering turns it
-      const nose = stand && hold ? holdUp(tilt, rising) * hold * stand * m : 0;
+      const nose = holdUp(tilt, rising, hold, t.mon!.standT) * this.stand * m;
       const roll = clamp(-Y[2] * 14 - dot(w, F) * 4, -7, 7) * m;
       const yaw = steer * Math.min(1, 6 / Math.max(1, Math.abs(along))) * clamp(along / 3, -1, 1);
       for (let k = 0; k < 3; k++) tq[k] += F[k] * roll - Y[k] * nose;
