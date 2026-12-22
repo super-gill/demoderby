@@ -1,7 +1,8 @@
 import { Arena, groundAt } from './arena';
 import type { Car } from './car';
-import { Contact, project } from './collide';
+import { Contact, carVsCar, project } from './collide';
 import { Squash, cabinShare, carTop } from './squash';
+import { TIP_PITCH, TIP_ROLL, Tumble } from './tumble';
 import { Vec, clamp } from './vec';
 import type { SimEvent } from './world';
 
@@ -10,8 +11,8 @@ const G = 9.81;
 const DROOP = 0.38;
 /** suspension travel before the bump stops, m past the unloaded position */
 const TRAVEL = 0.62;
-/** tipping limits, rad: past these the truck is always brought back onto its wheels */
-const MAX_ROLL = 0.6, MAX_PITCH = 0.75;
+
+export type CrushFn = (victim: Car, lost: { cabin: number; body: number }, lx: number, ly: number) => void;
 
 /** Points round the bottom of a tyre, as fractions of its radius fore (+) and aft (-) of the hub */
 const ARC = Array.from({ length: 17 }, (_, i) => ((i - 8) / 8) * 0.97);
@@ -33,6 +34,12 @@ export class Monster {
   on: number[][] = [[], [], [], []];
   spin = [0, 0, 0, 0];
   rearSteer = 0;
+  /** set while it is too far over to drive */
+  tumble: Tumble | null = null;
+  /** seconds spent lying on its side or roof */
+  overFor = 0;
+  /** seconds since it tipped past driving */
+  private tipT = 0;
   /** counts down to the next crunch report */
   private crunchT = 0;
 
@@ -43,6 +50,17 @@ export class Monster {
   reset() {
     this.wz.fill(0); this.surf.fill(0);
     this.on = [[], [], [], []];
+    this.tumble = null;
+    this.overFor = 0;
+  }
+
+  /** put it back on its wheels where it lies */
+  flip(t: Car) {
+    t.pitch = t.roll = t.pitchRate = t.rollRate = t.angVel = t.vz = 0;
+    t.vel = { x: 0, y: 0 };
+    this.reset();
+    t.z = 0.6;
+    t.updateExtents();
   }
 
   /**
@@ -50,6 +68,13 @@ export class Monster {
    * one that meets it side-on is just a wall of rubber and collides like anything else.
    */
   contacts(t: Car, o: Car, out: Contact[]) {
+    if (this.tumble) {
+      // lying there it is an obstacle like any other, unless it is on top of them or passing overhead
+      if (this.tumble.low > 0.9 || this.tumble.on.includes(o.id)) return;
+      const ct = carVsCar(t, o);
+      if (ct) out.push(ct);
+      return;
+    }
     const dx = t.pos.x - o.pos.x, dy = t.pos.y - o.pos.y;
     const reach = t.halfL + t.model.length + o.halfL;
     const far = dx * dx + dy * dy > reach * reach;
@@ -79,7 +104,18 @@ export class Monster {
   }
 
   /** One substep of the truck standing, climbing, flying and landing. Runs after its flat driving step. */
-  step(t: Car, dt: number, arena: Arena, cars: Car[], events: SimEvent[], rnd: () => number, crush: (victim: Car, lost: { cabin: number; body: number }, lx: number, ly: number) => void) {
+  step(t: Car, dt: number, arena: Arena, cars: Car[], events: SimEvent[], rnd: () => number, crush: CrushFn) {
+    if (this.tumble) {
+      const upright = this.tumble.step(t, dt, arena, cars, events, rnd, crush, (u, x, y, N) => this.lean(t, u, { x, y }, N, 0, t.forward, dt, crush));
+      // propped up against something counts as well, or it could sit there for good
+      this.tipT += dt;
+      if (this.tumble.upright < 0.4 || this.tipT > 2) {
+        if (this.overFor === 0) events.push({ t: 'over', car: t.id });
+        this.overFor += dt;
+      }
+      if (upright) this.recover(t, events);
+      return;
+    }
     const h = t.handling, R = t.model.wheelRadius;
     const m = t.mass, H = h.cgHeight;
     const w0 = 2 * Math.PI * h.pitchFreq;
@@ -152,8 +188,6 @@ export class Monster {
       Tp += (t.controls.throttle * 0.9 - t.controls.brake * 1.3) * m * 1.6 - t.pitch * m * 1.2 - t.pitchRate * m * 0.9;
       Tr -= t.roll * m * 2 + t.rollRate * m * 0.8;
     }
-    if (Math.abs(t.pitch) > MAX_PITCH) Tp -= (t.pitch - Math.sign(t.pitch) * MAX_PITCH) * Ip * 90 + t.pitchRate * Ip * 6;
-    if (Math.abs(t.roll) > MAX_ROLL) Tr -= (t.roll - Math.sign(t.roll) * MAX_ROLL) * Ir * 90 + t.rollRate * Ir * 6;
     t.pitchRate = clamp(t.pitchRate + (Tp / Ip) * dt, -5, 5);
     t.rollRate = clamp(t.rollRate + (Tr / Ir) * dt, -5, 5);
     t.pitch += t.pitchRate * dt;
@@ -167,11 +201,31 @@ export class Monster {
       }
       t.air = 0;
     } else t.air += dt;
+    if (Math.abs(t.roll) > TIP_ROLL || Math.abs(t.pitch) > TIP_PITCH) {
+      this.on = [[], [], [], []];
+      this.tumble = new Tumble(t);
+      this.tipT = 0;
+    }
     this.rearSteer = -t.steerAngle * 0.55 * clamp(1 - Math.abs(vF) / 22, 0, 1);
   }
 
+  /** back on its wheels: hand the lean, spin and suspension over to the driving model */
+  private recover(t: Car, events: SimEvent[]) {
+    const w = this.tumble!.w, f = t.forward;
+    t.rollRate = w[0] * f.x + w[1] * f.y;
+    t.pitchRate = w[0] * f.y - w[1] * f.x;
+    if (this.overFor > 0) events.push({ t: 'righted', car: t.id });
+    for (let i = 0; i < 4; i++) {
+      const wl = t.wheelLocal(i), hang = t.z + wl.x * Math.sin(t.pitch) + wl.y * Math.sin(t.roll);
+      this.surf[i] = this.wz[i] = Math.max(0, hang - DROOP);
+    }
+    this.tumble = null;
+    this.overFor = 0;
+    t.updateExtents();
+  }
+
   /** a loaded wheel standing on a car: flatten it, shove it, pin it */
-  private lean(t: Car, u: Car, p: Vec, N: number, steep: number, f: Vec, dt: number, crush: (victim: Car, lost: { cabin: number; body: number }, lx: number, ly: number) => void) {
+  private lean(t: Car, u: Car, p: Vec, N: number, steep: number, f: Vec, dt: number, crush: CrushFn) {
     const l = u.toLocal(p);
     const rx = p.x - u.pos.x, ry = p.y - u.pos.y;
     const s = N * steep * 0.5 * dt;

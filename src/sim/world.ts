@@ -15,13 +15,18 @@ export type SimEvent =
   | { t: 'flat'; car: number; by: number }
   | { t: 'land'; car: number; x: number; y: number; s: number; air: number }
   | { t: 'misfire'; car: number }
-  | { t: 'wreck'; car: number; by: number; why?: 'nohit' }
+  | { t: 'wreck'; car: number; by: number; why?: 'nohit' | 'over' }
+  | { t: 'over'; car: number }
+  | { t: 'righted'; car: number }
   | { t: 'points'; car: number; pts: number; reason: string }
   | { t: 'lap'; car: number; time: number; best: boolean }
   | { t: 'finish'; car: number; pos: number; time: number };
 
 /** seconds a derby car may go without touching another car before it is ruled out */
 export const NO_HIT_LIMIT = 60;
+
+/** seconds a derby truck may lie on its side or roof before it is ruled out */
+export const OVER_LIMIT = 10;
 
 export type Mode = 'sandbox' | 'lcs' | 'track';
 
@@ -92,6 +97,7 @@ export class World {
       c.sinceContact += dt;
       if (c.wrecked) continue;
       if (this.mode === 'lcs' && this.countdown <= 0) {
+        if (c.mon && c.mon.overFor > OVER_LIMIT) { this.wreck(c, 'over'); continue; }
         c.sinceCarHit += dt;
         // derby rule: make contact with another car every so often or you're out. stops two lame cars hiding forever
         if (c.sinceCarHit > NO_HIT_LIMIT && this.alive.length > 1) { this.wreck(c, 'nohit'); continue; }
@@ -177,7 +183,7 @@ export class World {
     return Math.floor((this.progress(leader) - this.progress(c)) / n);
   }
 
-  private wreck(c: Car, why?: 'nohit') {
+  private wreck(c: Car, why?: 'nohit' | 'over') {
     c.wreckedAt = this.time;
     const by = why ? -1 : this.time - c.lastHitTime < 8 ? c.lastHitBy : -1;
     this.events.push({ t: 'wreck', car: c.id, by, why });

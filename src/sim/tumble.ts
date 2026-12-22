@@ -1,0 +1,219 @@
+import { Arena, groundAt } from './arena';
+import type { Car } from './car';
+import type { CrushFn } from './monster';
+import { carTop } from './squash';
+import { clamp } from './vec';
+import type { SimEvent } from './world';
+
+type V3 = [number, number, number];
+const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit = (a: V3): V3 => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+
+const G = 9.81;
+/** lean past which the truck stops being a driving model and becomes a loose 3D body, rad */
+export const TIP_ROLL = 0.6, TIP_PITCH = 0.78;
+/** and how level it has to be again before it drives off, rad */
+const LEVEL = 0.42;
+const RIM = Array.from({ length: 12 }, (_, i) => [Math.cos((i / 12) * Math.PI * 2), Math.sin((i / 12) * Math.PI * 2)]);
+
+/**
+ * The truck once it has gone too far over to be driving: one rigid body with one orientation, wheels and all.
+ * Wheels, roof, bonnet and sides all touch the ground, so it lands, slides and rocks on whatever part is
+ * underneath. Upright driving never comes through here.
+ */
+export class Tumble {
+  /** the truck's own forward, right and up in world space */
+  F: V3 = [1, 0, 0];
+  Y: V3 = [0, 1, 0];
+  Z: V3 = [0, 0, 1];
+  /** spin, world space, rad/s */
+  w: V3 = [0, 0, 0];
+  /** how far each hub is pushed up from full droop, m */
+  comp = [0, 0, 0, 0];
+  /** parts of the truck resting on something */
+  touching = 0;
+  /** cars something other than a side-on shove is resting on */
+  on: number[] = [];
+  private body: V3[];
+  private yaw = 0;
+  private thud = 0;
+
+  constructor(t: Car) {
+    const m = t.model, H = t.handling.cgHeight, hl = m.length / 2 - 0.08, hw = m.width / 2 - 0.05;
+    const roof = m.rideHeight + m.bodyHeight + m.cabinHeight - H, waist = m.rideHeight + m.bodyHeight - H, sill = m.rideHeight - H;
+    const rf = m.cabinFront - m.rakeFront, rr = m.cabinRear + m.rakeRear, rw = hw - 0.27;
+    this.body = [];
+    for (const s of [-1, 1]) {
+      this.body.push([hl, s * hw, sill], [-hl, s * hw, sill], [hl, s * hw, waist - 0.08], [-hl, s * hw, waist], [rf, s * rw, roof], [rr, s * rw, roof], [0, s * hw, waist]);
+    }
+    const cp = Math.cos(t.pitch), sp = Math.sin(t.pitch), cr = Math.cos(t.roll), sr = Math.sin(t.roll), c = Math.cos(t.angle), s = Math.sin(t.angle);
+    this.F = [c * cp, s * cp, sp];
+    this.Y = [-s * cr - c * sp * sr, c * cr - s * sp * sr, cp * sr];
+    this.Z = cross(this.F, this.Y);
+    // roll turns about forward; nose-up turns about the left-hand side
+    this.w = [t.rollRate * this.F[0] + t.pitchRate * s, t.rollRate * this.F[1] - t.pitchRate * c, t.angVel + t.rollRate * this.F[2]];
+    this.yaw = t.angVel;
+  }
+
+  /** 1 = on its wheels, 0 = on its side, -1 = on its roof */
+  get upright() { return this.Z[2]; }
+
+  /** one substep; true once it is back on its wheels and can drive again */
+  step(t: Car, dt: number, arena: Arena, cars: Car[], events: SimEvent[], rnd: () => number, crush: CrushFn, lean: (u: Car, x: number, y: number, N: number) => void): boolean {
+    const h = t.handling, m = t.mass, H = h.cgHeight, mt = t.model.monster!, R = t.model.wheelRadius;
+    const { F, Y, Z, w } = this;
+    // a car ramming it changed its yaw and speed since last time
+    w[2] += t.angVel - this.yaw;
+    const cz = t.z + H;
+    const ctl = t.controls, dead = t.wrecked;
+    const thr = dead ? 0 : ctl.throttle, brk = dead ? 0 : ctl.brake, steer = dead ? 0 : ctl.steer;
+    const force: V3 = [0, 0, -m * G], tq: V3 = [0, 0, 0];
+    let touching = 0, hardest = 0, hx = 0, hy = 0;
+    this.on = [];
+    const near = cars.filter((c) => c !== t && Math.hypot(c.pos.x - t.pos.x, c.pos.y - t.pos.y) < 7);
+
+    /** what is under a point: the ground, a ramp, or a car if the point came down on it from above */
+    const floor = (x: number, y: number, z: number): [number, Car | null] => {
+      let g = groundAt(arena, { x, y }), who: Car | null = null;
+      if (z < g - 0.7) g = 0; // beside a ramp, not on it
+      for (const c of near) {
+        const l = c.toLocal({ x, y }), top = carTop(c, l.x, l.y);
+        if (top > g && z > top - 0.45) { g = top; who = c; }
+      }
+      return [g, who];
+    };
+    const apply = (r: V3, f: V3) => {
+      for (let k = 0; k < 3; k++) force[k] += f[k];
+      const q = cross(r, f);
+      for (let k = 0; k < 3; k++) tq[k] += q[k];
+    };
+    const velAt = (r: V3): V3 => { const q = cross(w, r); return [t.vel.x + q[0], t.vel.y + q[1], t.vz + q[2]]; };
+    const world = (b: V3): V3 => [0, 1, 2].map((k) => F[k] * b[0] + Y[k] * b[1] + Z[k] * b[2]) as V3;
+    const rub = (v: number) => clamp(v / 0.5, -1, 1);
+
+    // --- wheels: springy along the truck's own up, just fat rubber any other way ---
+    const w0 = 2 * Math.PI * h.pitchFreq, kSpring = (m * w0 * w0) / 4, sag = (m * G) / 4 / kSpring;
+    const up = Math.max(0, Z[2]), soft = up * up, kRub = m * 90;
+    for (let i = 0; i < 4; i++) {
+      const wb = t.wheelBase(i), side = i % 2 ? 1 : -1;
+      const hub: V3 = [wb.x, wb.y, R - H - sag];
+      let deep = 0, sum = 0, who: Car | null = null;
+      const at: V3 = [0, 0, 0];
+      for (const [c, s] of RIM) for (const e of [-1, 1]) {
+        const r = world([hub[0] + c * R, hub[1] + e * mt.tyreWidth * 0.45, hub[2] + s * R]);
+        const z = cz + r[2], [g, u] = floor(t.pos.x + r[0], t.pos.y + r[1], z), pen = g - z;
+        if (pen <= 0) continue;
+        if (pen > deep) { deep = pen; who = u; }
+        sum += pen;
+        for (let k = 0; k < 3; k++) at[k] += r[k] * pen;
+      }
+      let N = 0;
+      if (sum > 0) {
+        const r = at.map((q) => q / sum) as V3, v = velAt(r);
+        const k = kSpring * soft + kRub * (1 - soft);
+        N = k * deep - (0.3 * soft + 0.55 * (1 - soft)) * Math.sqrt(k * m) * v[2];
+        if (soft > 0.3 && deep > 0.62) N += kSpring * 7 * (deep - 0.62);
+        N = clamp(N, 0, m * G * 3);
+        if (N > 0) {
+          touching++;
+          hardest = Math.max(hardest, -v[2] * 0.6);
+          hx = r[0]; hy = r[1];
+          // it still rolls along its tread, but drags on its sidewall
+          const st = i < 2 ? t.steerAngle : 0, cs = Math.cos(st), ss = Math.sin(st);
+          let dx = F[0] * cs + Y[0] * ss, dy = F[1] * cs + Y[1] * ss;
+          const dl = Math.hypot(dx, dy);
+          if (dl > 0.2) { dx /= dl; dy /= dl; } else { dx = 1; dy = 0; }
+          const tread = (1 - Math.abs(Y[2])) * (dl > 0.2 ? 1 : 0);
+          const vl = v[0] * dx + v[1] * dy, vs = -v[0] * dy + v[1] * dx, mu = 0.8 * N;
+          let fl = -mu * rub(vl) * clamp(1 - tread + (dead || (brk && vl > 0.5) ? 1 : 0), 0, 1);
+          fl += tread * Math.min(mu, h.maxDriveForce / 4) * (thr - (vl < 0.5 ? brk * 0.7 : 0));
+          const fs = -mu * rub(vs);
+          apply(r, [dx * fl - dy * fs, dy * fl + dx * fs, N]);
+          if (who) { this.on.push(who.id); lean(who, t.pos.x + r[0], t.pos.y + r[1], N); }
+        }
+      }
+      this.comp[i] = clamp(N > 0 ? deep * up : 0, 0, 0.8);
+      const free = (thr * 22 - brk * 8) / R;
+      t.mon!.spin[i] += (N > 0 && up > 0.5 ? (t.vel.x * F[0] + t.vel.y * F[1]) / R : free) * dt;
+      const p = world([hub[0], hub[1], hub[2]]);
+      t.wheels[i].x = t.pos.x + p[0]; t.wheels[i].y = t.pos.y + p[1]; t.wheels[i].slip = t.wheels[i].spin = 0;
+    }
+
+    // --- bodywork: hard, slides, takes damage ---
+    let bang = 0;
+    for (const b of this.body) {
+      const r = world(b), z = cz + r[2], [g, who] = floor(t.pos.x + r[0], t.pos.y + r[1], z), pen = g - z;
+      if (pen <= 0) continue;
+      const v = velAt(r);
+      const N = clamp(m * 520 * pen - m * 15 * v[2], 0, m * G * 4);
+      if (N <= 0) continue;
+      touching++;
+      if (-v[2] > bang) { bang = -v[2]; hx = r[0]; hy = r[1]; }
+      apply(r, [-0.5 * N * rub(v[0]), -0.5 * N * rub(v[1]), N]);
+      if (who) { this.on.push(who.id); lean(who, t.pos.x + r[0], t.pos.y + r[1], N); }
+    }
+    this.touching = touching;
+
+    // --- driver: rock it on the ground, trim it in the air ---
+    if (touching && Z[2] < 0.8) {
+      // steering throws weight across the truck, throttle and brake throw it end to end
+      const roll = -steer * m * G * 1.12, nose = (thr - brk) * m * G * 0.55;
+      for (let k = 0; k < 3; k++) tq[k] += F[k] * roll - Y[k] * nose;
+    } else if (!touching && Z[2] > 0.2) {
+      const nose = (thr * 0.9 - brk * 1.3) * m * 1.6, level = cross(Z, [0, 0, 1]);
+      for (let k = 0; k < 3; k++) tq[k] += -Y[k] * nose + level[k] * m * 1.6 - w[k] * m * 0.8;
+    }
+
+    // --- one rigid body ---
+    t.vel.x += (force[0] / m) * dt; t.vel.y += (force[1] / m) * dt; t.vz += (force[2] / m) * dt;
+    t.pos.x += t.vel.x * dt; t.pos.y += t.vel.y * dt; t.z += t.vz * dt;
+    const I: V3 = [m * 1.25, m * 2.9, 1 / t.invInertia];
+    const wb: V3 = [dot(w, F), dot(w, Y), dot(w, Z)], tb: V3 = [dot(tq, F), dot(tq, Y), dot(tq, Z)];
+    const gy = cross(wb, [wb[0] * I[0], wb[1] * I[1], wb[2] * I[2]]);
+    for (let k = 0; k < 3; k++) wb[k] = clamp(wb[k] + ((tb[k] - gy[k]) / I[k]) * dt, -6, 6) * (touching ? 1 - 0.5 * dt : 1);
+    for (let k = 0; k < 3; k++) w[k] = F[k] * wb[0] + Y[k] * wb[1] + Z[k] * wb[2];
+    const turn = (a: V3): V3 => { const q = cross(w, a); return [a[0] + q[0] * dt, a[1] + q[1] * dt, a[2] + q[2] * dt]; };
+    const f2 = unit(turn(F)), y1 = turn(Y), d = dot(f2, y1);
+    this.F = f2; this.Y = unit([y1[0] - f2[0] * d, y1[1] - f2[1] * d, y1[2] - f2[2] * d]); this.Z = cross(this.F, this.Y);
+
+    // --- keep the flat view of it (heading, footprint) in step for everything else in the game ---
+    if (Math.hypot(this.F[0], this.F[1]) > 0.35) t.angle += Math.atan2(Math.sin(Math.atan2(this.F[1], this.F[0]) - t.angle), Math.cos(Math.atan2(this.F[1], this.F[0]) - t.angle));
+    t.angVel = this.yaw = w[2];
+    t.pitch = Math.asin(clamp(this.F[2], -1, 1));
+    t.roll = Math.atan2(this.Y[2], this.Z[2]);
+    t.aLong = t.aLat = 0;
+    t.steerAngle += clamp(steer * h.steerMax - t.steerAngle, -h.steerSpeed * dt, h.steerSpeed * dt);
+    this.footprint(t);
+
+    this.thud -= dt;
+    const hit = Math.max(bang, hardest);
+    if (hit > 1.6 && this.thud <= 0) {
+      this.thud = 0.18;
+      events.push({ t: 'land', car: t.id, x: t.pos.x + hx, y: t.pos.y + hy, s: hit, air: t.air });
+      if (bang > 2.5 && !dead) t.damage.chassis -= (bang - 2.5) * 0.012;
+    }
+    t.air = touching ? 0 : t.air + dt;
+    return touching >= 2 && Math.abs(t.roll) < LEVEL && Math.abs(t.pitch) < LEVEL && Math.abs(wb[0]) < 2.5 && Math.abs(wb[1]) < 2.5;
+  }
+
+  /** the box other cars and the walls meet: whatever of the truck is low enough to be in their way */
+  private footprint(t: Car) {
+    const e = { front: 0.6, rear: 0.6, left: 0.6, right: 0.6 }, f = t.forward, r = t.right, cz = t.z + t.handling.cgHeight, m = t.model;
+    let low = Infinity;
+    const add = (b: V3) => {
+      const p = [0, 1, 2].map((k) => this.F[k] * b[0] + this.Y[k] * b[1] + this.Z[k] * b[2]);
+      low = Math.min(low, cz + p[2]);
+      if (cz + p[2] > 1.7) return;
+      const x = p[0] * f.x + p[1] * f.y, y = p[0] * r.x + p[1] * r.y;
+      e.front = Math.max(e.front, x); e.rear = Math.max(e.rear, -x); e.right = Math.max(e.right, y); e.left = Math.max(e.left, -y);
+    };
+    for (const b of this.body) add(b);
+    const R = m.wheelRadius, H = t.handling.cgHeight;
+    for (let i = 0; i < 4; i++) { const wb = t.wheelBase(i); for (const x of [-R, R]) for (const z of [0, 2 * R]) for (const y of [-0.4, 0.4]) add([wb.x + x * 0.8, wb.y + y, z - H]); }
+    t.ext = e;
+    this.low = low;
+  }
+  /** height of its lowest point */
+  low = 0;
+}
