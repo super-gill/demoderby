@@ -159,7 +159,7 @@ export class Tumble {
         const k = kSpring * soft + kRub * (1 - soft);
         const [gx, gy] = slope(t.pos.x + r[0], t.pos.y + r[1], cz + r[2], who);
         N = k * deep - (0.3 * soft + 0.55 * (1 - soft)) * Math.sqrt(k * m) * (v[2] - gx * v[0] - gy * v[1]);
-        if (soft > 0.3 && deep > 0.62) N += kSpring * 7 * (deep - 0.62) * (arena.flips && v[2] - gx * v[0] - gy * v[1] > 0 ? SOAK : 1);
+        if (soft > 0.3 && deep > 0.62) N += kSpring * 7 * (deep - 0.62) * (arena.bigAir && v[2] - gx * v[0] - gy * v[1] > 0 ? SOAK : 1);
         N = clamp(N, 0, m * G * 3);
         if (N > 0) {
           touching++;
@@ -241,7 +241,7 @@ export class Tumble {
     } else if (!touching && Z[2] > 0.2) {
       const steady = t.mon!.flipTwist(0, 0, -dot(w, Y), Z[2], dt) * m;
       for (let k = 0; k < 3; k++) tq[k] -= Y[k] * steady;
-      const nose = (thr * 0.9 - brk * 1.3) * m * 1.6 * (arena.flips && t.mon!.flipT < 0 ? 2 : 1), level = cross(Z, [0, 0, 1]);
+      const nose = (thr * 0.9 - brk * 1.3) * m * 1.6 * (arena.bigAir && t.mon!.flipT < 0 ? 2 : 1), level = cross(Z, [0, 0, 1]);
       for (let k = 0; k < 3; k++) tq[k] += -Y[k] * nose + level[k] * m * 1.6 - w[k] * m * 0.8;
     }
 
