@@ -1928,6 +1928,7 @@
       for (const s2 of [-1, 1]) {
         this.body.push([hl + 0.07, s2 * hw, sill + 0.02], [-hl - 0.07, s2 * hw, sill + 0.02], [hl + 0.07, s2 * hw, sill + 0.26], [-hl - 0.07, s2 * hw, sill + 0.26], [hl, s2 * hw, waist - m.noseDrop], [-hl, s2 * hw, waist], [rf, s2 * rw, roof], [rr, s2 * rw, roof], [0, s2 * hw, waist]);
       }
+      this.hull = [[-hl, hl, hw, sill, waist], [rr, rf, rw, waist, roof]];
       const cp = Math.cos(t.pitch), sp = Math.sin(t.pitch), cr = Math.cos(t.roll), sr = Math.sin(t.roll), c = Math.cos(t.angle), s = Math.sin(t.angle);
       this.F = [c * cp, s * cp, sp];
       this.Y = [-s * cr - c * sp * sr, c * cr - s * sp * sr, cp * sr];
@@ -1961,6 +1962,11 @@
         if (who || groundAt(arena, { x, y }, z) <= 0) return [0, 0];
         const e = 0.15, at = (a, b) => groundAt(arena, { x: a, y: b }, z);
         return [clamp((at(x + e, y) - at(x - e, y)) / (2 * e), -1.6, 1.6), clamp((at(x, y + e) - at(x, y - e)) / (2 * e), -1.6, 1.6)];
+      };
+      const lie = (x, y, c) => {
+        const l = c.toLocal({ x, y }), e = 0.12, f = c.forward, r = c.right;
+        const a = clamp((carTop(c, l.x + e, l.y) - carTop(c, l.x - e, l.y)) / (2 * e), -1, 1), b = clamp((carTop(c, l.x, l.y + e) - carTop(c, l.x, l.y - e)) / (2 * e), -1, 1);
+        return [f.x * a + r.x * b, f.y * a + r.y * b];
       };
       const inset = (c, x, y) => Math.min(c.ext.front - x, x + c.ext.rear, c.ext.right - y, y + c.ext.left);
       const inside = (x, y, z) => {
@@ -2099,7 +2105,12 @@
         const stuck = inside(t.pos.x + r[0], t.pos.y + r[1], z);
         if (stuck) bang = Math.max(bang, shove(r, stuck));
         if (pen <= 0) continue;
-        const v = velAt(r), [gx, gy2] = slope(t.pos.x + r[0], t.pos.y + r[1], z, who), into = v[2] - gx * v[0] - gy2 * v[1];
+        const v = velAt(r);
+        if (who) {
+          v[0] -= who.vel.x;
+          v[1] -= who.vel.y;
+        }
+        const [gx, gy2] = who ? lie(t.pos.x + r[0], t.pos.y + r[1], who) : slope(t.pos.x + r[0], t.pos.y + r[1], z, who), into = v[2] - gx * v[0] - gy2 * v[1];
         const easy = this.stand && into > -2.5;
         const N = clamp(m * (easy ? 260 : 520) * pen - m * (easy ? 24 : 15) * into, 0, m * G * 4);
         if (N <= 0) continue;
@@ -2114,6 +2125,40 @@
         if (who) {
           this.on.push(who.id);
           lean(who, t.pos.x + r[0], t.pos.y + r[1], N);
+        }
+      }
+      for (const c of near) {
+        const e = c.ext, digs = [], nx = Math.ceil((e.front + e.rear) / 0.6);
+        for (let i = 0; i <= nx; i++) for (let j = 0; j <= 4; j++) {
+          const lx = -e.rear + 0.1 + (e.front + e.rear - 0.2) * i / nx, ly = -e.left + 0.1 + (e.left + e.right - 0.2) * j / 4, p = c.toWorld(lx, ly);
+          const r = [p.x - t.pos.x, p.y - t.pos.y, carTop(c, lx, ly) - cz], x = dot(r, F), y = dot(r, Y), q = dot(r, Z);
+          for (const [back, front, half, low, top] of this.hull) {
+            const out = [front - x, x - back, half - y, half + y, top - q, q - low], d2 = Math.min(...out);
+            if (d2 <= 0.02) continue;
+            const k = out.indexOf(d2), a = [F, Y, Z][k >> 1], s = k % 2 ? 1 : -1, n = [a[0] * s, a[1] * s, a[2] * s];
+            if (n[2] > -0.2) digs.push({ r, n, d: d2 });
+          }
+        }
+        if (!digs.length) continue;
+        touching++;
+        const share = Math.min(1, 3 / digs.length);
+        for (const { r, n, d: d2 } of digs) {
+          const v = velAt(r), into = (v[0] - c.vel.x) * n[0] + (v[1] - c.vel.y) * n[1] + v[2] * n[2];
+          const N = share * clamp(m * 400 * d2 - m * 14 * into, 0, m * G * 3);
+          if (N <= 0) continue;
+          if (-into > bang) {
+            bang = -into;
+            hx = r[0];
+            hy = r[1];
+          }
+          const flat = Math.max(0, n[2]);
+          apply(r, [n[0] * N - 0.4 * flat * N * rub(v[0] - c.vel.x), n[1] * N - 0.4 * flat * N * rub(v[1] - c.vel.y), n[2] * N]);
+          c.vel.x -= n[0] * N * dt / c.mass;
+          c.vel.y -= n[1] * N * dt / c.mass;
+          if (flat > 0.3) {
+            this.on.push(c.id);
+            lean(c, t.pos.x + r[0], t.pos.y + r[1], N * flat);
+          }
         }
       }
       this.touching = touching;
@@ -2322,7 +2367,10 @@
         const ct = carVsCar(t, o);
         if (!ct) this.tumble.over.delete(o.id);
         else if (this.tumble.low > 0.9 || ct.depth > 0.15) this.tumble.over.add(o.id);
-        else if (!this.tumble.over.has(o.id)) out.push(ct);
+        else if (!this.tumble.over.has(o.id)) {
+          ct.z = Math.max(this.tumble.low, o.z + (o.model.rideHeight + o.model.bodyHeight) * 0.6);
+          out.push(ct);
+        }
         return;
       }
       const dx = t.pos.x - o.pos.x, dy = t.pos.y - o.pos.y;
@@ -2357,7 +2405,8 @@
         if (was >= 0) continue;
         if (n.x * (c.x - o.pos.x) + n.y * (c.y - o.pos.y) < 0) n = { x: -n.x, y: -n.y };
         const headOn = Math.abs(n.x * f.x + n.y * f.y) > 0.6;
-        if (headOn || this.wz[i] > 0.3) this.on[i].push(o.id);
+        const l = o.toLocal(c), e = o.ext, top = carTop(o, clamp(l.x, 0.4 - e.rear, e.front - 0.4), clamp(l.y, 0.4 - e.left, e.right - 0.4));
+        if (headOn || this.wz[i] > 0.3 && top - this.wz[i] < 1.2) this.on[i].push(o.id);
         else out.push({ a: t, b: o, p: { x: c.x - n.x * hw, y: c.y - n.y * hw }, n, depth: best });
       }
     }
@@ -6032,12 +6081,20 @@ void main() {
     bar(a, b, c, width) {
       this.rods.rod(a, b, width, pack2(c));
     }
+    /** an ordinary car's wheels: square to the slope they stand on, however the body above them leans */
+    stance(c, hang = 0) {
+      const cs = Math.cos(c.angle), sn = Math.sin(c.angle), a = Math.atan(c.airPitch), sa = Math.sin(a), ca = Math.cos(a);
+      return frame([cs * ca, sn * ca, sa], [-sn, cs, 0], [-cs * sa, -sn * sa, ca], [c.pos.x, c.pos.y, c.z - hang]);
+    }
     /** where the car's own axes point: x forward, y right, z up from the ground it stands on */
     place(c) {
       const cs = Math.cos(c.angle), sn = Math.sin(c.angle), z = c.z;
       if (!c.mon) {
-        const a = c.pitch * Scene.ROLL_VIS + c.airPitch, b = c.roll * Scene.ROLL_VIS;
-        return frame([cs, sn, a], [-sn, cs, b], [0, 0, 1], [c.pos.x, c.pos.y, z]);
+        const S = this.stance(c), h = c.model.wheelRadius, p = c.pitch * Scene.ROLL_VIS, r = c.roll * Scene.ROLL_VIS;
+        const sp = Math.sin(p), cp = Math.cos(p), sr = Math.sin(r), cr = Math.cos(r);
+        const on = (x, y, z2) => [0, 1, 2].map((k) => S[k] * x + S[4 + k] * y + S[8 + k] * z2);
+        const Z2 = on(-cr * sp, -sr, cr * cp), O = on(0, 0, h);
+        return frame(on(cp, 0, sp), on(-sr * sp, cr, sr * cp), Z2, O.map((q, k) => q + S[12 + k] - Z2[k] * h));
       }
       const H = c.handling.cgHeight, tb = c.mon.tumble;
       let F, Y, Z;
@@ -6096,8 +6153,7 @@ void main() {
         const m = this.modelOf(c), at = this.place(c);
         out.push({ m: m.body, at });
         if (m.wheels) {
-          const cs = Math.cos(c.angle), sn = Math.sin(c.angle);
-          out.push({ m: m.wheels, at: frame([cs, sn, c.airPitch], [-sn, cs, 0], [0, 0, 1], [c.pos.x, c.pos.y, c.z - (c.grounded ? 0 : 0.06)]) });
+          out.push({ m: m.wheels, at: this.stance(c, c.grounded ? 0 : 0.06) });
         }
         if (!c.mon) continue;
         const W = (x, y, z) => [0, 1, 2].map((k) => at[k] * x + at[4 + k] * y + at[8 + k] * z + at[12 + k]);

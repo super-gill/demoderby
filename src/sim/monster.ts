@@ -125,7 +125,11 @@ export class Monster {
       if (!ct) this.tumble.over.delete(o.id);
       // a real side-on hit is caught within a few centimetres. Any deeper and it came from above, or rolled over into them
       else if (this.tumble.low > 0.9 || ct.depth > 0.15) this.tumble.over.add(o.id);
-      else if (!this.tumble.over.has(o.id)) out.push(ct);
+      else if (!this.tumble.over.has(o.id)) {
+        // a car catches it at door height, well below its middle if it is up on its side
+        ct.z = Math.max(this.tumble.low, o.z + (o.model.rideHeight + o.model.bodyHeight) * 0.6);
+        out.push(ct);
+      }
       return;
     }
     const dx = t.pos.x - o.pos.x, dy = t.pos.y - o.pos.y;
@@ -151,7 +155,9 @@ export class Monster {
       if (was >= 0) continue;
       if (n.x * (c.x - o.pos.x) + n.y * (c.y - o.pos.y) < 0) n = { x: -n.x, y: -n.y };
       const headOn = Math.abs(n.x * f.x + n.y * f.y) > 0.6;
-      if (headOn || this.wz[i] > 0.3) this.on[i].push(o.id);
+      // flying into the side of something tall is a hit, not a landing: it has to be near the top to end up on it
+      const l = o.toLocal(c), e = o.ext, top = carTop(o, clamp(l.x, 0.4 - e.rear, e.front - 0.4), clamp(l.y, 0.4 - e.left, e.right - 0.4));
+      if (headOn || (this.wz[i] > 0.3 && top - this.wz[i] < 1.2)) this.on[i].push(o.id);
       else out.push({ a: t, b: o, p: { x: c.x - n.x * hw, y: c.y - n.y * hw }, n, depth: best });
     }
   }
