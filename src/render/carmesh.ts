@@ -60,9 +60,10 @@ function lines(at: number[], lo: number, hi: number, gap: number) {
 
 /**
  * A sheet of metal over an outline, cut into small tiles so it can follow dents. Tiles with a `sink` lie that
- * far below the sheet with upright walls round them: a load bed, or the hole where a bonnet was.
+ * far below the sheet with upright walls round them: a load bed, or the hole where a bonnet was. `col` gives a tile
+ * one colour, or a function that shades it from corner to corner.
  */
-function sheet(T: Tris, poly: Vec[], xs: number[], ys: number[], put: (x: number, y: number, z: number) => P3, z: Fn, col: (x: number, y: number) => number, sink: Fn = () => 0, wall = 0) {
+function sheet(T: Tris, poly: Vec[], xs: number[], ys: number[], put: (x: number, y: number, z: number) => P3, z: Fn, col: (x: number, y: number) => number | Fn, sink: Fn = () => 0, wall = 0) {
   const nodeIn = xs.map((x) => ys.map((y) => within({ x, y }, poly)));
   const deep = (i: number, j: number) => (i < 0 || j < 0 || i > xs.length - 2 || j > ys.length - 2 ? 0 : sink((xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2));
   const at = (x: number, y: number, s: number) => put(x, y, z(x, y) - s);
@@ -71,7 +72,10 @@ function sheet(T: Tris, poly: Vec[], xs: number[], ys: number[], put: (x: number
     const whole = nodeIn[i][j] && nodeIn[i + 1][j] && nodeIn[i][j + 1] && nodeIn[i + 1][j + 1];
     const s = deep(i, j), c = col((x0 + x1) / 2, (y0 + y1) / 2);
     const ps = clipRect(poly, x0, x1, y0, y1);
-    if (ps.length > 2) { const w = ps.map((p) => at(p.x, p.y, s)); for (let k = 1; k < w.length - 1; k++) T.tri(w[0], w[k], w[k + 1], c); }
+    if (ps.length > 2) {
+      const w = ps.map((p) => at(p.x, p.y, s)), q = ps.map((p) => (typeof c === 'number' ? c : c(p.x, p.y)));
+      for (let k = 1; k < w.length - 1; k++) { T.vert(w[0], q[0]); T.vert(w[k], q[k]); T.vert(w[k + 1], q[k + 1]); }
+    }
     if (!whole) continue;
     const sx = deep(i + 1, j), sy = deep(i, j + 1);
     if (sx !== s) T.quad(at(x1, y0, s), at(x1, y1, s), at(x1, y1, sx), at(x1, y0, sx), wall);
@@ -187,28 +191,37 @@ export function buildBody(T: Tris, c: Car) {
     for (let i = 0; i < n; i++) { const q = 1 / ((edge[i].x - x) ** 2 + (edge[i].y - y) ** 2 + 1e-5) ** 2; s += v[i] * q; w += q; }
     return s / w;
   };
-  const hurt = intr.some((v) => v > 0.02), sagAt = hurt ? blend(sag) : () => 0, dentAt = hurt ? blend(intr) : () => 0;
+  const hurt = intr.some((v) => v > 0.02), sagAt = hurt ? blend(sag) : () => 0;
+  /** how crumpled the sheet is at a point, dying away from the dent; and which way the metal was pushed there */
+  const dentAt: Fn = (x, y) => {
+    let e = 0;
+    if (hurt) for (let i = 0; i < n; i++) if (intr[i] > 0.03) e = Math.max(e, intr[i] * Math.exp(-((edge[i].x - x) ** 2 + (edge[i].y - y) ** 2) / (0.2 + intr[i] * 0.6)));
+    return e;
+  };
   const bonnetOff = !d.attached('bonnet'), bootOff = !d.attached('boot'), bootDeck = !m.bed && !hatch;
   const bed = (x: number, y: number) => !!m.bed && x > -hl + 0.16 && x < cr - 0.1 && Math.abs(y) < hw - 0.18;
   const bay = (x: number, y: number) => bonnetOff && x > cf + 0.12 && x < hl - 0.12 && Math.abs(y) < hw - 0.2;
   const boot = (x: number, y: number) => bootDeck && bootOff && x > -hl + 0.14 && x < cr - 0.12 && Math.abs(y) < hw - 0.22;
   const sink: Fn = (x, y) => (bed(x, y) ? 0.36 : bay(x, y) ? 0.42 : boot(x, y) ? 0.34 : 0);
   const stripeEnd = m.bed ? cr : -hl, stripe = mix(body, wreck ? black : [255, 255, 255], wreck ? 0.25 : 0.75);
-  const xs = lines([-hl + 0.14, -hl + 0.16, cr - 0.12, cr - 0.1, cr - 0.08, cf + 0.08, cf + 0.12, hl - 0.12], -hl - 0.05, hl + 0.05, m.cls === 'coach' ? 0.6 : 0.32);
-  const ys = lines([-0.22, -0.07, 0.07, 0.22, hw - 0.22, 0.22 - hw, hw - 0.18, 0.18 - hw], -hw - 0.05, hw + 0.05, 0.4);
-  const node = new Map<number, number>();
-  if (hurt) xs.forEach((x, i) => ys.forEach((y, j) => node.set(Math.round(x * 1e3) * 1e5 + Math.round(y * 1e3), (i + j) % 2 ? 1 : -1)));
+  const xs = lines([-hl + 0.14, -hl + 0.16, cr - 0.12, cr - 0.1, cr - 0.08, cf + 0.08, cf + 0.12, hl - 0.12], -hl - 0.05, hl + 0.05, m.cls === 'coach' ? 0.5 : hurt ? 0.15 : 0.32);
+  const ys = lines([-0.22, -0.07, 0.07, 0.22, hw - 0.22, 0.22 - hw, hw - 0.18, 0.18 - hw], -hw - 0.05, hw + 0.05, hurt && m.cls !== 'coach' ? 0.2 : 0.4);
+  // folds run across the way it was hit: along the car's width at the ends, along its length at the sides. Only at
+  // grid points, so the rim still meets the shoulder
+  const key = (x: number, y: number) => Math.round(x * 1e3) * 1e5 + Math.round(y * 1e3), node = new Set<number>();
+  if (hurt) for (const x of xs) for (const y of ys) node.add(key(x, y));
   const deckZ: Fn = (x, y) => {
-    const zig = hurt ? node.get(Math.round(x * 1e3) * 1e5 + Math.round(y * 1e3)) ?? 0 : 0;
-    return zt - drop(x) - sagAt(x, y) + (zig ? zig * Math.min(0.08, dentAt(x, y) * 0.2) : 0);
+    const z = zt - drop(x) - sagAt(x, y);
+    if (!hurt || !node.has(key(x, y))) return z;
+    const end = Math.abs(x) > hl * 0.45, wave = end ? Math.sin(x * 13 + Math.sin(y * 4) * 0.9) : Math.sin(y * 13 + Math.sin(x * 4) * 0.9);
+    return z + wave * Math.min(0.075, dentAt(x, y) * 0.16);
   };
   sheet(T, edge, xs, ys, W, deckZ, (x, y) => {
     if (bed(x, y)) return pack(body, bootOff && x < -hl + 0.4 ? 0.2 : 0.55);
     if (bay(x, y) || boot(x, y)) return pack(cabinDark);
-    const e = dentAt(x, y);
     if (Math.abs(x - cf - 0.1) < 0.02 || (bootDeck && Math.abs(x - cr + 0.1) < 0.02)) return pack(body, 0.8);
     const base = Math.abs(y) > 0.07 && Math.abs(y) < 0.22 && x > stripeEnd ? stripe : body;
-    return pack(e > 0.05 ? mix(base, metal, Math.min(0.7, e * 1.3)) : base);
+    return hurt ? (u, v) => pack(mix(base, metal, Math.min(0.65, Math.max(0, dentAt(u, v) - 0.05) * 1.2))) : pack(base);
   }, sink, pack(bonnetOff || bootOff ? mix(body, black, 0.6) : body, m.bed ? 0.7 : 1));
   if (d.loadout.engineTune === 'hot' && !bonnetOff && hl - cf > 0.7) {
     const x = cf + (hl - cf) * 0.3, z = zt - drop(x);
@@ -310,9 +323,9 @@ export function buildBody(T: Tris, c: Car) {
   sheet(T, roof, rx, ry, W, () => zr, () => pack(mix(body, [255, 255, 255], 0.06)));
 
   // roof number on its white disc
-  const disc = Math.max(0.2, Math.min(0.5, rw - 0.15, (roofF - roofR) / 2 - 0.05));
+  const disc = Math.max(0.2, Math.min(0.62, rw - 0.08, (roofF - roofR) / 2 - 0.05));
   sheet(T, Array.from({ length: 16 }, (_, k) => ({ x: rcx + Math.cos(k * 0.3927) * disc, y: Math.sin(k * 0.3927) * disc })), rx, ry, W, () => zr + (sq ? 0.03 : 0.012), () => pack(wreck ? [68, 68, 68] : [244, 240, 230]));
-  const digits = String(c.number), dw = 0.31 * (disc / 0.5) * 1.1, dh = dw * 1.55;
+  const digits = String(c.number), dw = disc * (digits.length > 1 ? 0.76 : 0.95), dh = dw * 1.5;
   [...digits].forEach((g, i) => {
     const y0 = (i - digits.length / 2) * dw, u = +g / 10, z = zr + (sq ? 0.05 : 0.02), ink = pack([17, 17, 17]);
     const p = [W(rcx + dh / 2, y0, z), W(rcx + dh / 2, y0 + dw, z), W(rcx - dh / 2, y0 + dw, z), W(rcx - dh / 2, y0, z)], uv = [[u, 0], [u + 0.1, 0], [u + 0.1, 1], [u, 1]];

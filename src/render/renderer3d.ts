@@ -38,7 +38,7 @@ void main() {
   float k = floor(vAux.x + 0.5);
   vec2 g = (vPos.xy - uArea.xy) / uArea.zw;
   if (vAux.x >= 0.0) {
-    float ink = smoothstep(0.08, 0.5, texture(uDigits, vAux.xy).r);
+    float ink = smoothstep(0.08, 0.5, texture(uDigits, vAux.xy, -0.8).r);
     if (ink < 0.05) discard;
     c = mix(vec3(vAux.z), c, ink); // over the disc behind it, so edges stay smooth
   }
