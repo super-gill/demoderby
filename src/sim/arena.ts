@@ -207,7 +207,8 @@ export function boundsOf(pts: Vec[]) {
 const BARRIER = ['#cfc8b8', '#b8342a'];
 
 /** Driving sandbox: big yard, concrete island, tyre stacks to practise on. */
-export function testYard(): Arena {
+/** `ramps`: with a ramp and a crest along the top and bottom fences, for vehicles on the new physics. The old one cannot take them */
+export function testYard(ramps = false): Arena {
   const outer = roundedRect(110, 80, 14, 5);
   const island = [{ x: -8, y: -5 }, { x: 8, y: -5 }, { x: 8, y: 5 }, { x: -8, y: 5 }];
   const walls = [...loop(outer, true, 1.1, BARRIER), ...loop(island, false, 0.9, ['#9a958a'])];
@@ -217,7 +218,7 @@ export function testYard(): Arena {
   posts.push({ p: { x: 30, y: 22 }, r: 1.2, kind: 'pillar' });
   posts.push({ p: { x: -30, y: 22 }, r: 1.2, kind: 'pillar' });
   // along the top fence: a ramp for one side of the car only, which rolls it, and a crest for all four wheels
-  const jumps: Jump[] = [
+  const jumps: Jump[] | undefined = !ramps ? undefined : [
     { name: 'ROLL RAMP', p: { x: 4, y: 32 }, dir: { x: 1, y: 0 }, width: 2.2, up: 7, down: 0.5, height: 1.4 },
     { name: 'CREST', p: { x: 0, y: -34 }, dir: { x: -1, y: 0 }, width: 7, up: 9, down: 9, height: 1.1, side: 1 },
   ];

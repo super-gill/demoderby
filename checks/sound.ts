@@ -48,13 +48,13 @@ part('steer', () => {
   }
 });
 part('ramp', () => { for (const m of CAR_MODELS) {
-  const w = world(testYard()), c = put(w, m, -30, 32 + m.width / 2); c.vel.x = 17; w.useRigs();
+  const w = world(testYard(true)), c = put(w, m, -30, 32 + m.width / 2); c.vel.x = 17; w.useRigs();
   let far = 0, was = 0, turned = 0;
   go(w, 6, (t) => { let d = c.roll - was; d = Math.atan2(Math.sin(d), Math.cos(d)); was = c.roll; turned += d; far = Math.max(far, Math.abs(turned)); }, { throttle: 0.6, brake: 0, steer: 0, handbrake: false });
   check(`${m.name} up the roll ramp`, Number.isFinite(c.pos.x), `turned ${deg(far).toFixed(0)}, ends ${deg(c.roll).toFixed(0)}, chassis ${(c.damage.chassis * 100).toFixed(0)}, engine ${(c.damage.engine * 100).toFixed(0)}`);
 } });
 // eight at once, mashing the pedals, on every kind of ground there is
-for (const [name, make] of Object.entries({ yard: testYard, pit: bowl, 'figure 8': figureEight, rallycross, 'crush yard': crushYard, dome: stadium, desert: rattlesnakeRun })) part(name, () => {
+for (const [name, make] of Object.entries({ yard: () => testYard(true), pit: bowl, 'figure 8': figureEight, rallycross, 'crush yard': crushYard, dome: stadium, desert: rattlesnakeRun })) part(name, () => {
   const play = () => {
     const arena = make(), w = world(arena), rng = new Rng(3), sp = arena.spawns[0];
     for (let i = 0; i < 8; i++) { const s = arena.spawns[i % arena.spawns.length], k = Math.floor(i / arena.spawns.length); put(w, all[i], s.p.x + Math.cos(sp.angle) * k * (all[i].bus ? 9 : 7), s.p.y + Math.sin(sp.angle) * k * (all[i].bus ? 9 : 7), s.angle); }

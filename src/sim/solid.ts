@@ -1,7 +1,6 @@
-import { Body, V3, cross3, dot3, unit3 } from './body';
-import { WallTop, overTop } from './arena';
+import { Body, V3, cross3, dot3 } from './body';
 import type { Car } from './car';
-import type { Land, Patch } from './land';
+import type { Block, Exit, Land, Patch } from './land';
 import type { Stop } from './wheels';
 import { Vec, clamp } from './vec';
 
@@ -9,7 +8,9 @@ import { Vec, clamp } from './vec';
 export interface Box { lo: V3; hi: V3 }
 
 /** Something solid that can be run into: a body, and the blocks it is made of. */
-export interface Solid { car: Car; body: Body; boxes: Box[]; reach: number }
+export interface Solid { car: Car; body: Body; boxes: Box[]; reach: number;
+  /** what it is up against the side of, and so cannot be lifted onto until it has been clear of it */
+  beside: Set<Block> }
 
 /** Two things touching. `n` pushes `a` away from `b`, or away from the world if there is no `b`. */
 export interface Touch {
@@ -119,24 +120,24 @@ export function vehicleTouches(a: Solid, b: Solid, out: Touch[]) {
   }
 }
 
-/** Bodywork, and wheels at the end of their travel, against the ground, ramps and the tops of walls. */
-export function groundTouches(s: Solid, land: Land, near: Patch, stops: Stop[], out: Touch[]) {
-  const { body } = s;
-  for (const q of stops) out.push({ a: s, b: q.on, p: [body.p[0] + q.r[0], body.p[1] + q.r[1], body.p[2] + q.r[2]], n: q.n, deep: q.deep, grip: 0.6, bounce: 0, wheel: q.wheel, hit: 0, rub: 0, push: 0 });
-  const add = (l: V3, wheel?: number) => {
-    const r = body.out(l[0], l[1], l[2]), x = body.p[0] + r[0], y = body.p[1] + r[1], z = body.p[2] + r[2];
-    if (z > 45) return;
-    const under = land.height(x, y, z, near) - z;
-    if (under <= 0) return;
-    const n = land.slope(x, y, z, near);
-    out.push({ a: s, b: null, p: [x, y, z], n, deep: under * n[2], grip: wheel === undefined ? 0.45 : 0.7, bounce: 0.12, wheel, hit: 0, rub: 0, push: 0 });
-  };
+/**
+ * A vehicle against the place it is in: the ground, and everything that stands on it. For each thing it is touching
+ * there is one question, asked of the whole vehicle at once: is the shortest way out over the top, or back out of the
+ * side it came in by? Asking it of each corner separately lets one corner climb while another is pushed away.
+ */
+export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], out: Touch[]) {
+  const { body, boxes } = s, mid = body.p, [hull, cab] = boxes, bounce = s.car.handling.restitution;
+  for (const q of stops) out.push({ a: s, b: q.on, p: [mid[0] + q.r[0], mid[1] + q.r[1], mid[2] + q.r[2]], n: q.n, deep: q.deep, grip: 0.6, bounce: 0, wheel: q.wheel, hit: 0, rub: 0, push: 0 });
+  const sheer = land.nearSheer(mid[0], mid[1], s.reach);
   // well clear of the ground on all four wheels: nothing else can be touching
   const lean = Math.abs(body.Z[2]), low = Math.abs(body.F[2]) * s.car.halfL + Math.abs(body.Y[2]) * s.car.halfW + s.car.handling.cgHeight * Math.max(0, lean);
-  if (near.bare && body.Z[2] > 0 && body.p[2] - low + (s.car.model.rideHeight - 0.06) * lean > 0.02) return;
-  const [b, cab] = s.boxes;
-  for (let i = 0; i < 8; i++) { add(corner(b, i)); if (i & 4) add(corner(cab, i)); }
-  for (const x of [-0.5, 0, 0.5]) for (const y of [-1, 1]) add([x * b.hi[0], y * b.hi[1], b.lo[2]]);
+  if (near.bare && !sheer.length && body.Z[2] > 0 && mid[2] - low + (s.car.model.rideHeight - 0.06) * lean > 0.02) return;
+
+  const pts: { p: V3; wheel?: number }[] = [];
+  const add = (l: V3, wheel?: number) => { const r = body.out(l[0], l[1], l[2]); pts.push({ p: [mid[0] + r[0], mid[1] + r[1], mid[2] + r[2]], wheel }); };
+  for (const b of boxes) for (let i = 0; i < 8; i++) add(corner(b, i));
+  const solid = pts.length;
+  for (const x of [-0.7, -0.35, 0, 0.35, 0.7]) for (const y of [-1, 0, 1]) add([x * hull.hi[0], y * hull.hi[1], hull.lo[2]]);
   // tyres on their sides
   if (body.Z[2] < 0.6) {
     const c = s.car, R = c.model.wheelRadius, H = c.handling.cgHeight;
@@ -146,18 +147,12 @@ export function groundTouches(s: Solid, land: Land, near: Patch, stops: Stop[], 
       for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) add([w.x + x * R, y, R + z * R - H], i);
     }
   }
-}
+  const lowest = Math.min(...pts.slice(0, solid).map((q) => q.p[2])), highest = Math.max(...pts.slice(0, solid).map((q) => q.p[2])), shoulder = span(body, hull)[1];
 
-/** Sides of walls and posts. What is above a wall's top is over it, not up against it. */
-export function wallTouches(s: Solid, land: Land, near: Patch, out: Touch[]) {
-  const { body, boxes } = s, mid: V3 = body.p, sheer = land.nearSheer(mid[0], mid[1], s.reach);
-  if (!near.tops.length && !sheer.length) return;
-  const pts = boxes.flatMap((b) => Array.from({ length: 8 }, (_, i) => { const l = corner(b, i), r = body.out(l[0], l[1], l[2]); return [mid[0] + r[0], mid[1] + r[1], mid[2] + r[2]] as V3; }));
-  const lowest = Math.min(...pts.map((p) => p[2])), highest = Math.max(...pts.map((p) => p[2])), shoulder = span(body, boxes[0])[1];
-  const bounce = s.car.handling.restitution;
-  const add = (p: V3, n: Vec, deep: number) => out.push({ a: s, b: null, p, n: [n.x, n.y, 0], deep, grip: 0.5, bounce, wall: true, blow: true, hit: 0, rub: 0, push: 0 });
+  type Hit = { p: V3; n: Vec; d: number };
+  const side = (p: V3, n: Vec, deep: number) => out.push({ a: s, b: null, p, n: [n.x, n.y, 0], deep, grip: 0.5, bounce, wall: true, blow: true, hit: 0, rub: 0, push: 0 });
   /** the same push at several points is one push in the middle of them */
-  const gather = (hits: { p: V3; n: Vec; d: number }[], top = Infinity) => {
+  const gather = (hits: Hit[], top = Infinity) => {
     while (hits.length) {
       const h = hits.pop()!, same = [h, ...hits.filter((q) => q.n.x * h.n.x + q.n.y * h.n.y > 0.98)];
       hits = hits.filter((q) => !same.includes(q));
@@ -165,44 +160,110 @@ export function wallTouches(s: Solid, land: Land, near: Patch, out: Touch[]) {
       const p = [0, 1, 2].map((k) => same.reduce((t, q) => t + q.p[k] * q.d, 0) / w) as V3;
       // it meets the wall over as much of its side as there is wall
       if (body.Z[2] > 0.7) p[2] = (lowest + Math.max(lowest, Math.min(top, shoulder))) / 2;
-      add(p, h.n, deep);
+      side(p, h.n, deep);
     }
   };
-  for (const t of near.tops) {
-    const hits: { p: V3; n: Vec; d: number }[] = [];
-    for (const p of pts) {
-      const under = t.height - p[2];
-      if (under < 0) { if (t.bank) fence(p, t); continue; }
-      const o = overTopOf(t, p);
-      if (!o) continue;
-      if (t.bank && o.d > t.bank) hits.push({ p, n: o.n, d: o.d - t.bank });
-      else if (o.d < under || t.sheer) hits.push({ p, n: o.n, d: o.d });
+
+  const beside = new Set<Block>();
+  // the ground, and the tops of what it is on: the highest under each point holds it up
+  const floor = pts.map(({ p }) => ({ h: land.floor(p[0], p[1]), b: null as Block | null }));
+  for (const b of near.blocks) {
+    const inside: number[] = [], ways: Exit[][] = [];
+    let rise = 0, tall = 0;
+    pts.forEach(({ p }, i) => {
+      const h = b.top(p[0], p[1]);
+      if (!h) return;
+      if (b.fence !== undefined && p[2] >= h) { const o = b.out(p[0], p[1], p[2])[0]; if (o && o.d > b.fence) side(p, o.n, o.d - b.fence); }
+      if (p[2] >= h || p[2] >= 40) return;
+      inside.push(i); ways.push(b.out(p[0], p[1], p[2])); rise = Math.max(rise, h - p[2]); tall = Math.max(tall, h);
+    });
+    let climb = !b.tall;
+    const hits: Hit[] = [];
+    if (inside.length) {
+      // each way out has to clear every corner
+      let best = Infinity, face = -1;
+      if (b.faces) ways[0].forEach((_, k) => { const d = Math.max(...ways.map((w) => w[k].d)); if (d < best) { best = d; face = k; } });
+      else for (const w of ways) best = Math.max(best === Infinity ? 0 : best, w[0]?.d ?? 0);
+      // whichever way it came in is the way out, however far in it has been squeezed since
+      climb = !b.tall && rise <= Math.min(best, s.beside.has(b) ? 0.05 : LIFT);
+      if (climb) s.beside.delete(b); else beside.add(b);
+      if (climb) for (const i of inside) { const h = b.top(pts[i].p[0], pts[i].p[1]); if (h > floor[i].h) floor[i] = { h, b }; }
+      else {
+        // caught by the very corner of it: glance off, whichever face it came in by
+        const next = b.faces ? ways[0].reduce((m, w, k) => (Math.abs(w.n.x * ways[0][face].n.x + w.n.y * ways[0][face].n.y) < 0.5 && (m < 0 || Math.max(...ways.map((q) => q[k].d)) < Math.max(...ways.map((q) => q[m].d))) ? k : m), -1) : -1;
+        inside.forEach((i, k) => {
+          const w = ways[k][Math.max(0, face)];
+          if (i >= solid || !w || w.d <= 0) return;
+          const g = next < 0 ? w : graze(w, ways[k][next]);
+          if (g) hits.push({ p: pts[i].p, n: g.n, d: g.d });
+        });
+      }
     }
-    // the corner of an island, or a post, poking into its side between its corners
-    if (!t.bank && lowest < t.height) for (const v of t.poly) poke(v, t.height, hits);
-    gather(hits, t.height);
+    // and its own edges, where they poke into the vehicle between its corners
+    const poke = (p: V3, looks: Vec[], line: V3 | null) => {
+      const l = body.into([p[0] - mid[0], p[1] - mid[1], p[2] - mid[2]]);
+      for (const q of boxes) {
+        const gaps = [q.hi[0] - l[0], l[0] - q.lo[0], q.hi[1] - l[1], l[1] - q.lo[1], q === hull && l[0] > cab.lo[0] && l[0] < cab.hi[0] && Math.abs(l[1]) < cab.hi[1] ? 9 : q.hi[2] - l[2], q === cab ? 9 : l[2] - q.lo[2]];
+        if (Math.min(...gaps) <= 0) continue;
+        const ax = [body.F, body.Y, body.Z];
+        // no way out along the edge itself, there is more of it there, nor back through the block it is the edge of
+        const way = (k: number) => {
+          const a = ax[k >> 1], w = k % 2 ? 1 : -1;
+          return (line && (Math.abs(dot3(a, line)) > 0.85 || a[2] * w < (looks.length ? -0.3 : 0.8))) || looks.some((n) => (a[0] * n.x + a[1] * n.y) * w < -0.3) ? 9 : gaps[k];
+        };
+        let k = 0; for (let j = 1; j < 6; j++) if (way(j) < way(k)) k = j;
+        if (way(k) === 9 || (line && ax[k >> 1][2] * (k % 2 ? 1 : -1) > 0.5 && way(k) > (k > 3 ? LIFT : LIFT / 2))) continue;
+        const flat = (j: number): Exit => { const a = ax[j >> 1], w = j % 2 ? 1 : -1, z = Math.hypot(a[0], a[1]) || 1; return { n: { x: (a[0] * w) / z, y: (a[1] * w) / z }, d: way(j) }; };
+        if (Math.abs(ax[k >> 1][2]) > 0.5) {
+          const w = k % 2 ? 1 : -1;
+          if (line) out.push({ a: s, b: null, p, n: [ax[k >> 1][0] * w, ax[k >> 1][1] * w, ax[k >> 1][2] * w], deep: way(k), grip: 0.45, bounce: 0.05, hit: 0, rub: 0, push: 0 });
+        } else if (!line || !inside.length || !climb) {
+          const e = flat(k), o = k < 2 ? (way(2) < way(3) ? 2 : 3) : way(0) < way(1) ? 0 : 1, g = Math.abs(ax[o >> 1][2]) < 0.5 ? graze(e, flat(o)) : e;
+          if (g) hits.push({ p, ...g });
+        }
+      }
+    };
+    for (const v of b.posts) if (lowest < v.h && Math.hypot(v.p.x - mid[0], v.p.y - mid[1]) < s.reach) poke([v.p.x, v.p.y, clamp((Math.min(v.h, highest) + Math.max(0, lowest)) / 2, lowest, highest)], v.n, null);
+    if (!b.tall) for (const { a: p, b: q, n } of b.rim) {
+      const e: V3 = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], l2 = dot3(e, e), l = Math.sqrt(l2);
+      if (!l) continue;
+      const u = dot3([mid[0] - p[0], mid[1] - p[1], mid[2] - p[2]], e) / l, off = Math.hypot(p[0] + (e[0] * u) / l - mid[0], p[1] + (e[1] * u) / l - mid[1], p[2] + (e[2] * u) / l - mid[2]);
+      if (off > s.reach) continue;
+      for (let k = Math.ceil(Math.max(0, u - s.reach) / RIM); k * RIM <= Math.min(l, u + s.reach); k++) { const t = (k * RIM) / l; poke([p[0] + e[0] * t, p[1] + e[1] * t, p[2] + e[2] * t], n ? [n] : [], [e[0] / l, e[1] / l, e[2] / l]); }
+    }
+    gather(hits, tall || b.posts[0]?.h || b.rim[0]?.a[2]);
   }
+  s.beside = beside;
+  pts.forEach(({ p, wheel }, i) => {
+    const { h, b } = floor[i], under = h - p[2];
+    if (under <= 0 || p[2] > 45) return;
+    const n = b ? b.up(p[0], p[1]) : land.lie(p[0], p[1]);
+    out.push({ a: s, b: null, p, n, deep: under * n[2], grip: wheel === undefined ? 0.45 : 0.7, bounce: 0.12, wheel, hit: 0, rub: 0, push: 0 });
+  });
+
+  // walls with no top
   for (const w of sheer) {
-    const ex = w.b.x - w.a.x, ey = w.b.y - w.a.y, l2 = ex * ex + ey * ey, hits: { p: V3; n: Vec; d: number }[] = [];
-    for (const p of pts) {
+    const ex = w.b.x - w.a.x, ey = w.b.y - w.a.y, l2 = ex * ex + ey * ey, hits: Hit[] = [];
+    for (const { p } of pts.slice(0, solid)) {
       const t = ((p[0] - w.a.x) * ex + (p[1] - w.a.y) * ey) / l2, d = -((p[0] - w.a.x) * w.n.x + (p[1] - w.a.y) * w.n.y);
       if (t >= -0.02 && t <= 1.02 && d > 0 && d < 2.5) hits.push({ p, n: w.n, d });
     }
     gather(hits);
   }
-  function fence(p: V3, t: WallTop) { const o = overTopOf(t, p); if (o && o.d > t.bank!) add(p, o.n, o.d - t.bank!); }
-  function poke(v: Vec, top: number, hits: { p: V3; n: Vec; d: number }[]) {
-    const z = clamp((Math.min(top, highest) + Math.max(0, lowest)) / 2, lowest, highest), l = body.into([v.x - mid[0], v.y - mid[1], z - mid[2]]);
-    for (const b of boxes) {
-      if (l[2] < b.lo[2] || l[2] > b.hi[2]) continue;
-      const gaps = [b.hi[0] - l[0], l[0] - b.lo[0], b.hi[1] - l[1], l[1] - b.lo[1]], d = Math.min(...gaps);
-      if (d <= 0) continue;
-      const k = gaps.indexOf(d), a = k < 2 ? body.F : body.Y, sign = k % 2 ? 1 : -1, n = unit3([a[0] * sign, a[1] * sign, 0]);
-      hits.push({ p: [v.x, v.y, z], n: { x: n[0], y: n[1] }, d });
-    }
-  }
 }
-const overTopOf = (t: WallTop, p: V3) => overTop(t, { x: p[0], y: p[1] });
+/** Corners are round: out past the nearer of two faces, or off the curve between them. Null if it has not reached the curve */
+function graze(a: Exit, b: Exit): Exit | null {
+  const p = ROUND - a.d, q = ROUND - b.d;
+  if (p <= 0 || q <= 0) return a;
+  const l = Math.hypot(p, q);
+  return l < ROUND ? { d: ROUND - l, n: { x: (a.n.x * p + b.n.x * q) / l, y: (a.n.y * p + b.n.y * q) / l } } : null;
+}
+/** nothing gets further into the top of something than this in one step. Any deeper and it did not come from above, m */
+const LIFT = 0.35;
+/** how round, m */
+const ROUND = 0.25;
+/** how close together the points tried along an edge are, m */
+const RIM = 0.4;
 
 const from = (p: V3, b: Body): V3 => [p[0] - b.p[0], p[1] - b.p[1], p[2] - b.p[2]];
 
@@ -236,15 +297,25 @@ export function settle(all: Touch[], passes = 4) {
     const move: V3 = [s[0] - had[0], s[1] - had[1], s[2] - had[2]];
     shove(move, 1);
   });
-  // and out of each other, without that counting as speed
-  const moved = new Map<string, number>();
+  // and out of each other a little at a time, without that counting as speed. A deep overlap takes a few steps to undo:
+  // correcting it all at once is a jump the driver can see
+  const moved = new Map<string, number>(), high = new Map<Body, number>();
+  for (const t of all) { high.set(t.a.body, t.a.body.p[2]); if (t.b) high.set(t.b.body, t.b.body.p[2]); }
   for (const t of all) {
-    const key = `${t.a.car.id}|${t.b?.car.id ?? (t.wall ? 'w' : 'g')}`, flat = t.n[2] < 0.4 && t.n[2] > -0.4, soft = flat ? 0.85 : 0.25;
-    const deep = Math.max(t.deep - 0.01, 0) * soft, left = deep - (moved.get(key) ?? 0);
+    const flat = Math.abs(t.n[2]) < 0.4, key = `${t.a.car.id}|${t.b?.car.id ?? 'w'}|${flat ? Math.round(Math.atan2(t.n[1], t.n[0]) * 4) : 'g'}`;
+    const deep = Math.min(Math.max(t.deep - 0.01, 0) * (flat ? 0.5 : 0.25), OUT), left = deep - (moved.get(key) ?? 0);
     if (left <= 0) continue;
-    if (!t.wall) moved.set(key, deep);
-    const A = t.a.body, B = t.b?.body, ia = A.invMass, ib = B?.invMass ?? 0, go = Math.min(left, 0.3) / (ia + ib);
+    moved.set(key, deep);
+    const A = t.a.body, B = t.b?.body, ia = A.invMass, ib = B?.invMass ?? 0, go = left / (ia + ib);
     for (let k = 0; k < 3; k++) { A.p[k] += t.n[k] * go * ia; if (B) B.p[k] -= t.n[k] * go * ib; }
   }
+  // height is not free either: what lifted it comes out of how it was moving
+  for (const [b, z] of high) {
+    const up = b.p[2] - z;
+    if (up <= 0) continue;
+    const spin = b.into(b.w), moving = dot3(b.v, b.v) + b.invMass * spin.reduce((e, q, k) => e + (q * q) / b.invI[k], 0), keep = Math.sqrt(Math.max(0, 1 - (2 * 9.81 * up) / (moving || 1)));
+    for (let k = 0; k < 3; k++) { b.v[k] *= keep; b.w[k] *= keep; }
+  }
 }
-
+/** most that an overlap is corrected in one substep, m */
+const OUT = 0.012;

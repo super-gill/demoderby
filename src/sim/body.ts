@@ -67,7 +67,11 @@ export class Body {
     // spinning something long and thin makes it wobble; worked out in its own frame, where the inertias are fixed
     const a = this.into(this.w), I = invI.map((q) => 1 / q);
     const g = cross3(a, [a[0] * I[0], a[1] * I[1], a[2] * I[2]]);
-    for (let k = 0; k < 3; k++) a[k] = Math.max(-12, Math.min(12, a[k] - g[k] * invI[k] * dt));
+    const held = a[0] * a[0] * I[0] + a[1] * a[1] * I[1] + a[2] * a[2] * I[2];
+    for (let k = 0; k < 3; k++) a[k] -= g[k] * invI[k] * dt;
+    // it swaps spin from one axis to another, it never makes any
+    const same = Math.sqrt(held / (a[0] * a[0] * I[0] + a[1] * a[1] * I[1] + a[2] * a[2] * I[2] || 1));
+    for (let k = 0; k < 3; k++) a[k] = Math.max(-12, Math.min(12, a[k] * same));
     this.w = this.out(a[0], a[1], a[2]);
     const w = this.w, l = Math.hypot(w[0], w[1], w[2]), t = l * dt;
     if (t < 1e-12) return;

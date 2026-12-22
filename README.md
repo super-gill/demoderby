@@ -50,7 +50,7 @@ An arena can carry a `Terrain` (`src/sim/terrain.ts`), a grid of heights read by
 - `body.ts` one rigid body, the same model whichever way up it is.
 - `wheels.ts` what touches the ground: axles of sprung wheels, each spinning at its own speed, joined by front, rear and centre diffs (`diffFront`, `diffRear`, `diffCentre`: 0 open, 1 welded). It sits behind the `Gear` interface, so tracks could be another one. The tyre law is the one in `Car.step`, and the old suspension settings are turned into springs, bars and inertias.
 - `land.ts` the ground under a point: humps, terrain, and the tops of walls, worked out from the walls themselves on any arena.
-- `solid.ts` body and cab as 3D boxes against the ground, walls and each other.
+- `solid.ts` body and cab as 3D boxes against the ground, walls and each other. For each thing a vehicle touches there is one decision for the whole vehicle: out over the top, or back out of the side it came in by.
 
 Nothing in it may depend on the game mode or the venue. Put differences in the vehicle's data or in the ground.
 
@@ -59,11 +59,12 @@ Nothing in it may depend on the game mode or the venue. Put differences in the v
 `npm run check` drives every vehicle through scripted key presses on the old engine and says if anything drives differently from `checks/recorded`. `npm run check -- --record` keeps a deliberate change. For the new engine:
 
 - `node checks/go.mjs compare longhorn` old against new, drive by drive (`all` for every car).
+- `node checks/go.mjs hits` every car driven badly into every ramp face, wall, edge and corner, from all round. No hit may add energy or move a car out of nowhere. Name a car to run just that one.
 - `node checks/go.mjs sound` rolls, landings, resting and eight cars at once on every kind of map. Slow; name a part, such as `sound ramp`, to run just that.
 - `node checks/go.mjs derby 6` rounds of The Pit between rivals, old against new.
 
 ## Controls
 
-Arrows or WASD to drive, Space handbrake, T tuning panel, R repair (test modes), 1 wake/park the other cars, Z/X zoom, M mute, Esc menu. In the new physics yard: P swaps old and new physics, L changes the rear diff, R also flips the car back over.
+Arrows or WASD to drive, Space handbrake, T tuning panel, R repair (test modes), 1 wake/park the other cars, Z/X zoom, M mute, Esc menu. In the new physics yard (the badge at the top says which is on): P swaps old and new physics, L changes the rear diff, R also flips the car back over.
 
 Commit `bba2a0f` is the last version with the old flat renderer.

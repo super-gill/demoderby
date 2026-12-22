@@ -104,7 +104,7 @@ function start(venue: Venue, nightEvent = false, truck = false, free = false) {
   carEntrant.clear();
   const mode: Mode = venue === 'yard' || venue === 'crush' || inDesert(venue) ? 'sandbox' : venue === 'pit' ? 'lcs' : venue === 'stadium' ? 'freestyle' : venue === 'jump' || venue === 'sprint' ? 'event' : 'track';
   audio.init();
-  const arena: Arena = venue === 'yard' ? testYard() : venue === 'crush' ? crushYard() : venue === 'desert' ? desertLoop() : venue === 'rattlesnake' ? rattlesnakeRun() : venue === 'stadium' ? stadium(tune.show.size) : venue === 'jump' ? bigJump(jump.cars, tune.show.size) : venue === 'sprint' ? sprintTrack(tune.show.size) : venue === 'circuit' ? testCircuit() : venue === 'figure8' ? figureEight() : venue === 'oval' ? oval() : venue === 'rallycross' ? rallycross() : bowl();
+  const arena: Arena = venue === 'yard' ? testYard(newPhysics) : venue === 'crush' ? crushYard() : venue === 'desert' ? desertLoop() : venue === 'rattlesnake' ? rattlesnakeRun() : venue === 'stadium' ? stadium(tune.show.size) : venue === 'jump' ? bigJump(jump.cars, tune.show.size) : venue === 'sprint' ? sprintTrack(tune.show.size) : venue === 'circuit' ? testCircuit() : venue === 'figure8' ? figureEight() : venue === 'oval' ? oval() : venue === 'rallycross' ? rallycross() : bowl();
   const seed = (Math.random() * 1e9) | 0;
   const w = new World(arena, mode, seed, venue === 'stadium' ? (practice ? Infinity : tune.show.secs) : undefined);
   const rng = new Rng(seed);
@@ -490,7 +490,7 @@ function swapPhysics(w: World) {
     // the old one knows nothing of being up on the bank
     if (!w.arena.inside(c.pos, 0)) { const s = w.arena.spawns[w.cars.indexOf(c) % w.arena.spawns.length]; c.pos = { ...s.p }; c.angle = s.angle; c.vel = { x: 0, y: 0 }; }
   }
-  hud.push('OLD PHYSICS', '#ffb24a');
+  hud.push('OLD PHYSICS. It cannot take the ramps: they throw it in the air', '#ffb24a');
 }
 
 const DIFFS: [string, number | null][] = [['OPEN: a lifted wheel takes all the drive', 0], ['WELDED: both wheels always turn together', 1], ['LIMITED SLIP, as standard', null]];
@@ -519,7 +519,7 @@ function frame(now: number) {
   if (kb.hit('KeyZ')) renderer.zoomView(1 / 1.2);
   if (kb.hit('KeyX')) renderer.zoomView(1.2);
   if (kb.hit('KeyV')) { lentChase = false; renderer.chase = !renderer.chase; renderer.resetView(); hud.push(renderer.chase ? 'CHASE CAMERA: move the mouse to look around, wheel to zoom' : 'FIXED CAMERA', '#58d16a'); }
-  const m = mouse.take();
+  const m = mouse.take(), trial = w.arena.id === 'yard' && !!w.arena.jumps;
   renderer.steerView(((kb.has('KeyE') ? 1 : 0) - (kb.has('KeyQ') ? 1 : 0)) * dt * 1.5 + m.x * 0.0045, m.y * 0.0035);
   if (m.wheel) renderer.zoomView(Math.pow(1.12, m.wheel));
   if (paused || tune.visible || !renderer.chase) mouse.release();
@@ -532,7 +532,7 @@ function frame(now: number) {
     player.rig.right(landOf(w.arena));
     hud.push('Back on its wheels', '#58d16a');
   }
-  if (w.arena.id === 'yard' && kb.hit('KeyP') && (newPhysics || player.model.id === TRIAL_CAR)) swapPhysics(w);
+  if (trial && kb.hit('KeyP')) swapPhysics(w);
   if (player.rig && kb.hit('KeyL')) nextDiff(player);
   if (w.show && !w.finished && !player.wrecked && !player.mon?.tumble && player.speed < 3 && kb.hit('KeyR')) {
     // stuck on something: back to the gate, damage and clock carry on
@@ -629,13 +629,15 @@ function frame(now: number) {
     ? 'R flip it upright, or back on course if stuck · T tune · Z/X zoom · Esc menu'
     : w.arena.parked
     ? 'R repair and reset · 1 fresh cars · T tune · Z/X zoom · Esc menu'
-    : w.arena.id === 'yard' && player.model.id === TRIAL_CAR
-    ? `${player.rig ? 'NEW' : 'OLD'} PHYSICS, P to swap${player.rig ? ' · L back diff' : ''} · R repair or flip · 1 wake/park cars · T tune · Esc menu`
+    : trial
+    ? `P swaps old and new physics${player.rig ? ' · L back diff' : ''} · R repair or flip · 1 wake/park cars · T tune · Esc menu`
     : w.mode !== 'lcs'
     ? 'T tune · R repair · 1 wake/park cars · Z/X zoom · Esc menu'
     : player.wrecked ? 'You are out. Spectating. Esc for menu' : 'Esc menu · M mute';
   const views = 'V camera' + (renderer.chase ? ' · Mouse look, click to hold it' : ' · Q/E turn view') + ' · ';
   hud.draw(renderer.ctx, renderer.W, renderer.H, w, player, paused ? 0 : dt, time, views + hint, tune.visible ? 300 : 0, timer);
+  const badge = $('engine'), on = trial ? (player.rig ? 'NEW PHYSICS' : 'OLD PHYSICS') : '';
+  if (badge.textContent !== on) { badge.textContent = on; badge.style.background = player.rig ? '#2f7d4a' : '#b8621b'; badge.classList.toggle('hidden', !on); }
   tune.telemetry(player);
 
   if (w.finished && !paused) {

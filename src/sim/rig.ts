@@ -1,7 +1,7 @@
 import { Body, V3, dot3 } from './body';
 import type { Car } from './car';
 import { Land, Patch } from './land';
-import { Solid, Touch, boxesOf, groundTouches, vehicleTouches, wallTouches, settle } from './solid';
+import { Solid, Touch, boxesOf, landTouches, vehicleTouches, settle } from './solid';
 import { carTop } from './squash';
 import { clamp } from './vec';
 import { Under, Wheels, chassisOf } from './wheels';
@@ -9,9 +9,6 @@ import { Under, Wheels, chassisOf } from './wheels';
 const G = 9.81;
 /** upright enough to be driving, as the height of its own up direction: about 60 degrees over */
 const OVER = 0.5;
-/** how firmly the nose is brought level in the air, and how much its swing is damped, per kg */
-const STEADY = [1.2, 1.4];
-
 /**
  * A vehicle on the one physics engine: a rigid body, whatever it stands on, and how solid it is. It is the same thing
  * driving, flying, on its side and on its roof; nothing takes over from anything else. `Car` keeps the flat view of it
@@ -22,6 +19,7 @@ export class Rig implements Solid {
   gear = new Wheels();
   boxes: Solid['boxes'] = [];
   reach = 0;
+  beside: Solid['beside'] = new Set();
   /** seconds spent over on its side or roof, and lying still like that */
   overFor = 0;
   still = 0;
@@ -132,18 +130,15 @@ export class Rig implements Solid {
     c.aLat = ((b.v[0] - was[0]) * b.Y[0] + (b.v[1] - was[1]) * b.Y[1]) / dt;
     if (speed < 1 && this.gear.down) b.w[2] *= 1 - 3 * dt;
     b.v[2] -= G * dt;
-    if (!this.gear.down && !this.touching && b.Z[2] > OVER) {
-      // off a jump it noses over gently instead of diving onto its bumper. Which way it is rolling is left alone
-      const rate = dot3(b.w, b.Y), ease = (b.F[2] * STEADY[0] - rate * STEADY[1]) * b.invI[1] * c.mass * dt;
-      for (let k = 0; k < 3; k++) b.w[k] += b.Y[k] * ease;
-    }
   }
-  near: Patch = { tops: [], humps: [], bare: true };
+  near: Patch = { blocks: [], bare: true };
 
   /** after everything has pushed on it: move, and bring the car's flat view up to date */
   move(dt: number) {
     const b = this.body, c = this.car;
     b.move(dt);
+    // lying on its side it rocks to a stop: panels give, they do not roll like a barrel
+    if (this.over && this.touching && Math.hypot(b.w[0], b.w[1], b.w[2]) < 1.5) for (let k = 0; k < 3; k++) b.w[k] *= 1 - 2.5 * dt;
     c.air = this.touching || this.gear.down ? 0 : c.air + dt;
     this.overFor = this.over ? this.overFor + dt : 0;
     const quiet = Math.hypot(b.v[0], b.v[1], b.v[2]) < 1 && Math.hypot(b.w[0], b.w[1], b.w[2]) < 0.7;
@@ -172,8 +167,7 @@ export function stepRigs(rigs: Rig[], dt: number, land: Land, surface: (c: Car) 
   const all: Touch[] = [];
   rigs.forEach((r, i) => {
     for (let j = i + 1; j < rigs.length; j++) vehicleTouches(r, rigs[j], all);
-    groundTouches(r, land, r.near, r.gear.stops, all);
-    wallTouches(r, land, r.near, all);
+    landTouches(r, land, r.near, r.gear.stops, all);
   });
   settle(all);
   for (const r of rigs) r.touching = false;

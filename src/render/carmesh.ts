@@ -258,8 +258,11 @@ export function buildBody(T: Tris, c: Car) {
     T.loft(lo, hi, () => col, false); T.loft(line(-0.02, z1), hi, () => col, false); T.loft(line(-0.02, z0), lo, () => col, false);
   }
   if (!wreck) for (const [x, y] of [[hl, -hw * 0.62], [hl, hw * 0.62], [-hl, -hw * 0.62], [-hl, hw * 0.62]]) {
-    const k = nearest(x, y), p = shape[k], e = Math.sign(x), z = zt - m.shoulder - drop(p.x) - sag[k];
-    if (intr[k] > 0.15) continue;
+    // the outline's points on this end either side of it, and the place between them, so both lamps sit the same way in
+    const [i, j] = df.base.map((q, i) => ({ i, d: Math.abs(q.y - y) + (q.x * Math.sign(x) > hl * 0.8 ? 0 : 9) })).sort((a, b) => a.d - b.d).slice(0, 2).map((q) => q.i);
+    const u = clamp((y - df.base[i].y) / (df.base[j].y - df.base[i].y || 1), 0, 1), mid = (f: (k: number) => number) => f(i) + (f(j) - f(i)) * u;
+    const p = { x: mid((k) => shape[k].x), y: mid((k) => shape[k].y) }, e = Math.sign(x), z = zt - m.shoulder - drop(p.x) - mid((k) => sag[k]);
+    if (Math.max(intr[i], intr[j]) > 0.15) continue;
     const col: RGB = x > 0 ? [255, 246, 200] : c.controls.brake > 0 ? [255, 48, 32] : [150, 28, 20];
     T.box(W, Math.min(p.x - e * 0.1, p.x + e * 0.025), Math.max(p.x - e * 0.1, p.x + e * 0.025), p.y - 0.16, p.y + 0.16, z - 0.17, z + 0.01, pack(col), x > 0 || c.controls.brake > 0 ? GLOW : undefined);
   }

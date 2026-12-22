@@ -381,12 +381,20 @@ export class Renderer extends Scene {
     return frame([cs * ca, sn * ca, sa], [-sn, cs, 0], [-cs * sa, -sn * sa, ca], [c.pos.x, c.pos.y, c.z - hang]);
   }
 
+  /** how much of its weight is on its wheels, 0 to 1. Eased, so what is drawn never jumps as a wheel leaves the ground */
+  private sat(c: Car) {
+    const now = c.rig!.gear.down > 2 ? 1 : 0, was = this.seat.get(c.id) ?? now, v = was + (now - was) * 0.12;
+    this.seat.set(c.id, v);
+    return v;
+  }
+  private seat = new Map<number, number>();
+
   /** where the car's own axes point: x forward, y right, z up from the ground it stands on */
   private place(c: Car): Mat {
     const cs = Math.cos(c.angle), sn = Math.sin(c.angle), z = c.z;
     if (c.rig) {
       // the lean on its springs is drawn larger than life, as it always has been. Slopes and rolls are drawn as they are
-      const { F, Y, Z, p } = c.rig.body, H = c.handling.cgHeight, [l, r, rl, rr] = c.rig.gear.comp, down = c.rig.gear.down > 2 ? Scene.ROLL_VIS - 1 : 0;
+      const { F, Y, Z, p } = c.rig.body, H = c.handling.cgHeight, [l, r, rl, rr] = c.rig.gear.comp, down = this.sat(c) * (Scene.ROLL_VIS - 1);
       const nose = ((rl + rr - l - r) / 2 / c.handling.wheelbase) * down, tip = ((l + rl - r - rr) / 2 / (c.model.width - 0.44)) * down, h = c.model.wheelRadius;
       const sp = Math.sin(nose), cp = Math.cos(nose), sr = Math.sin(tip), cr = Math.cos(tip);
       const on = (x: number, y: number, q: number) => [0, 1, 2].map((k) => F[k] * x + Y[k] * y + Z[k] * q);

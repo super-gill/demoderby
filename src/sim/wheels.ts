@@ -32,11 +32,13 @@ export interface Axle {
 export interface Chassis { axles: Axle[]; centre: number; invI: V3; droop: number; bump: number; track: number }
 
 /** A wheel weighs this share of the vehicle, as felt by the engine and brakes spinning it up and down */
-const WHEEL_MASS = 0.008;
+export const WHEEL_MASS = 0.008;
 /** how much faster than the road the driven wheels can go before the engine is out of revs, m/s, and over what range it runs out */
 const REVS = 9, REV_FADE = 6;
 /** most of a tyre's grip that goes into bringing it back to road speed, over and above what the engine and brakes are asking of it */
 const CATCH_UP = 0.35;
+/** steepest that a tyre climbs an edge, rise over run */
+const CLIMB = 1.2;
 
 /**
  * Springs and inertias from numbers a driver would recognise: degrees of lean per g, how quickly it leans and how much
@@ -132,7 +134,7 @@ export class Wheels implements Gear {
     c.steerAngle += clamp(target - c.steerAngle, -h.steerSpeed * dt, h.steerSpeed * dt);
 
     // --- how far each wheel is pushed up, and what is holding it there ---
-    const at: V3[] = [], norm: V3[] = [], on: (Solid | null)[] = [], fade: number[] = [], rate: number[] = [], roll: V3[] = [];
+    const at: V3[] = [], norm: V3[] = [], on: (Solid | null)[] = [], fade: number[] = [], rate: number[] = [], roll: V3[] = [], step = new Array<number>(n).fill(0), was = [...this.comp];
     for (let i = 0; i < n; i++) {
       const ax = axles[i >> 1], s = i % 2 ? 1 : -1, shove = d.wheelShift[i] ?? { x: 0, y: 0 };
       // a corner with its wheel gone drags on the hub
@@ -154,12 +156,17 @@ export class Wheels implements Gear {
       if (best) { const b = best as V3; bn = under.slope(body.p[0] + b[0], body.p[1] + b[1], body.p[2] + b[2] + droop + bump, bo); most = (most * bn[2]) / Math.max(0.3, dot3(bn, Z)); }
       const face = best ? dot3(bn, Z) : 0;
       fade.push(best ? clamp((face - 0.35) / 0.25, 0, 1) : 0);
-      this.comp[i] = best && face > 0.1 ? Math.min(most, droop + bump) - droop : -droop;
-      const lifted = this.comp[i] + droop, r: V3 = best ? [best[0] + Z[0] * lifted, best[1] + Z[1] * lifted, best[2] + Z[2] * lifted] : hub;
+      const lifted = best && face > 0.1 ? Math.min(most, droop + bump) : 0, r: V3 = best ? [best[0] + Z[0] * lifted, best[1] + Z[1] * lifted, best[2] + Z[2] * lifted] : hub;
       at.push(r); norm.push(bn); on.push(bo); roll.push(Fw);
       const v = body.at(r);
       if (bo) { const u = (bo as Solid).body.at([body.p[0] + r[0] - (bo as Solid).body.p[0], body.p[1] + r[1] - (bo as Solid).body.p[1], body.p[2] + r[2] - (bo as Solid).body.p[2]]); for (let k = 0; k < 3; k++) v[k] -= u[k]; }
       rate.push(best ? clamp(-dot3(v, bn) / Math.max(0.3, face), -6, 6) : 0);
+      this.comp[i] = lifted - droop;
+      if (best && !flat) {
+        // an edge under the tyre: it rides up over it no faster than it is being driven at it, and that costs speed
+        const more = this.comp[i] - was[i] - Math.max(0, rate[i]) * dt - 0.001, most = Math.hypot(v[0], v[1]) * dt * CLIMB;
+        if (more > 0) { step[i] = Math.min(more, most); this.comp[i] -= more - step[i]; }
+      }
       if (best && (most > droop + bump || fade[i] < 1)) this.stops.push({ r, n: bn, deep: Math.max(0, (most - lifted) * face), wheel: i, on: bo });
       c.wheels[i].x = body.p[0] + r[0]; c.wheels[i].y = body.p[1] + r[1];
     }
@@ -253,6 +260,8 @@ export class Wheels implements Gear {
         const j: V3 = [0, 1, 2].map((k) => (nn[k] * N + D[k] * Fx + S[k] * Fy) * dt) as V3;
         body.push(j, r);
         if (o) o.body.push([-j[0], -j[1], -j[2]], or!);
+        const along = Math.hypot(v[0], v[1]);
+        if (step[i] > 0 && along > 0.1) { const f = -Math.min((N * step[i]) / along, along / body.give(r, unit3([v[0], v[1], 0]))) / along; body.push([v[0] * f, v[1] * f, 0], r); }
       } else this.side[i] = 0;
       // what the ground did not take goes into spinning the wheel, and the brakes take it out again
       let t = this.tread[i] + ((feed[i] - got) / Mw) * dt;
