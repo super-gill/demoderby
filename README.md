@@ -35,4 +35,4 @@ Has its own menu buttons and is kept out of `CAR_MODELS`, so rivals and banger n
 
 Arrows or WASD to drive, Space handbrake, T tuning panel, R repair (test modes), 1 wake/park the other cars, Z/X zoom, M mute, Esc menu.
 
-The tag `flat-2d` is the last version with the old flat renderer.
+Commit `bba2a0f` is the last version with the old flat renderer.
