@@ -84,8 +84,13 @@ export class Renderer3D extends Renderer {
   flat = false;
   /** ride along behind the truck instead of looking down from the corner */
   chase = false;
-  /** how far the view has been turned from its usual corner, rad */
+  /** how far the view has been turned from its usual place, and the chase camera tilted, rad */
   turn = 0;
+  private tilt = 0;
+  /** chase camera distance, as a multiple of the usual */
+  private far = 1;
+  /** seconds since the driver last moved the camera themselves */
+  private leftAlone = 9;
   private gl!: WebGL2RenderingContext;
   private solid!: Program;
   private depth!: Program;
@@ -109,7 +114,12 @@ export class Renderer3D extends Renderer {
   private area = [0, 0, 1, 1];
   private rods: Tris | null = null;
   private heading = 0;
-  private boom: P3 | null = null;
+  /** the point the chase camera swings round, trailing the truck slightly */
+  private pivot: P3 | null = null;
+  /** turn and tilt as drawn, a touch behind the hand so it glides */
+  private swing = [0, 0];
+  private roll = 0;
+  private floorZ = 1;
   private view: Mat = IDENTITY;
 
   constructor(hud: HTMLCanvasElement, private glCanvas: HTMLCanvasElement) {
@@ -174,8 +184,7 @@ export class Renderer3D extends Renderer {
     for (const m of this.models.values()) { m.body.free(); m.wheels?.free(); }
     this.models.clear();
     this.marks = [];
-    this.boom = null;
-    this.turn = 0;
+    this.resetView();
     const w = this.floor.width, h = this.floor.height;
     this.area = [this.fb.minX, this.fb.minY, w / FLOOR_RES, h / FLOOR_RES];
     gl.bindTexture(gl.TEXTURE_2D, this.floorTex);
@@ -441,8 +450,29 @@ export class Renderer3D extends Renderer {
     gl.depthMask(true); gl.disable(gl.BLEND);
   }
 
+  resetView() {
+    this.pivot = null;
+    this.turn = this.tilt = 0;
+    this.swing = [0, 0];
+    this.leftAlone = 9;
+  }
+
+  /** the driver moving the camera: rad round, rad up */
+  steerView(round: number, up: number) {
+    if (!round && !up) return;
+    this.turn += round;
+    // from skimming the dirt to nearly overhead
+    if (this.chase) this.tilt = Math.max(-0.28, Math.min(0.95, this.tilt + up));
+    this.leftAlone = 0;
+  }
+  /** more than 1 is further away */
+  zoomView(k: number) {
+    if (this.chase) this.far = Math.max(0.65, Math.min(2.6, this.far * k));
+    else this.zoomMul = Math.max(0.45, Math.min(2.2, this.zoomMul / k));
+  }
+
   /** put the camera in place; returns it, and the patch of ground it is mostly looking at */
-  private look(c: Car, dt: number): { eye: Eye; mid: P3; reach: number } {
+  private look(c: Car, cars: Car[], dt: number): { eye: Eye; mid: P3; reach: number } {
     const { W, H, zm } = this.iso, jolt = () => ((Math.random() - 0.5) * this.shake) / zm;
     if (!this.chase) {
       // the flat view's own angle: from the corner, 30 degrees up, no perspective
@@ -453,17 +483,33 @@ export class Renderer3D extends Renderer {
       this.view = ortho(eye, hw, hh, 1, 420);
       return { eye, mid: [this.cam.x, this.cam.y, 0], reach: Math.hypot(hw, hh * 2) + 3 };
     }
-    // behind the truck, swinging round after it; rolling over does not throw the view about
-    const v = c.vel;
-    const want = c.mon?.tumble ? (c.speed > 5 ? Math.atan2(v.y, v.x) : this.heading) : c.angle;
-    if (!this.boom) this.heading = c.angle;
-    this.heading += Math.atan2(Math.sin(want - this.heading), Math.cos(want - this.heading)) * (1 - Math.exp(-dt * 3));
-    const a = this.heading + this.turn, back = 13 / Math.max(0.6, Math.min(1.5, this.zoomMul)), z = c.z + 1.5;
-    const goal = [c.pos.x - Math.cos(a) * back, c.pos.y - Math.sin(a) * back, z + back * 0.42];
-    this.boom = this.boom ? this.boom.map((q, k) => q + (goal[k] - q) * (1 - Math.exp(-dt * (k < 2 ? 9 : 4)))) : goal;
-    const p = [...this.boom];
-    p[2] = Math.max(p[2], groundAt(this.arena, { x: p[0], y: p[1] }) + 1.6);
-    const ahead = 3, eye = eyeAt(p, [c.pos.x + Math.cos(a) * ahead - p[0], c.pos.y + Math.sin(a) * ahead - p[1], c.z + 1.6 - p[2]]);
+    // Behind the truck, swinging round after it. Upside down its own heading means nothing, so follow the way it is
+    // travelling, and only gently; stopped, stay put.
+    const v = c.vel, over = !!c.mon?.tumble, going = Math.atan2(v.y, v.x);
+    const near = (x: number) => Math.atan2(Math.sin(x), Math.cos(x));
+    if (!this.pivot) { this.pivot = [c.pos.x, c.pos.y, c.z]; this.heading = c.angle; }
+    // sliding or rolling backwards is no reason to spin round to the front
+    const want = !over ? c.angle : c.speed > 5 && Math.abs(near(going - this.heading)) < 1.9 ? going : this.heading;
+    this.heading += near(want - this.heading) * (1 - Math.exp(-dt * (over ? 1.2 : 3)));
+    // a moment after the mouse goes still, and once moving, ease back to the usual place
+    this.leftAlone += dt;
+    if (this.leftAlone > 1.6 && c.speed > 3) {
+      const k = Math.exp(-dt * 1.8 * Math.min(1, this.leftAlone - 1.6));
+      this.turn = near(this.turn) * k; this.tilt *= k;
+    }
+    const glide = 1 - Math.exp(-dt * 20);
+    this.swing[0] += near(this.turn - this.swing[0]) * glide; this.swing[1] += (this.tilt - this.swing[1]) * glide;
+    [c.pos.x, c.pos.y, c.z].forEach((q, k) => { this.pivot![k] += (q - this.pivot![k]) * (1 - Math.exp(-dt * (k < 2 ? 9 : 5))); });
+    // stand further off a truck on its roof, which fills more of the view with its wheels in the air
+    this.roll += ((over ? 1 : 0) - this.roll) * (1 - Math.exp(-dt * 2));
+    const a = this.heading + this.swing[0], el = 0.4 + this.swing[1], back = 14 * Math.max(this.far, 0.65 + 0.4 * this.roll), P = this.pivot;
+    const p = [P[0] - Math.cos(a) * Math.cos(el) * back, P[1] - Math.sin(a) * Math.cos(el) * back, P[2] + 1.6 + Math.sin(el) * back];
+    // never inside a ramp, or a coach
+    let low = groundAt(this.arena, { x: p[0], y: p[1] }) + 1;
+    for (const o of cars) if (o !== c && Math.hypot(o.pos.x - p[0], o.pos.y - p[1]) < o.halfL + 1.5) low = Math.max(low, o.z + o.model.rideHeight + o.model.bodyHeight + o.model.cabinHeight + 0.7);
+    this.floorZ += (low - this.floorZ) * (1 - Math.exp(-dt * (low > this.floorZ ? 14 : 4)));
+    p[2] = Math.max(p[2], this.floorZ);
+    const ahead = 3 * Math.cos(this.swing[1]), eye = eyeAt(p, [P[0] + Math.cos(a) * ahead - p[0], P[1] + Math.sin(a) * ahead - p[1], P[2] + 1.8 - p[2]]);
     const sx = jolt() * 0.5, sy = jolt() * 0.5;
     eye.p = eye.p.map((q, k) => q + eye.right[k] * sx + eye.up[k] * sy);
     const tan = 0.55;
@@ -476,7 +522,7 @@ export class Renderer3D extends Renderer {
     const gl = this.gl, iso = this.iso, follow = world.car(this.followId) ?? world.cars[0];
     this.frameDt = dt;
     this.advance(world, dt);
-    const { eye, mid, reach } = this.look(follow, dt);
+    const { eye, mid, reach } = this.look(follow, world.cars, dt);
     const things = this.collect(world, dt);
     this.updateParticles(dt);
     this.layMarks();
