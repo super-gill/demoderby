@@ -423,6 +423,19 @@ function resample(pts: Vec[], step: number): Vec[] {
   return out;
 }
 
+/** Start grid in pairs behind the line. `long` is the slot of a coach, if there is one: it and the rows behind it sit further back. */
+export function grid(line: Vec[], width: number, long = Infinity): Spawn[] {
+  const n = line.length;
+  return Array.from({ length: 8 }, (_, i) => {
+    const row = Math.floor(i / 2), col = i % 2 ? 1 : -1, back = i === long ? 1 : row > Math.floor(long / 2) ? 2 : 0;
+    const bi = (n - 3 - row * 4 - back) % n;
+    const base = line[bi], nxt = line[(bi + 1) % n];
+    const dir = Math.atan2(nxt.y - base.y, nxt.x - base.x);
+    const px = -Math.sin(dir), py = Math.cos(dir);
+    return { p: { x: base.x + px * col * Math.min(3.2, width / 4), y: base.y + py * col * Math.min(3.2, width / 4) }, angle: dir };
+  });
+}
+
 /**
  * Build a race track from a closed centre line. Walls are traced from the track's shape with
  * marching squares, so tracks that cross themselves (figure 8s) or touch get correct fences.
@@ -518,15 +531,7 @@ function buildTrack(id: string, name: string, line: Vec[], width: number, opts: 
     if (d < 1.5 && !crossings.some((c) => Math.abs(c.a - i) < 10)) crossings.push({ a: i, b: j, p: { x: (line[i].x + line[j].x) / 2, y: (line[i].y + line[j].y) / 2 } });
   }
   // start grid behind the line
-  const spawns: Spawn[] = [];
-  for (let i = 0; i < 8; i++) {
-    const row = Math.floor(i / 2), col = i % 2 ? 1 : -1;
-    const bi = (n - 3 - row * 4) % n;
-    const base = line[bi], nxt = line[(bi + 1) % n];
-    const dir = Math.atan2(nxt.y - base.y, nxt.x - base.x);
-    const px = -Math.sin(dir), py = Math.cos(dir);
-    spawns.push({ p: { x: base.x + px * col * Math.min(3.2, width / 4), y: base.y + py * col * Math.min(3.2, width / 4) }, angle: dir });
-  }
+  const spawns = grid(line, width);
   const outerRing = loops[0];
   const jumps: Jump[] = (opts.jumps ?? []).map((i) => {
     const a = line[(i + n - 1) % n], b = line[(i + 1) % n];

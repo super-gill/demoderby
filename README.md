@@ -23,6 +23,10 @@ Run `npm run build` and commit `index.html` along with source changes so the liv
 
 Has its own menu buttons and is kept out of `CAR_MODELS`, so rivals and banger night never use it. `src/sim/monster.ts` gives it four independently sprung wheels that roll over whatever is under them; `src/sim/squash.ts` holds how far each car has been flattened, which both the wheels and the renderer read. Past the point of tipping, `src/sim/tumble.ts` takes over: a full 3D rigid body with contact points all over it, until it is level again. In The Pit, 10 seconds without getting back on its wheels is out (`OVER_LIMIT`). R rights it: any time in Crush Yard, only once it has come to rest in The Pit.
 
+## Coach
+
+`DRIVEN_COACH` in `src/sim/data.ts` is on the car menu through `PLAYER_MODELS`, and out of `CAR_MODELS`, so rivals never pick it. It shares its body with `COACH`, the parked scenery, which is left alone. `bus` marks what is different: engine and radiator in the tail, walls and ramps felt along its whole length, a longer slot on the start grid. `Car.extra` and `Car.nearest` let the AI steer round something that long, and derby drivers go for its tail.
+
 ## Freestyle arena
 
 `stadium()` in `src/sim/arena.ts` lays out the dirt and scrap: humps can have flat tops, sloped sides and curved run-ups. `src/sim/freestyle.ts` watches the truck and scores the run; every value is in `TRICKS`. An arena with `flips` set lets the driver turn the truck over off a steep ramp (the freestyle arena only). `bigAir` gives firmer trim in the air and softens the rebound of very big landings (all three truck events). Other arenas are untouched by that. Run length and ramp height are in the tuning panel (T).

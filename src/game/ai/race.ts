@@ -78,6 +78,13 @@ function lateral(plan: Plan, w: World, c: Car) {
   return (c.pos.x - p.x) * -plan.ty[c.trackIdx] + (c.pos.y - p.y) * plan.tx[c.trackIdx];
 }
 
+/** how much further a car sticks out than an ordinary one, across the track and along it: a coach on its side of the road, or sideways over it */
+function sprawl(plan: Plan, c: Car) {
+  if (!c.extra) return { wide: 0, long: 0 };
+  const f = c.forward, tx = plan.tx[c.trackIdx], ty = plan.ty[c.trackIdx];
+  return { wide: c.extra * Math.abs(f.x * ty - f.y * tx) + c.halfW - 1, long: c.extra * Math.abs(f.x * tx + f.y * ty) };
+}
+
 /** metres of track from index a forward to index b */
 const ahead = (a: number, b: number, n: number) => (((b - a) % n) + n) % n * 2;
 
@@ -124,7 +131,7 @@ export function makeRaceProfile(opts: RaceOptions): AIProfile {
       // how much following distance this driver leaves: careful drivers a lot, brawlers very little
       const margin = (2.2 + Math.max(0, myAlong) * (0.12 + 0.3 * p.caution)) * (1.25 - p.aggression * 0.7);
       let capV = Infinity;
-      let blocker: { lon: number; lat: number; along: number } | undefined;
+      let blocker: { lon: number; lat: number; along: number; wide: number } | undefined;
       let push = 0;
       const alongside: number[] = []; // lateral offsets of cars beside me
       for (const o of w.cars) {
@@ -132,22 +139,22 @@ export function makeRaceProfile(opts: RaceOptions): AIProfile {
         const fwd = ahead(idx, o.trackIdx, n), back = ahead(o.trackIdx, idx, n);
         const lon = fwd <= back ? fwd : -back;
         if (lon < -8 || lon > 40) continue;
-        const oLat = lateral(plan, w, o);
+        const oLat = lateral(plan, w, o), { wide, long } = sprawl(plan, o), reach = long + me.extra;
         const oAlong = o.wrecked ? 0 : o.vel.x * plan.tx[o.trackIdx] + o.vel.y * plan.ty[o.trackIdx];
-        if (Math.abs(lon) < 6) {
+        if (Math.abs(lon) < 6 + reach) {
           const dLat = oLat - myLat;
-          if (Math.abs(dLat) < 4) alongside.push(dLat);
+          if (Math.abs(dLat) < 4 + wide) alongside.push(dLat);
           // give a car beside me some room instead of leaning on it
-          if (Math.abs(dLat) < 3.4 && Math.abs(lon) < 5) push -= Math.sign(dLat || 1) * (3.4 - Math.abs(dLat)) * (1 - p.aggression * 0.6);
+          if (Math.abs(dLat) < 3.4 + wide && Math.abs(lon) < 5 + reach) push -= Math.sign(dLat || 1) * (3.4 + wide - Math.abs(dLat)) * (1 - p.aggression * 0.6);
         }
         if (lon <= 1) continue;
         // where will I be across the track when I get there?
         const myThere = myLat + (clamp(lineAt(lon) + laneShift, -half, half) - myLat) * Math.min(1, lon / 12);
-        if (Math.abs(oLat - myThere) > 2.3) continue;
+        if (Math.abs(oLat - myThere) > 2.3 + wide) continue;
         const closing = myAlong - oAlong;
-        if (!blocker || lon < blocker.lon) blocker = { lon, lat: oLat, along: oAlong };
+        if (!blocker || lon < blocker.lon) blocker = { lon, lat: oLat, along: oAlong, wide };
         // stay behind until there is a way round: speed that closes the gap down to my margin and no further
-        if (closing > -0.5) capV = Math.min(capV, Math.max(0, oAlong + (lon - margin) * 0.7));
+        if (closing > -0.5) capV = Math.min(capV, Math.max(0, oAlong + (lon - reach - margin) * 0.7));
       }
 
       // --- lane choice: racing line, shifted to pass whatever is in the way ---
@@ -160,8 +167,8 @@ export function makeRaceProfile(opts: RaceOptions): AIProfile {
         // don't swing into a car already beside me on that side
         const sideTaken = alongside.some((dl) => Math.sign(dl) === side);
         const brawler = p.aggression > 0.82;
-        if (room > 2.6 && !sideTaken && !brawler) {
-          wantShift = clamp(blocker.lat + side * 3.6 - lineHere, -half * 2, half * 2);
+        if (room > 2.6 + blocker.wide && !sideTaken && !brawler) {
+          wantShift = clamp(blocker.lat + side * (3.6 + blocker.wide) - lineHere, -half * 2, half * 2);
           // a clear run past means I need not slow for it
           if (blocker.lon > margin * 0.6) capV = Math.max(capV, blocker.along + 3);
         }
@@ -207,6 +214,8 @@ export function makeRaceProfile(opts: RaceOptions): AIProfile {
           for (const o of w.cars) {
             if (o === me || o.wrecked) continue;
             const dO = ahead(o.trackIdx, theirIdx, n);
+            // the back half of a coach is still in the way after its middle has gone through
+            if (o.extra && ahead(theirIdx, o.trackIdx, n) < o.halfL + 1 && tMe < 1.5) danger = 1;
             if (dO > 70 || dO < 1) continue;
             const tO = dO / Math.max(o.speed, 6);
             if (Math.abs(tO - tMe) < 0.9 + p.caution * 0.6 && tO < 4) danger = Math.max(danger, 1 - Math.abs(tO - tMe));

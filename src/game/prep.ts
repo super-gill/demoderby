@@ -42,6 +42,17 @@ export const PREP_SLOTS: PrepSlot[] = [
   ] },
 ];
 
+/** what the player is offered. On a coach the engine and radiator are in the tail, so a few of the jobs buy something different */
+export function prepSlots(bus?: boolean): PrepSlot[] {
+  if (!bus) return PREP_SLOTS;
+  const hints: Record<string, string> = {
+    'bullBar:true': 'Nose hits hurt you 40% less, and you will be making plenty. 70 kg on the front.',
+    'radiator:heavy': 'Runs cooler and holds more coolant. Still sits in the tail.',
+    'radiator:relocated': 'Halfway down the aisle, safe from hits up the back. Runs a bit hotter.',
+  };
+  return PREP_SLOTS.map((s) => ({ ...s, options: s.options.map((o) => ({ ...o, hint: hints[`${s.key}:${o.value}`] ?? o.hint, label: o.value === 'relocated' ? 'Radiator in the aisle' : o.label })) }));
+}
+
 const get = (l: Loadout, k: keyof Loadout) => String(l[k]);
 export function setPrep(l: Loadout, k: keyof Loadout, v: string): Loadout {
   const val = v === 'true' ? true : v === 'false' ? false : v;

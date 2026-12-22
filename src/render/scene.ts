@@ -283,6 +283,10 @@ export abstract class Scene {
           doorL: [(cf + cr) / 2 + 0.2, -hw, 1.1, 0.6], doorR: [(cf + cr) / 2 + 0.2, hw, 1.1, 0.6],
           bumperF: [hl, 0, 0.22, hw * 2 - 0.2], bumperR: [-hl, 0, 0.22, hw * 2 - 0.2],
         };
+        if (m.bus) {
+          spec.boot = [-hl, 0, 0.7, hw * 1.5];
+          for (const s of [-1, 1]) spec[s < 0 ? 'doorL' : 'doorR'] = [(c.damage.cab.door + cf) / 2, s * hw, 1.1, 0.9];
+        }
         const [lx, ly, l, w] = spec[e.panel];
         const p = c.toWorld(lx, ly);
         const ox = p.x - c.pos.x, oy = p.y - c.pos.y, ol = Math.hypot(ox, oy) || 1;
@@ -344,7 +348,7 @@ export abstract class Scene {
     }
     this.prevWheels.set(c.id, cur);
 
-    const front = c.toWorld(c.halfL * 0.65, 0);
+    const front = c.toWorld(c.halfL * (c.model.bus ? -0.85 : 0.65), 0); // where the engine is
     const rear = c.toWorld(-c.halfL * 0.7, 0);
     if (c.wrecked) {
       if (Math.random() < dt * 12) this.emit('smoke', front.x, front.y, 1, (Math.random() - 0.5), (Math.random() - 0.5), 1.8, 3.5, 1.2, [35, 33, 32]);
@@ -367,7 +371,7 @@ export abstract class Scene {
     this.frameDt = dt;
     const follow = world.car(this.followId) ?? world.cars[0];
     // camera
-    const baseZoom = Math.max(14, Math.min(40, Math.min(this.W, this.H) / 34)) * this.zoomMul * (follow?.mon ? 0.86 : 1);
+    const baseZoom = Math.max(14, Math.min(40, Math.min(this.W, this.H) / 34)) * this.zoomMul * (follow?.mon || follow?.model.bus ? 0.86 : 1);
     this.zm += (baseZoom - this.zm) * Math.min(1, dt * 4);
     if (follow) {
       const tx = follow.pos.x + follow.vel.x * 0.35, ty = follow.pos.y + follow.vel.y * 0.35;

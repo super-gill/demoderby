@@ -130,6 +130,14 @@ export class Car {
     this.ext = f ? { front: f.halfL, rear: f.halfL, left: f.halfW, right: f.halfW } : this.damage.deform.extents();
   }
 
+  /** how much further each end reaches than any ordinary car's: 0 for all of them, 2 m for a coach */
+  get extra() { return Math.max(0, this.model.length / 2 - 2.7); }
+  /** the point along its middle nearest to p, for steering round something long. An ordinary car counts as its centre */
+  nearest(p: Vec): Vec {
+    const e = this.extra;
+    return e ? this.toWorld(clamp(this.toLocal(p).x, -e, e), 0) : this.pos;
+  }
+
   get wrecked() { return this.wreckedAt >= 0; }
   get speed() { return Math.hypot(this.vel.x, this.vel.y); }
   get forward(): Vec { return { x: Math.cos(this.angle), y: Math.sin(this.angle) }; }
@@ -284,8 +292,9 @@ export class Car {
       let Fx = driven.includes(i) ? perDrive : 0;
       if (this.mon?.stand) Fx *= 1 + Math.abs(this.mon.stand); // two wheels in the air: the other two get all of it
       let lockup = 0;
+      // (a dead coach is left rolling: with its brakes on, nothing in a race could shift it out of the way)
       if (brake > 0 || handbrake || this.wrecked) {
-        const bf = this.wrecked ? maxF * 0.7 : handbrake ? Math.max(maxF * 0.9, 1500) : (h.brakeForce / 4) * brake * (front ? 1.15 : 0.85);
+        const bf = this.wrecked ? maxF * (this.model.bus ? 0.12 : 0.7) : handbrake ? Math.max(maxF * 0.9, 1500) : (h.brakeForce / 4) * brake * (front ? 1.15 : 0.85);
         const stopF = (Math.abs(vLong) * this.mass * 0.25) / dt;
         Fx -= Math.sign(vLong) * Math.min(bf, stopF);
         if (bf > maxF) lockup = 1;

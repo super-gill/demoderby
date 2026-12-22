@@ -239,7 +239,11 @@ export class World {
 
   /** Ramps and flight: the car rides the ground, leaves it when the ground falls away faster than gravity, and lands hard. */
   private vertical(c: Car, dt: number, rnd: () => number) {
-    const gh = groundAt(this.arena, c.pos);
+    // half the length the slope is read over: a coach rests on both its axles, or on its belly over a crest
+    const r = c.model.bus ? c.handling.wheelbase / 2 : 0.8, f = c.forward;
+    const under = (d: number) => groundAt(this.arena, { x: c.pos.x + f.x * d, y: c.pos.y + f.y * d });
+    const nose = under(r), tail = under(-r);
+    const gh = c.model.bus ? Math.max((nose + tail) / 2, under(0) - c.model.rideHeight * 0.6) : under(0);
     const groundRate = (gh - c.gPrev) / dt;
     c.vz -= 9.81 * dt;
     c.z += c.vz * dt;
@@ -268,8 +272,7 @@ export class World {
     c.gPrev = gh;
     // body follows the slope it sits on, and noses down slowly in the air
     if (c.grounded) {
-      const f = c.forward;
-      const slope = (groundAt(this.arena, { x: c.pos.x + f.x * 0.8, y: c.pos.y + f.y * 0.8 }) - groundAt(this.arena, { x: c.pos.x - f.x * 0.8, y: c.pos.y - f.y * 0.8 })) / 1.6;
+      const slope = (nose - tail) / (2 * r);
       c.airPitch += (slope - c.airPitch) * Math.min(1, dt * 14);
     } else c.airPitch = Math.max(-0.22, c.airPitch - 0.3 * dt);
   }

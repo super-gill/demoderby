@@ -115,8 +115,28 @@ export function carVsWorld(car: Car, arena: Arena, out: Contact[]) {
       }
     }
   }
+  if (car.model.bus) flank(car, arena, out);
   if (partly) lowWheels(car, arena, out);
   vsPosts(car, arena, out);
+}
+
+/** A long side bows into the inside of a bend with both its corners still clear, so feel for walls along it as well. */
+function flank(car: Car, arena: Arena, out: Contact[]) {
+  const e = car.ext, n = Math.ceil((e.front + e.rear) / 1.2);
+  let best: Contact | null = null;
+  for (let i = 1; i < n; i++) for (const y of [-e.left, e.right]) {
+    const p = car.toWorld(-e.rear + ((e.front + e.rear) * i) / n, y);
+    if (arena.inside(p, 0)) continue;
+    // the wall it has just gone through is the nearest one it is behind
+    let d = 2.5, w: Wall | null = null;
+    for (const q of arena.walls) {
+      const ex = q.b.x - q.a.x, ey = q.b.y - q.a.y, t = ((p.x - q.a.x) * ex + (p.y - q.a.y) * ey) / (ex * ex + ey * ey);
+      const under = -((p.x - q.a.x) * q.n.x + (p.y - q.a.y) * q.n.y);
+      if (t >= -0.02 && t <= 1.02 && under > 0 && under < d) { d = under; w = q; }
+    }
+    if (w && d > (best?.depth ?? 0)) best = { a: car, b: null, p, n: w.n, depth: d };
+  }
+  if (best) out.push(best);
 }
 
 /** With some wheels up on a wall and others down beside it, the lower ones meet its side with their own edges, not the corners of the truck. */

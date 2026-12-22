@@ -288,6 +288,12 @@ export function buildBody(T: Tris, c: Car) {
     T.box(W, ex - L / 2, ex + L / 2, -0.34, 0.34, zt - 0.4, zt - 0.06, pack(eng));
     T.box(W, ex - L * 0.3, ex + L * 0.3, -0.18, 0.18, zt - 0.06, zt + 0.04, pack(eng, 0.7));
   }
+  if (m.bus && bootOff) {
+    // engine cover gone: the block looks out of the tail
+    const x = shape[nearest(-hl, 0)].x, eng = d.fire > 0 ? [190, 90, 30] : mix([122, 120, 116], [42, 32, 26], 1 - Math.max(0, d.engine));
+    T.box(W, x - 0.05, x + 0.2, -0.5, 0.5, zs + 0.25, zt - 0.2, pack(eng as RGB));
+    T.box(W, x - 0.07, x + 0.2, 0.58, 0.95, zs + 0.3, zt - 0.25, pack(mix([168, 118, 62], [60, 44, 30], 1 - d.radiator)));
+  }
   if (m.spare && !bootOff) {
     const r = m.wheelRadius;
     drum(T, W(shape[nearest(-hl, 0)].x - 0.12, 0, Math.max(zs + r * 0.8, zs + m.bodyHeight * 0.5)), [0, 1, 0], [0, 0, 1], [1, 0, 0], r, 0.1, pack([26, 26, 28]), pack([30, 30, 32]), pack([120, 120, 124]), 14);
