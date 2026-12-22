@@ -929,7 +929,7 @@
   };
 
   // src/sim/data.ts
-  var OFF_ROAD = { droop: 0.38, travel: 0.62, spread: [2.9, 1.25], rearSteer: 0.55, bar: 0, squat: 1, steady: 1, trim: 1.6, stunts: true, dig: 0, fragile: false, light: false };
+  var OFF_ROAD = { droop: 0.38, travel: 0.62, spread: [2.9, 1.25], rearSteer: 0.55, bar: 0, squat: 1, steady: 1, trim: 1.6, stunts: true, dig: 0, fragile: "body", light: false };
   var CAR_MODELS = [
     {
       id: "pip",
@@ -1218,7 +1218,7 @@
       trim: 0.8,
       stunts: false,
       dig: 0.45,
-      fragile: true,
+      fragile: "all",
       light: true
     },
     handling: {
@@ -1648,34 +1648,17 @@
         const door = this.attached(zone === "left" ? "doorL" : "doorR") ? 1 : 1.5;
         this.chassis -= d / 100 * 0.12 * cage * door;
       }
-      const hit = {};
-      for (let i = 0; i < added.length; i++) {
-        if (!added[i]) continue;
-        const b = df.base[i];
-        const pid = this.panelAt(b.x, b.y);
-        if (pid) hit[pid] = (hit[pid] ?? 0) + added[i];
-        if (b.x > this.cab.front + 0.3) hit.bonnet = (hit.bonnet ?? 0) + added[i] * 0.45;
-        if (b.x < (this.bus ? -df.hl * 0.85 : this.cab.rear - 0.3)) hit.boot = (hit.boot ?? 0) + added[i] * 0.45;
-      }
-      for (const pid of PANELS) {
-        const h = hit[pid];
-        if (!h || !this.attached(pid)) continue;
-        this.panel[pid] -= h * (0.75 + rnd() * 0.5) / PANEL_TOUGH[pid];
-        if (this.panel[pid] <= 0) {
-          this.panel[pid] = 0;
-          ev.push("panel:" + pid);
-        }
-      }
+      for (const pid of this.shed(added, () => 0.75 + rnd() * 0.5)) ev.push("panel:" + pid);
       const dur = L.tyres === "reinforced" ? 1.6 : L.tyres === "dirt" ? 0.9 : 1;
       this.pushMounts(wheelPos, wheelR);
       for (let i = 0; i < 4; i++) {
         if (this.wheelOff[i]) continue;
         if (Math.hypot(this.wheelShift[i].x, this.wheelShift[i].y) > 0.38) this.wheels[i] = 0;
-        const hit2 = reach({ x: wheelPos[i].x + this.wheelShift[i].x, y: wheelPos[i].y + this.wheelShift[i].y }, 0.7);
-        if (hit2 <= 1e-3) continue;
-        this.wheels[i] -= hit2 * 0.28 / dur;
-        this.toe[i] = clamp(this.toe[i] + dy * hit2 * 0.06 * (i < 2 ? 1 : 0.6), -0.12, 0.12);
-        if (i < 2) this.steering -= hit2 * 0.06;
+        const hit = reach({ x: wheelPos[i].x + this.wheelShift[i].x, y: wheelPos[i].y + this.wheelShift[i].y }, 0.7);
+        if (hit <= 1e-3) continue;
+        this.wheels[i] -= hit * 0.28 / dur;
+        this.toe[i] = clamp(this.toe[i] + dy * hit * 0.06 * (i < 2 ? 1 : 0.6), -0.12, 0.12);
+        if (i < 2) this.steering -= hit * 0.06;
         if (this.wheels[i] <= 0) {
           this.wheels[i] = 0;
           this.wheelOff[i] = true;
@@ -1694,6 +1677,36 @@
       this.fuelTank = Math.max(0, this.fuelTank);
       this.updateCrush();
       return { dmg: d, zone, ev };
+    }
+    /** panels: each one soaks the crush that lands on it until its bolts or hinges give. Returns the ones that came off */
+    shed(added, luck) {
+      const df = this.deform, off = [];
+      const hit = {};
+      for (let i = 0; i < added.length; i++) {
+        if (!added[i]) continue;
+        const b = df.base[i];
+        const pid = this.panelAt(b.x, b.y);
+        if (pid) hit[pid] = (hit[pid] ?? 0) + added[i];
+        if (b.x > this.cab.front + 0.3) hit.bonnet = (hit.bonnet ?? 0) + added[i] * 0.45;
+        if (b.x < (this.bus ? -df.hl * 0.85 : this.cab.rear - 0.3)) hit.boot = (hit.boot ?? 0) + added[i] * 0.45;
+      }
+      for (const pid of PANELS) {
+        const h = hit[pid];
+        if (!h || !this.attached(pid)) continue;
+        this.panel[pid] -= h * luck() / PANEL_TOUGH[pid];
+        if (this.panel[pid] <= 0) {
+          this.panel[pid] = 0;
+          off.push(pid);
+        }
+      }
+      return off;
+    }
+    /** a dent that is only skin deep: bends the body and shakes panels off, and hurts nothing underneath */
+    dentSkin(speed, lx, ly, dx, dy) {
+      const d = 1.4 * Math.pow(Math.max(0, speed - 1.8), 1.3);
+      const off = this.shed(this.deform.dent({ x: lx, y: ly }, { x: dx, y: dy }, d * 0.03, 0.55 + Math.min(0.9, d * 0.025)), () => 1);
+      this.updateCrush();
+      return off;
     }
     /**
      * Wheels hang off the frame, not the skin. Wherever crushed metal reaches into a wheel's
@@ -2439,9 +2452,9 @@
         this.thud = 0.18;
         const loud = t.mon.thump(hit);
         if (loud) events.push({ t: "land", car: t.id, x: t.pos.x + hx, y: t.pos.y + hy, s: hit, air: t.air, loud });
-        if (t.mon.sus.fragile) {
-          if (struck && bang >= hardest) t.mon.knocks.push({ speed: bang, x: struck[0], y: struck[1], n: [F[2], Y[2], Z[2]] });
-          else if (wheelHit >= 0) t.mon.knocks.push({ speed: hardest / 0.6, wheel: wheelHit, x: 0, y: 0, n: [F[2], Y[2], Z[2]] });
+        if (struck && bang >= hardest) t.mon.knocks.push({ speed: bang, x: struck[0], y: struck[1], n: [F[2], Y[2], Z[2]] });
+        if (t.mon.sus.fragile === "all") {
+          if (wheelHit >= 0 && !(struck && bang >= hardest)) t.mon.knocks.push({ speed: hardest / 0.6, wheel: wheelHit, x: 0, y: 0, n: [F[2], Y[2], Z[2]] });
         } else if (bang > 2.5 && !dead) t.damage.chassis -= (bang - 2.5) * 0.012;
       }
       t.air = touching ? 0 : t.air + dt;
@@ -2530,7 +2543,7 @@
       /** hardest hit lately, fading, and seconds since one was last reported */
       this.din = 0;
       this.quiet = 9;
-      /** knocks taken since the world last dealt with them; only kept for a vehicle they can hurt */
+      /** knocks taken since the world last dealt with them */
       this.knocks = [];
       /** counts down to the next crunch report */
       this.crunchT = 0;
@@ -2671,7 +2684,7 @@
       const k = m * w0 * w0 / 4, cd = 2 * h.pitchDamping * m * w0 / 4;
       const sag = m * G2 / 4 / k;
       const Ip = m * sus.spread[0], Ir = m * sus.spread[1], soak = sus.bounce ?? (arena.bigAir ? SOAK : 1);
-      const weak = (i) => sus.fragile ? 0.55 + 0.45 * t.damage.wheels[i] : 1;
+      const weak = (i) => sus.fragile === "all" ? 0.55 + 0.45 * t.damage.wheels[i] : 1;
       const f = t.forward, r = t.right;
       const sp = Math.sin(t.pitch), sr = Math.sin(t.roll), cp = Math.cos(t.pitch), cr = Math.cos(t.roll);
       const vF = t.vel.x * f.x + t.vel.y * f.y;
@@ -2739,7 +2752,7 @@
           if (sus.bar) N += k * sus.bar * (comp - Math.max(0, was[i ^ 1])) / 2;
           if (comp > sus.travel) N += k * 7 * (comp - sus.travel) * (vc < 0 ? soak : 1);
           N = clamp(N, 0, m * G2 * (who ? 1 : 3));
-          if (sus.fragile && down && comp > sus.travel && this.comp[i] <= sus.travel) this.knocks.push({ speed: vc, wheel: i, x: wl.x, y: wl.y, n: [0, 0, 1] });
+          if (sus.fragile === "all" && down && comp > sus.travel && this.comp[i] <= sus.travel) this.knocks.push({ speed: vc, wheel: i, x: wl.x, y: wl.y, n: [0, 0, 1] });
           if (down) {
             touching++;
             hardest = Math.max(hardest, vc);
@@ -3962,7 +3975,7 @@
       }
       if (d.wrecked) this.wreck(c);
     }
-    /** a roll or a hard landing: bends the suspension, dents whatever met the ground, folds the roof, shakes panels loose */
+    /** a roll or a hard landing (what it hurts depends on `OffRoad.fragile`): bends the suspension, dents whatever met the ground, folds the roof, shakes panels loose */
     knocked(c, k, rnd) {
       if (c.wrecked || this.invincible.has(c.id)) return;
       const d = c.damage;
@@ -3982,18 +3995,21 @@
       }
       if (k.speed <= KNOCK.body) return;
       const [nx, ny, nz] = k.n, flat = Math.hypot(nx, ny);
-      if (flat > 0.35) {
+      const looks = c.mon.sus.fragile === "body";
+      if (flat > 0.35 && looks) {
+        for (const id2 of d.dentSkin(k.speed * flat, k.x, k.y, nx / flat, ny / flat)) this.events.push({ t: "panel", car: c.id, panel: id2 });
+      } else if (flat > 0.35) {
         const a = c.angle, p = c.toWorld(k.x, k.y), x = nx / flat, y = ny / flat;
         this.damageCar(c, p, { x: x * Math.cos(a) - y * Math.sin(a), y: x * Math.sin(a) + y * Math.cos(a) }, k.speed * flat, KNOCK.dent, rnd, null);
       }
       const down = -nz * (k.speed - KNOCK.body);
       if (down <= 0 || c.wrecked) return;
       const m = c.model, sq = d.squash ?? (d.squash = new Squash(m.length / 2, m.width / 2)), cab = k.x < m.cabinFront && k.x > m.cabinRear;
-      const room = Math.max(0, cab ? sq.cabinAt(k.x, k.y) - KNOCK.cage : sq.bodyAt(k.x, k.y) - KNOCK.shell), fold = Math.min(room, down * (cab ? 0.13 : 0.06));
+      const room = Math.max(0, cab ? sq.cabinAt(k.x, k.y) - KNOCK.cage : sq.bodyAt(k.x, k.y) - KNOCK.shell), fold = Math.min(room, down * (cab ? 0.13 : 0.06) * (looks ? 2.5 : 1));
       if (fold > 0) sq.press(k.x, k.y, cab ? fold : 0, cab ? 0 : fold);
-      d.chassis -= down * 5e-3;
+      if (!looks) d.chassis -= down * 5e-3;
       const id = k.x > m.cabinFront ? "bonnet" : k.x < m.cabinRear ? "boot" : k.y < 0 ? "doorL" : "doorR";
-      this.loosen(c, id, down * 0.1 * (0.6 + rnd() * 0.8));
+      this.loosen(c, id, down * 0.1 * (looks ? 1 : 0.6 + rnd() * 0.8));
       if (d.wrecked) this.wreck(c);
     }
     /** wear at a panel's fixings until it comes off */
@@ -5522,7 +5538,9 @@ mass    ${c.mass.toFixed(0)} kg`;
     if (m.roofRails) for (const side of [-1, 1]) T.rod(W(roofR + 0.15, side * (rw - 0.1), zr + 0.07), W(roofF - 0.15, side * (rw - 0.1), zr + 0.07), 0.07, pack(wreck ? [30, 30, 30] : [44, 44, 46]));
     if (m.cls === "trophy") return trophyTrim(T, c, W, zr);
     if (!c.mon) return;
-    if (!wreck) for (const y of [-0.6, -0.2, 0.2, 0.6]) T.box(W, roofF - 0.22, roofF - 0.05, y - 0.13, y + 0.13, zr, zr + 0.2, pack([255, 232, 140]), GLOW);
+    if (!wreck) {
+      for (const y of [-0.6, -0.2, 0.2, 0.6]) if (!sq || sq.cabinAt(roofF - 0.15, y) > 0.94) T.box(W, roofF - 0.22, roofF - 0.05, y - 0.13, y + 0.13, zr, zr + 0.2, pack([255, 232, 140]), GLOW);
+    }
     for (const y of [-0.62, 0.62]) {
       T.rod(W(cr - 0.2, y, zt - 0.1), W(cr - 0.2, y, zr + 0.25), 0.13, pack([190, 190, 196]));
       T.rod(W(cr - 0.2, y, zr + 0.25), W(cr - 0.38, y, zr + 0.4), 0.13, pack([190, 190, 196]));

@@ -204,23 +204,7 @@ export class Damage {
       this.chassis -= (d / 100) * 0.12 * cage * door;
     }
 
-    // panels: each one soaks the crush that lands on it until its bolts or hinges give
-    const hit: Partial<Record<PanelId, number>> = {};
-    for (let i = 0; i < added.length; i++) {
-      if (!added[i]) continue;
-      const b = df.base[i];
-      const pid = this.panelAt(b.x, b.y);
-      if (pid) hit[pid] = (hit[pid] ?? 0) + added[i];
-      // the bonnet and boot lid buckle when either end folds
-      if (b.x > this.cab.front + 0.3) hit.bonnet = (hit.bonnet ?? 0) + added[i] * 0.45;
-      if (b.x < (this.bus ? -df.hl * 0.85 : this.cab.rear - 0.3)) hit.boot = (hit.boot ?? 0) + added[i] * 0.45;
-    }
-    for (const pid of PANELS) {
-      const h = hit[pid];
-      if (!h || !this.attached(pid)) continue;
-      this.panel[pid] -= (h * (0.75 + rnd() * 0.5)) / PANEL_TOUGH[pid];
-      if (this.panel[pid] <= 0) { this.panel[pid] = 0; ev.push('panel:' + pid); }
-    }
+    for (const pid of this.shed(added, () => 0.75 + rnd() * 0.5)) ev.push('panel:' + pid);
 
     const dur = L.tyres === 'reinforced' ? 1.6 : L.tyres === 'dirt' ? 0.9 : 1;
     this.pushMounts(wheelPos, wheelR);
@@ -245,6 +229,36 @@ export class Damage {
     this.fuelTank = Math.max(0, this.fuelTank);
     this.updateCrush();
     return { dmg: d, zone, ev };
+  }
+
+  /** panels: each one soaks the crush that lands on it until its bolts or hinges give. Returns the ones that came off */
+  private shed(added: number[], luck: () => number) {
+    const df = this.deform, off: PanelId[] = [];
+    const hit: Partial<Record<PanelId, number>> = {};
+    for (let i = 0; i < added.length; i++) {
+      if (!added[i]) continue;
+      const b = df.base[i];
+      const pid = this.panelAt(b.x, b.y);
+      if (pid) hit[pid] = (hit[pid] ?? 0) + added[i];
+      // the bonnet and boot lid buckle when either end folds
+      if (b.x > this.cab.front + 0.3) hit.bonnet = (hit.bonnet ?? 0) + added[i] * 0.45;
+      if (b.x < (this.bus ? -df.hl * 0.85 : this.cab.rear - 0.3)) hit.boot = (hit.boot ?? 0) + added[i] * 0.45;
+    }
+    for (const pid of PANELS) {
+      const h = hit[pid];
+      if (!h || !this.attached(pid)) continue;
+      this.panel[pid] -= (h * luck()) / PANEL_TOUGH[pid];
+      if (this.panel[pid] <= 0) { this.panel[pid] = 0; off.push(pid); }
+    }
+    return off;
+  }
+
+  /** a dent that is only skin deep: bends the body and shakes panels off, and hurts nothing underneath */
+  dentSkin(speed: number, lx: number, ly: number, dx: number, dy: number) {
+    const d = 1.4 * Math.pow(Math.max(0, speed - 1.8), 1.3);
+    const off = this.shed(this.deform.dent({ x: lx, y: ly }, { x: dx, y: dy }, d * 0.03, 0.55 + Math.min(0.9, d * 0.025)), () => 1);
+    this.updateCrush();
+    return off;
   }
 
   /**
