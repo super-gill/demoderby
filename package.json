@@ -4,7 +4,8 @@
   "description": "",
   "scripts": {
     "build": "node build.mjs",
-    "typecheck": "tsc"
+    "typecheck": "tsc",
+    "check": "node checks/go.mjs run"
   },
   "keywords": [],
   "author": "",
