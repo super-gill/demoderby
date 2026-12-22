@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Demo Derby</title>
-<meta name="claude:search" content="An isometric demolition derby driving prototype played with the keyboard. Drive chunky retro cars around a dirt test yard or a walled bowl, smash AI opponents and watch per-system damage to engine, radiator, steering and wheels. Includes a live handling tuning panel. A car combat and crash physics game in the style of 1990s console derby games.">
+<meta name="claude:search" content="An isometric demolition derby driving prototype played with the keyboard. Drive chunky retro cars around a dirt test yard or a walled bowl, smash AI opponents and watch per-system damage to engine, radiator, steering and wheels. Includes a monster truck with a timed stadium freestyle event (flips, wheelies, combos) and a live handling tuning panel. A car combat and crash physics game in the style of 1990s console derby games.">
 <style>
   html, body { margin: 0; height: 100%; background: #111; overflow: hidden; font-family: "Trebuchet MS", sans-serif; color: #e8e2d0; }
   canvas { display: block; }
-  .overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at center, rgba(40,30,20,0.85), rgba(8,8,10,0.96)); }
+  .overlay { position: fixed; inset: 0; display: flex; align-items: safe center; overflow-y: auto; justify-content: center; background: radial-gradient(ellipse at center, rgba(40,30,20,0.85), rgba(8,8,10,0.96)); }
   .hidden { display: none !important; }
   .menu { width: min(860px, 94vw); }
   h1 { font-family: Impact, "Arial Black", sans-serif; font-size: 72px; margin: 0; letter-spacing: 3px; color: #ffd23a; text-shadow: 4px 4px 0 #b8342a, 8px 8px 0 #000; transform: skew(-6deg); }
@@ -61,8 +61,12 @@
       <button id="playNight" style="background:#c9881a">BANGER NIGHT: HEAT · FIGURE 8 · FINAL</button>
     </div>
     <div class="row" style="align-items:center">
-      <button id="truckYard" style="background:#2f7d4a">MONSTER TRUCK: CRUSH YARD</button>
-      <button id="truckPit" style="background:#2f7d4a">MONSTER TRUCK: THE PIT</button>
+      <button id="truckShow" style="background:#c9881a">MONSTER TRUCK: FREESTYLE</button>
+      <button id="truckPractice" style="background:#2f7d4a">FREESTYLE PRACTICE</button>
+      <button id="truckJump" style="background:#c9881a">BIG JUMP</button>
+      <button id="truckSprint" style="background:#c9881a">SIDE BY SIDE SPRINT</button>
+      <button id="truckYard" style="background:#2f7d4a">CRUSH YARD</button>
+      <button id="truckPit" style="background:#2f7d4a">TRUCK IN THE PIT</button>
     </div>
     <div class="row">
       <button id="playYard">TEST YARD</button>

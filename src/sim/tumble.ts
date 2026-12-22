@@ -1,6 +1,6 @@
 import { Arena, groundAt } from './arena';
 import type { Car } from './car';
-import type { CrushFn } from './monster';
+import { SOAK, type CrushFn } from './monster';
 import { carTop } from './squash';
 import { clamp } from './vec';
 import type { SimEvent } from './world';
@@ -86,12 +86,17 @@ export class Tumble {
     const force: V3 = [0, 0, -m * G], tq: V3 = [0, 0, 0];
     let touching = 0, hardest = 0, hx = 0, hy = 0;
     this.on = [];
-    const near = cars.filter((c) => c !== t && Math.hypot(c.pos.x - t.pos.x, c.pos.y - t.pos.y) < 7);
+    const near = cars.filter((c) => c !== t && Math.hypot(c.pos.x - t.pos.x, c.pos.y - t.pos.y) < 4.5 + c.halfL);
 
+    /** which way a slope pushes: nothing on the flat or on a car */
+    const slope = (x: number, y: number, z: number, who: Car | null): [number, number] => {
+      if (who || groundAt(arena, { x, y }, z) <= 0) return [0, 0];
+      const e = 0.15, at = (a: number, b: number) => groundAt(arena, { x: a, y: b }, z);
+      return [clamp((at(x + e, y) - at(x - e, y)) / (2 * e), -1.6, 1.6), clamp((at(x, y + e) - at(x, y - e)) / (2 * e), -1.6, 1.6)];
+    };
     /** what is under a point: the ground, a ramp, or a car if the point came down on it from above */
     const floor = (x: number, y: number, z: number): [number, Car | null] => {
-      let g = groundAt(arena, { x, y }), who: Car | null = null;
-      if (z < g - 0.7) g = 0; // beside a ramp, not on it
+      let g = groundAt(arena, { x, y }, z), who: Car | null = null;
       for (const c of near) {
         const l = c.toLocal({ x, y }), top = carTop(c, l.x, l.y);
         if (top > g && z > top - 0.45) { g = top; who = c; }
@@ -137,8 +142,9 @@ export class Tumble {
       if (sum > 0) {
         const r = at.map((q) => q / sum) as V3, v = velAt(r);
         const k = kSpring * soft + kRub * (1 - soft);
-        N = k * deep - (0.3 * soft + 0.55 * (1 - soft)) * Math.sqrt(k * m) * v[2];
-        if (soft > 0.3 && deep > 0.62) N += kSpring * 7 * (deep - 0.62);
+        const [gx, gy] = slope(t.pos.x + r[0], t.pos.y + r[1], cz + r[2], who);
+        N = k * deep - (0.3 * soft + 0.55 * (1 - soft)) * Math.sqrt(k * m) * (v[2] - gx * v[0] - gy * v[1]);
+        if (soft > 0.3 && deep > 0.62) N += kSpring * 7 * (deep - 0.62) * (arena.flips && v[2] - gx * v[0] - gy * v[1] > 0 ? SOAK : 1);
         N = clamp(N, 0, m * G * 3);
         if (N > 0) {
           touching++;
@@ -157,7 +163,7 @@ export class Tumble {
           // the engine's whole output goes to whichever wheels are down
           fl += tread * Math.min(mu, drive / treadsWere) * (thr * (stand > 0 ? ease : 1) - (vl < 0.5 ? brk * (stand < 0 ? ease : 0.7) : 0));
           const fs = -mu * rub(vs);
-          apply(r, [dx * fl - dy * fs, dy * fl + dx * fs, N]);
+          apply(r, [dx * fl - dy * fs - gx * N, dy * fl + dx * fs - gy * N, N]);
           if (who) { this.on.push(who.id); lean(who, t.pos.x + r[0], t.pos.y + r[1], N); }
         }
       }
@@ -173,15 +179,16 @@ export class Tumble {
     for (const b of this.body) {
       const r = world(b), z = cz + r[2], [g, who] = floor(t.pos.x + r[0], t.pos.y + r[1], z), pen = g - z;
       if (pen <= 0) continue;
-      const v = velAt(r);
-      const N = clamp(m * 520 * pen - m * 15 * v[2], 0, m * G * 4);
+      const v = velAt(r), [gx, gy] = slope(t.pos.x + r[0], t.pos.y + r[1], z, who), into = v[2] - gx * v[0] - gy * v[1];
+      const N = clamp(m * 520 * pen - m * 15 * into, 0, m * G * 4);
       if (N <= 0) continue;
       touching++;
-      if (-v[2] > bang) { bang = -v[2]; hx = r[0]; hy = r[1]; }
-      apply(r, [-0.5 * N * rub(v[0]), -0.5 * N * rub(v[1]), N]);
+      if (-into > bang) { bang = -into; hx = r[0]; hy = r[1]; }
+      apply(r, [-0.5 * N * rub(v[0]) - gx * N, -0.5 * N * rub(v[1]) - gy * N, N]);
       if (who) { this.on.push(who.id); lean(who, t.pos.x + r[0], t.pos.y + r[1], N); }
     }
     this.touching = touching;
+    if (!touching && t.air === 0) t.mon!.leave(t, arena, F[2]);
     const flat = Math.abs(Y[2]) < 0.45 && touching === loaded.length, end = Math.atan2(F[2], Z[2]);
     this.stand = !dead && flat && loaded.length && Math.abs(end) > 0.3 && Math.abs(end) < 1.9
       ? (end > 0 && loaded.every((i) => i > 1) ? 1 : end < 0 && loaded.every((i) => i < 2) ? -1 : 0) : 0;
@@ -199,8 +206,13 @@ export class Tumble {
       const yaw = steer * Math.min(1, 6 / Math.max(1, Math.abs(along))) * clamp(along / 3, -1, 1);
       for (let k = 0; k < 3; k++) tq[k] += F[k] * roll - Y[k] * nose;
       tq[2] += clamp((yaw - w[2]) * 12, -9, 9) * m;
+    } else if (!touching && t.mon!.flipT >= 0 && (thr || brk)) {
+      const twist = t.mon!.flipTwist(thr, brk, -dot(w, Y), Z[2], dt) * m, roll = clamp(-Y[2] * 5 - dot(w, F) * 3, -7, 7) * m;
+      for (let k = 0; k < 3; k++) tq[k] += F[k] * roll - Y[k] * twist;
     } else if (!touching && Z[2] > 0.2) {
-      const nose = (thr * 0.9 - brk * 1.3) * m * 1.6, level = cross(Z, [0, 0, 1]);
+      const steady = t.mon!.flipTwist(0, 0, -dot(w, Y), Z[2], dt) * m;
+      for (let k = 0; k < 3; k++) tq[k] -= Y[k] * steady;
+      const nose = (thr * 0.9 - brk * 1.3) * m * 1.6 * (arena.flips && t.mon!.flipT < 0 ? 2 : 1), level = cross(Z, [0, 0, 1]);
       for (let k = 0; k < 3; k++) tq[k] += -Y[k] * nose + level[k] * m * 1.6 - w[k] * m * 0.8;
     }
 

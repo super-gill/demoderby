@@ -12,6 +12,11 @@ const DROOP = 0.38;
 /** suspension travel before the bump stops, m past the unloaded position */
 const TRAVEL = 0.62;
 
+/** share of a bottomed-out landing the bump stops give back in a freestyle arena */
+export const SOAK = 0.3;
+/** how fast the driver can turn it over off a steep ramp, rad/s */
+const FLIP_RATE = 2.9;
+
 export type CrushFn = (victim: Car, lost: { cabin: number; body: number }, lx: number, ly: number) => void;
 
 /** Points round the bottom of a tyre, as fractions of its radius fore (+) and aft (-) of the hub */
@@ -42,6 +47,8 @@ export class Monster {
   overFor = 0;
   /** seconds since it tipped past driving */
   private tipT = 0;
+  /** it left a steep ramp nose-high, so the driver can flip it: seconds spent turning it so far, -1 = not that kind of jump */
+  flipT = -1;
   /** counts down to the next crunch report */
   private crunchT = 0;
 
@@ -55,6 +62,22 @@ export class Monster {
     this.tumble = null;
     this.overFor = 0;
     this.stand = 0;
+    this.flipT = -1;
+  }
+
+  /** leaving the ground: is this a jump it can be flipped off? Only if it was thrown up steeply, nose first */
+  leave(t: Car, arena: Arena, nose: number) { this.flipT = arena.flips && nose > 0.3 && t.vz > 5 && t.vz > t.speed * 0.6 ? 0 : -1; }
+
+  /**
+   * Twist per kg from the driver while turning it over: throttle takes the nose up and over, brake brings it
+   * back down. Letting go steadies it. `rate` is how fast the nose is rising.
+   */
+  flipTwist(thr: number, brk: number, rate: number, upright: number, dt: number) {
+    if (this.flipT < 0) return 0;
+    const way = thr - brk;
+    if (!way) return upright > 0.3 ? -rate * 4 : 0;
+    this.flipT += dt;
+    return clamp((way * (FLIP_RATE + 0.8 * this.flipT) - rate) * 14, -26, 26);
   }
 
   /** put it back on its wheels where it lies */
@@ -113,7 +136,8 @@ export class Monster {
       // propped up against something counts as well, or it could sit there for good
       // riding a wheelie does not
       this.tipT = this.tumble.stand && t.speed > 1 ? 0 : this.tipT + dt;
-      if ((this.tumble.upright < 0.4 && this.tipT > 0) || this.tipT > 2) {
+      // upside down in mid flip is showing off, not being over
+      if ((!arena.flips || t.air === 0) && ((this.tumble.upright < 0.4 && this.tipT > 0) || this.tipT > 2)) {
         if (this.overFor === 0) events.push({ t: 'over', car: t.id });
         this.overFor += dt;
       }
@@ -151,7 +175,7 @@ export class Monster {
           if (s > top + 1e-6) { top = s; at = a; who = c; wp = p; }
         }
       }
-      const rate = clamp((top - this.surf[i]) / dt, -5, who ? 3 : 5); // a soft, fat tyre swallows the sharp edges
+      const rate = clamp((top - this.surf[i]) / dt, -5, who ? 3 : arena.flips ? 12 : 5); // a soft, fat tyre swallows the sharp edges
       this.surf[i] = top;
       const hang = t.z + wl.x * sp + wl.y * sr;
       const vHang = t.vz + wl.x * cp * t.pitchRate + wl.y * cr * t.rollRate;
@@ -160,7 +184,7 @@ export class Monster {
       if (comp > 0) {
         const vc = rate - vHang;
         N = k * comp + cd * (vc > 0 ? 0.8 : 1.3) * vc;
-        if (comp > TRAVEL) N += k * 7 * (comp - TRAVEL);
+        if (comp > TRAVEL) N += k * 7 * (comp - TRAVEL) * (arena.flips && vc < 0 ? SOAK : 1);
         N = clamp(N, 0, m * G * (who ? 1 : 3));
         touching++;
         hardest = Math.max(hardest, vc);
@@ -196,8 +220,12 @@ export class Monster {
       if (hold) Tp += s * m * high * hold * holdUp(s * t.pitch, s * t.pitchRate);
     }
     if (!touching) {
+      if (t.air === 0) this.leave(t, arena, Math.sin(t.pitch));
+      Tp += this.flipTwist(t.controls.throttle, t.controls.brake, t.pitchRate, 1, dt) * m;
       // wheels spinning up or braking in the air swing the nose the other way
-      Tp += (t.controls.throttle * 0.9 - t.controls.brake * 1.3) * m * 1.6 - t.pitch * m * 1.2 - t.pitchRate * m * 0.9;
+      const trim = arena.flips && this.flipT < 0 ? 2 : 1;
+      if (trim > 1) Tp -= t.pitchRate * m * 2;
+      Tp += (t.controls.throttle * 0.9 - t.controls.brake * 1.3) * m * 1.6 * trim - t.pitch * m * 1.2 - t.pitchRate * m * 0.9;
       Tr -= t.roll * m * 2 + t.rollRate * m * 0.8;
     }
     t.pitchRate = clamp(t.pitchRate + (Tp / Ip) * dt, -5, 5);

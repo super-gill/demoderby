@@ -1,4 +1,4 @@
-import { Arena, Jump, Wall, distToLine } from '../sim/arena';
+import { Arena, Jump, Wall, distToLine, groundAt, profileOf } from '../sim/arena';
 import { Car } from '../sim/car';
 import { Rng, Vec } from '../sim/vec';
 import { SimEvent, World } from '../sim/world';
@@ -36,6 +36,28 @@ function hull(pts: Vec[]): Vec[] {
   return out;
 }
 
+/** Order humps so that none is drawn over one standing in front of it. */
+function sortHumps(js: Jump[]): Jump[] {
+  const foot = (j: Jump) => {
+    const e = j.width / 2 + (j.side ? j.height / j.side : 0), far = (j.flat ?? 0) + j.down;
+    return [[-j.up, -e], [-j.up, e], [far, e], [far, -e]].map(([s, t]) => ({ x: j.p.x + j.dir.x * s - j.dir.y * t, y: j.p.y + j.dir.y * s + j.dir.x * t }));
+  };
+  const feet = js.map(foot);
+  const span = (ps: Vec[], x: number, y: number) => { const d = ps.map((p) => p.x * x + p.y * y); return [Math.min(...d), Math.max(...d)]; };
+  /** a line between them with `a` on the far side of it */
+  const before = (a: number, b: number) => [...js[a] === js[b] ? [] : [js[a].dir, js[b].dir]].some((d) => [[d.x, d.y], [-d.y, d.x]].some(([x, y]) => {
+    if (x + y < 0) { x = -x; y = -y; }
+    return x + y > 0.05 && span(feet[a], x, y)[1] <= span(feet[b], x, y)[0] + 0.01;
+  }));
+  const left = js.map((_, i) => i).sort((a, b) => js[a].p.x + js[a].p.y - js[b].p.x - js[b].p.y), out: Jump[] = [];
+  while (left.length) {
+    // the first with nothing still waiting that has to go before it
+    const k = Math.max(0, left.findIndex((a) => !left.some((b) => b !== a && before(b, a) && !before(a, b))));
+    out.push(js[left.splice(k, 1)[0]]);
+  }
+  return out;
+}
+
 export class Renderer {
   ctx: CanvasRenderingContext2D;
   iso = new Iso();
@@ -59,6 +81,9 @@ export class Renderer {
   /** drawing something that may be lying at any angle, so faces are hidden by the camera's exact direction */
   private anyWayUp = false;
   private arena!: Arena;
+  /** humps in drawing order, far to near, and the faces of each that can be seen */
+  private humps: Jump[] = [];
+  private faces = new WeakMap<Jump, { q: number[][]; w: number[][]; g: [number, number]; kind: 'top' | 'side' | 'wall'; f: number }[]>();
 
   constructor(public canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d')!;
@@ -84,6 +109,7 @@ export class Renderer {
     this.panels = [];
     this.prevWheels.clear();
     this.rigs.clear();
+    this.humps = sortHumps(arena.jumps ?? []);
     this.buildFloor(arena);
     // chunk walls so depth sorting works for long straights
     this.wallChunks = [];
@@ -102,7 +128,7 @@ export class Renderer {
     const shirts = ['#d8d2c4', '#c33', '#36c', '#ec3', '#3a3', '#222', '#f80', '#a4c', '#eee'];
     for (const w of arena.walls) {
       if (!w.outer || w.n.x + w.n.y < 0.25) continue;
-      for (let tier = 0; tier < 4; tier++) {
+      for (let tier = 0; tier < (arena.tiers ?? 4); tier++) {
         const d0 = 2.2 + tier * 2.4, d1 = d0 + 2.4;
         const pts = [
           { x: w.a.x - w.n.x * d0, y: w.a.y - w.n.y * d0 }, { x: w.b.x - w.n.x * d0, y: w.b.y - w.n.y * d0 },
@@ -225,6 +251,24 @@ export class Renderer {
       g.restore();
       return;
     }
+    for (const { p, r } of a.pads ?? []) {
+      g.strokeStyle = 'rgba(240,235,220,0.35)';
+      g.lineWidth = 0.5;
+      g.beginPath(); g.arc(p.x, p.y, r, 0, 6.29); g.stroke();
+      g.fillStyle = css(base, 0.8, 0.5);
+      g.beginPath(); g.arc(p.x, p.y, r * 0.75, 0, 6.29); g.arc(p.x, p.y, r * 0.45, 0, 6.29, true); g.fill();
+    }
+    for (const { a: p, b: q } of a.lines ?? []) {
+      const l = Math.hypot(q.x - p.x, q.y - p.y), n = Math.round(l / 0.9);
+      g.save();
+      g.translate(p.x, p.y); g.rotate(Math.atan2(q.y - p.y, q.x - p.x));
+      for (let k = 0; k < n; k++) for (let r = 0; r < 2; r++) {
+        g.fillStyle = (k + r) % 2 ? 'rgba(20,20,20,0.6)' : 'rgba(240,235,220,0.7)';
+        g.fillRect((k * l) / n, r * 0.9 - 0.9, l / n, 0.9);
+      }
+      g.restore();
+    }
+    if (a.pads) { g.restore(); return; }
     // painted centre logo
     g.strokeStyle = 'rgba(240,235,220,0.25)';
     g.lineWidth = 0.6;
@@ -322,7 +366,7 @@ export class Renderer {
       } else if (e.t === 'land') {
         for (let i = 0; i < 26; i++) {
           const a = Math.random() * 6.28, sp = 2 + Math.random() * 5;
-          this.emit('dust', e.x + Math.cos(a) * 1.8, e.y + Math.sin(a) * 1.8, 0.2, Math.cos(a) * sp, Math.sin(a) * sp, 0.8, 1.3, 1.5, [150, 120, 90]);
+          this.emit('dust', e.x + Math.cos(a) * 1.8, e.y + Math.sin(a) * 1.8, 0.2 + groundAt(this.arena, e), Math.cos(a) * sp, Math.sin(a) * sp, 0.8, 1.3, 1.5, [150, 120, 90]);
         }
         this.excitement = Math.min(1, this.excitement + e.air * 0.6);
         if (e.car === playerId) this.shake = Math.max(this.shake, Math.min(18, e.s * 2.2));
@@ -358,7 +402,7 @@ export class Renderer {
       for (let i = 0; i < 4; i++) {
         const w = c.wheels[i];
         if ((w.slip > 0.4 || w.spin > 0.3) && Math.random() < 0.35 * Math.min(1.5, w.slip + w.spin) && c.speed > 3)
-          this.emit('dust', w.x, w.y, 0.2, -c.vel.x * 0.1 + (Math.random() - 0.5), -c.vel.y * 0.1 + (Math.random() - 0.5), 0.8, 1 + Math.random(), 0.7, [150, 120, 90]);
+          this.emit('dust', w.x, w.y, 0.2 + (c.mon ? c.mon.wz[i] : c.z), -c.vel.x * 0.1 + (Math.random() - 0.5), -c.vel.y * 0.1 + (Math.random() - 0.5), 0.8, 1 + Math.random(), 0.7, [150, 120, 90]);
         if (d.wheelOff[i] && c.speed > 3 && Math.random() < 0.6)
           this.emit('spark', w.x, w.y, 0.05, -c.vel.x * 0.3 + (Math.random() - 0.5) * 3, -c.vel.y * 0.3 + (Math.random() - 0.5) * 3, 1.5, 0.2, 1, [255, 210, 120]);
       }
@@ -417,16 +461,14 @@ export class Renderer {
       ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size * 0.7);
     }
     // shadows fall on the flat floor first; ramps then cover that, and carry their own
-    this.carShadows(world);
-    iso.screen(ctx);
-    for (const j of this.arena.jumps ?? []) { this.drawJump(j); this.rampShadows(j, world); }
+    this.carShadows(world.cars);
 
     // stands
     iso.screen(ctx);
     let ci = 0;
     for (let i = 0; i < this.stands.length; i++) {
       const s = this.stands[i];
-      this.prism(s.pts, s.z0, s.z1, rgb('#5d5f66'), rgb('#74767d'));
+      if (this.crosses(s.pts, s.z1)) this.prism(s.pts, s.z0, s.z1, rgb('#5d5f66'), rgb('#74767d'));
       const next = this.stands[i + 1];
       if (next && next.tier === s.tier) continue;
       // crowd for the tier just finished
@@ -434,6 +476,7 @@ export class Renderer {
         const p = this.crowd[ci];
       const bob = this.excitement > 0.1 ? Math.max(0, Math.sin(time * 14 + p.ph)) * this.excitement * 0.35 : 0;
       const x = iso.px(p.x, p.y), y = iso.py(p.x, p.y, p.z + bob);
+      if (x < -20 || x > iso.W + 20 || y < -20 || y > iso.H + 40) continue;
       const s = iso.zm * 0.32;
       ctx.fillStyle = p.c;
       ctx.fillRect(x - s / 2, y - s * 1.6, s, s * 1.3);
@@ -442,13 +485,21 @@ export class Renderer {
       }
     }
 
+    // a fence round the far side is behind everything inside it, tall humps included
+    const ringed = !this.arena.centerline;
+    const far = (w: Wall) => ringed && w.outer && w.n.x + w.n.y > 0;
+    for (const w of this.wallChunks) if (far(w)) this.drawWall(w);
+    for (const j of this.humps) { this.drawJump(j); this.rampShadows(j, world); }
+    iso.screen(ctx);
+
     // sorted scene
     const list: Drawable[] = [];
     for (const w of this.wallChunks) {
+      if (far(w)) continue;
       list.push({ key: (w.a.x + w.b.x) / 2 + (w.a.y + w.b.y) / 2 - 0.3, draw: () => this.drawWall(w) });
     }
     for (const p of this.arena.posts) list.push({ key: p.p.x + p.p.y, draw: () => this.drawPost(p.p, p.r, p.kind) });
-    for (const c of world.cars) list.push({ key: c.mon ? this.monsterKey(c, world) : c.pos.x + c.pos.y, draw: () => this.behindRamps(c.corners(), 0, () => this.drawCar(c, time)) });
+    for (const c of world.cars) if (this.near(c.pos.x, c.pos.y, 9 + c.z)) list.push({ key: c.mon ? this.monsterKey(c, world) : c.pos.x + c.pos.y, draw: () => this.behindRamps(c.corners(), c.z + 4.5, () => this.drawCar(c, time)) });
     for (const w of this.loose) {
       this.updateLoose(w, dt);
       list.push({ key: w.x + w.y, draw: () => this.drawLooseWheel(w) });
@@ -534,76 +585,157 @@ export class Renderer {
     w.ang += w.spin * dt * Math.min(1, Math.hypot(w.vx, w.vy) / 3);
   }
 
-  /** a dirt hump: steep kicker face, crest, long landing slope */
-  private drawJump(j: Jump) {
-    const px = -j.dir.y, py = j.dir.x, hw = j.width / 2;
-    const P = (s: number, t: number, z: number) => [j.p.x + j.dir.x * s + px * t, j.p.y + j.dir.y * s + py * t, z];
-    const dirt = rgb(this.arena.floorColor);
-    const prof: [number, number][] = [[-j.up, 0], [-j.up * 0.5, j.height * 0.5], [0, j.height], [j.down * 0.5, j.height * 0.5], [j.down, 0]];
-    // slopes as bands across the track
-    const A = prof.map(([s, z]) => P(s, -hw, z)), B = prof.map(([s, z]) => P(s, hw, z));
-    this.loft(A, B, (i) => mix(dirt, i < 2 ? [255, 236, 200] : [0, 0, 0], i < 2 ? 0.3 : 0.1), false);
-    // hazard stripes along the lip of the kicker
-    for (let k = 0; k < 10; k++) {
-      const t0 = -hw + (k / 10) * j.width, t1 = t0 + j.width / 10;
-      this.polyFill([P(-0.9, t0, j.height * (1 - 0.9 / j.up)), P(-0.9, t1, j.height * (1 - 0.9 / j.up)), P(0, t1, j.height), P(0, t0, j.height)], k % 2 ? [30, 28, 26] : [235, 190, 40]);
-    }
-    // only the side wall facing the camera; the other is hidden behind the hump
-    for (const t of [-hw, hw]) if ((px + py) * t > 0) this.polyFill(prof.map(([s, z]) => P(s, t, z)), mix(dirt, [0, 0, 0], 0.35));
-    // the crest marked with a painted line and the kicker face with tyre-wall edging
-    const ctx = this.ctx, iso = this.iso;
-    const a = P(0, -hw, j.height), b = P(0, hw, j.height);
-    ctx.strokeStyle = 'rgba(240,235,220,0.6)';
-    ctx.lineWidth = Math.max(1, iso.zm * 0.12);
-    ctx.beginPath(); ctx.moveTo(iso.px(a[0], a[1]), iso.py(a[0], a[1], a[2])); ctx.lineTo(iso.px(b[0], b[1]), iso.py(b[0], b[1], b[2])); ctx.stroke();
+  /** a point on or above a hump, from its own along/across/up */
+  private static onHump(j: Jump, s: number, t: number, z: number) {
+    return [j.p.x + j.dir.x * s - j.dir.y * t, j.p.y + j.dir.y * s + j.dir.x * t, z];
   }
 
   /**
-   * Draw something with the parts hidden by a ramp cut away. It counts as behind a ramp when every point is
-   * beyond one of the ramp's far edges by at least `pad` (more at a gentle end, where things roll onto it).
+   * The faces of a hump turned towards the camera, far ones first. `q` runs along/across/up.
+   * A sloped side is one more face per band; a sheer side is an upright wall.
    */
-  private behindRamps(pts: Vec[], pad: number, draw: () => void) {
-    const ctx = this.ctx, iso = this.iso;
-    const hide = (this.arena.jumps ?? []).filter((j) => {
-      const loc = pts.map((p) => {
-        const dx = p.x - j.p.x, dy = p.y - j.p.y;
-        return { s: dx * j.dir.x + dy * j.dir.y, t: -dx * j.dir.y + dy * j.dir.x };
-      });
-      const along = j.dir.x + j.dir.y, across = j.dir.x - j.dir.y, hw = j.width / 2;
-      const gentle = pad ? 1 : 0;
-      return (across > 0.05 && loc.every((l) => l.t < -hw - pad)) || (across < -0.05 && loc.every((l) => l.t > hw + pad))
-        || (along > 0.05 && loc.every((l) => l.s < -j.up - pad - gentle)) || (along < -0.05 && loc.every((l) => l.s > j.down + pad + (j.down > 2 ? gentle : 0)));
-    });
-    if (!hide.length) return draw();
-    ctx.save();
-    for (const j of hide) {
-      const hw = j.width / 2;
-      const P = (s: number, t: number, z: number) => {
-        const x = j.p.x + j.dir.x * s - j.dir.y * t, y = j.p.y + j.dir.y * s + j.dir.x * t;
-        return [iso.px(x, y), iso.py(x, y, z)];
+  private humpFaces(j: Jump) {
+    let out = this.faces.get(j);
+    if (out) return out;
+    const pr = profileOf(j), hw = j.width / 2, k = j.side, cam = 0.862;
+    const along = j.dir.x + j.dir.y, across = j.dir.x - j.dir.y;
+    const bands: { i: number; q: number[][]; g: [number, number]; kind: 'top' | 'side' | 'wall'; f: number }[] = [];
+    out = [];
+    for (let i = 0; i < pr.length - 1; i++) {
+      const [s0, z0] = pr[i], [s1, z1] = pr[i + 1], rise = (z1 - z0) / (s1 - s0);
+      const add = (q: number[][], gs: number, gt: number, kind: 'top' | 'side') => {
+        if (cam - gs * along - gt * across <= 0) return; // turned away
+        // gradient in world directions, and the light on it
+        const gx = gs * j.dir.x - gt * j.dir.y, gy = gs * j.dir.y + gt * j.dir.x, l = Math.hypot(gx, gy, 1);
+        bands.push({ i, q, g: [gx, gy], kind, f: Renderer.shadeN(-gx / l, -gy / l, 1 / l) });
       };
-      // everything outside the ramp's outline: a big rectangle with each of its faces taken out in turn
-      const faces = [
-        [P(-j.up, -hw, 0), P(-j.up, hw, 0), P(0, hw, j.height), P(0, -hw, j.height)],
-        [P(0, -hw, j.height), P(0, hw, j.height), P(j.down, hw, 0), P(j.down, -hw, 0)],
-        ...[-hw, hw].map((t) => [P(-j.up, t, 0), P(0, t, j.height), P(j.down, t, 0)]),
-      ];
-      for (const f of faces) {
-        ctx.beginPath();
-        ctx.rect(-50, -50, iso.W + 100, iso.H + 100);
-        f.forEach((q, k) => (k ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])));
-        ctx.closePath();
-        ctx.clip('evenodd');
+      add([[s0, -hw, z0], [s1, -hw, z1], [s1, hw, z1], [s0, hw, z0]], rise, 0, 'top');
+      for (const e of [-1, 1]) {
+        if (k) add([[s0, e * hw, z0], [s1, e * hw, z1], [s1, e * (hw + z1 / k), 0], [s0, e * (hw + z0 / k), 0]], rise, -e * k, 'side');
+        else if (across * e > 0) bands.push({ i, q: [[s0, e * hw, 0], [s0, e * hw, z0], [s1, e * hw, z1], [s1, e * hw, 0]], g: [0, 0], kind: 'wall', f: 0.6 });
       }
+    }
+    const depth = (b: (typeof bands)[0]) => b.q.reduce((n, p) => n + p[0] * along + p[1] * across, 0);
+    bands.sort((p, q) => depth(p) - depth(q));
+    for (const b of bands) out.push({ ...b, w: b.q.map(([s, t, z]) => Renderer.onHump(j, s, t, z)) });
+    this.faces.set(j, out);
+    return out;
+  }
+
+  /** a dirt hump: run-up, crest, landing slope, and banked or sheer sides */
+  private drawJump(j: Jump) {
+    const iso = this.iso, ctx = this.ctx;
+    if (!this.onScreen(j)) return;
+    const dirt = rgb(this.arena.floorColor), hw = j.width / 2, two = (j.flat ?? 0) > 0 && j.down > j.up * 0.6;
+    for (const b of this.humpFaces(j)) {
+      const col = b.kind === 'wall' ? mix(dirt, [0, 0, 0], 0.1) : b.kind === 'side' ? mix(dirt, [40, 26, 14], 0.16) : mix(dirt, [255, 236, 200], j.side ? 0.12 : 0.26);
+      ctx.strokeStyle = css(col, b.f);
+      ctx.lineWidth = 0.8;
+      this.polyFill(b.w, col, b.f);
+      ctx.stroke();
+      if (b.kind !== 'top') continue;
+      // packed tracks where trucks have run up it
+      const at = (u: number, t: number) => { const [p, q] = [b.q[0], b.q[1]]; return Renderer.onHump(j, p[0] + (q[0] - p[0]) * u, t, p[2] + (q[2] - p[2]) * u); };
+      for (const t of [-1.2, 1.2]) this.polyFill([at(0, t - 0.5), at(1, t - 0.5), at(1, t + 0.5), at(0, t + 0.5)], mix(col, [50, 34, 20], 0.22), b.f);
+      // hazard stripes along each lip that gets launched from
+      const lips: [number, number][] = [];
+      if (b.q[1][0] === 0) lips.push([1 - Math.min(0.9, 0.9 / (b.q[1][0] - b.q[0][0])), 1]);
+      if (two && b.q[0][0] === j.flat) lips.push([0, 0.9 / j.down]);
+      for (const [u0, u1] of lips) for (let k = 0; k < 10; k++) {
+        const t0 = -hw + (k / 10) * j.width, t1 = t0 + j.width / 10;
+        this.polyFill([at(u0, t0), at(u0, t1), at(u1, t1), at(u1, t0)], k % 2 ? [30, 28, 26] : [235, 190, 40]);
+      }
+    }
+    if (this.humpFaces(j).some((b) => b.kind === 'top')) {
+      const a = Renderer.onHump(j, 0, -hw, j.height), b = Renderer.onHump(j, 0, hw, j.height);
+      ctx.strokeStyle = 'rgba(240,235,220,0.6)';
+      ctx.lineWidth = Math.max(1, iso.zm * 0.12);
+      ctx.beginPath(); ctx.moveTo(iso.px(a[0], a[1]), iso.py(a[0], a[1], a[2])); ctx.lineTo(iso.px(b[0], b[1]), iso.py(b[0], b[1], b[2])); ctx.stroke();
+    }
+  }
+
+  /** whether any of a long thing's outline could be in view; its corners may all be off screen */
+  private crosses(pts: Vec[], top: number) {
+    const iso = this.iso, xs = pts.map((p) => iso.px(p.x, p.y)), ys = pts.map((p) => iso.py(p.x, p.y));
+    return Math.max(...xs) > 0 && Math.min(...xs) < iso.W && Math.max(...ys) > 0 && Math.min(...ys) - top * iso.zm < iso.H;
+  }
+
+  /** whether something within `r` metres of a point could be in view */
+  private near(x: number, y: number, r: number) {
+    const iso = this.iso, m = r * iso.zm, sx = iso.px(x, y), sy = iso.py(x, y);
+    return sx > -m && sx < iso.W + m && sy > -m && sy < iso.H + m;
+  }
+
+  private onScreen(j: Jump) {
+    const iso = this.iso, r = (Math.max(j.up, (j.flat ?? 0) + j.down) + j.width / 2 + j.height * 2) * iso.zm;
+    const x = iso.px(j.p.x, j.p.y), y = iso.py(j.p.x, j.p.y);
+    return x > -r && x < iso.W + r && y > -r && y < iso.H + r;
+  }
+
+  /**
+   * Draw something with whatever a hump hides of it cut away. The part of a hump on the camera's side of the
+   * thing's whole footprint is in front of it however high either of them is, so that part's outline is taken out.
+   */
+  private behindRamps(pts: Vec[], lift: number, draw: () => void) {
+    const ctx = this.ctx, iso = this.iso;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const p of pts) { const x = iso.px(p.x, p.y), y = iso.py(p.x, p.y); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    // how far it can stick out past its footprint on screen; `lift` is how high its top is
+    const room = iso.zm * 1.2;
+    x0 -= room; x1 += room; y1 += room; y0 -= lift * iso.zm;
+    const cuts: Vec[][] = [];
+    for (const j of this.arena.jumps ?? []) {
+      // only humps that reach the thing on screen; one far below it cannot be drawn up over it
+      const r = (Math.max(j.up, (j.flat ?? 0) + j.down) + j.width / 2 + j.height * 2) * iso.zm;
+      const jx = iso.px(j.p.x, j.p.y), jy = iso.py(j.p.x, j.p.y);
+      if (jx + r < x0 || jx - r > x1 || jy + r < y0 || jy - r > y1) continue;
+      let sLo = Infinity, sHi = -Infinity, tLo = Infinity, tHi = -Infinity;
+      for (const p of pts) {
+        const dx = p.x - j.p.x, dy = p.y - j.p.y, s = dx * j.dir.x + dy * j.dir.y, t = -dx * j.dir.y + dy * j.dir.x;
+        sLo = Math.min(sLo, s); sHi = Math.max(sHi, s); tLo = Math.min(tLo, t); tHi = Math.max(tHi, t);
+      }
+      const along = j.dir.x + j.dir.y, across = j.dir.x - j.dir.y, pr = profileOf(j), hw = j.width / 2, k = j.side ?? Infinity;
+      const windows: [number, number, number, number][] = [];
+      if (across > 0.05) windows.push([-Infinity, Infinity, tHi, Infinity]);
+      if (across < -0.05) windows.push([-Infinity, Infinity, -Infinity, tLo]);
+      if (along > 0.05) windows.push([sHi, Infinity, -Infinity, Infinity]);
+      if (along < -0.05) windows.push([-Infinity, sLo, -Infinity, Infinity]);
+      for (const [s0, s1, t0, t1] of windows) for (let i = 0; i < pr.length - 1; i++) {
+        const a = Math.max(s0, pr[i][0]), b = Math.min(s1, pr[i + 1][0]);
+        if (a >= b) continue;
+        const out: Vec[] = [];
+        for (const s of [a, b]) {
+          const z = pr[i][1] + ((pr[i + 1][1] - pr[i][1]) * (s - pr[i][0])) / (pr[i + 1][0] - pr[i][0]);
+          const foot = hw + z / k, lo = Math.max(t0, -foot), hi = Math.min(t1, foot);
+          if (lo >= hi) continue;
+          for (const t of [lo, Math.min(hi, Math.max(lo, -hw)), Math.max(lo, Math.min(hi, hw)), hi]) {
+            const over = Math.abs(t) - hw, h = over > 1e-6 ? z - over * k : z, q = Renderer.onHump(j, s, t, 0);
+            out.push({ x: iso.px(q[0], q[1]), y: iso.py(q[0], q[1], Math.max(0, h)) }, { x: iso.px(q[0], q[1]), y: iso.py(q[0], q[1], 0) });
+          }
+        }
+        const over = (f: (p: Vec) => number, lo: number, hi: number) => out.some((p) => f(p) > lo) && out.some((p) => f(p) < hi);
+        if (out.length > 2 && over((p) => p.x, x0, x1) && over((p) => p.y, y0, y1)) cuts.push(hull(out));
+      }
+    }
+    if (!cuts.length) return draw();
+    ctx.save();
+    iso.screen(ctx);
+    for (const f of cuts) {
+      if (f.length < 3) continue;
+      ctx.beginPath();
+      ctx.rect(-50, -50, iso.W + 100, iso.H + 100);
+      f.forEach((q, n) => (n ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
+      ctx.closePath();
+      ctx.clip('evenodd');
     }
     draw();
     ctx.restore();
   }
 
-  private carShadows(world: World) {
+  private carShadows(cars: Car[]) {
     const ctx = this.ctx;
     ctx.fillStyle = 'rgba(0,0,0,0.32)';
-    for (const c of world.cars) {
+    for (const c of cars) {
       const tb = c.mon?.tumble;
       if (tb) {
         // lying at any angle: the outline of the body and wheels seen from straight above
@@ -637,22 +769,24 @@ export class Renderer {
 
   /** the same shadows again, lying on the two slopes of a ramp and cut off at its edges */
   private rampShadows(j: Jump, world: World) {
-    const reach = Math.max(j.up, j.down) + j.width;
-    if (!world.cars.some((c) => Math.hypot(c.pos.x - j.p.x, c.pos.y - j.p.y) < reach)) return;
-    const ctx = this.ctx, hw = j.width / 2;
-    for (const [s0, s1, k] of [[-j.up, 0, j.height / j.up], [0, j.down, -j.height / j.down]]) {
-      const z = (x: number, y: number) => j.height + ((x - j.p.x) * j.dir.x + (y - j.p.y) * j.dir.y) * k;
+    const reach = Math.max(j.up, (j.flat ?? 0) + j.down) + j.width / 2 + j.height + 3;
+    const near = world.cars.filter((c) => Math.hypot(c.pos.x - j.p.x, c.pos.y - j.p.y) < reach + c.halfL);
+    if (!near.length || !this.onScreen(j)) return;
+    const ctx = this.ctx;
+    for (const b of this.humpFaces(j)) {
+      if (b.kind === 'wall') continue;
+      const xs = b.w.map((p) => p[0]), ys = b.w.map((p) => p[1]);
+      const x0 = Math.min(...xs) - 1, x1 = Math.max(...xs) + 1, y0 = Math.min(...ys) - 1, y1 = Math.max(...ys) + 1;
+      const on = near.filter((c) => c.pos.x > x0 - c.halfL && c.pos.x < x1 + c.halfL && c.pos.y > y0 - c.halfL && c.pos.y < y1 + c.halfL);
+      if (!on.length) continue;
+      const o = b.w[0], z = (x: number, y: number) => o[2] + (x - o[0]) * b.g[0] + (y - o[1]) * b.g[1];
       ctx.save();
       this.iso.plane3(ctx, [0, 0, z(0, 0)], [1, 0, z(1, 0)], [0, 1, z(0, 1)]);
       ctx.beginPath();
-      [[s0, -hw], [s1, -hw], [s1, hw], [s0, hw]].forEach(([a, t], i) => {
-        const x = j.p.x + j.dir.x * a - j.dir.y * t, y = j.p.y + j.dir.y * a + j.dir.x * t;
-        i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
-      });
+      b.w.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
       ctx.closePath();
       ctx.clip();
-      // a face turned away from the camera shows nothing
-      if (1 * 0.862 - (j.dir.x + j.dir.y) * k > 0) this.carShadows(world);
+      this.carShadows(on);
       ctx.restore();
     }
   }
@@ -895,6 +1029,14 @@ export class Renderer {
     this.polyFill(ring(face, R * 0.16), rgb(c.color));
   }
 
+  /** the ground a big tyre covers, so a ramp can hide just what is behind it */
+  private tyrePrint(c: Car, ax: Axle, y: number): Vec[] {
+    const R = c.model.wheelRadius * 0.75, h = c.model.monster!.tyreWidth / 2;
+    const out: Vec[] = [];
+    for (const a of [-R, R]) for (const b of [-h, h]) out.push({ x: ax.o[0] + ax.L[0] * (y + b) + ax.F[0] * a, y: ax.o[1] + ax.L[1] * (y + b) + ax.F[1] * a });
+    return out;
+  }
+
   /** ladder frame, axles, links and shocks between the body and the wheels */
   private drawUndercarriage(c: Car, W: (x: number, y: number, z: number) => number[], axles: Axle[]) {
     const wy = c.model.monster!.wheelY;
@@ -1035,7 +1177,7 @@ export class Renderer {
       const pair = (odd: number) => [odd, odd + 2].sort((a, b) => Renderer.toCamera(axles[a >> 1].o) - Renderer.toCamera(axles[b >> 1].o));
       const wheel = (i: number, outer = false) => {
         const ax = axles[i >> 1], s = (i % 2 ? 1 : -1) * m.monster!.wheelY;
-        this.behindRamps([{ x: ax.o[0] + ax.L[0] * s, y: ax.o[1] + ax.L[1] * s }], 0.35, () => this.drawBigWheel(c, i, ax, outer));
+        this.behindRamps(this.tyrePrint(c, ax, s), ax.o[2] + 1.5, () => this.drawBigWheel(c, i, ax, outer));
       };
       const below = () => {
         for (const i of pair(1 - nearIs)) wheel(i);
