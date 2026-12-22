@@ -100,7 +100,7 @@ function start(venue: Venue, nightEvent = false, truck = false, free = false) {
   const w = new World(arena, mode, seed, venue === 'stadium' ? (practice ? Infinity : tune.show.secs) : undefined);
   const rng = new Rng(seed);
   const model = venue === 'desert' ? TROPHY_TRUCK : inTruck ? MONSTER_TRUCK : PLAYER_MODELS[modelIdx];
-  const saved = tune.saved(model.id);
+  const saved = tune.saved(model);
   let me: Car;
   if (night && nightEvent) {
     // same cars, same dents: rebuild each entrant's car around the damage it brought from the last event
@@ -112,7 +112,7 @@ function start(venue: Venue, nightEvent = false, truck = false, free = false) {
     order.forEach((ei, slot) => {
       const e = night!.entrants[ei];
       const sp = arena.spawns[slot % arena.spawns.length];
-      const sv = e.isPlayer ? tune.saved(e.model.id) : null;
+      const sv = e.isPlayer ? tune.saved(e.model) : null;
       const c = new Car(e.model, e.name, e.color, e.number, sp.p, sp.angle, e.loadout, sv ? { ...modelHandling(e.model), ...sv } : undefined);
       restBetweenEvents(e.damage);
       c.damage = e.damage;

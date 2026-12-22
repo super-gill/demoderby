@@ -1,5 +1,5 @@
 import { Car } from '../sim/car';
-import { HANDLING_PRESETS, modelHandling } from '../sim/data';
+import { CarModel, HANDLING_PRESETS, modelHandling } from '../sim/data';
 import { Loadout } from '../sim/damage';
 import { DriveType, Handling } from '../sim/types';
 
@@ -52,6 +52,14 @@ const GROUPS: [string, Range[]][] = [
 
 const STORE = 'demoderby.handling.v1';
 
+/** Defaults a car used to have. The panel once saved every value, not just the ones that were changed, so these are how to tell them apart */
+const PAST: Record<string, Partial<Handling>[]> = {
+  dustdevil: [
+    { cgHeight: 0.85, gripFront: 1.12, gripRear: 1.26, peakSlip: 0.24, slideGrip: 0.92, inertiaScale: 1.2, counterSteer: 0.65, relaxLength: 1, loadSensitivity: 0.12 },
+    { gripFront: 1 },
+  ],
+};
+
 export class TunePanel {
   el = document.getElementById('tune')!;
   car?: Car;
@@ -66,14 +74,22 @@ export class TunePanel {
   get visible() { return !this.el.classList.contains('hidden'); }
   toggle() { this.el.classList.toggle('hidden'); if (this.visible) this.build(); }
 
-  saved(modelId: string): Partial<Handling> | undefined {
-    try { return JSON.parse(localStorage.getItem(STORE) || '{}')[modelId]; } catch { return undefined; }
+  /** what the player has changed on a car; anything they left alone follows the car's own defaults */
+  saved(model: CarModel): Partial<Handling> | undefined {
+    try {
+      const all = JSON.parse(localStorage.getItem(STORE) || '{}')[model.id];
+      return all && this.changed(model, all);
+    } catch { return undefined; }
+  }
+  private changed(model: CarModel, h: Partial<Handling>): Partial<Handling> {
+    const olds = [modelHandling(model), ...(PAST[model.id] ?? [])];
+    return Object.fromEntries(Object.entries(h).filter(([k, v]) => !olds.some((o) => o[k as keyof Handling] === v)));
   }
   private save() {
     if (!this.car) return;
-    let all: Record<string, Handling> = {};
+    let all: Record<string, Partial<Handling>> = {};
     try { all = JSON.parse(localStorage.getItem(STORE) || '{}'); } catch { /* ignore */ }
-    all[this.car.model.id] = this.car.handling;
+    all[this.car.model.id] = this.changed(this.car.model, this.car.handling);
     try { localStorage.setItem(STORE, JSON.stringify(all)); } catch { /* ignore */ }
   }
 

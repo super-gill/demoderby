@@ -160,7 +160,7 @@ export const TROPHY_TRUCK: CarModel = {
   },
   handling: {
     mass: 2500, wheelbase: 3.3, enginePower: 520, maxDriveForce: 17500, drag: 3.6, rolling: 350, brakeForce: 30000, reverseForce: 9000, drive: 'AWD',
-    cgFront: 0.5, cgHeight: 0.72, gripFront: 1, gripRear: 1.06, peakSlip: 0.17, slideGrip: 0.82, handbrakeGrip: 0.35, inertiaScale: 1,
+    cgFront: 0.5, cgHeight: 0.72, gripFront: 1.2, gripRear: 1.06, peakSlip: 0.17, slideGrip: 0.82, handbrakeGrip: 0.35, inertiaScale: 1,
     steerMax: 0.62, steerSpeed: 3, steerHighSpeed: 0.42, counterSteer: 0.7,
     pitchFreq: 0.95, pitchDamping: 0.78, relaxLength: 0.7, loadSensitivity: 0.25, restitution: 0.18,
   },

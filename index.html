@@ -1233,7 +1233,7 @@
       drive: "AWD",
       cgFront: 0.5,
       cgHeight: 0.72,
-      gripFront: 1,
+      gripFront: 1.2,
       gripRear: 1.06,
       peakSlip: 0.17,
       slideGrip: 0.82,
@@ -4761,6 +4761,12 @@
     ]]
   ];
   var STORE = "demoderby.handling.v1";
+  var PAST = {
+    dustdevil: [
+      { cgHeight: 0.85, gripFront: 1.12, gripRear: 1.26, peakSlip: 0.24, slideGrip: 0.92, inertiaScale: 1.2, counterSteer: 0.65, relaxLength: 1, loadSensitivity: 0.12 },
+      { gripFront: 1 }
+    ]
+  };
   var TunePanel = class {
     constructor() {
       this.el = document.getElementById("tune");
@@ -4784,12 +4790,18 @@
       this.el.classList.toggle("hidden");
       if (this.visible) this.build();
     }
-    saved(modelId) {
+    /** what the player has changed on a car; anything they left alone follows the car's own defaults */
+    saved(model) {
       try {
-        return JSON.parse(localStorage.getItem(STORE) || "{}")[modelId];
+        const all = JSON.parse(localStorage.getItem(STORE) || "{}")[model.id];
+        return all && this.changed(model, all);
       } catch {
         return void 0;
       }
+    }
+    changed(model, h) {
+      const olds = [modelHandling(model), ...PAST[model.id] ?? []];
+      return Object.fromEntries(Object.entries(h).filter(([k, v]) => !olds.some((o) => o[k] === v)));
     }
     save() {
       if (!this.car) return;
@@ -4798,7 +4810,7 @@
         all = JSON.parse(localStorage.getItem(STORE) || "{}");
       } catch {
       }
-      all[this.car.model.id] = this.car.handling;
+      all[this.car.model.id] = this.changed(this.car.model, this.car.handling);
       try {
         localStorage.setItem(STORE, JSON.stringify(all));
       } catch {
@@ -7603,7 +7615,7 @@ void main() {
     const w = new World(arena, mode, seed, venue === "stadium" ? practice ? Infinity : tune.show.secs : void 0);
     const rng = new Rng(seed);
     const model = venue === "desert" ? TROPHY_TRUCK : inTruck ? MONSTER_TRUCK : PLAYER_MODELS[modelIdx];
-    const saved = tune.saved(model.id);
+    const saved = tune.saved(model);
     let me;
     if (night && nightEvent) {
       controllers = [];
@@ -7614,7 +7626,7 @@ void main() {
       order.forEach((ei, slot) => {
         const e = night.entrants[ei];
         const sp = arena.spawns[slot % arena.spawns.length];
-        const sv = e.isPlayer ? tune.saved(e.model.id) : null;
+        const sv = e.isPlayer ? tune.saved(e.model) : null;
         const c = new Car(e.model, e.name, e.color, e.number, sp.p, sp.angle, e.loadout, sv ? { ...modelHandling(e.model), ...sv } : void 0);
         restBetweenEvents(e.damage);
         c.damage = e.damage;
