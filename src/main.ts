@@ -16,17 +16,17 @@ import { RaceProfile, Figure8Profile } from './game/ai/race';
 import { rollPersonality, describe } from './game/ai/personality';
 import { Audio } from './game/audio';
 import { TunePanel } from './game/tune';
-import { Renderer3D } from './render/renderer3d';
+import { Renderer } from './render/renderer';
 import { Hud } from './render/hud';
 import { Night, NIGHT_EVENTS, PIT_MINUTES, jobsFor, restBetweenEvents, Job } from './game/night';
 
 const canvas = document.getElementById('c') as HTMLCanvasElement;
-const renderer = new Renderer3D(canvas, document.getElementById('gl') as HTMLCanvasElement);
+const renderer = new Renderer(canvas, document.getElementById('gl') as HTMLCanvasElement);
 const hud = new Hud();
 const kb = new Keyboard();
 const audio = new Audio();
 const tune = new TunePanel();
-const mouse = new MouseLook(canvas, () => !paused && !tune.visible && !renderer.flat && renderer.chase);
+const mouse = new MouseLook(canvas, () => !paused && !tune.visible && renderer.chase);
 
 const $ = (id: string) => document.getElementById(id)!;
 const store = {
@@ -466,14 +466,11 @@ function frame(now: number) {
   if (kb.hit('KeyM')) audio.toggleMute();
   if (kb.hit('KeyZ')) renderer.zoomView(1 / 1.2);
   if (kb.hit('KeyX')) renderer.zoomView(1.2);
-  if (renderer.can3D) {
-    if (kb.hit('KeyG')) { renderer.flat = !renderer.flat; hud.push(renderer.flat ? 'OLD FLAT VIEW' : 'NEW 3D VIEW', '#58d16a'); }
-    if (kb.hit('KeyV')) { renderer.flat = false; renderer.chase = !renderer.chase; renderer.resetView(); hud.push(renderer.chase ? 'CHASE CAMERA: move the mouse to look around, wheel to zoom' : 'FIXED CAMERA', '#58d16a'); }
-    const m = mouse.take();
-    if (!renderer.flat) renderer.steerView(((kb.has('KeyE') ? 1 : 0) - (kb.has('KeyQ') ? 1 : 0)) * dt * 1.5 + m.x * 0.0045, m.y * 0.0035);
-    if (m.wheel) renderer.zoomView(Math.pow(1.12, m.wheel));
-    if (paused || tune.visible || !renderer.chase || renderer.flat) mouse.release();
-  }
+  if (kb.hit('KeyV')) { renderer.chase = !renderer.chase; renderer.resetView(); hud.push(renderer.chase ? 'CHASE CAMERA: move the mouse to look around, wheel to zoom' : 'FIXED CAMERA', '#58d16a'); }
+  const m = mouse.take();
+  renderer.steerView(((kb.has('KeyE') ? 1 : 0) - (kb.has('KeyQ') ? 1 : 0)) * dt * 1.5 + m.x * 0.0045, m.y * 0.0035);
+  if (m.wheel) renderer.zoomView(Math.pow(1.12, m.wheel));
+  if (paused || tune.visible || !renderer.chase) mouse.release();
   if (player.mon?.tumble && !player.wrecked && (w.mode === 'sandbox' || player.mon.tumble.settled) && kb.hit('KeyR')) {
     player.mon.flip(player);
     w.show?.helped();
@@ -560,7 +557,7 @@ function frame(now: number) {
     if (!f || f.wrecked) { const next = w.alive[0]; if (next) renderer.followId = next.id; }
   }
   renderer.render(w, paused ? 0 : dt, time);
-  audio.update(w.car(renderer.followId), (renderer as unknown as { excitement: number }).excitement);
+  audio.update(w.car(renderer.followId), renderer.excitement);
   const hint = w.mode === 'track'
     ? 'R back on track · T tune · Z/X zoom · Esc menu'
     : w.show
@@ -572,9 +569,8 @@ function frame(now: number) {
     : w.mode !== 'lcs'
     ? 'T tune · R repair · 1 wake/park cars · Z/X zoom · Esc menu'
     : player.wrecked ? 'You are out. Spectating. Esc for menu' : 'Esc menu · M mute';
-  const views = renderer.can3D ? 'G old / new view · V camera' + (renderer.chase ? ' · Mouse look, click to hold it' : ' · Q/E turn view') + ' · ' : '';
-  renderer.iso.screen(renderer.ctx);
-  hud.draw(renderer.ctx, renderer.iso.W, renderer.iso.H, w, player, paused ? 0 : dt, time, views + hint, tune.visible ? 300 : 0);
+  const views = 'V camera' + (renderer.chase ? ' · Mouse look, click to hold it' : ' · Q/E turn view') + ' · ';
+  hud.draw(renderer.ctx, renderer.W, renderer.H, w, player, paused ? 0 : dt, time, views + hint, tune.visible ? 300 : 0);
   tune.telemetry(player);
 
   if (w.finished && !paused) {
@@ -589,7 +585,8 @@ function repair2(c: Car) {
   c.updateExtents();
   c.wreckedAt = -1;
 }
-requestAnimationFrame(frame);
+if (renderer.works) requestAnimationFrame(frame);
+else $('menu').innerHTML = '<div class="menu"><h1>DEMO DERBY</h1><div class="sub">This browser can\'t draw 3D graphics (WebGL 2). Try an up to date Chrome, Edge or Firefox, with hardware acceleration switched on.</div></div>';
 
 // expose for debugging and automated tests
 (window as unknown as Record<string, unknown>).__derby = { get world() { return world; }, get player() { return player; }, start, renderer, models: CAR_MODELS };

@@ -1,6 +1,6 @@
 # Demo Derby
 
-An original isometric demolition derby game in the spirit of 1990s console derby games. Crash physics, per-system damage, keyboard controls.
+An original demolition derby game in the spirit of 1990s console derby games. Crash physics, per-system damage, keyboard controls.
 
 ## Run it
 
@@ -16,7 +16,7 @@ Run `npm run build` and commit `index.html` along with source changes so the liv
 ## Layout
 
 - `src/sim/` deterministic simulation: car dynamics, tyres and suspension, collisions, deformable bodies, damage systems, arenas. Driven only by per-car `ControlInput`, so it can run in lockstep or on a server for multiplayer later.
-- `src/render/` canvas isometric renderer and HUD.
+- `src/render/` WebGL2 renderer, no library. `scene.ts` follows the action and throws off dust, sparks and loose parts, `renderer.ts` draws it, `carmesh.ts` builds the cars, `gl.ts` holds the WebGL helpers. The HUD is a 2D canvas on top.
 - `src/game/` keyboard and AI controllers, synthesised audio, live tuning panel.
 
 ## Monster truck (experiment)
@@ -35,8 +35,4 @@ Has its own menu buttons and is kept out of `CAR_MODELS`, so rivals and banger n
 
 Arrows or WASD to drive, Space handbrake, T tuning panel, R repair (test modes), 1 wake/park the other cars, Z/X zoom, M mute, Esc menu.
 
-## 3D view (trial)
-
-`src/render/renderer3d.ts` draws the same simulation in WebGL2 with no library. It extends the flat renderer and
-shares its camera following, particles, loose parts and floor marks. `carmesh.ts` builds the cars, `gl.ts` holds the
-WebGL helpers. In the game: G swaps old and new views, V fixed or chase camera, Q/E turn the view.
+The tag `flat-2d` is the last version with the old flat renderer.

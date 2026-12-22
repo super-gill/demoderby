@@ -2,7 +2,6 @@ import { Car } from '../sim/car';
 import { Vec, clamp } from '../sim/vec';
 import { mix, rgb, RGB } from './color';
 import { GLOW, P3, Tris } from './gl';
-import { Renderer } from './renderer';
 
 const pack = Tris.pack;
 type Fn = (x: number, y: number) => number;
@@ -19,6 +18,16 @@ export function bodyLook(c: Car) {
   add(Math.round(clamp(d.chassis, 0, 1) * 40)); add(Math.round(clamp(d.engine, 0, 1) * 20)); add(Math.round(d.radiator * 10));
   add(d.fire > 0 ? 3 : 0); add(c.wrecked ? 5 : 0); add(c.controls.brake > 0 ? 9 : 0);
   return h;
+}
+
+/** contiguous run of outline vertex indices matching a filter, in ring order (handles wrap-around) */
+function run(n: number, f: (i: number) => boolean) {
+  let start = -1;
+  for (let i = 0; i < n; i++) if (f(i) && !f((i + n - 1) % n)) { start = i; break; }
+  const out: number[] = [];
+  if (start < 0) return out;
+  for (let k = 0; k < n; k++) { const i = (start + k) % n; if (!f(i)) break; out.push(i); }
+  return out;
 }
 
 /** part of a polygon inside an upright rectangle */
@@ -145,7 +154,7 @@ export function buildBigTyre(T: Tris, c: Car, smear: number) {
 
 /**
  * The whole body in the car's own frame (x forward, y right, z up from the ground it stands on), with every dent,
- * missing panel and flattened patch it has. The same shapes the flat view draws, but complete on every side.
+ * missing panel and flattened patch it has.
  */
 export function buildBody(T: Tris, c: Car) {
   const d = c.damage, df = d.deform, m = c.model, hl = df.hl, hw = df.hw, sq = d.squash;
@@ -233,7 +242,7 @@ export function buildBody(T: Tris, c: Car) {
   const bumperCol: RGB = wreck ? [30, 30, 30] : m.bumper === 'chrome' ? [196, 196, 200] : m.bumper === 'bar' ? [72, 72, 76] : [40, 40, 43];
   for (const end of [1, -1]) {
     if (!d.attached(end > 0 ? 'bumperF' : 'bumperR')) continue;
-    const ids = Renderer.run(n, (i) => df.base[i].x * end > hl * 0.8);
+    const ids = run(n, (i) => df.base[i].x * end > hl * 0.8);
     if (ids.length < 2) continue;
     const bar = end > 0 && d.loadout.bullBar, out = bar ? 0.16 : m.bumper === 'bar' ? 0.07 : 0.045;
     const z0 = zs + 0.02, z1 = zs + (bar ? 0.45 : m.bumper === 'bar' ? 0.26 : 0.2);
