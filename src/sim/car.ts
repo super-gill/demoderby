@@ -184,6 +184,7 @@ export class Car {
 
   /** One physics substep of driving dynamics. */
   step(dt: number, surfaceGrip: number) {
+    if (this.mon?.tumble) return; // not driving, tumbling: see tumble.ts
     const h = this.handling;
     const dmg = this.damage;
     const ctl = this.wrecked ? NO_INPUT : this.controls;

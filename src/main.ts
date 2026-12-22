@@ -390,6 +390,10 @@ function frame(now: number) {
   if (kb.hit('KeyM')) audio.toggleMute();
   if (kb.hit('KeyZ')) renderer.zoomMul = Math.min(2.2, renderer.zoomMul * 1.2);
   if (kb.hit('KeyX')) renderer.zoomMul = Math.max(0.45, renderer.zoomMul / 1.2);
+  if (player.mon?.tumble && w.mode !== 'lcs' && kb.hit('KeyR')) {
+    player.mon.flip(player);
+    hud.push('Back on its wheels', '#58d16a');
+  }
   if (kb.hit('KeyR') && w.mode !== 'lcs' && !player.wrecked) {
     // in a race R only puts you back on the track; damage stays
     const racing = w.raceLaps > 0;
@@ -435,10 +439,13 @@ function frame(now: number) {
   for (const e of events) {
     if (e.t === 'wreck') {
       const c = w.car(e.car)!, by = w.car(e.by);
-      if (e.why === 'nohit') hud.push(`${c.name.toUpperCase()} OUT: NO CONTACT`, c.isPlayer ? '#ff4a32' : '#ffd23a');
+      if (e.why === 'over') hud.push(`${c.name.toUpperCase()} OUT: LEFT ON ITS ROOF`, c.isPlayer ? '#ff4a32' : '#ffd23a');
+      else if (e.why === 'nohit') hud.push(`${c.name.toUpperCase()} OUT: NO CONTACT`, c.isPlayer ? '#ff4a32' : '#ffd23a');
       else hud.push(`${c.name.toUpperCase()} WRECKED${by ? ' BY ' + by.name.toUpperCase() : ''}`, c.isPlayer ? '#ff4a32' : '#ffd23a');
-      if (c.isPlayer) hud.flash(e.why === 'nohit' ? 'OUT: NO CONTACT' : 'WRECKED', 2, '#ff4a32');
+      if (c.isPlayer) hud.flash(e.why === 'nohit' ? 'OUT: NO CONTACT' : e.why === 'over' ? 'OUT: STUCK ON ITS ROOF' : 'WRECKED', 2, '#ff4a32');
     } else if (e.t === 'points' && e.car === player.id) hud.push(`${e.reason} +${e.pts}`);
+    else if (e.t === 'over' && e.car === player.id) hud.push('OVER SHE GOES', '#ff6a4a');
+    else if (e.t === 'righted' && e.car === player.id) hud.push('BACK ON ITS WHEELS', '#58d16a');
     else if (e.t === 'wheeloff' && e.car === player.id) hud.push('LOST A WHEEL', '#ff6a4a');
     else if (e.t === 'panel' && e.car === player.id) hud.push(`LOST THE ${PANEL_NAMES[e.panel]}`, '#ffb24a');
     else if (e.t === 'lap' && e.car === player.id) {

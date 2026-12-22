@@ -1538,12 +1538,241 @@
     return c.z + waist * b * ease(0.35 + edge / 0.2) + m.cabinHeight * k * cabinShare(c, x, y);
   }
 
-  // src/sim/monster.ts
+  // src/sim/tumble.ts
+  var dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  var cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  var unit = (a) => {
+    const l = Math.hypot(a[0], a[1], a[2]) || 1;
+    return [a[0] / l, a[1] / l, a[2] / l];
+  };
   var G = 9.81;
+  var TIP_ROLL = 0.6;
+  var TIP_PITCH = 0.78;
+  var LEVEL = 0.42;
+  var RIM = Array.from({ length: 12 }, (_, i) => [Math.cos(i / 12 * Math.PI * 2), Math.sin(i / 12 * Math.PI * 2)]);
+  var Tumble = class {
+    constructor(t) {
+      /** the truck's own forward, right and up in world space */
+      this.F = [1, 0, 0];
+      this.Y = [0, 1, 0];
+      this.Z = [0, 0, 1];
+      /** spin, world space, rad/s */
+      this.w = [0, 0, 0];
+      /** how far each hub is pushed up from full droop, m */
+      this.comp = [0, 0, 0, 0];
+      /** parts of the truck resting on something */
+      this.touching = 0;
+      /** cars something other than a side-on shove is resting on */
+      this.on = [];
+      this.yaw = 0;
+      this.thud = 0;
+      /** height of its lowest point */
+      this.low = 0;
+      const m = t.model, H = t.handling.cgHeight, hl = m.length / 2 - 0.08, hw = m.width / 2 - 0.05;
+      const roof = m.rideHeight + m.bodyHeight + m.cabinHeight - H, waist = m.rideHeight + m.bodyHeight - H, sill = m.rideHeight - H;
+      const rf = m.cabinFront - m.rakeFront, rr = m.cabinRear + m.rakeRear, rw = hw - 0.27;
+      this.body = [];
+      for (const s2 of [-1, 1]) {
+        this.body.push([hl, s2 * hw, sill], [-hl, s2 * hw, sill], [hl, s2 * hw, waist - 0.08], [-hl, s2 * hw, waist], [rf, s2 * rw, roof], [rr, s2 * rw, roof], [0, s2 * hw, waist]);
+      }
+      const cp = Math.cos(t.pitch), sp = Math.sin(t.pitch), cr = Math.cos(t.roll), sr = Math.sin(t.roll), c = Math.cos(t.angle), s = Math.sin(t.angle);
+      this.F = [c * cp, s * cp, sp];
+      this.Y = [-s * cr - c * sp * sr, c * cr - s * sp * sr, cp * sr];
+      this.Z = cross(this.F, this.Y);
+      this.w = [t.rollRate * this.F[0] + t.pitchRate * s, t.rollRate * this.F[1] - t.pitchRate * c, t.angVel + t.rollRate * this.F[2]];
+      this.yaw = t.angVel;
+    }
+    /** 1 = on its wheels, 0 = on its side, -1 = on its roof */
+    get upright() {
+      return this.Z[2];
+    }
+    /** one substep; true once it is back on its wheels and can drive again */
+    step(t, dt, arena, cars, events, rnd, crush, lean) {
+      const h = t.handling, m = t.mass, H = h.cgHeight, mt = t.model.monster, R = t.model.wheelRadius;
+      const { F, Y, Z, w } = this;
+      w[2] += t.angVel - this.yaw;
+      const cz = t.z + H;
+      const ctl = t.controls, dead = t.wrecked;
+      const thr = dead ? 0 : ctl.throttle, brk = dead ? 0 : ctl.brake, steer = dead ? 0 : ctl.steer;
+      const force = [0, 0, -m * G], tq = [0, 0, 0];
+      let touching = 0, hardest = 0, hx = 0, hy = 0;
+      this.on = [];
+      const near = cars.filter((c) => c !== t && Math.hypot(c.pos.x - t.pos.x, c.pos.y - t.pos.y) < 7);
+      const floor = (x, y, z) => {
+        let g = groundAt(arena, { x, y }), who = null;
+        if (z < g - 0.7) g = 0;
+        for (const c of near) {
+          const l = c.toLocal({ x, y }), top = carTop(c, l.x, l.y);
+          if (top > g && z > top - 0.45) {
+            g = top;
+            who = c;
+          }
+        }
+        return [g, who];
+      };
+      const apply = (r, f) => {
+        for (let k = 0; k < 3; k++) force[k] += f[k];
+        const q = cross(r, f);
+        for (let k = 0; k < 3; k++) tq[k] += q[k];
+      };
+      const velAt = (r) => {
+        const q = cross(w, r);
+        return [t.vel.x + q[0], t.vel.y + q[1], t.vz + q[2]];
+      };
+      const world2 = (b) => [0, 1, 2].map((k) => F[k] * b[0] + Y[k] * b[1] + Z[k] * b[2]);
+      const rub = (v) => clamp(v / 0.5, -1, 1);
+      const w0 = 2 * Math.PI * h.pitchFreq, kSpring = m * w0 * w0 / 4, sag = m * G / 4 / kSpring;
+      const up = Math.max(0, Z[2]), soft = up * up, kRub = m * 90;
+      for (let i = 0; i < 4; i++) {
+        const wb2 = t.wheelBase(i), side = i % 2 ? 1 : -1;
+        const hub = [wb2.x, wb2.y, R - H - sag];
+        let deep = 0, sum = 0, who = null;
+        const at = [0, 0, 0];
+        for (const [c, s] of RIM) for (const e of [-1, 1]) {
+          const r = world2([hub[0] + c * R, hub[1] + e * mt.tyreWidth * 0.45, hub[2] + s * R]);
+          const z = cz + r[2], [g, u] = floor(t.pos.x + r[0], t.pos.y + r[1], z), pen = g - z;
+          if (pen <= 0) continue;
+          if (pen > deep) {
+            deep = pen;
+            who = u;
+          }
+          sum += pen;
+          for (let k = 0; k < 3; k++) at[k] += r[k] * pen;
+        }
+        let N = 0;
+        if (sum > 0) {
+          const r = at.map((q) => q / sum), v = velAt(r);
+          const k = kSpring * soft + kRub * (1 - soft);
+          N = k * deep - (0.3 * soft + 0.55 * (1 - soft)) * Math.sqrt(k * m) * v[2];
+          if (soft > 0.3 && deep > 0.62) N += kSpring * 7 * (deep - 0.62);
+          N = clamp(N, 0, m * G * 3);
+          if (N > 0) {
+            touching++;
+            hardest = Math.max(hardest, -v[2] * 0.6);
+            hx = r[0];
+            hy = r[1];
+            const st = i < 2 ? t.steerAngle : 0, cs = Math.cos(st), ss = Math.sin(st);
+            let dx = F[0] * cs + Y[0] * ss, dy = F[1] * cs + Y[1] * ss;
+            const dl = Math.hypot(dx, dy);
+            if (dl > 0.2) {
+              dx /= dl;
+              dy /= dl;
+            } else {
+              dx = 1;
+              dy = 0;
+            }
+            const tread = (1 - Math.abs(Y[2])) * (dl > 0.2 ? 1 : 0);
+            const vl = v[0] * dx + v[1] * dy, vs = -v[0] * dy + v[1] * dx, mu = 0.8 * N;
+            let fl = -mu * rub(vl) * clamp(1 - tread + (dead || brk && vl > 0.5 ? 1 : 0), 0, 1);
+            fl += tread * Math.min(mu, h.maxDriveForce / 4) * (thr - (vl < 0.5 ? brk * 0.7 : 0));
+            const fs = -mu * rub(vs);
+            apply(r, [dx * fl - dy * fs, dy * fl + dx * fs, N]);
+            if (who) {
+              this.on.push(who.id);
+              lean(who, t.pos.x + r[0], t.pos.y + r[1], N);
+            }
+          }
+        }
+        this.comp[i] = clamp(N > 0 ? deep * up : 0, 0, 0.8);
+        const free = (thr * 22 - brk * 8) / R;
+        t.mon.spin[i] += (N > 0 && up > 0.5 ? (t.vel.x * F[0] + t.vel.y * F[1]) / R : free) * dt;
+        const p = world2([hub[0], hub[1], hub[2]]);
+        t.wheels[i].x = t.pos.x + p[0];
+        t.wheels[i].y = t.pos.y + p[1];
+        t.wheels[i].slip = t.wheels[i].spin = 0;
+      }
+      let bang = 0;
+      for (const b of this.body) {
+        const r = world2(b), z = cz + r[2], [g, who] = floor(t.pos.x + r[0], t.pos.y + r[1], z), pen = g - z;
+        if (pen <= 0) continue;
+        const v = velAt(r);
+        const N = clamp(m * 520 * pen - m * 15 * v[2], 0, m * G * 4);
+        if (N <= 0) continue;
+        touching++;
+        if (-v[2] > bang) {
+          bang = -v[2];
+          hx = r[0];
+          hy = r[1];
+        }
+        apply(r, [-0.5 * N * rub(v[0]), -0.5 * N * rub(v[1]), N]);
+        if (who) {
+          this.on.push(who.id);
+          lean(who, t.pos.x + r[0], t.pos.y + r[1], N);
+        }
+      }
+      this.touching = touching;
+      if (touching && Z[2] < 0.8) {
+        const roll = -steer * m * G * 1.12, nose = (thr - brk) * m * G * 0.55;
+        for (let k = 0; k < 3; k++) tq[k] += F[k] * roll - Y[k] * nose;
+      } else if (!touching && Z[2] > 0.2) {
+        const nose = (thr * 0.9 - brk * 1.3) * m * 1.6, level = cross(Z, [0, 0, 1]);
+        for (let k = 0; k < 3; k++) tq[k] += -Y[k] * nose + level[k] * m * 1.6 - w[k] * m * 0.8;
+      }
+      t.vel.x += force[0] / m * dt;
+      t.vel.y += force[1] / m * dt;
+      t.vz += force[2] / m * dt;
+      t.pos.x += t.vel.x * dt;
+      t.pos.y += t.vel.y * dt;
+      t.z += t.vz * dt;
+      const I = [m * 1.25, m * 2.9, 1 / t.invInertia];
+      const wb = [dot(w, F), dot(w, Y), dot(w, Z)], tb = [dot(tq, F), dot(tq, Y), dot(tq, Z)];
+      const gy = cross(wb, [wb[0] * I[0], wb[1] * I[1], wb[2] * I[2]]);
+      for (let k = 0; k < 3; k++) wb[k] = clamp(wb[k] + (tb[k] - gy[k]) / I[k] * dt, -6, 6) * (touching ? 1 - 0.5 * dt : 1);
+      for (let k = 0; k < 3; k++) w[k] = F[k] * wb[0] + Y[k] * wb[1] + Z[k] * wb[2];
+      const turn = (a) => {
+        const q = cross(w, a);
+        return [a[0] + q[0] * dt, a[1] + q[1] * dt, a[2] + q[2] * dt];
+      };
+      const f2 = unit(turn(F)), y1 = turn(Y), d = dot(f2, y1);
+      this.F = f2;
+      this.Y = unit([y1[0] - f2[0] * d, y1[1] - f2[1] * d, y1[2] - f2[2] * d]);
+      this.Z = cross(this.F, this.Y);
+      if (Math.hypot(this.F[0], this.F[1]) > 0.35) t.angle += Math.atan2(Math.sin(Math.atan2(this.F[1], this.F[0]) - t.angle), Math.cos(Math.atan2(this.F[1], this.F[0]) - t.angle));
+      t.angVel = this.yaw = w[2];
+      t.pitch = Math.asin(clamp(this.F[2], -1, 1));
+      t.roll = Math.atan2(this.Y[2], this.Z[2]);
+      t.aLong = t.aLat = 0;
+      t.steerAngle += clamp(steer * h.steerMax - t.steerAngle, -h.steerSpeed * dt, h.steerSpeed * dt);
+      this.footprint(t);
+      this.thud -= dt;
+      const hit = Math.max(bang, hardest);
+      if (hit > 1.6 && this.thud <= 0) {
+        this.thud = 0.18;
+        events.push({ t: "land", car: t.id, x: t.pos.x + hx, y: t.pos.y + hy, s: hit, air: t.air });
+        if (bang > 2.5 && !dead) t.damage.chassis -= (bang - 2.5) * 0.012;
+      }
+      t.air = touching ? 0 : t.air + dt;
+      return touching >= 2 && Math.abs(t.roll) < LEVEL && Math.abs(t.pitch) < LEVEL && Math.abs(wb[0]) < 2.5 && Math.abs(wb[1]) < 2.5;
+    }
+    /** the box other cars and the walls meet: whatever of the truck is low enough to be in their way */
+    footprint(t) {
+      const e = { front: 0.6, rear: 0.6, left: 0.6, right: 0.6 }, f = t.forward, r = t.right, cz = t.z + t.handling.cgHeight, m = t.model;
+      let low = Infinity;
+      const add = (b) => {
+        const p = [0, 1, 2].map((k) => this.F[k] * b[0] + this.Y[k] * b[1] + this.Z[k] * b[2]);
+        low = Math.min(low, cz + p[2]);
+        if (cz + p[2] > 1.7) return;
+        const x = p[0] * f.x + p[1] * f.y, y = p[0] * r.x + p[1] * r.y;
+        e.front = Math.max(e.front, x);
+        e.rear = Math.max(e.rear, -x);
+        e.right = Math.max(e.right, y);
+        e.left = Math.max(e.left, -y);
+      };
+      for (const b of this.body) add(b);
+      const R = m.wheelRadius, H = t.handling.cgHeight;
+      for (let i = 0; i < 4; i++) {
+        const wb = t.wheelBase(i);
+        for (const x of [-R, R]) for (const z of [0, 2 * R]) for (const y of [-0.4, 0.4]) add([wb.x + x * 0.8, wb.y + y, z - H]);
+      }
+      t.ext = e;
+      this.low = low;
+    }
+  };
+
+  // src/sim/monster.ts
+  var G2 = 9.81;
   var DROOP = 0.38;
   var TRAVEL = 0.62;
-  var MAX_ROLL = 0.6;
-  var MAX_PITCH = 0.75;
   var ARC = Array.from({ length: 17 }, (_, i) => (i - 8) / 8 * 0.97);
   var ACROSS = [-0.38, 0, 0.38];
   var Monster = class {
@@ -1555,9 +1784,15 @@
       this.on = [[], [], [], []];
       this.spin = [0, 0, 0, 0];
       this.rearSteer = 0;
+      /** set while it is too far over to drive */
+      this.tumble = null;
+      /** seconds spent lying on its side or roof */
+      this.overFor = 0;
+      /** seconds since it tipped past driving */
+      this.tipT = 0;
       /** counts down to the next crunch report */
       this.crunchT = 0;
-      this.load = [0, 1, 2, 3].map(() => mass * G / 4);
+      this.load = [0, 1, 2, 3].map(() => mass * G2 / 4);
     }
     get riding() {
       return this.on.some((o) => o.length > 0);
@@ -1566,12 +1801,28 @@
       this.wz.fill(0);
       this.surf.fill(0);
       this.on = [[], [], [], []];
+      this.tumble = null;
+      this.overFor = 0;
+    }
+    /** put it back on its wheels where it lies */
+    flip(t) {
+      t.pitch = t.roll = t.pitchRate = t.rollRate = t.angVel = t.vz = 0;
+      t.vel = { x: 0, y: 0 };
+      this.reset();
+      t.z = 0.6;
+      t.updateExtents();
     }
     /**
      * Sideways contact between the wheels and other cars. A tyre meeting a car roughly head-on climbs it,
      * one that meets it side-on is just a wall of rubber and collides like anything else.
      */
     contacts(t, o, out) {
+      if (this.tumble) {
+        if (this.tumble.low > 0.9 || this.tumble.on.includes(o.id)) return;
+        const ct = carVsCar(t, o);
+        if (ct) out.push(ct);
+        return;
+      }
       const dx = t.pos.x - o.pos.x, dy = t.pos.y - o.pos.y;
       const reach = t.halfL + t.model.length + o.halfL;
       const far = dx * dx + dy * dy > reach * reach;
@@ -1610,11 +1861,21 @@
     }
     /** One substep of the truck standing, climbing, flying and landing. Runs after its flat driving step. */
     step(t, dt, arena, cars, events, rnd, crush) {
+      if (this.tumble) {
+        const upright = this.tumble.step(t, dt, arena, cars, events, rnd, crush, (u, x, y, N) => this.lean(t, u, { x, y }, N, 0, t.forward, dt, crush));
+        this.tipT += dt;
+        if (this.tumble.upright < 0.4 || this.tipT > 2) {
+          if (this.overFor === 0) events.push({ t: "over", car: t.id });
+          this.overFor += dt;
+        }
+        if (upright) this.recover(t, events);
+        return;
+      }
       const h = t.handling, R = t.model.wheelRadius;
       const m = t.mass, H = h.cgHeight;
       const w0 = 2 * Math.PI * h.pitchFreq;
       const k = m * w0 * w0 / 4, cd = 2 * h.pitchDamping * m * w0 / 4;
-      const sag = m * G / 4 / k;
+      const sag = m * G2 / 4 / k;
       const Ip = m * 2.9, Ir = m * 1.25;
       const f = t.forward, r = t.right;
       const sp = Math.sin(t.pitch), sr = Math.sin(t.roll), cp = Math.cos(t.pitch), cr = Math.cos(t.roll);
@@ -1657,7 +1918,7 @@
           const vc = rate - vHang;
           N = k * comp + cd * (vc > 0 ? 0.8 : 1.3) * vc;
           if (comp > TRAVEL) N += k * 7 * (comp - TRAVEL);
-          N = clamp(N, 0, m * G * (who ? 1 : 3));
+          N = clamp(N, 0, m * G2 * (who ? 1 : 3));
           touching++;
           hardest = Math.max(hardest, vc);
         }
@@ -1673,7 +1934,7 @@
         turn += N * steep * wl.y;
         if (who) this.lean(t, who, wp, N, steep, f, dt, crush);
       }
-      t.vz += (Fz / m - G) * dt;
+      t.vz += (Fz / m - G2) * dt;
       t.z += t.vz * dt;
       t.vel.x += f.x * push / m * dt;
       t.vel.y += f.y * push / m * dt;
@@ -1684,8 +1945,6 @@
         Tp += (t.controls.throttle * 0.9 - t.controls.brake * 1.3) * m * 1.6 - t.pitch * m * 1.2 - t.pitchRate * m * 0.9;
         Tr -= t.roll * m * 2 + t.rollRate * m * 0.8;
       }
-      if (Math.abs(t.pitch) > MAX_PITCH) Tp -= (t.pitch - Math.sign(t.pitch) * MAX_PITCH) * Ip * 90 + t.pitchRate * Ip * 6;
-      if (Math.abs(t.roll) > MAX_ROLL) Tr -= (t.roll - Math.sign(t.roll) * MAX_ROLL) * Ir * 90 + t.rollRate * Ir * 6;
       t.pitchRate = clamp(t.pitchRate + Tp / Ip * dt, -5, 5);
       t.rollRate = clamp(t.rollRate + Tr / Ir * dt, -5, 5);
       t.pitch += t.pitchRate * dt;
@@ -1698,7 +1957,26 @@
         }
         t.air = 0;
       } else t.air += dt;
+      if (Math.abs(t.roll) > TIP_ROLL || Math.abs(t.pitch) > TIP_PITCH) {
+        this.on = [[], [], [], []];
+        this.tumble = new Tumble(t);
+        this.tipT = 0;
+      }
       this.rearSteer = -t.steerAngle * 0.55 * clamp(1 - Math.abs(vF) / 22, 0, 1);
+    }
+    /** back on its wheels: hand the lean, spin and suspension over to the driving model */
+    recover(t, events) {
+      const w = this.tumble.w, f = t.forward;
+      t.rollRate = w[0] * f.x + w[1] * f.y;
+      t.pitchRate = w[0] * f.y - w[1] * f.x;
+      if (this.overFor > 0) events.push({ t: "righted", car: t.id });
+      for (let i = 0; i < 4; i++) {
+        const wl = t.wheelLocal(i), hang = t.z + wl.x * Math.sin(t.pitch) + wl.y * Math.sin(t.roll);
+        this.surf[i] = this.wz[i] = Math.max(0, hang - DROOP);
+      }
+      this.tumble = null;
+      this.overFor = 0;
+      t.updateExtents();
     }
     /** a loaded wheel standing on a car: flatten it, shove it, pin it */
     lean(t, u, p, N, steep, f, dt, crush) {
@@ -1734,7 +2012,7 @@
   };
 
   // src/sim/car.ts
-  var G2 = 9.81;
+  var G3 = 9.81;
   var DEG = Math.PI / 180;
   var nextId = 1;
   var Car = class {
@@ -1887,6 +2165,7 @@
     }
     /** One physics substep of driving dynamics. */
     step(dt, surfaceGrip) {
+      if (this.mon?.tumble) return;
       const h = this.handling;
       const dmg = this.damage;
       const ctl = this.wrecked ? NO_INPUT : this.controls;
@@ -1895,7 +2174,7 @@
       const vF = this.vel.x * fx + this.vel.y * fy;
       const vR = this.vel.x * rx + this.vel.y * ry;
       const speed = Math.hypot(this.vel.x, this.vel.y);
-      const rg = h.rollGain * DEG / G2, pg = h.pitchGain * DEG / G2;
+      const rg = h.rollGain * DEG / G3, pg = h.pitchGain * DEG / G3;
       const wr = 2 * Math.PI * h.rollFreq, wp = 2 * Math.PI * h.pitchFreq;
       if (!this.mon) {
         this.rollRate += (-wr * wr * (this.roll - this.aLat * rg) - 2 * h.rollDamping * wr * this.rollRate) * dt;
@@ -1929,7 +2208,7 @@
       const driven = h.drive === "RWD" ? [2, 3] : h.drive === "FWD" ? [0, 1] : [0, 1, 2, 3];
       const perDrive = driveForce / driven.length;
       const track = this.halfW * 2 - 0.44;
-      const staticF = this.mass * G2 * h.cgFront / 2, staticR = this.mass * G2 * (1 - h.cgFront) / 2;
+      const staticF = this.mass * G3 * h.cgFront / 2, staticR = this.mass * G3 * (1 - h.cgFront) / 2;
       const longT = this.mass * axEff * h.cgHeight / h.wheelbase / 2;
       const latT = this.mass * ayEff * h.cgHeight / track;
       const loads = this.mon ? this.mon.load : [
@@ -2110,6 +2389,7 @@
 
   // src/sim/world.ts
   var NO_HIT_LIMIT = 60;
+  var OVER_LIMIT = 10;
   var World = class {
     constructor(arena, mode, seed = 1234, timeLimit = 300) {
       this.arena = arena;
@@ -2177,6 +2457,10 @@
         c.sinceContact += dt;
         if (c.wrecked) continue;
         if (this.mode === "lcs" && this.countdown <= 0) {
+          if (c.mon && c.mon.overFor > OVER_LIMIT) {
+            this.wreck(c, "over");
+            continue;
+          }
           c.sinceCarHit += dt;
           if (c.sinceCarHit > NO_HIT_LIMIT && this.alive.length > 1) {
             this.wreck(c, "nohit");
@@ -2634,7 +2918,7 @@
   }
 
   // src/game/ai/race.ts
-  var G3 = 9.81;
+  var G4 = 9.81;
   var plans = /* @__PURE__ */ new WeakMap();
   function buildPlan(arena, me, d) {
     const line = arena.centerline;
@@ -2672,9 +2956,9 @@
     const vmax = new Float32Array(n);
     for (let i = 0; i < n; i++) {
       const k = Math.abs(ks[i]) / (1 + Math.abs(off[i]) * 0.04);
-      vmax[i] = Math.min(36, Math.sqrt(mu * G3 / Math.max(k, 1e-4)) * pace);
+      vmax[i] = Math.min(36, Math.sqrt(mu * G4 / Math.max(k, 1e-4)) * pace);
     }
-    const decel = mu * G3 * (0.55 + d.p.skill * 0.2);
+    const decel = mu * G4 * (0.55 + d.p.skill * 0.2);
     for (let pass = 0; pass < 2; pass++)
       for (let i = n - 1; i >= 0; i--) {
         const nx = vmax[(i + 1) % n];
@@ -3226,6 +3510,22 @@ mass    ${c.mass.toFixed(0)} kg`;
   // src/render/renderer.ts
   var FLOOR_RES = 12;
   var MARGIN = 26;
+  function hull(pts) {
+    const ps = [...pts].sort((a, b) => a.x - b.x || a.y - b.y), out = [];
+    for (const line of [ps, [...ps].reverse()]) {
+      const from = out.length;
+      for (const p of line) {
+        while (out.length > from + 1) {
+          const a = out[out.length - 2], b = out[out.length - 1];
+          if ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) > 0) break;
+          out.pop();
+        }
+        out.push(p);
+      }
+      out.pop();
+    }
+    return out;
+  }
   var _Renderer = class _Renderer {
     constructor(canvas2) {
       this.canvas = canvas2;
@@ -3243,6 +3543,10 @@ mass    ${c.mass.toFixed(0)} kg`;
       this.crowd = [];
       this.stands = [];
       this.excitement = 0;
+      this.rigs = /* @__PURE__ */ new Map();
+      this.frameDt = 0;
+      /** drawing something that may be lying at any angle, so faces are hidden by the camera's exact direction */
+      this.anyWayUp = false;
       this.ctx = canvas2.getContext("2d");
       this.resize();
       addEventListener("resize", () => this.resize());
@@ -3263,6 +3567,7 @@ mass    ${c.mass.toFixed(0)} kg`;
       this.loose = [];
       this.panels = [];
       this.prevWheels.clear();
+      this.rigs.clear();
       this.buildFloor(arena);
       this.wallChunks = [];
       for (const w of arena.walls) {
@@ -3587,6 +3892,7 @@ mass    ${c.mass.toFixed(0)} kg`;
     }
     render(world2, dt, time2) {
       const ctx = this.ctx, iso = this.iso;
+      this.frameDt = dt;
       const follow = world2.car(this.followId) ?? world2.cars[0];
       const baseZoom = Math.max(14, Math.min(40, Math.min(iso.W, iso.H) / 34)) * this.zoomMul * (follow?.mon ? 0.86 : 1);
       iso.zm += (baseZoom - iso.zm) * Math.min(1, dt * 4);
@@ -3611,18 +3917,11 @@ mass    ${c.mass.toFixed(0)} kg`;
         ctx.fillStyle = css(p.c, 0.8);
         ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size * 0.7);
       }
+      this.carShadows(world2);
       iso.screen(ctx);
-      for (const j of this.arena.jumps ?? []) this.drawJump(j);
-      iso.plane(ctx, 0);
-      ctx.fillStyle = "rgba(0,0,0,0.32)";
-      for (const c of world2.cars) {
-        ctx.save();
-        ctx.translate(c.pos.x + 0.25, c.pos.y + 0.15);
-        ctx.rotate(c.angle);
-        ctx.beginPath();
-        ctx.roundRect(-c.ext.rear - 0.15, -c.ext.left - 0.1, c.ext.rear + c.ext.front + 0.3, c.ext.left + c.ext.right + 0.2, 0.5);
-        ctx.fill();
-        ctx.restore();
+      for (const j of this.arena.jumps ?? []) {
+        this.drawJump(j);
+        this.rampShadows(j, world2);
       }
       iso.screen(ctx);
       let ci = 0;
@@ -3647,7 +3946,7 @@ mass    ${c.mass.toFixed(0)} kg`;
         list.push({ key: (w.a.x + w.b.x) / 2 + (w.a.y + w.b.y) / 2 - 0.3, draw: () => this.drawWall(w) });
       }
       for (const p of this.arena.posts) list.push({ key: p.p.x + p.p.y, draw: () => this.drawPost(p.p, p.r, p.kind) });
-      for (const c of world2.cars) list.push({ key: c.mon ? this.monsterKey(c, world2) : c.pos.x + c.pos.y, draw: () => this.drawCar(c, time2) });
+      for (const c of world2.cars) list.push({ key: c.mon ? this.monsterKey(c, world2) : c.pos.x + c.pos.y, draw: () => this.behindRamps(c.corners(), 0, () => this.drawCar(c, time2)) });
       for (const w of this.loose) {
         this.updateLoose(w, dt);
         list.push({ key: w.x + w.y, draw: () => this.drawLooseWheel(w) });
@@ -3756,7 +4055,7 @@ mass    ${c.mass.toFixed(0)} kg`;
         const t0 = -hw + k / 10 * j.width, t1 = t0 + j.width / 10;
         this.polyFill([P(-0.9, t0, j.height * (1 - 0.9 / j.up)), P(-0.9, t1, j.height * (1 - 0.9 / j.up)), P(0, t1, j.height), P(0, t0, j.height)], k % 2 ? [30, 28, 26] : [235, 190, 40]);
       }
-      for (const t of [-hw, hw]) this.polyFill(prof.map(([s, z]) => P(s, t, z)), mix(dirt, [0, 0, 0], 0.35));
+      for (const t of [-hw, hw]) if ((px + py) * t > 0) this.polyFill(prof.map(([s, z]) => P(s, t, z)), mix(dirt, [0, 0, 0], 0.35));
       const ctx = this.ctx, iso = this.iso;
       const a = P(0, -hw, j.height), b = P(0, hw, j.height);
       ctx.strokeStyle = "rgba(240,235,220,0.6)";
@@ -3765,6 +4064,99 @@ mass    ${c.mass.toFixed(0)} kg`;
       ctx.moveTo(iso.px(a[0], a[1]), iso.py(a[0], a[1], a[2]));
       ctx.lineTo(iso.px(b[0], b[1]), iso.py(b[0], b[1], b[2]));
       ctx.stroke();
+    }
+    /**
+     * Draw something with the parts hidden by a ramp cut away. It counts as behind a ramp when every point is
+     * beyond one of the ramp's far edges by at least `pad` (more at a gentle end, where things roll onto it).
+     */
+    behindRamps(pts, pad, draw) {
+      const ctx = this.ctx, iso = this.iso;
+      const hide = (this.arena.jumps ?? []).filter((j) => {
+        const loc = pts.map((p) => {
+          const dx = p.x - j.p.x, dy = p.y - j.p.y;
+          return { s: dx * j.dir.x + dy * j.dir.y, t: -dx * j.dir.y + dy * j.dir.x };
+        });
+        const along = j.dir.x + j.dir.y, across = j.dir.x - j.dir.y, hw = j.width / 2;
+        const gentle = pad ? 1 : 0;
+        return across > 0.05 && loc.every((l) => l.t < -hw - pad) || across < -0.05 && loc.every((l) => l.t > hw + pad) || along > 0.05 && loc.every((l) => l.s < -j.up - pad - gentle) || along < -0.05 && loc.every((l) => l.s > j.down + pad + (j.down > 2 ? gentle : 0));
+      });
+      if (!hide.length) return draw();
+      ctx.save();
+      for (const j of hide) {
+        const hw = j.width / 2;
+        const P = (s, t, z) => {
+          const x = j.p.x + j.dir.x * s - j.dir.y * t, y = j.p.y + j.dir.y * s + j.dir.x * t;
+          return [iso.px(x, y), iso.py(x, y, z)];
+        };
+        const faces = [
+          [P(-j.up, -hw, 0), P(-j.up, hw, 0), P(0, hw, j.height), P(0, -hw, j.height)],
+          [P(0, -hw, j.height), P(0, hw, j.height), P(j.down, hw, 0), P(j.down, -hw, 0)],
+          ...[-hw, hw].map((t) => [P(-j.up, t, 0), P(0, t, j.height), P(j.down, t, 0)])
+        ];
+        for (const f of faces) {
+          ctx.beginPath();
+          ctx.rect(-50, -50, iso.W + 100, iso.H + 100);
+          f.forEach((q, k) => k ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]));
+          ctx.closePath();
+          ctx.clip("evenodd");
+        }
+      }
+      draw();
+      ctx.restore();
+    }
+    carShadows(world2) {
+      const ctx = this.ctx;
+      ctx.fillStyle = "rgba(0,0,0,0.32)";
+      for (const c of world2.cars) {
+        const tb = c.mon?.tumble;
+        if (tb) {
+          const hl = c.model.length / 2, hw = c.model.width / 2, top = c.model.rideHeight + c.model.bodyHeight - c.handling.cgHeight;
+          const pts = [];
+          const add = (x, y, z) => pts.push({
+            x: c.pos.x + 0.25 + tb.F[0] * x + tb.Y[0] * y + tb.Z[0] * z,
+            y: c.pos.y + 0.15 + tb.F[1] * x + tb.Y[1] * y + tb.Z[1] * z
+          });
+          for (const x of [-hl, hl]) for (const y of [-hw, hw]) for (const z of [top - 0.6, top]) add(x, y, z);
+          for (const x of [-0.9, 0.5]) for (const y of [-0.6, 0.6]) add(x, y, top + c.model.cabinHeight);
+          const R = c.model.wheelRadius, lift = R - c.handling.cgHeight;
+          for (let i = 0; i < 4; i++) {
+            const b = c.wheelBase(i), y = b.y + Math.sign(b.y) * c.model.monster.tyreWidth / 2;
+            for (let k = 0; k < 8; k++) add(b.x + Math.cos(k * Math.PI / 4) * R, y, lift + Math.sin(k * Math.PI / 4) * R);
+          }
+          ctx.beginPath();
+          hull(pts).forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+          ctx.closePath();
+          ctx.fill();
+          continue;
+        }
+        ctx.save();
+        ctx.translate(c.pos.x + 0.25, c.pos.y + 0.15);
+        ctx.rotate(c.angle);
+        ctx.beginPath();
+        ctx.roundRect(-c.ext.rear - 0.15, -c.ext.left - 0.1, c.ext.rear + c.ext.front + 0.3, c.ext.left + c.ext.right + 0.2, 0.5);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+    /** the same shadows again, lying on the two slopes of a ramp and cut off at its edges */
+    rampShadows(j, world2) {
+      const reach = Math.max(j.up, j.down) + j.width;
+      if (!world2.cars.some((c) => Math.hypot(c.pos.x - j.p.x, c.pos.y - j.p.y) < reach)) return;
+      const ctx = this.ctx, hw = j.width / 2;
+      for (const [s0, s1, k] of [[-j.up, 0, j.height / j.up], [0, j.down, -j.height / j.down]]) {
+        const z = (x, y) => j.height + ((x - j.p.x) * j.dir.x + (y - j.p.y) * j.dir.y) * k;
+        ctx.save();
+        this.iso.plane3(ctx, [0, 0, z(0, 0)], [1, 0, z(1, 0)], [0, 1, z(0, 1)]);
+        ctx.beginPath();
+        [[s0, -hw], [s1, -hw], [s1, hw], [s0, hw]].forEach(([a, t], i) => {
+          const x = j.p.x + j.dir.x * a - j.dir.y * t, y = j.p.y + j.dir.y * a + j.dir.x * t;
+          i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+        });
+        ctx.closePath();
+        ctx.clip();
+        if (1 * 0.862 - (j.dir.x + j.dir.y) * k > 0) this.carShadows(world2);
+        ctx.restore();
+      }
     }
     updatePanel(p, dt) {
       if (p.rest > 0.5) return;
@@ -3907,7 +4299,7 @@ mass    ${c.mass.toFixed(0)} kg`;
         nx /= l;
         ny /= l;
         nz /= l;
-        if ((nx + ny) * 0.55 + nz * 0.85 < -0.08) continue;
+        if (this.anyWayUp ? nx + ny + nz * 0.862 < 0 : (nx + ny) * 0.55 + nz * 0.85 < -0.08) continue;
         quads.push({ k: mx + my + mz * 0.5, i, f: _Renderer.shadeN(nx, ny, nz) });
       }
       quads.sort((p, q) => p.k - q.k);
@@ -3954,48 +4346,88 @@ mass    ${c.mass.toFixed(0)} kg`;
       pts.forEach((p, k) => k ? ctx.lineTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])) : ctx.moveTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])));
       ctx.stroke();
     }
-    /** a monster truck tyre: fat, lugged, and turning */
-    drawBigWheel(c, i) {
-      const m = c.model, mon = c.mon, R = m.wheelRadius, tw = m.monster.tyreWidth;
-      const wl = c.wheelLocal(i), side = wl.y > 0 ? 1 : -1;
+    /**
+     * Where each solid axle sits. The simulation gives every wheel its own height; here the pair on an axle is
+     * tied together: the axle slides up and down with the suspension and tips from side to side, but it always
+     * stays its own length and under its own end of the truck.
+     */
+    axles(c, W) {
+      const mon = c.mon, R = c.model.wheelRadius, wy = c.model.monster.wheelY;
+      let rig = this.rigs.get(c.id);
+      const fresh = !rig;
+      if (!rig) this.rigs.set(c.id, rig = { travel: [R, R], tilt: [0, 0], spin: [...mon.spin], rate: [0, 0, 0, 0] });
+      const dt = this.frameDt, ease2 = fresh ? 1 : 1 - Math.exp(-dt * 22);
+      if (dt > 0) for (let i = 0; i < 4; i++) {
+        rig.rate[i] += (Math.abs(mon.spin[i] - rig.spin[i]) / dt - rig.rate[i]) * Math.min(1, dt * 10);
+        rig.spin[i] = mon.spin[i];
+      }
+      const o0 = W(0, 0, 0);
+      const unit2 = (p) => p.map((q, k) => q - o0[k]);
+      const F = unit2(W(1, 0, 0)), Y = unit2(W(0, 1, 0)), Z = unit2(W(0, 0, 1));
+      const lim = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+      return [0, 1].map((a) => {
+        const x = c.wheelBase(a * 2).x, l = mon.wz[a * 2], r = mon.wz[a * 2 + 1], tb = mon.tumble;
+        const base = W(x, 0, 0);
+        const travel = lim(tb ? R - 0.3 + (tb.comp[a * 2] + tb.comp[a * 2 + 1]) / 2 : ((l + r) / 2 + R - base[2]) / Z[2], R - 0.42, R + 0.55);
+        const tilt = tb ? lim((tb.comp[a * 2 + 1] - tb.comp[a * 2]) / (2 * wy), -0.42, 0.42) : lim(Math.asin(lim((r - l) / (2 * wy), -0.9, 0.9)) - Math.asin(lim(Y[2], -1, 1)), -0.42, 0.42);
+        rig.travel[a] += (travel - rig.travel[a]) * ease2;
+        rig.tilt[a] += (tilt - rig.tilt[a]) * ease2;
+        const ca = Math.cos(rig.tilt[a]), sa = Math.sin(rig.tilt[a]);
+        return { o: base.map((q, k) => q + Z[k] * rig.travel[a]), L: Y.map((q, k) => q * ca + Z[k] * sa), U: Z.map((q, k) => q * ca - Y[k] * sa), F };
+      });
+    }
+    /** how much a direction points at the camera */
+    static toCamera(n) {
+      return n[0] + n[1] + n[2] * 0.862;
+    }
+    /**
+     * A monster truck tyre: fat, lugged, and turning. With `outer`, only the part that sticks out past the
+     * bodywork, which is redrawn over the body on the near side.
+     */
+    drawBigWheel(c, i, ax, outer = false) {
+      const m = c.model, mon = c.mon, R = m.wheelRadius, tw = m.monster.tyreWidth, wy = m.monster.wheelY;
+      const side = i % 2 ? 1 : -1;
       const ang = i < 2 ? c.steerAngle : mon.rearSteer;
       const ca = Math.cos(ang), sa = Math.sin(ang);
-      const N = 24, turn = mon.spin[i];
+      const F = ax.F.map((q, k) => q * ca + ax.L[k] * sa), L = ax.L.map((q, k) => q * ca - ax.F[k] * sa);
+      const O = ax.o.map((q, k) => q + ax.L[k] * wy * side);
+      const N = 24, turn = mon.spin[i], rate = this.rigs.get(c.id).rate[i];
       const ring = (y, rad, phase = 0) => Array.from({ length: N }, (_, k) => {
-        const t = k / N * Math.PI * 2 - turn + phase;
-        const lx = Math.cos(t) * rad;
-        const p = c.toWorld(wl.x + lx * ca - y * sa, wl.y + lx * sa + y * ca);
-        return [p.x, p.y, mon.wz[i] + R + Math.sin(t) * rad];
+        const t = k / N * Math.PI * 2 - turn + phase, f = Math.cos(t) * rad, u = Math.sin(t) * rad;
+        return O.map((q, j) => q + F[j] * f + ax.U[j] * u + L[j] * y * side);
       });
       const h = tw / 2;
-      const rings = [ring(-h, R * 0.86, 0.13), ring(-h * 0.72, R, 0.13), ring(0, R, 0), ring(h * 0.72, R, 0.13), ring(h, R * 0.86, 0.13)];
-      const lug = [58, 56, 54], gap = [24, 24, 26];
-      const tread = (k) => k % 2 ? lug : gap;
-      const order = c.right.x + c.right.y > 0 ? [0, 1, 2, 3] : [3, 2, 1, 0];
-      for (const q of order) this.loft(rings[q], rings[q + 1], tread);
-      const facing = (c.right.x + c.right.y) * side > 0 ? h * side : -h * side;
-      this.polyFill(ring(facing, R * 0.86), [36, 36, 38]);
-      this.polyFill(ring(facing, R * 0.54), c.wrecked ? [60, 55, 50] : [205, 205, 208], 0.95);
-      this.polyFill(ring(facing, R * 0.42), [70, 70, 76]);
-      const rim = ring(facing, R * 0.5), hub = ring(facing, R * 0.12);
-      for (let k = 0; k < N; k += 4) this.stroke3([hub[k], rim[k]], [205, 205, 208], 0.09);
-      this.polyFill(ring(facing, R * 0.16), rgb(c.color));
+      const prof = [[-h, R * 0.86, 0.13], [-h * 0.72, R, 0.13], [0, R, 0], [h * 0.72, R, 0.13], [h, R * 0.86, 0.13]];
+      if (outer) prof.splice(0, 2, [m.width / 2 - wy, R, 0.07]);
+      const rings = prof.map(([y, rad, ph]) => ring(y, rad, ph));
+      const smear = Math.max(0, Math.min(1, (rate - 6) / 6)), spokeSmear = Math.max(0, Math.min(1, (rate - 11) / 8));
+      const mid = [41, 40, 40];
+      const lug = mix([58, 56, 54], mid, smear), gap = mix([24, 24, 26], mid, smear);
+      const outFacing = _Renderer.toCamera(L) * side > 0;
+      const order = rings.slice(1).map((_, k) => k);
+      if (!outFacing) order.reverse();
+      for (const q of order) this.loft(rings[q], rings[q + 1], (k) => k % 2 ? lug : gap);
+      if (outer && !outFacing) return;
+      const face = outFacing ? h : -h;
+      const silver = c.wrecked ? [60, 55, 50] : [205, 205, 208];
+      this.polyFill(ring(face, R * 0.86), [36, 36, 38]);
+      this.polyFill(ring(face, R * 0.54), silver, 0.95);
+      this.polyFill(ring(face, R * 0.42), mix([70, 70, 76], [122, 122, 127], spokeSmear));
+      if (spokeSmear < 1) {
+        const rim = ring(face, R * 0.45), hub = ring(face, R * 0.12), col = mix(silver, [122, 122, 127], spokeSmear);
+        for (let k = 0; k < N; k += 4) this.stroke3([hub[k], rim[k]], col, 0.09);
+      }
+      this.polyFill(ring(face, R * 0.16), rgb(c.color));
     }
     /** ladder frame, axles, links and shocks between the body and the wheels */
-    drawUndercarriage(c, W) {
-      const m = c.model, R = m.wheelRadius;
-      const hub = (i, yk) => {
-        const wl = c.wheelLocal(i);
-        const p = c.toWorld(wl.x, wl.y * yk);
-        return [p.x, p.y, c.mon.wz[i] + R];
-      };
-      const wx = [c.wheelLocal(0).x, c.wheelLocal(2).x];
+    drawUndercarriage(c, W, axles) {
+      const wy = c.model.monster.wheelY;
+      const on = (a, y) => axles[a].o.map((q, k) => q + axles[a].L[k] * y);
       const tube = c.wrecked ? [40, 38, 36] : [214, 176, 52];
       const steel = [92, 92, 98];
-      for (const a of [1, 0]) this.stroke3([hub(a * 2, 1), hub(a * 2 + 1, 1)], [48, 48, 52], 0.3);
       for (const a of [1, 0]) {
-        const mid = [0, 1, 2].map((q) => (hub(a * 2, 0)[q] + hub(a * 2 + 1, 0)[q]) / 2);
-        this.stroke3([mid, mid], [70, 70, 76], 0.52);
+        this.stroke3([on(a, -wy), on(a, wy)], [48, 48, 52], 0.3);
+        this.stroke3([on(a, 0), on(a, 0)], [70, 70, 76], 0.52);
       }
       for (const y of [-0.5, 0.5]) {
         this.stroke3([W(2.1, y, 1.52), W(-2.2, y, 1.52)], tube, 0.12);
@@ -4003,9 +4435,9 @@ mass    ${c.mass.toFixed(0)} kg`;
         for (const x of [1.3, 0, -1.4]) this.stroke3([W(x, y, 1.05), W(x + (x > 1 ? 0.5 : x < -1 ? -0.5 : 0), y, 1.52)], tube, 0.1);
       }
       for (let i = 0; i < 4; i++) {
-        const s = i % 2 ? 1 : -1, h = hub(i, 0.55);
-        this.stroke3([W(i < 2 ? 0.35 : -0.45, s * 0.5, 1.05), h], steel, 0.1);
-        const top = W(wx[i < 2 ? 0 : 1] + (i < 2 ? -0.35 : 0.35), s * 0.72, 1.75);
+        const s = i % 2 ? 1 : -1, a = i < 2 ? 0 : 1, h = on(a, s * wy * 0.55);
+        this.stroke3([W(a ? -0.45 : 0.35, s * 0.5, 1.05), h], steel, 0.1);
+        const top = W(c.wheelBase(i).x + (a ? 0.35 : -0.35), s * 0.72, 1.75);
         this.stroke3([top, h], [225, 225, 228], 0.08);
         const at = (t) => [0, 1, 2].map((q) => top[q] + (h[q] - top[q]) * t);
         this.stroke3([at(0.1), at(0.6)], c.wrecked ? [60, 50, 46] : [214, 52, 40], 0.18);
@@ -4089,13 +4521,20 @@ mass    ${c.mass.toFixed(0)} kg`;
       const sq = d.squash, waist = m.rideHeight + m.bodyHeight;
       const flat = (x, y, z) => [c.pos.x + x * cs - y * sn, c.pos.y + x * sn + y * cs, (sq ? sq.warp(x, y, z, waist) : z) + cz + tilt(x, y)];
       const cgH = c.handling.cgHeight, sp = Math.sin(c.pitch), cp = Math.cos(c.pitch), sr = Math.sin(c.roll), cr0 = Math.cos(c.roll);
-      const turned = (x, y, z) => {
+      const tb = c.mon?.tumble;
+      const turned = tb ? (x, y, z) => {
+        const dz = z - cgH, p = [0, 1, 2].map((k) => tb.F[k] * x + tb.Y[k] * y + tb.Z[k] * dz);
+        return [c.pos.x + p[0], c.pos.y + p[1], cgH + p[2] + cz];
+      } : (x, y, z) => {
         const dz = z - cgH;
         const y1 = y * cr0 - dz * sr, z1 = dz * cr0 + y * sr;
         const x1 = x * cp - z1 * sp;
         return [c.pos.x + x1 * cs - y1 * sn, c.pos.y + x1 * sn + y1 * cs, cgH + z1 * cp + x * sp + cz];
       };
       const W = c.mon ? turned : flat;
+      const o0 = W(0, 0, 0), showing = (x, y, z) => _Renderer.toCamera(W(x, y, z).map((q, k) => q - o0[k]));
+      const under = !!c.mon && showing(0, 0, 1) < 0;
+      this.anyWayUp = !!c.mon;
       const onBody = (x, z) => {
         const o = W(x, 0, z), a = W(x + 0.5, 0, z), b = W(x - 0.5, 0, z), p = W(x, 0.5, z), q = W(x, -0.5, z);
         const X = [0, 1, 2].map((k) => a[k] - b[k]), Y = [0, 1, 2].map((k) => p[k] - q[k]);
@@ -4103,13 +4542,29 @@ mass    ${c.mass.toFixed(0)} kg`;
         iso.plane3(ctx, O, [0, 1, 2].map((k) => O[k] + X[k]), [0, 1, 2].map((k) => O[k] + Y[k]));
       };
       const r = c.right, f = { x: cs, y: sn };
-      const sideVisible = (side) => (r.x + r.y) * side > 0.25;
+      const sideVisible = (side) => c.mon ? showing(0, side, 0) > 0.05 : (r.x + r.y) * side > 0.25;
       const cf = m.cabinFront, cr = m.cabinRear;
-      const nearSide = (i) => (r.x + r.y) * (i % 2 ? 1 : -1) > 0.2;
+      let bigWheels = null;
       if (c.mon) {
-        const far = [0, 1, 2, 3].filter((i) => !nearSide(i)).sort((a, b) => c.wheels[a].x + c.wheels[a].y - c.wheels[b].x - c.wheels[b].y);
-        for (const i of far) this.drawBigWheel(c, i);
-        this.drawUndercarriage(c, W);
+        const axles = this.axles(c, W);
+        const nearIs = showing(0, 1, 0) > 0 ? 1 : 0;
+        const pair = (odd) => [odd, odd + 2].sort((a, b) => _Renderer.toCamera(axles[a >> 1].o) - _Renderer.toCamera(axles[b >> 1].o));
+        const wheel = (i, outer = false) => {
+          const ax = axles[i >> 1], s = (i % 2 ? 1 : -1) * m.monster.wheelY;
+          this.behindRamps([{ x: ax.o[0] + ax.L[0] * s, y: ax.o[1] + ax.L[1] * s }], 0.35, () => this.drawBigWheel(c, i, ax, outer));
+        };
+        const below = () => {
+          for (const i of pair(1 - nearIs)) wheel(i);
+          this.drawUndercarriage(c, W, axles);
+          for (const i of pair(nearIs)) wheel(i);
+        };
+        if (under) bigWheels = below;
+        else {
+          below();
+          bigWheels = () => {
+            for (const i of pair(nearIs)) wheel(i, true);
+          };
+        }
       } else for (let i = 0; i < 4; i++) if (!d.wheelOff[i]) this.drawWheel(c, i);
       const shape = df.cur;
       const n = shape.length;
@@ -4143,9 +4598,68 @@ mass    ${c.mass.toFixed(0)} kg`;
         return e > 0.04 ? mix(body, metal, Math.min(0.75, e * 1.6)) : body;
       };
       const dark = mix(body, [0, 0, 0], 0.45);
+      const cwh = hw - m.shoulder - m.cabinInset;
+      const roofF = cf - m.rakeFront, roofR = cr + m.rakeRear;
+      const caged = d.loadout.cage === "full" ? 0.85 : d.loadout.cage === "half" ? 0.75 : 0.62;
+      const ch = m.cabinHeight * (caged + (1 - caged) * Math.max(0, d.chassis));
+      const zr = zt + ch;
+      const drawCab = () => {
+        const shove = (q) => {
+          let sx = 0, sy = 0, sw = 0;
+          for (let i = 0; i < n; i++) {
+            if (intr[i] < 0.02) continue;
+            const b0 = df.base[i];
+            const dist = Math.hypot(b0.x - q.x, b0.y - q.y);
+            const w = Math.exp(-(dist * dist) / 0.7);
+            sx += (shape[i].x - b0.x) * w;
+            sy += (shape[i].y - b0.y) * w;
+            sw += w;
+          }
+          const k = sw > 0 ? Math.min(1, sw) / sw * 0.75 : 0;
+          return { x: q.x + sx * k, y: q.y + sy * k };
+        };
+        const rad = Math.min(0.3, (cf - cr) / 4);
+        const foot = [];
+        const corners = [[cf - rad, -cwh + rad, -Math.PI / 2], [cf - rad, cwh - rad, 0], [cr + rad, cwh - rad, Math.PI / 2], [cr + rad, -cwh + rad, Math.PI]];
+        const steps = Math.max(2, Math.ceil((cf - cr - 2 * rad) / 0.1));
+        corners.forEach(([qx, qy, a0], ci) => {
+          for (let k = 0; k <= 3; k++) {
+            const t = a0 + k / 3 * (Math.PI / 2);
+            foot.push({ x: qx + Math.cos(t) * rad, y: qy + Math.sin(t) * rad });
+          }
+          if (ci === 1) for (let s = 1; s < steps; s++) foot.push({ x: cf - rad - (cf - cr - 2 * rad) * s / steps, y: cwh });
+          if (ci === 3) for (let s = 1; s < steps; s++) foot.push({ x: cr + rad + (cf - cr - 2 * rad) * s / steps, y: -cwh });
+        });
+        const roofPt = (p) => ({ x: roofR + (p.x - cr) / (cf - cr) * (roofF - roofR), y: p.y * (1 - m.tumble / cwh) });
+        const zb = (x) => zt - drop(x) - 0.02;
+        const cabBase = foot.map(shove);
+        const cabRoof = foot.map((p) => shove(roofPt(p)));
+        const g0 = cabBase.map((p) => W(p.x, p.y, zb(p.x)));
+        const g1 = cabRoof.map((p) => W(p.x, p.y, zr - 0.07));
+        const g2 = cabRoof.map((p) => W(p.x, p.y, zr));
+        const fn = foot.length;
+        const pillarW = 0.09;
+        const glassCol = (i) => {
+          const a = foot[i], b = foot[(i + 1) % fn];
+          const onSide = Math.abs(a.y) > cwh - 1e-3 && Math.abs(b.y) > cwh - 1e-3;
+          if (!onSide) return !d.attached("boot") && hatch && a.x < cr + rad && b.x < cr + rad ? cabinDark : glass;
+          const mx = (a.x + b.x) / 2, frac = (mx - cr) / (cf - cr);
+          const side = a.y < 0 ? "doorL" : "doorR";
+          if (!d.attached(side) && mx > d.cab.door) return cabinDark;
+          if (m.glassFrom !== void 0 && frac < m.glassFrom) return body;
+          if (m.glassFrom !== void 0 && Math.abs(frac - m.glassFrom) * (cf - cr) < pillarW) return body;
+          for (const p of m.pillars ?? []) if (Math.abs(frac - p) * (cf - cr) < pillarW) return body;
+          return glass;
+        };
+        this.loft(g0, g1, glassCol);
+        this.loft(g1, g2, () => body);
+        if (!under) this.polyFill(g2, mix(body, [255, 255, 255], 0.06));
+      };
+      if (under) drawCab();
       this.loft(ring0, ring1, () => dark);
       this.loft(ring1, ring2, (i) => panelCol(i, true));
       this.loft(ring2, ring3, (i) => panelCol(i, false));
+      if (under) this.polyFill(ring0, [44, 41, 39]);
       const bumperCol = c.wrecked ? [30, 30, 30] : m.bumper === "chrome" ? [196, 196, 200] : m.bumper === "bar" ? [72, 72, 76] : [40, 40, 43];
       for (const end of [1, -1]) {
         if (!d.attached(end > 0 ? "bumperF" : "bumperR")) continue;
@@ -4242,131 +4756,133 @@ mass    ${c.mass.toFixed(0)} kg`;
           ctx.stroke();
         }
       }
-      ctx.save();
-      ctx.beginPath();
-      ring3.forEach((p, k) => k ? ctx.lineTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])) : ctx.moveTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])));
-      ctx.closePath();
-      ctx.fillStyle = css(body);
-      ctx.fill();
-      ctx.clip();
-      if (sq || c.mon) onBody(0, zt - 0.03);
-      else iso.tiltPlane(ctx, c.pos.x, c.pos.y, c.angle, zt - 0.03 + cz, A, B);
       const bonnetOff = !d.attached("bonnet");
-      if (m.bed) {
-        ctx.fillStyle = css(body, 0.42);
-        ctx.fillRect(-hl + 0.16, -hw + 0.18, cr - 0.1 + hl - 0.16, hw * 2 - 0.36);
-        ctx.fillStyle = css(body, 0.62);
-        ctx.fillRect(-hl + 0.16, -hw + 0.18, cr - 0.1 + hl - 0.16, 0.1);
-        ctx.fillRect(cr - 0.2, -hw + 0.18, 0.1, hw * 2 - 0.36);
-        ctx.strokeStyle = "rgba(0,0,0,0.3)";
-        ctx.lineWidth = 0.05;
-        for (let x = -hl + 0.5; x < cr - 0.3; x += 0.36) {
+      if (!under) {
+        ctx.save();
+        ctx.beginPath();
+        ring3.forEach((p, k) => k ? ctx.lineTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])) : ctx.moveTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])));
+        ctx.closePath();
+        ctx.fillStyle = css(body);
+        ctx.fill();
+        ctx.clip();
+        if (sq || c.mon) onBody(0, zt - 0.03);
+        else iso.tiltPlane(ctx, c.pos.x, c.pos.y, c.angle, zt - 0.03 + cz, A, B);
+        if (m.bed) {
+          ctx.fillStyle = css(body, 0.42);
+          ctx.fillRect(-hl + 0.16, -hw + 0.18, cr - 0.1 + hl - 0.16, hw * 2 - 0.36);
+          ctx.fillStyle = css(body, 0.62);
+          ctx.fillRect(-hl + 0.16, -hw + 0.18, cr - 0.1 + hl - 0.16, 0.1);
+          ctx.fillRect(cr - 0.2, -hw + 0.18, 0.1, hw * 2 - 0.36);
+          ctx.strokeStyle = "rgba(0,0,0,0.3)";
+          ctx.lineWidth = 0.05;
+          for (let x = -hl + 0.5; x < cr - 0.3; x += 0.36) {
+            ctx.beginPath();
+            ctx.moveTo(x, -hw + 0.3);
+            ctx.lineTo(x, hw - 0.3);
+            ctx.stroke();
+          }
+          if (!d.attached("boot")) {
+            ctx.fillStyle = css(cabinDark);
+            ctx.fillRect(-hl - 0.05, -hw + 0.18, 0.22, hw * 2 - 0.36);
+          }
+        }
+        ctx.fillStyle = c.wrecked ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.75)";
+        const stripeEnd = m.bed ? cr : -hl;
+        const stripeStart = bonnetOff ? cf + 0.1 : hl;
+        if (stripeStart > stripeEnd) {
+          ctx.fillRect(stripeEnd, -0.22, stripeStart - stripeEnd, 0.15);
+          ctx.fillRect(stripeEnd, 0.07, stripeStart - stripeEnd, 0.15);
+        }
+        ctx.strokeStyle = "rgba(0,0,0,0.2)";
+        ctx.lineWidth = 0.035;
+        ctx.beginPath();
+        ctx.moveTo(cf + 0.1, -hw + 0.3);
+        ctx.lineTo(cf + 0.1, hw - 0.3);
+        ctx.stroke();
+        const bootDeck = !m.bed && !hatch;
+        if (bootDeck) {
           ctx.beginPath();
-          ctx.moveTo(x, -hw + 0.3);
-          ctx.lineTo(x, hw - 0.3);
+          ctx.moveTo(cr - 0.1, -hw + 0.3);
+          ctx.lineTo(cr - 0.1, hw - 0.3);
           ctx.stroke();
         }
-        if (!d.attached("boot")) {
+        if (d.loadout.engineTune === "hot" && !bonnetOff && hl - cf > 0.7) {
+          const sx = cf + (hl - cf) * 0.3, sl = Math.min(0.7, (hl - cf) * 0.45);
+          ctx.fillStyle = "#1c1c1e";
+          ctx.fillRect(sx, -0.28, sl, 0.56);
+          ctx.fillStyle = css(body, 0.8);
+          ctx.fillRect(sx, -0.28, 0.08, 0.56);
+        }
+        if (bonnetOff) {
           ctx.fillStyle = css(cabinDark);
-          ctx.fillRect(-hl - 0.05, -hw + 0.18, 0.22, hw * 2 - 0.36);
+          ctx.fillRect(cf + 0.12, -hw + 0.2, hl - cf - 0.24, hw * 2 - 0.4);
         }
-      }
-      ctx.fillStyle = c.wrecked ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.75)";
-      const stripeEnd = m.bed ? cr : -hl;
-      const stripeStart = bonnetOff ? cf + 0.1 : hl;
-      if (stripeStart > stripeEnd) {
-        ctx.fillRect(stripeEnd, -0.22, stripeStart - stripeEnd, 0.15);
-        ctx.fillRect(stripeEnd, 0.07, stripeStart - stripeEnd, 0.15);
-      }
-      ctx.strokeStyle = "rgba(0,0,0,0.2)";
-      ctx.lineWidth = 0.035;
-      ctx.beginPath();
-      ctx.moveTo(cf + 0.1, -hw + 0.3);
-      ctx.lineTo(cf + 0.1, hw - 0.3);
-      ctx.stroke();
-      const bootDeck = !m.bed && !hatch;
-      if (bootDeck) {
-        ctx.beginPath();
-        ctx.moveTo(cr - 0.1, -hw + 0.3);
-        ctx.lineTo(cr - 0.1, hw - 0.3);
-        ctx.stroke();
-      }
-      if (d.loadout.engineTune === "hot" && !bonnetOff && hl - cf > 0.7) {
-        const sx = cf + (hl - cf) * 0.3, sl = Math.min(0.7, (hl - cf) * 0.45);
-        ctx.fillStyle = "#1c1c1e";
-        ctx.fillRect(sx, -0.28, sl, 0.56);
-        ctx.fillStyle = css(body, 0.8);
-        ctx.fillRect(sx, -0.28, 0.08, 0.56);
-      }
-      if (bonnetOff) {
-        ctx.fillStyle = css(cabinDark);
-        ctx.fillRect(cf + 0.12, -hw + 0.2, hl - cf - 0.24, hw * 2 - 0.4);
-      }
-      if (bootDeck && !d.attached("boot")) {
-        ctx.fillStyle = css(cabinDark);
-        ctx.fillRect(-hl + 0.14, -hw + 0.22, cr - 0.12 + hl - 0.14, hw * 2 - 0.44);
-        ctx.strokeStyle = "#2c2c2e";
-        ctx.lineWidth = 0.14;
-        ctx.beginPath();
-        ctx.arc((cr - hl) / 2, 0, Math.min(0.3, (cr + hl) / 2 - 0.25), 0, 6.29);
-        ctx.stroke();
-      }
-      for (let band = 0; band < 3; band++) {
-        let open = false;
-        ctx.beginPath();
-        for (let k = 0; k <= n; k++) {
-          const i = k % n;
-          if (intr[i] < 0.05) {
-            open = false;
-            continue;
-          }
-          const p = topPts[i];
-          const depth = Math.min(intr[i], 0.9) * (0.25 + band * 0.3);
-          const zig = ((k + band) % 2 ? 1 : -1) * Math.min(0.12, intr[i] * 0.3);
-          const x = p.x + nrm[i].x * (depth + zig), y = p.y + nrm[i].y * (depth + zig);
-          if (!open) {
-            ctx.moveTo(x, y);
-            open = true;
-          } else ctx.lineTo(x, y);
-        }
-        ctx.lineWidth = 0.07;
-        ctx.strokeStyle = band === 1 ? "rgba(255,255,255,0.22)" : "rgba(15,12,10,0.5)";
-        ctx.stroke();
-      }
-      for (let i = 0; i < n; i++) {
-        if (intr[i] < 0.12) continue;
-        ctx.fillStyle = css(metal, 1, Math.min(0.5, intr[i] * 0.6));
-        ctx.beginPath();
-        ctx.arc(topPts[i].x, topPts[i].y, Math.min(0.35, intr[i] * 0.5), 0, 6.29);
-        ctx.fill();
-      }
-      if (!c.wrecked) {
-        const lamp = (bx, by, col) => {
-          let best = 0, bd = 1e9;
-          for (let i = 0; i < n; i++) {
-            const q = df.base[i];
-            const dd = (q.x - bx) ** 2 + (q.y - by) ** 2;
-            if (dd < bd) {
-              bd = dd;
-              best = i;
-            }
-          }
-          if (intr[best] > 0.15) return;
-          const p = topPts[best];
-          ctx.fillStyle = col;
+        if (bootDeck && !d.attached("boot")) {
+          ctx.fillStyle = css(cabinDark);
+          ctx.fillRect(-hl + 0.14, -hw + 0.22, cr - 0.12 + hl - 0.14, hw * 2 - 0.44);
+          ctx.strokeStyle = "#2c2c2e";
+          ctx.lineWidth = 0.14;
           ctx.beginPath();
-          ctx.ellipse(p.x - Math.sign(bx) * 0.1, p.y, 0.1, 0.17, 0, 0, 6.29);
+          ctx.arc((cr - hl) / 2, 0, Math.min(0.3, (cr + hl) / 2 - 0.25), 0, 6.29);
+          ctx.stroke();
+        }
+        for (let band = 0; band < 3; band++) {
+          let open = false;
+          ctx.beginPath();
+          for (let k = 0; k <= n; k++) {
+            const i = k % n;
+            if (intr[i] < 0.05) {
+              open = false;
+              continue;
+            }
+            const p = topPts[i];
+            const depth = Math.min(intr[i], 0.9) * (0.25 + band * 0.3);
+            const zig = ((k + band) % 2 ? 1 : -1) * Math.min(0.12, intr[i] * 0.3);
+            const x = p.x + nrm[i].x * (depth + zig), y = p.y + nrm[i].y * (depth + zig);
+            if (!open) {
+              ctx.moveTo(x, y);
+              open = true;
+            } else ctx.lineTo(x, y);
+          }
+          ctx.lineWidth = 0.07;
+          ctx.strokeStyle = band === 1 ? "rgba(255,255,255,0.22)" : "rgba(15,12,10,0.5)";
+          ctx.stroke();
+        }
+        for (let i = 0; i < n; i++) {
+          if (intr[i] < 0.12) continue;
+          ctx.fillStyle = css(metal, 1, Math.min(0.5, intr[i] * 0.6));
+          ctx.beginPath();
+          ctx.arc(topPts[i].x, topPts[i].y, Math.min(0.35, intr[i] * 0.5), 0, 6.29);
           ctx.fill();
-        };
-        lamp(hl, -hw * 0.62, "#fff6c8");
-        lamp(hl, hw * 0.62, "#fff6c8");
-        const tail = c.controls.brake > 0 ? "#ff3020" : "#8a1a12";
-        lamp(-hl, -hw * 0.62, tail);
-        lamp(-hl, hw * 0.62, tail);
+        }
+        if (!c.wrecked) {
+          const lamp = (bx, by, col) => {
+            let best = 0, bd = 1e9;
+            for (let i = 0; i < n; i++) {
+              const q = df.base[i];
+              const dd = (q.x - bx) ** 2 + (q.y - by) ** 2;
+              if (dd < bd) {
+                bd = dd;
+                best = i;
+              }
+            }
+            if (intr[best] > 0.15) return;
+            const p = topPts[best];
+            ctx.fillStyle = col;
+            ctx.beginPath();
+            ctx.ellipse(p.x - Math.sign(bx) * 0.1, p.y, 0.1, 0.17, 0, 0, 6.29);
+            ctx.fill();
+          };
+          lamp(hl, -hw * 0.62, "#fff6c8");
+          lamp(hl, hw * 0.62, "#fff6c8");
+          const tail = c.controls.brake > 0 ? "#ff3020" : "#8a1a12";
+          lamp(-hl, -hw * 0.62, tail);
+          lamp(-hl, hw * 0.62, tail);
+        }
+        ctx.restore();
+        iso.screen(ctx);
       }
-      ctx.restore();
-      iso.screen(ctx);
-      if (bonnetOff) {
+      if (bonnetOff && !under) {
         let nose = hl;
         for (let i = 0; i < n; i++) if (df.base[i].x > 0 && Math.abs(shape[i].y) < 0.6) nose = Math.min(nose, shape[i].x);
         const x0 = cf + 0.2, x1 = Math.max(x0 + 0.25, Math.min(hl - 0.3, nose - 0.2));
@@ -4393,68 +4909,14 @@ mass    ${c.mass.toFixed(0)} kg`;
           }
         }
         const rr = m.wheelRadius, bx = shape[k].x - 0.14, zc = Math.max(zs + rr * 0.8, zs + m.bodyHeight * 0.5);
-        const disc = (rad2) => Array.from({ length: 14 }, (_, s) => {
+        const disc = (rad) => Array.from({ length: 14 }, (_, s) => {
           const t = s / 14 * Math.PI * 2;
-          return W(bx, Math.cos(t) * rad2, zc + Math.sin(t) * rad2);
+          return W(bx, Math.cos(t) * rad, zc + Math.sin(t) * rad);
         });
         this.polyFill(disc(rr), [26, 26, 28]);
         this.polyFill(disc(rr * 0.55), [120, 120, 124]);
       }
-      const shove = (q) => {
-        let sx = 0, sy = 0, sw = 0;
-        for (let i = 0; i < n; i++) {
-          if (intr[i] < 0.02) continue;
-          const b0 = df.base[i];
-          const dist = Math.hypot(b0.x - q.x, b0.y - q.y);
-          const w = Math.exp(-(dist * dist) / 0.7);
-          sx += (shape[i].x - b0.x) * w;
-          sy += (shape[i].y - b0.y) * w;
-          sw += w;
-        }
-        const k = sw > 0 ? Math.min(1, sw) / sw * 0.75 : 0;
-        return { x: q.x + sx * k, y: q.y + sy * k };
-      };
-      const cwh = hw - m.shoulder - m.cabinInset;
-      const rad = Math.min(0.3, (cf - cr) / 4);
-      const foot = [];
-      const corners = [[cf - rad, -cwh + rad, -Math.PI / 2], [cf - rad, cwh - rad, 0], [cr + rad, cwh - rad, Math.PI / 2], [cr + rad, -cwh + rad, Math.PI]];
-      const steps = Math.max(2, Math.ceil((cf - cr - 2 * rad) / 0.1));
-      corners.forEach(([qx, qy, a0], ci) => {
-        for (let k = 0; k <= 3; k++) {
-          const t = a0 + k / 3 * (Math.PI / 2);
-          foot.push({ x: qx + Math.cos(t) * rad, y: qy + Math.sin(t) * rad });
-        }
-        if (ci === 1) for (let s = 1; s < steps; s++) foot.push({ x: cf - rad - (cf - cr - 2 * rad) * s / steps, y: cwh });
-        if (ci === 3) for (let s = 1; s < steps; s++) foot.push({ x: cr + rad + (cf - cr - 2 * rad) * s / steps, y: -cwh });
-      });
-      const roofF = cf - m.rakeFront, roofR = cr + m.rakeRear;
-      const roofPt = (p) => ({ x: roofR + (p.x - cr) / (cf - cr) * (roofF - roofR), y: p.y * (1 - m.tumble / cwh) });
-      const caged = d.loadout.cage === "full" ? 0.85 : d.loadout.cage === "half" ? 0.75 : 0.62;
-      const ch = m.cabinHeight * (caged + (1 - caged) * Math.max(0, d.chassis));
-      const zb = (x) => zt - drop(x) - 0.02;
-      const cabBase = foot.map(shove);
-      const cabRoof = foot.map((p) => shove(roofPt(p)));
-      const g0 = cabBase.map((p) => W(p.x, p.y, zb(p.x)));
-      const zr = zt + ch;
-      const g1 = cabRoof.map((p) => W(p.x, p.y, zr - 0.07));
-      const g2 = cabRoof.map((p) => W(p.x, p.y, zr));
-      const fn = foot.length;
-      const pillarW = 0.09;
-      const glassCol = (i) => {
-        const a = foot[i], b = foot[(i + 1) % fn];
-        const onSide = Math.abs(a.y) > cwh - 1e-3 && Math.abs(b.y) > cwh - 1e-3;
-        if (!onSide) return !d.attached("boot") && hatch && a.x < cr + rad && b.x < cr + rad ? cabinDark : glass;
-        const mx = (a.x + b.x) / 2, frac = (mx - cr) / (cf - cr);
-        const side = a.y < 0 ? "doorL" : "doorR";
-        if (!d.attached(side) && mx > d.cab.door) return cabinDark;
-        if (m.glassFrom !== void 0 && frac < m.glassFrom) return body;
-        if (m.glassFrom !== void 0 && Math.abs(frac - m.glassFrom) * (cf - cr) < pillarW) return body;
-        for (const p of m.pillars ?? []) if (Math.abs(frac - p) * (cf - cr) < pillarW) return body;
-        return glass;
-      };
-      this.loft(g0, g1, glassCol);
-      this.loft(g1, g2, () => body);
-      this.polyFill(g2, mix(body, [255, 255, 255], 0.06));
+      if (!under) drawCab();
       const rw = cwh - m.tumble;
       if (m.roofRails) {
         ctx.strokeStyle = css(c.wrecked ? [30, 30, 30] : [44, 44, 46]);
@@ -4467,26 +4929,28 @@ mass    ${c.mass.toFixed(0)} kg`;
         }
         ctx.stroke();
       }
-      if (sq || c.mon) onBody((roofF + roofR) / 2, zr + 2e-3);
-      else iso.tiltPlane(ctx, c.pos.x, c.pos.y, c.angle, zr + 2e-3 + cz, A, B);
-      ctx.save();
-      const rcx = (roofF + roofR) / 2;
-      ctx.translate(rcx, 0);
-      ctx.fillStyle = c.wrecked ? "#444" : "#f4f0e6";
-      ctx.beginPath();
-      ctx.arc(0, 0, Math.max(0.2, Math.min(0.5, rw - 0.15, (roofF - roofR) / 2 - 0.05)), 0, 6.29);
-      ctx.fill();
-      ctx.rotate(Math.PI / 2);
-      ctx.fillStyle = "#111";
-      ctx.font = "bold 0.62px Impact, Arial Black, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(String(c.number), 0, 0.03);
-      ctx.restore();
-      iso.screen(ctx);
+      if (!under) {
+        if (sq || c.mon) onBody((roofF + roofR) / 2, zr + 2e-3);
+        else iso.tiltPlane(ctx, c.pos.x, c.pos.y, c.angle, zr + 2e-3 + cz, A, B);
+        ctx.save();
+        const rcx = (roofF + roofR) / 2;
+        ctx.translate(rcx, 0);
+        ctx.fillStyle = c.wrecked ? "#444" : "#f4f0e6";
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.max(0.2, Math.min(0.5, rw - 0.15, (roofF - roofR) / 2 - 0.05)), 0, 6.29);
+        ctx.fill();
+        ctx.rotate(Math.PI / 2);
+        ctx.fillStyle = "#111";
+        ctx.font = "bold 0.62px Impact, Arial Black, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(String(c.number), 0, 0.03);
+        ctx.restore();
+        iso.screen(ctx);
+      }
       if (c.mon) {
-        if (!c.wrecked) for (const y of [-0.6, -0.2, 0.2, 0.6]) this.box(W, roofF - 0.22, roofF - 0.05, y - 0.13, y + 0.13, zr, zr + 0.2, [255, 232, 140]);
-        for (const y of [-0.62, 0.62]) this.stroke3([W(cr - 0.2, y, zt - 0.1), W(cr - 0.2, y, zr + 0.25), W(cr - 0.38, y, zr + 0.4)], [190, 190, 196], 0.13);
+        if (!c.wrecked && !under) for (const y of [-0.6, -0.2, 0.2, 0.6]) this.box(W, roofF - 0.22, roofF - 0.05, y - 0.13, y + 0.13, zr, zr + 0.2, [255, 232, 140]);
+        if (!under) for (const y of [-0.62, 0.62]) this.stroke3([W(cr - 0.2, y, zt - 0.1), W(cr - 0.2, y, zr + 0.25), W(cr - 0.38, y, zr + 0.4)], [190, 190, 196], 0.13);
         for (const side of [-1, 1]) {
           if (!sideVisible(side)) continue;
           const pts = [], y = side * (hw + 0.015), teeth = 9, x0 = hl - 0.4, x1 = -hl + 0.3;
@@ -4494,11 +4958,11 @@ mass    ${c.mass.toFixed(0)} kg`;
           pts.push(W(x1, y, zs + 0.08), W(x0, y, zs + 0.08));
           this.polyFill(pts, c.wrecked ? [50, 46, 42] : [245, 236, 214], 0.92);
         }
-        const near = [0, 1, 2, 3].filter(nearSide).sort((a, b) => c.wheels[a].x + c.wheels[a].y - c.wheels[b].x - c.wheels[b].y);
-        for (const i of near) this.drawBigWheel(c, i);
+        bigWheels();
       }
+      this.anyWayUp = false;
       if (c.isPlayer && !c.wrecked) {
-        const x = iso.px(c.pos.x, c.pos.y), y = iso.py(c.pos.x, c.pos.y, zr + cz + 1.1 + Math.sin(time2 * 5) * 0.1);
+        const x = iso.px(c.pos.x, c.pos.y), y = iso.py(c.pos.x, c.pos.y, (tb ? cgH + 2.3 : zr + 1.1) + cz + Math.sin(time2 * 5) * 0.1);
         ctx.fillStyle = "#ffd23a";
         ctx.beginPath();
         ctx.moveTo(x - 7, y - 9);
@@ -4728,6 +5192,17 @@ mass    ${c.mass.toFixed(0)} kg`;
         ctx.font = "bold 26px Impact, sans-serif";
         ctx.fillStyle = Math.floor(me.sinceCarHit * 3) % 2 ? "#ff4a32" : "#ffd23a";
         ctx.fillText(`HIT SOMEONE OR YOU'RE OUT  ${left}`, W / 2, 96);
+      }
+      if (me?.mon && !me.wrecked && me.mon.overFor > 0.8) {
+        ctx.font = "bold 26px Impact, sans-serif";
+        ctx.fillStyle = Math.floor(time2 * 3) % 2 ? "#ff4a32" : "#ffd23a";
+        const left = Math.max(0, Math.ceil(OVER_LIMIT - me.mon.overFor));
+        const say = w.mode === "lcs" ? `HOLD LEFT OR RIGHT TO ROCK IT OVER  ${left}` : "HOLD LEFT OR RIGHT TO ROCK IT OVER, OR PRESS R";
+        const tw = ctx.measureText(say).width, ink = ctx.fillStyle;
+        ctx.fillStyle = "rgba(0,0,0,0.6)";
+        ctx.fillRect(W / 2 - tw / 2 - 14, 70, tw + 28, 36);
+        ctx.fillStyle = ink;
+        ctx.fillText(say, W / 2, 97);
       }
       if (this.bigT > 0) {
         this.bigT -= dt;
@@ -5476,6 +5951,10 @@ mass    ${c.mass.toFixed(0)} kg`;
     if (kb.hit("KeyM")) audio.toggleMute();
     if (kb.hit("KeyZ")) renderer.zoomMul = Math.min(2.2, renderer.zoomMul * 1.2);
     if (kb.hit("KeyX")) renderer.zoomMul = Math.max(0.45, renderer.zoomMul / 1.2);
+    if (player.mon?.tumble && w.mode !== "lcs" && kb.hit("KeyR")) {
+      player.mon.flip(player);
+      hud.push("Back on its wheels", "#58d16a");
+    }
     if (kb.hit("KeyR") && w.mode !== "lcs" && !player.wrecked) {
       const racing = w.raceLaps > 0;
       repair(player, !racing);
@@ -5518,10 +5997,13 @@ mass    ${c.mass.toFixed(0)} kg`;
     for (const e of events) {
       if (e.t === "wreck") {
         const c = w.car(e.car), by = w.car(e.by);
-        if (e.why === "nohit") hud.push(`${c.name.toUpperCase()} OUT: NO CONTACT`, c.isPlayer ? "#ff4a32" : "#ffd23a");
+        if (e.why === "over") hud.push(`${c.name.toUpperCase()} OUT: LEFT ON ITS ROOF`, c.isPlayer ? "#ff4a32" : "#ffd23a");
+        else if (e.why === "nohit") hud.push(`${c.name.toUpperCase()} OUT: NO CONTACT`, c.isPlayer ? "#ff4a32" : "#ffd23a");
         else hud.push(`${c.name.toUpperCase()} WRECKED${by ? " BY " + by.name.toUpperCase() : ""}`, c.isPlayer ? "#ff4a32" : "#ffd23a");
-        if (c.isPlayer) hud.flash(e.why === "nohit" ? "OUT: NO CONTACT" : "WRECKED", 2, "#ff4a32");
+        if (c.isPlayer) hud.flash(e.why === "nohit" ? "OUT: NO CONTACT" : e.why === "over" ? "OUT: STUCK ON ITS ROOF" : "WRECKED", 2, "#ff4a32");
       } else if (e.t === "points" && e.car === player.id) hud.push(`${e.reason} +${e.pts}`);
+      else if (e.t === "over" && e.car === player.id) hud.push("OVER SHE GOES", "#ff6a4a");
+      else if (e.t === "righted" && e.car === player.id) hud.push("BACK ON ITS WHEELS", "#58d16a");
       else if (e.t === "wheeloff" && e.car === player.id) hud.push("LOST A WHEEL", "#ff6a4a");
       else if (e.t === "panel" && e.car === player.id) hud.push(`LOST THE ${PANEL_NAMES[e.panel]}`, "#ffb24a");
       else if (e.t === "lap" && e.car === player.id) {
