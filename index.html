@@ -6081,12 +6081,20 @@ void main() {
     bar(a, b, c, width) {
       this.rods.rod(a, b, width, pack2(c));
     }
+    /** an ordinary car's wheels: square to the slope they stand on, however the body above them leans */
+    stance(c, hang = 0) {
+      const cs = Math.cos(c.angle), sn = Math.sin(c.angle), a = Math.atan(c.airPitch), sa = Math.sin(a), ca = Math.cos(a);
+      return frame([cs * ca, sn * ca, sa], [-sn, cs, 0], [-cs * sa, -sn * sa, ca], [c.pos.x, c.pos.y, c.z - hang]);
+    }
     /** where the car's own axes point: x forward, y right, z up from the ground it stands on */
     place(c) {
       const cs = Math.cos(c.angle), sn = Math.sin(c.angle), z = c.z;
       if (!c.mon) {
-        const a = c.pitch * Scene.ROLL_VIS + c.airPitch, b = c.roll * Scene.ROLL_VIS;
-        return frame([cs, sn, a], [-sn, cs, b], [0, 0, 1], [c.pos.x, c.pos.y, z]);
+        const S = this.stance(c), h = c.model.wheelRadius, p = c.pitch * Scene.ROLL_VIS, r = c.roll * Scene.ROLL_VIS;
+        const sp = Math.sin(p), cp = Math.cos(p), sr = Math.sin(r), cr = Math.cos(r);
+        const on = (x, y, z2) => [0, 1, 2].map((k) => S[k] * x + S[4 + k] * y + S[8 + k] * z2);
+        const Z2 = on(-cr * sp, -sr, cr * cp), O = on(0, 0, h);
+        return frame(on(cp, 0, sp), on(-sr * sp, cr, sr * cp), Z2, O.map((q, k) => q + S[12 + k] - Z2[k] * h));
       }
       const H = c.handling.cgHeight, tb = c.mon.tumble;
       let F, Y, Z;
@@ -6145,8 +6153,7 @@ void main() {
         const m = this.modelOf(c), at = this.place(c);
         out.push({ m: m.body, at });
         if (m.wheels) {
-          const cs = Math.cos(c.angle), sn = Math.sin(c.angle);
-          out.push({ m: m.wheels, at: frame([cs, sn, c.airPitch], [-sn, cs, 0], [0, 0, 1], [c.pos.x, c.pos.y, c.z - (c.grounded ? 0 : 0.06)]) });
+          out.push({ m: m.wheels, at: this.stance(c, c.grounded ? 0 : 0.06) });
         }
         if (!c.mon) continue;
         const W = (x, y, z) => [0, 1, 2].map((k) => at[k] * x + at[4 + k] * y + at[8 + k] * z + at[12 + k]);
