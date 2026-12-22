@@ -27,6 +27,12 @@ Has its own menu buttons and is kept out of `CAR_MODELS`, so rivals and banger n
 
 `DRIVEN_COACH` in `src/sim/data.ts` is on the car menu through `PLAYER_MODELS`, and out of `CAR_MODELS`, so rivals never pick it. It shares its body with `COACH`, the parked scenery, which is left alone. `bus` marks what is different: engine and radiator in the tail, walls and ramps felt along its whole length, a longer slot on the start grid. `Car.extra` and `Car.nearest` let the AI steer round something that long, and derby drivers go for its tail.
 
+## Trophy truck and rolling ground
+
+`TROPHY_TRUCK` in `src/sim/data.ts` has its own menu button and is kept out of `CAR_MODELS`. It runs on the monster truck's wheels and rollover code; an `OffRoad` spec holds what differs (travel, droop, wheel weight, damping, anti-roll bar, squat). `OFF_ROAD` is the monster truck, so a new off-road vehicle is a new set of numbers. `stunts` off means the pedals never hold it up on one axle, `dig` is how readily a sideways landing rolls it, and `fragile` means rolls and hard landings damage it (`KNOCK` in `src/sim/world.ts`); the monster truck only loses a little chassis that way.
+
+An arena can carry a `Terrain` (`src/sim/terrain.ts`), a grid of heights read by `groundAt`. Wheels, rollovers, shadows, tyre marks, dust, the camera and the drawn mesh all use that one grid. Keep it level at 0 along the walls. Ordinary cars still stand on one height for the whole car, so they are not ready for it. `desertLoop()` in `src/sim/desert.ts` lays out the first one: whoops, jumps, rollers, a ledge, a banked turn and hills in the middle. `src/render/desert.ts` draws it.
+
 ## Freestyle arena
 
 `stadium()` in `src/sim/arena.ts` lays out the dirt and scrap: humps can have flat tops, sloped sides and curved run-ups. `src/sim/freestyle.ts` watches the truck and scores the run; every value is in `TRICKS`. An arena with `flips` set lets the driver turn the truck over off a steep ramp (the freestyle arena only). `bigAir` gives firmer trim in the air and softens the rebound of very big landings (all three truck events). Other arenas are untouched by that. Run length and ramp height are in the tuning panel (T).

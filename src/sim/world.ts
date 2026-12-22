@@ -5,6 +5,8 @@ import { ControlInput } from './types';
 import type { PanelId } from './damage';
 import type { TruckEvent } from './events';
 import { Freestyle } from './freestyle';
+import type { Knock } from './monster';
+import { Squash } from './squash';
 import { Rng, clamp } from './vec';
 
 export type SimEvent =
@@ -30,6 +32,9 @@ export const NO_HIT_LIMIT = 60;
 
 /** seconds a derby truck may lie on its side or roof before it is ruled out */
 export const OVER_LIMIT = 10;
+
+/** what a roll or a landing does to a truck that can be hurt by one: speeds below which nothing bends, m/s, and how much is always left */
+const KNOCK = { wheel: 6.5, body: 2.2, dent: 1.7, wheelLeft: 0.4, cage: 0.55, shell: 0.6 };
 
 export type Mode = 'sandbox' | 'lcs' | 'track' | 'freestyle' | 'event';
 
@@ -84,7 +89,10 @@ export class World {
     for (let s = 0; s < this.substeps; s++) {
       for (const c of this.cars) {
         c.step(h, this.arena.gripAt ? this.arena.gripAt(c.trackIdx) : this.arena.surfaceGrip);
-        if (c.mon) c.mon.step(c, h, this.arena, this.cars, this.events, rnd, (v, lost, lx, ly) => this.flatten(c, v, lost, lx, ly, rnd));
+        if (c.mon) {
+          c.mon.step(c, h, this.arena, this.cars, this.events, rnd, (v, lost, lx, ly) => this.flatten(c, v, lost, lx, ly, rnd));
+          for (const k of c.mon.knocks.splice(0)) this.knocked(c, k, rnd);
+        }
         else if (this.arena.jumps?.length) this.vertical(c, h, rnd);
       }
       const contacts: Contact[] = [];
@@ -307,6 +315,51 @@ export class World {
       if (d.fuelTank < 0.4 && d.fire <= 0 && rnd() < lost.body * 4) { d.fire = 7 + rnd() * 6; this.events.push({ t: 'fire', car: c.id }); }
     }
     if (d.wrecked) this.wreck(c);
+  }
+
+  /** a roll or a hard landing: bends the suspension, dents whatever met the ground, folds the roof, shakes panels loose */
+  private knocked(c: Car, k: Knock, rnd: () => number) {
+    if (c.wrecked || this.invincible.has(c.id)) return;
+    const d = c.damage;
+    if (k.wheel !== undefined) {
+      const over = k.speed - KNOCK.wheel, i = k.wheel;
+      if (over <= 0) return;
+      d.wheels[i] = Math.max(KNOCK.wheelLeft, d.wheels[i] - over * 0.045 * (0.7 + rnd() * 0.6));
+      d.toe[i] = clamp(d.toe[i] + (rnd() - 0.5) * over * 0.03, -0.12, 0.12);
+      if (i < 2) {
+        d.steering = Math.max(Math.min(d.steering, 0.5), d.steering - over * 0.015);
+        if (d.steering < 0.85 && !d.steerPull) d.steerPull = i ? -1 : 1;
+      }
+      d.chassis -= over * 0.004;
+      // rolling over a corner takes the bodywork round that wheel with it
+      if (k.n[2] < 0.6) this.loosen(c, i > 1 ? 'boot' : i ? 'wingR' : 'wingL', over * 0.12 * (0.6 + rnd() * 0.8));
+      if (d.wrecked) this.wreck(c);
+      return;
+    }
+    if (k.speed <= KNOCK.body) return;
+    const [nx, ny, nz] = k.n, flat = Math.hypot(nx, ny);
+    if (flat > 0.35) {
+      const a = c.angle, p = c.toWorld(k.x, k.y), x = nx / flat, y = ny / flat;
+      this.damageCar(c, p, { x: x * Math.cos(a) - y * Math.sin(a), y: x * Math.sin(a) + y * Math.cos(a) }, k.speed * flat, KNOCK.dent, rnd, null);
+    }
+    const down = -nz * (k.speed - KNOCK.body);
+    if (down <= 0 || c.wrecked) return;
+    const m = c.model, sq = (d.squash ??= new Squash(m.length / 2, m.width / 2)), cab = k.x < m.cabinFront && k.x > m.cabinRear;
+    // the roll cage only gives so far
+    const room = Math.max(0, cab ? sq.cabinAt(k.x, k.y) - KNOCK.cage : sq.bodyAt(k.x, k.y) - KNOCK.shell), fold = Math.min(room, down * (cab ? 0.13 : 0.06));
+    if (fold > 0) sq.press(k.x, k.y, cab ? fold : 0, cab ? 0 : fold);
+    d.chassis -= down * 0.005;
+    const id: PanelId = k.x > m.cabinFront ? 'bonnet' : k.x < m.cabinRear ? 'boot' : k.y < 0 ? 'doorL' : 'doorR';
+    this.loosen(c, id, down * 0.1 * (0.6 + rnd() * 0.8));
+    if (d.wrecked) this.wreck(c);
+  }
+
+  /** wear at a panel's fixings until it comes off */
+  private loosen(c: Car, id: PanelId, by: number) {
+    const d = c.damage;
+    if (!d.attached(id)) return;
+    d.panel[id] = Math.max(0, d.panel[id] - by);
+    if (!d.attached(id)) this.events.push({ t: 'panel', car: c.id, panel: id });
   }
 
   private damageCar(c: Car, p: { x: number; y: number }, pushDir: { x: number; y: number }, speed: number, massFactor: number, rnd: () => number, other: Car | null) {

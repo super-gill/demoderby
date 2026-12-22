@@ -28,7 +28,7 @@ export const PANELS: PanelId[] = ['bonnet', 'boot', 'wingL', 'wingR', 'doorL', '
 export const PANEL_NAMES: Record<PanelId, string> = {
   bonnet: 'BONNET', boot: 'BOOT LID', wingL: 'LEFT WING', wingR: 'RIGHT WING', doorL: 'LEFT DOOR', doorR: 'RIGHT DOOR', bumperF: 'FRONT BUMPER', bumperR: 'REAR BUMPER',
 };
-export const panelName = (p: PanelId, bus?: boolean) => (bus && p === 'boot' ? 'ENGINE COVER' : PANEL_NAMES[p]);
+export const panelName = (p: PanelId, bus?: boolean, truck?: boolean) => (p === 'boot' && bus ? 'ENGINE COVER' : p === 'boot' && truck ? 'REAR BODYWORK' : PANEL_NAMES[p]);
 /** how much crush a panel takes before its hinges or bolts let go (bigger = tougher) */
 const PANEL_TOUGH: Record<PanelId, number> = { bonnet: 3.2, boot: 2.8, wingL: 2.0, wingR: 2.0, doorL: 3.0, doorR: 3.0, bumperF: 2.3, bumperR: 2.3 };
 

@@ -42,7 +42,7 @@ export class Car {
   invMass = 1;
   invInertia = 1;
 
-  /** set on vehicles that can drive over others */
+  /** set on vehicles standing on four separately sprung wheels */
   mon?: Monster;
 
   controls: ControlInput = { ...NO_INPUT };
@@ -113,7 +113,7 @@ export class Car {
     this.damage = Damage.forModel(loadout, model);
     this.applyHandling();
     this.updateExtents();
-    if (model.monster) this.mon = new Monster(this.mass);
+    if (model.monster) this.mon = new Monster(this.mass, model.monster);
   }
 
   applyHandling() {

@@ -4,6 +4,7 @@ import { Rng, Vec } from '../sim/vec';
 import { World } from '../sim/world';
 import { bodyLook, buildBigTyre, buildBody, buildWheels } from './carmesh';
 import { mix, rgb, RGB } from './color';
+import { LEVEL, buildCliff, buildScenery, buildTerrain } from './desert';
 import { CROWD, Eye, GLOW, IDENTITY, Mat, Mesh, P3, Program, Tris, eyeAt, frame, ortho, perspective, toScreen } from './gl';
 import { FLOOR_RES, Scene } from './scene';
 
@@ -13,7 +14,7 @@ const DIRT = -4, FLOOR = -5;
 /** towards the sun; nearly overhead, so a truck's shadow sits just about under it and shows where it will land */
 const SUN: P3 = [0.26, -0.2, 0.945];
 const SHADOW_RES = 2048;
-const SKY: RGB = [28, 32, 26];
+const SKY: RGB = [28, 32, 26], DESERT_SKY: RGB = [196, 205, 208];
 
 const SOLID_VS = `
 in vec3 aPos; in vec4 aCol; in vec3 aAux;
@@ -28,7 +29,7 @@ void main() {
 const SOLID_FS = `
 in vec3 vPos; in vec4 vCol; in vec3 vAux;
 uniform sampler2D uFloor, uMarks, uDigits; uniform sampler2DShadow uShadow;
-uniform mat4 uSunVP; uniform vec3 uSun, uEye, uFwd; uniform vec4 uArea; uniform float uPersp, uSoft;
+uniform mat4 uSunVP; uniform vec3 uSun, uEye, uFwd; uniform vec4 uArea; uniform float uPersp, uSoft; uniform vec4 uHaze;
 out vec4 o;
 void main() {
   // each face is lit from its own slope, turned to face the viewer
@@ -43,7 +44,7 @@ void main() {
     c = mix(vec3(vAux.z), c, ink); // over the disc behind it, so edges stay smooth
   }
   else {
-    if (k == ${FLOOR}.0) c = texture(uFloor, g).rgb;
+    if (k == ${FLOOR}.0) c *= texture(uFloor, g).rgb;
     if (k <= ${DIRT}.0) { vec4 m = texture(uMarks, g); c = c * (1.0 - m.a) + m.rgb; }
     if (k == ${GLOW}.0) { o = vec4(c, 1.0); return; }
   }
@@ -57,7 +58,8 @@ void main() {
       light *= 1.0 - 0.34 * (1.0 - lit) * facing;
     }
   }
-  o = vec4(c * light, 1.0);
+  // distance fades into the sky, where there is any
+  o = vec4(mix(c * light, uHaze.rgb, 1.0 - exp(-uHaze.a * length(uEye - vPos))), 1.0);
 }`;
 const DEPTH_FS = 'void main() {}';
 /** round puffs, sparks and floor marks: `aux` is the place on the disc (0,0 for a plain shape) and the height it fades out at */
@@ -211,13 +213,20 @@ export class Renderer extends Scene {
 
     const t = this.tris, [x, y, aw, ah] = this.area;
     t.reset();
-    t.quad([x, y, 0], [x + aw, y, 0], [x + aw, y + ah, 0], [x, y + ah, 0], pack([255, 255, 255]), FLOOR);
+    const land = arena.terrain, sheet = (x0: number, y0: number, x1: number, y1: number, k: number) => t.quad([x0, y0, 0], [x1, y0, 0], [x1, y1, 0], [x0, y1, 0], pack([255, 255, 255], k), FLOOR);
+    if (land) {
+      // rolling ground in the middle, level sand round the outside of it
+      const x1 = land.x0 + (land.nx - 1) * land.cell, y1 = land.y0 + (land.ny - 1) * land.cell;
+      buildTerrain(t, land, FLOOR);
+      sheet(x, y, x + aw, land.y0, LEVEL); sheet(x, y1, x + aw, y + ah, LEVEL); sheet(x, land.y0, land.x0, y1, LEVEL); sheet(x1, land.y0, x + aw, y1, LEVEL);
+    } else sheet(x, y, x + aw, y + ah, 1);
     this.groundMesh.set(t);
     t.reset();
     for (const { wall, pts } of this.walls) { const c = rgb(wall.color); t.prism(pts, 0, wall.height, pack(c), pack(mix(c, [255, 255, 255], 0.15))); }
     this.buildBanks(t);
     for (const p of arena.posts) this.buildPost(t, p.p, p.r, p.kind);
     for (const j of arena.jumps ?? []) this.buildHump(t, j);
+    if (arena.desert) buildScenery(t, arena);
     this.world3.set(t);
     this.buildSeats(t);
     this.seats.set(t);
@@ -294,6 +303,12 @@ export class Renderer extends Scene {
         const k = o ? d / Math.max(0.3, 1 + w.n.x * o.n.x + w.n.y * o.n.y) : d;
         return { x: p.x - (w.n.x + (o ? o.n.x : 0)) * k, y: p.y - (w.n.y + (o ? o.n.y : 0)) * k };
       };
+      if (this.arena.desert) {
+        const a = (d: number) => back(w.a, before, d), b = (d: number) => back(w.b, after, d);
+        buildCliff(t, (d, u) => { const p = a(d), q = b(d); return { x: p.x + (q.x - p.x) * u, y: p.y + (q.y - p.y) * u }; }, Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y), bank!.height, deep);
+        this.seatRuns.push({ from, n: t.n - from, a: w.a, dir: w.n });
+        continue;
+      }
       for (let tier = 0; tier < (this.arena.tiers ?? 4); tier++) {
         const d = (deep ? deep + 0.9 : 2.2) + tier * 2.4, z = (deep ? bank!.height + 0.6 : 0.9) + tier * 0.9;
         const pts = [back(w.a, before, d), back(w.b, after, d), back(w.b, after, d + 2.4), back(w.a, before, d + 2.4)];
@@ -423,11 +438,11 @@ export class Renderer extends Scene {
       }
       if (!c.mon) continue;
       const W = (x: number, y: number, z: number) => [0, 1, 2].map((k) => at[k] * x + at[4 + k] * y + at[8 + k] * z + at[12 + k]);
-      const axles = this.axles(c, W);
+      const axles = c.model.monster!.light ? this.hubs(c, W) : this.axles(c, W);
       this.undercarriage(c, W, axles);
       const rate = this.rigs.get(c.id)!.rate;
       for (let i = 0; i < 4; i++) {
-        const ax = axles[i >> 1], a = i < 2 ? c.steerAngle : c.mon.rearSteer, ca = Math.cos(a), sa = Math.sin(a), wy = c.model.monster!.wheelY * (i % 2 ? 1 : -1);
+        const ax = axles.length > 2 ? axles[i] : axles[i >> 1], a = i < 2 ? c.steerAngle : c.mon.rearSteer, ca = Math.cos(a), sa = Math.sin(a), wy = c.model.monster!.wheelY * (i % 2 ? 1 : -1);
         const F = ax.F.map((q, k) => q * ca + ax.L[k] * sa), L = ax.L.map((q, k) => q * ca - ax.F[k] * sa);
         const sc = Math.cos(c.mon.spin[i]), ss = Math.sin(c.mon.spin[i]);
         out.push({ m: this.tyre(c, Math.max(0, Math.min(1, (rate[i] - 6) / 6))), at: frame(F.map((q, k) => q * sc - ax.U[k] * ss), L, F.map((q, k) => q * ss + ax.U[k] * sc), ax.o.map((q, k) => q + ax.L[k] * wy)) });
@@ -514,11 +529,11 @@ export class Renderer extends Scene {
     if (!this.chase) {
       // looking down from the corner, 30 degrees up, no perspective
       const a = Math.PI / 4 + this.turn, h = Math.cos(Math.PI / 6), f = [-Math.cos(a) * h, -Math.sin(a) * h, -0.5];
-      const eye = eyeAt([0, 0, 0], f), sx = jolt(), sy = jolt();
-      eye.p = [0, 1, 2].map((k) => [this.cam.x, this.cam.y, 0][k] - eye.fwd[k] * 200 + eye.right[k] * sx + eye.up[k] * sy);
+      const eye = eyeAt([0, 0, 0], f), sx = jolt(), sy = jolt(), z = this.cam.z;
+      eye.p = [0, 1, 2].map((k) => [this.cam.x, this.cam.y, z][k] - eye.fwd[k] * 200 + eye.right[k] * sx + eye.up[k] * sy);
       const hw = W / 2 / zm, hh = H / 2 / zm;
       this.view = ortho(eye, hw, hh, 1, 420);
-      return { eye, mid: [this.cam.x, this.cam.y, 0], reach: Math.hypot(hw, hh * 2) + 3 };
+      return { eye, mid: [this.cam.x, this.cam.y, z], reach: Math.hypot(hw, hh * 2) + 3 };
     }
     // Behind the truck, swinging round after it. Upside down its own heading means nothing, so follow the way it is
     // travelling, and only gently; stopped, stay put.
@@ -539,11 +554,16 @@ export class Renderer extends Scene {
     [c.pos.x, c.pos.y, c.z].forEach((q, k) => { this.pivot![k] += (q - this.pivot![k]) * (1 - Math.exp(-dt * (k < 2 ? 9 : 5))); });
     // stand further off a truck on its roof, which fills more of the view with its wheels in the air
     this.roll += ((over ? 1 : 0) - this.roll) * (1 - Math.exp(-dt * 2));
-    const a = this.heading + this.swing[0], el = 0.4 + this.swing[1], back = (14 + c.extra * 1.5) * Math.max(this.far, 0.65 + 0.4 * this.roll), P = this.pivot;
+    const a = this.heading + this.swing[0], el = (c.model.monster?.light ? 0.3 : 0.4) + this.swing[1], back = ((c.model.monster?.light ? 11.5 : 14) + c.extra * 1.5) * Math.max(this.far, 0.65 + 0.4 * this.roll), P = this.pivot;
     const p = [P[0] - Math.cos(a) * Math.cos(el) * back, P[1] - Math.sin(a) * Math.cos(el) * back, P[2] + 1.6 + c.extra * 0.4 + Math.sin(el) * back];
     // never inside a ramp, or a coach
     let low = Math.max(groundAt(this.arena, { x: p[0], y: p[1] }), wallTopAt(this.arena, { x: p[0], y: p[1] })) + 1;
     for (const o of cars) if (o !== c && Math.hypot(o.pos.x - p[0], o.pos.y - p[1]) < o.halfL + 1.5) low = Math.max(low, o.z + o.model.rideHeight + o.model.bodyHeight + o.model.cabinHeight + 0.7);
+    // over rolling ground, high enough to see the truck past any crest in between
+    if (this.arena.terrain) for (let u = 0.15; u < 0.8; u += 0.13) {
+      const g = groundAt(this.arena, { x: p[0] + (P[0] - p[0]) * u, y: p[1] + (P[1] - p[1]) * u }) + 0.5;
+      low = Math.max(low, (g - (P[2] + 1.2) * u) / (1 - u));
+    }
     this.floorZ += (low - this.floorZ) * (1 - Math.exp(-dt * (low > this.floorZ ? 14 : 4)));
     p[2] = Math.max(p[2], this.floorZ);
     const ahead = 3 * Math.cos(this.swing[1]), eye = eyeAt(p, [P[0] + Math.cos(a) * ahead - p[0], P[1] + Math.sin(a) * ahead - p[1], P[2] + 1.8 - p[2]]);
@@ -551,7 +571,7 @@ export class Renderer extends Scene {
     eye.p = eye.p.map((q, k) => q + eye.right[k] * sx + eye.up[k] * sy);
     const tan = 0.55;
     this.view = perspective(eye, (tan * W) / H, tan, 0.5, 500);
-    return { eye, mid: [c.pos.x + Math.cos(a) * 22, c.pos.y + Math.sin(a) * 22, 0], reach: 42 };
+    return { eye, mid: [c.pos.x + Math.cos(a) * 22, c.pos.y + Math.sin(a) * 22, this.arena.terrain ? c.z : 0], reach: 42 };
   }
 
   render(world: World, dt: number, time: number) {
@@ -567,7 +587,7 @@ export class Renderer extends Scene {
     const sun = eyeAt([0, 0, 0], SUN.map((q) => -q)), step = (2 * reach) / SHADOW_RES;
     // move it in whole texels so shadow edges do not crawl as the camera follows the truck
     const snap = (d: P3) => Math.round((mid[0] * d[0] + mid[1] * d[1] + mid[2] * d[2]) / step) * step;
-    const r = snap(sun.right), u = snap(sun.up), f = mid[0] * sun.fwd[0] + mid[1] * sun.fwd[1];
+    const r = snap(sun.right), u = snap(sun.up), f = mid[0] * sun.fwd[0] + mid[1] * sun.fwd[1] + mid[2] * sun.fwd[2];
     sun.p = [0, 1, 2].map((k) => sun.right[k] * r + sun.up[k] * u + sun.fwd[k] * (f - 80));
     const sunVP = ortho(sun, reach, reach, 1, 160);
     gl.enable(gl.DEPTH_TEST);
@@ -585,7 +605,8 @@ export class Renderer extends Scene {
 
     // --- the picture ---
     gl.viewport(0, 0, this.glCanvas.width, this.glCanvas.height);
-    gl.clearColor(SKY[0] / 255, SKY[1] / 255, SKY[2] / 255, 1);
+    const sky = this.arena.desert ? DESERT_SKY : SKY;
+    gl.clearColor(sky[0] / 255, sky[1] / 255, sky[2] / 255, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const s = this.solid.use();
     [this.floorTex, this.marksTex, this.digits, this.sunTex].forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); });
@@ -593,6 +614,7 @@ export class Renderer extends Scene {
     gl.uniform1i(s.uFloor, 0); gl.uniform1i(s.uMarks, 1); gl.uniform1i(s.uDigits, 2); gl.uniform1i(s.uShadow, 3);
     gl.uniformMatrix4fv(s.uVP, false, this.view); gl.uniformMatrix4fv(s.uSunVP, false, sunVP); gl.uniformMatrix4fv(s.uM, false, IDENTITY);
     gl.uniform3fv(s.uSun, SUN); gl.uniform3fv(s.uEye, eye.p); gl.uniform3fv(s.uFwd, eye.fwd); gl.uniform4fv(s.uArea, this.area);
+    gl.uniform4f(s.uHaze, sky[0] / 255, sky[1] / 255, sky[2] / 255, this.arena.desert && this.chase ? 0.0028 : 0);
     gl.uniform1f(s.uPersp, this.chase ? 1 : 0); gl.uniform1f(s.uSoft, 0.7 / SHADOW_RES); gl.uniform1f(s.uTime, time); gl.uniform1f(s.uCheer, this.excitement > 0.1 ? this.excitement : 0);
     this.world3.draw();
     for (const t of things) { gl.uniformMatrix4fv(s.uM, false, t.at); t.m.draw(); }
