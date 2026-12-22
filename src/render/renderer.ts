@@ -359,13 +359,22 @@ export class Renderer extends Scene {
 
   protected bar(a: P3, b: P3, c: RGB, width: number) { this.rods.rod(a, b, width, pack(c)); }
 
+  /** an ordinary car's wheels: square to the slope they stand on, however the body above them leans */
+  private stance(c: Car, hang = 0): Mat {
+    const cs = Math.cos(c.angle), sn = Math.sin(c.angle), a = Math.atan(c.airPitch), sa = Math.sin(a), ca = Math.cos(a);
+    return frame([cs * ca, sn * ca, sa], [-sn, cs, 0], [-cs * sa, -sn * sa, ca], [c.pos.x, c.pos.y, c.z - hang]);
+  }
+
   /** where the car's own axes point: x forward, y right, z up from the ground it stands on */
   private place(c: Car): Mat {
     const cs = Math.cos(c.angle), sn = Math.sin(c.angle), z = c.z;
     if (!c.mon) {
-      // ordinary cars only lean a little, so their tilt is a shear
-      const a = c.pitch * Scene.ROLL_VIS + c.airPitch, b = c.roll * Scene.ROLL_VIS;
-      return frame([cs, sn, a], [-sn, cs, b], [0, 0, 1], [c.pos.x, c.pos.y, z]);
+      // the body leans on its springs as one stiff piece, about the height of its axles, over whatever the wheels stand on
+      const S = this.stance(c), h = c.model.wheelRadius, p = c.pitch * Scene.ROLL_VIS, r = c.roll * Scene.ROLL_VIS;
+      const sp = Math.sin(p), cp = Math.cos(p), sr = Math.sin(r), cr = Math.cos(r);
+      const on = (x: number, y: number, z: number) => [0, 1, 2].map((k) => S[k] * x + S[4 + k] * y + S[8 + k] * z);
+      const Z = on(-cr * sp, -sr, cr * cp), O = on(0, 0, h);
+      return frame(on(cp, 0, sp), on(-sr * sp, cr, sr * cp), Z, O.map((q, k) => q + S[12 + k] - Z[k] * h));
     }
     const H = c.handling.cgHeight, tb = c.mon.tumble;
     let F: P3, Y: P3, Z: P3;
@@ -410,8 +419,7 @@ export class Renderer extends Scene {
       out.push({ m: m.body, at });
       if (m.wheels) {
         // the wheels stay on the ground while the body leans; in the air they hang a little
-        const cs = Math.cos(c.angle), sn = Math.sin(c.angle);
-        out.push({ m: m.wheels, at: frame([cs, sn, c.airPitch], [-sn, cs, 0], [0, 0, 1], [c.pos.x, c.pos.y, c.z - (c.grounded ? 0 : 0.06)]) });
+        out.push({ m: m.wheels, at: this.stance(c, c.grounded ? 0 : 0.06) });
       }
       if (!c.mon) continue;
       const W = (x: number, y: number, z: number) => [0, 1, 2].map((k) => at[k] * x + at[4 + k] * y + at[8 + k] * z + at[12 + k]);
