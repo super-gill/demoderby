@@ -62,10 +62,43 @@ export function groundAt(a: Arena, p: Vec, z = Infinity): number {
   return h;
 }
 
+/** A wall seen as something solid with a top, for a truck to land on. */
+export interface WallTop {
+  poly: Vec[];
+  height: number;
+  /** fences: the bank behind the wall runs this far back, level with its top, to a catch fence nothing gets over. Islands are solid all over instead */
+  bank?: number;
+}
+/** how far below the top of a wall something can be and still come down on it rather than run into its side, m */
+export const WALL_STEP = 0.3;
+/** depth of the bank behind an arena wall, m */
+const BANK = 5;
+
+/** where a point is over a wall: how far in from its face, and the way back out. Null if it is not over it */
+export function overTop(w: WallTop, p: Vec): { d: number; n: Vec } | null {
+  if (pointInPoly(p, w.poly) === !!w.bank) return null;
+  let best = Infinity, n: Vec = { x: 1, y: 0 };
+  for (let i = 0; i < w.poly.length; i++) {
+    const a = w.poly[i], b = w.poly[(i + 1) % w.poly.length], ex = b.x - a.x, ey = b.y - a.y;
+    const u = clamp01(((p.x - a.x) * ex + (p.y - a.y) * ey) / (ex * ex + ey * ey || 1)), dx = a.x + ex * u - p.x, dy = a.y + ey * u - p.y, d = Math.hypot(dx, dy);
+    if (d < best) { best = d; if (d > 1e-6) n = { x: dx / d, y: dy / d }; }
+  }
+  return { d: best, n };
+}
+
+/** Height of the wall top under a point, 0 if there is none or `z` is too far below it to be on it. */
+export function wallTopAt(a: Arena, p: Vec, z = Infinity): number {
+  let h = 0;
+  for (const w of a.tops ?? []) if (w.height > h && z > w.height - WALL_STEP && pointInPoly(p, w.poly) !== !!w.bank) h = w.height;
+  return h;
+}
+
 export interface Arena {
   id: string;
   name: string;
   walls: Wall[];
+  /** set where monster trucks run: walls they can land on. Without it, and for ordinary cars, a wall has no top */
+  tops?: WallTop[];
   posts: Post[];
   spawns: Spawn[];
   floor: Vec[]; // drivable polygon for the floor texture
@@ -195,7 +228,7 @@ export function crushYard(): Arena {
   // strays
   parked.push({ p: { x: -34, y: -22 }, angle: 0.7 }, { p: { x: 6, y: -20 }, angle: 2.5 }, { p: { x: -14, y: -30 }, angle: 1.9 }, { p: { x: 38, y: 9 }, angle: 2.2 });
   return {
-    id: 'crush', name: 'Crush Yard', walls: loop(outer, true, 1.1, BARRIER), posts: [], parked,
+    id: 'crush', name: 'Crush Yard', walls: loop(outer, true, 1.1, BARRIER), tops: [{ poly: outer, height: 1.1, bank: BANK }], posts: [], parked,
     spawns: [{ p: { x: -56, y: 0 }, angle: 0 }],
     jumps: [
       { p: { x: -15, y: 0 }, dir: { x: 1, y: 0 }, width: 7, up: 8, down: 1, height: 1.25 },
@@ -235,7 +268,7 @@ export function stadium(size = 1): Arena {
   for (let i = 0; i < 4; i++) parked.push({ p: { x: 24 + i * 2.7, y: -40 }, angle: i % 2 ? up : -up }, { p: { x: 20 + i * 5.6, y: 44.5 }, angle: 0.02 * (i - 1) });
   parked.push({ p: { x: -39, y: -44 }, angle: 0, kind: 'coach' }, { p: { x: -70, y: 20 }, angle: 1.4 }, { p: { x: -67, y: 20.5 }, angle: 1.7, kind: 'van' });
   return {
-    id: 'stadium', name: 'Dirt Dome', walls: loop(outer, true, 1.1, BARRIER), posts: [], parked, jumps, tiers: 7, bigAir: true, flips: true,
+    id: 'stadium', name: 'Dirt Dome', walls: loop(outer, true, 1.1, BARRIER), tops: [{ poly: outer, height: 1.1, bank: BANK }], posts: [], parked, jumps, tiers: 7, bigAir: true, flips: true,
     pads: [{ p: { x: 63, y: 31 }, r: 8 }],
     spawns: [{ p: { x: -66, y: 0 }, angle: 0 }],
     floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.88, floorColor: '#86613f',
@@ -256,7 +289,7 @@ export function bigJump(cars: number, size = 1): Arena {
   const up = Math.PI / 2, crest = jumpSafe(cars);
   const parked = Array.from({ length: cars }, (_, i) => ({ p: { x: JUMP_LIP + 5.5 + i * CAR_GAP, y: 0 }, angle: i % 2 ? up : -up }));
   return {
-    id: 'jump', name: 'Big Jump', walls: loop(outer, true, 1.1, BARRIER), posts: [], parked, tiers: 6, bigAir: true, pads: [],
+    id: 'jump', name: 'Big Jump', walls: loop(outer, true, 1.1, BARRIER), tops: [{ poly: outer, height: 1.1, bank: BANK }], posts: [], parked, tiers: 6, bigAir: true, pads: [],
     lines: [0, JUMP_ZONE].map((d) => ({ a: { x: crest + d, y: -11 }, b: { x: crest + d, y: 11 } })),
     jumps: [
       { name: 'LAUNCH', p: { x: JUMP_LIP, y: 0 }, dir: { x: 1, y: 0 }, width: 10, up: 11, down: 3, height: 3.2 * size, side: 1, bend: 1.15 },
@@ -277,7 +310,7 @@ export function sprintTrack(size = 1): Arena {
   // the wall down the middle is thick enough that a corner poking into one side is never nearer the other
   const outer = roundedRect(176, 76, 14, 5);
   const up = Math.PI / 2, jumps: Jump[] = [], parked: NonNullable<Arena['parked']> = [], posts: Post[] = [], lines: NonNullable<Arena['lines']> = [];
-  const island = (x0: number, x1: number, y0: number, y1: number) => loop([{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }], false, 0.8, ['#26262a', '#36363a'], 'tyres');
+  const island = [{ x: -80, y: -2.6 }, { x: 87, y: -2.6 }, { x: 87, y: 2.6 }, { x: -80, y: 2.6 }];
   for (const s of [-1, 1]) {
     const hump = (x: number, y: number, way: number, up2: number, flat: number, down: number, height: number) =>
       jumps.push({ p: { x, y: s * y }, dir: { x: way, y: 0 }, width: 8, up: up2, flat, down, height: height * size, side: 1.2 });
@@ -291,7 +324,8 @@ export function sprintTrack(size = 1): Arena {
     lines.push({ a: { x: startX + 4, y: s * (outY - 5) }, b: { x: startX + 4, y: s * (outY + 5) } }, { a: { x: startX + 4, y: s * (backY - 5) }, b: { x: startX + 4, y: s * (backY + 5) } });
   }
   return {
-    id: 'sprint', name: 'Sprint', walls: [...loop(outer, true, 1.1, BARRIER), ...island(-80, 87, -2.6, 2.6)],
+    id: 'sprint', name: 'Sprint', walls: [...loop(outer, true, 1.1, BARRIER), ...loop(island, false, 0.8, ['#26262a', '#36363a'], 'tyres')],
+    tops: [{ poly: outer, height: 1.1, bank: BANK }, { poly: island, height: 0.8 }],
     posts, parked, jumps, lines, tiers: 6, bigAir: true, pads: [],
     spawns: [{ p: { x: startX, y: outY }, angle: 0 }, { p: { x: startX, y: -outY }, angle: 0 }],
     floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.88, floorColor: '#86613f',
@@ -312,7 +346,7 @@ export function bowl(): Arena {
     spawns.push({ p, angle: Math.atan2(-p.y, -p.x) + Math.PI / 2 * 0.6 });
   }
   return {
-    id: 'bowl', name: 'The Pit', walls, posts: [], spawns, floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.82, floorColor: '#7d5f44',
+    id: 'bowl', name: 'The Pit', walls, tops: [{ poly: outer, height: 1.1, bank: BANK }], posts: [], spawns, floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.82, floorColor: '#7d5f44',
     inside: (p, m) => (p.x * p.x) / ((rx - m) * (rx - m)) + (p.y * p.y) / ((ry - m) * (ry - m)) < 1,
   };
 }

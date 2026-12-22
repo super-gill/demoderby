@@ -1,4 +1,4 @@
-import { Arena, Jump, groundAt, profileOf } from '../sim/arena';
+import { Arena, Jump, groundAt, profileOf, wallTopAt } from '../sim/arena';
 import { Car } from '../sim/car';
 import { Rng, Vec } from '../sim/vec';
 import { World } from '../sim/world';
@@ -215,11 +215,30 @@ export class Renderer extends Scene {
     this.groundMesh.set(t);
     t.reset();
     for (const { wall, pts } of this.walls) { const c = rgb(wall.color); t.prism(pts, 0, wall.height, pack(c), pack(mix(c, [255, 255, 255], 0.15))); }
+    this.buildBanks(t);
     for (const p of arena.posts) this.buildPost(t, p.p, p.r, p.kind);
     for (const j of arena.jumps ?? []) this.buildHump(t, j);
     this.world3.set(t);
     this.buildSeats(t);
     this.seats.set(t);
+  }
+
+  /** the tops of walls trucks can land on: packed dirt behind the fence, or all over an island */
+  private buildBanks(t: Tris) {
+    const dirt = pack(mix(rgb(this.arena.floorColor), [255, 236, 200], 0.1));
+    for (const w of this.arena.tops ?? []) {
+      const n = w.poly.length, z = w.height;
+      const area = w.poly.reduce((s, p, i) => { const q = w.poly[(i + 1) % n]; return s + p.x * q.y - q.x * p.y; }, 0);
+      if (!w.bank) { t.fan(w.poly.map((p) => [p.x, p.y, z - 0.02]), dirt, DIRT); continue; }
+      // corners cut square between the two sides that meet there
+      const back = (i: number, d: number) => {
+        const o = w.poly[(i + n - 1) % n], p = w.poly[i % n], q = w.poly[(i + 1) % n], s = Math.sign(area);
+        const l1 = Math.hypot(p.x - o.x, p.y - o.y), l2 = Math.hypot(q.x - p.x, q.y - p.y);
+        const ax = (s * (p.y - o.y)) / l1, ay = (-s * (p.x - o.x)) / l1, bx = (s * (q.y - p.y)) / l2, by = (-s * (q.x - p.x)) / l2, k = d / (1 + ax * bx + ay * by);
+        return [p.x + (ax + bx) * k, p.y + (ay + by) * k, z - 0.02];
+      };
+      for (let i = 0; i < n; i++) t.quad(back(i, 0.6), back(i + 1, 0.6), back(i + 1, w.bank + 0.9), back(i, w.bank + 0.9), dirt, DIRT);
+    }
   }
 
   private buildPost(t: Tris, p: Vec, r: number, kind: 'tyres' | 'pillar') {
@@ -266,6 +285,7 @@ export class Renderer extends Scene {
     const walls = this.arena.walls.filter((w) => w.outer), rng = new Rng(99);
     const same = (p: Vec, q: Vec) => Math.hypot(p.x - q.x, p.y - q.y) < 0.01;
     const shirts = ['#d8d2c4', '#c33333', '#3366cc', '#eecc33', '#33aa33', '#222222', '#ff8800', '#aa44cc', '#eeeeee'].map((s) => rgb(s));
+    const bank = this.arena.tops?.find((w) => w.bank), deep = bank?.bank ?? 0;
     const side = pack(rgb('#5d5f66')), top = pack(rgb('#74767d')), skin = pack([217, 179, 140]);
     for (const w of walls) {
       const from = t.n, before = walls.find((o) => o !== w && same(o.b, w.a)), after = walls.find((o) => o !== w && same(o.a, w.b));
@@ -275,7 +295,7 @@ export class Renderer extends Scene {
         return { x: p.x - (w.n.x + (o ? o.n.x : 0)) * k, y: p.y - (w.n.y + (o ? o.n.y : 0)) * k };
       };
       for (let tier = 0; tier < (this.arena.tiers ?? 4); tier++) {
-        const d = 2.2 + tier * 2.4, z = 0.9 + tier * 0.9;
+        const d = (deep ? deep + 0.9 : 2.2) + tier * 2.4, z = (deep ? bank!.height + 0.6 : 0.9) + tier * 0.9;
         const pts = [back(w.a, before, d), back(w.b, after, d), back(w.b, after, d + 2.4), back(w.a, before, d + 2.4)];
         t.prism(pts, 0, z, side, top);
         const count = Math.floor(Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) * 1.3);
@@ -291,6 +311,15 @@ export class Renderer extends Scene {
           lump(0.18, 0, 0.55, pack(rng.pick(shirts)));
           lump(0.12, 0.55, 0.82, skin);
         }
+      }
+      if (deep) {
+        // the catch fence: posts leaning in at the top, strung with wire
+        const steel = pack([128, 132, 138]), wire = pack([92, 96, 104]), z = bank!.height, H = 3.6;
+        const a = back(w.a, before, deep), b = back(w.b, after, deep), n = Math.max(1, Math.round(Math.hypot(b.x - a.x, b.y - a.y) / 4));
+        const at = (u: number, up: number, lean = 0): P3 => [a.x + (b.x - a.x) * u + w.n.x * lean, a.y + (b.y - a.y) * u + w.n.y * lean, z + up];
+        for (let i = 0; i < n; i++) { t.rod(at(i / n, 0), at(i / n, H), 0.12, steel); t.rod(at(i / n, H), at(i / n, H + 0.7, 0.7), 0.1, steel); }
+        for (let up = 0.45; up <= H; up += 0.45) t.rod(at(0, up), at(1, up), 0.035, wire);
+        t.rod(at(0, H + 0.7, 0.7), at(1, H + 0.7, 0.7), 0.05, wire);
       }
       this.seatRuns.push({ from, n: t.n - from, a: w.a, dir: w.n });
     }
@@ -398,7 +427,7 @@ export class Renderer extends Scene {
     }
     for (const [id, m] of this.models) if (!seen.has(id)) { m.body.free(); m.wheels?.free(); this.models.delete(id); }
 
-    const lift = (p: Vec) => groundAt(this.arena, p);
+    const lift = (p: Vec) => Math.max(groundAt(this.arena, p), wallTopAt(this.arena, p));
     for (const w of this.loose) {
       this.updateLoose(w, dt);
       const c = Math.cos(w.ang), s = Math.sin(w.ang), O = [w.x, w.y, w.z + 0.35 + lift(w)];
@@ -428,7 +457,7 @@ export class Renderer extends Scene {
     for (const p of this.parts) {
       const k = Math.max(0, p.life / p.max);
       if (p.k === 'debris' || p.k === 'glass') continue;
-      const g = groundAt(this.arena, p), at = [p.x, p.y, Math.max(p.z, g)];
+      const g = Math.max(groundAt(this.arena, p), wallTopAt(this.arena, p)), at = [p.x, p.y, Math.max(p.z, g)];
       if (p.k === 'spark') {
         // a short streak along the way it is flying, turned flat to the viewer
         const v = [p.vx * 0.03, p.vy * 0.03, p.vz * 0.03], a = v[0] * R[0] + v[1] * R[1] + v[2] * R[2], b = v[0] * U[0] + v[1] * U[1] + v[2] * U[2], l = Math.hypot(a, b) || 1;
@@ -505,7 +534,7 @@ export class Renderer extends Scene {
     const a = this.heading + this.swing[0], el = 0.4 + this.swing[1], back = 14 * Math.max(this.far, 0.65 + 0.4 * this.roll), P = this.pivot;
     const p = [P[0] - Math.cos(a) * Math.cos(el) * back, P[1] - Math.sin(a) * Math.cos(el) * back, P[2] + 1.6 + Math.sin(el) * back];
     // never inside a ramp, or a coach
-    let low = groundAt(this.arena, { x: p[0], y: p[1] }) + 1;
+    let low = Math.max(groundAt(this.arena, { x: p[0], y: p[1] }), wallTopAt(this.arena, { x: p[0], y: p[1] })) + 1;
     for (const o of cars) if (o !== c && Math.hypot(o.pos.x - p[0], o.pos.y - p[1]) < o.halfL + 1.5) low = Math.max(low, o.z + o.model.rideHeight + o.model.bodyHeight + o.model.cabinHeight + 0.7);
     this.floorZ += (low - this.floorZ) * (1 - Math.exp(-dt * (low > this.floorZ ? 14 : 4)));
     p[2] = Math.max(p[2], this.floorZ);

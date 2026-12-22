@@ -1,4 +1,4 @@
-import { Arena, groundAt } from './arena';
+import { Arena, WALL_STEP, groundAt, overTop } from './arena';
 import type { Car } from './car';
 import { SOAK, type CrushFn } from './monster';
 import { carTop } from './squash';
@@ -70,6 +70,11 @@ export class Tumble {
   settled = false;
   private calm = 0;
   private downFor = 0;
+  /** height of the wall top some part of it is lying on, or was a moment ago, 0 if none */
+  bank = 0;
+  private bankFor = 0;
+  /** its outline: corners of the bodywork and round the wheels */
+  points: { x: number; y: number; z: number }[] = [];
   private body: V3[];
   private yaw = 0;
   private thud = 0;
@@ -89,6 +94,9 @@ export class Tumble {
     // roll turns about forward; nose-up turns about the left-hand side
     this.w = [t.rollRate * this.F[0] + t.pitchRate * s, t.rollRate * this.F[1] - t.pitchRate * c, t.angVel + t.rollRate * this.F[2]];
     this.yaw = t.angVel;
+    const e = t.ext;
+    this.footprint(t);
+    t.ext = e; this.low = 0;
   }
 
   /** 1 = on its wheels, 0 = on its side, -1 = on its roof */
@@ -106,6 +114,7 @@ export class Tumble {
     const force: V3 = [0, 0, -m * G], tq: V3 = [0, 0, 0];
     let touching = 0, hardest = 0, hx = 0, hy = 0;
     this.on = [];
+    if ((this.bankFor -= dt) < 0) this.bank = 0;
     this.wedged = false;
     const near = cars.filter((c) => c !== t && Math.hypot(c.pos.x - t.pos.x, c.pos.y - t.pos.y) < 4.5 + c.halfL);
 
@@ -135,6 +144,11 @@ export class Tumble {
     /** what is under a point: the ground, a ramp, or a car if the point came down on it from above */
     const floor = (x: number, y: number, z: number): [number, Car | null] => {
       let g = groundAt(arena, { x, y }, z), who: Car | null = null;
+      for (const q of arena.tops ?? []) {
+        if (q.height <= g || q.height < z) continue;
+        const o = overTop(q, { x, y });
+        if (o && (q.height - z < WALL_STEP || q.height - z <= o.d)) { g = this.bank = q.height; this.bankFor = 0.5; }
+      }
       for (const c of near) {
         const l = c.toLocal({ x, y }), top = carTop(c, l.x, l.y);
         if (top > g && (z > top - 0.45 || (this.over.has(c.id) && top - z < inset(c, l.x, l.y)))) { g = top; who = c; }
@@ -321,13 +335,28 @@ export class Tumble {
     return touching >= 2 && !this.wedged && Math.abs(t.roll) < LEVEL && Math.abs(t.pitch) < LEVEL && Math.abs(wb[0]) < 2.5 && Math.abs(wb[1]) < 2.5;
   }
 
-  /** the box other cars and the walls meet: whatever of the truck is low enough to be in their way */
+  /**
+   * A hit from the side at height `z` that changed the truck's speed by `dv`: caught low down it is tripped and
+   * goes over, and so keeps some of its speed. Returns the share of `dv` left once some has gone into the spin.
+   */
+  trip(t: Car, dv: { x: number; y: number }, z: number) {
+    const r: V3 = [0, 0, z - t.z - t.handling.cgHeight], q = cross(r, [dv.x, dv.y, 0]);
+    const a = dot(q, this.F) / 1.25, b = dot(q, this.Y) / 2.9;
+    const spun = cross(this.F.map((f, k) => f * a + this.Y[k] * b) as V3, r), v2 = dv.x * dv.x + dv.y * dv.y;
+    const share = v2 > 0 ? 1 / (1 + Math.max(0, spun[0] * dv.x + spun[1] * dv.y) / v2) : 1;
+    for (let k = 0; k < 3; k++) this.w[k] += (this.F[k] * a + this.Y[k] * b) * share;
+    return share;
+  }
+
+  /** the box other cars meet: whatever of the truck is low enough to be in their way */
   private footprint(t: Car) {
     const e = { front: 0.6, rear: 0.6, left: 0.6, right: 0.6 }, f = t.forward, r = t.right, cz = t.z + t.handling.cgHeight, m = t.model;
     let low = Infinity;
+    this.points = [];
     const add = (b: V3) => {
       const p = [0, 1, 2].map((k) => this.F[k] * b[0] + this.Y[k] * b[1] + this.Z[k] * b[2]);
       low = Math.min(low, cz + p[2]);
+      this.points.push({ x: t.pos.x + p[0], y: t.pos.y + p[1], z: cz + p[2] });
       if (cz + p[2] > 1.7) return;
       const x = p[0] * f.x + p[1] * f.y, y = p[0] * r.x + p[1] * r.y;
       e.front = Math.max(e.front, x); e.rear = Math.max(e.rear, -x); e.right = Math.max(e.right, y); e.left = Math.max(e.left, -y);

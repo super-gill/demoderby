@@ -1,4 +1,4 @@
-import { Arena, groundAt } from './arena';
+import { Arena, groundAt, wallTopAt } from './arena';
 import type { Car } from './car';
 import { Contact, carVsCar, project } from './collide';
 import { Squash, cabinShare, carTop } from './squash';
@@ -33,6 +33,9 @@ export class Monster {
   /** height of the bottom of each tyre */
   wz = [0, 0, 0, 0];
   private surf = [0, 0, 0, 0];
+  /** wheels up on a wall, and wheels following them up it: with one axle on top, the other climbs after it */
+  atop = [false, false, false, false];
+  follow = [false, false, false, false];
   /** vertical force on each tyre, N */
   load: number[];
   /** ids of the cars each wheel is up on */
@@ -64,6 +67,7 @@ export class Monster {
   reset() {
     this.wz.fill(0); this.surf.fill(0);
     this.on = [[], [], [], []];
+    this.atop.fill(false); this.follow.fill(false);
     this.tumble = null;
     this.overFor = 0;
     this.stand = this.standT = 0;
@@ -102,10 +106,11 @@ export class Monster {
     t.pitch = t.roll = t.pitchRate = t.rollRate = t.angVel = t.vz = 0;
     t.vel = { x: 0, y: 0 };
     // lying on top of a car it comes up on its wheels up there
-    const under = [...(this.tumble?.over ?? [])], low = this.tumble?.low ?? 0;
+    const under = [...(this.tumble?.over ?? [])], low = this.tumble?.low ?? 0, bank = this.tumble?.bank ?? 0;
     this.reset();
     this.on = this.on.map(() => [...under]);
-    t.z = Math.max(0.6, under.length ? low + 0.3 : 0);
+    t.z = Math.max(0.6, under.length ? low + 0.3 : 0, bank && bank + 0.6);
+    if (bank) this.wz.fill(bank);
     t.updateExtents();
   }
 
@@ -178,18 +183,24 @@ export class Monster {
     const sp = Math.sin(t.pitch), sr = Math.sin(t.roll), cp = Math.cos(t.pitch), cr = Math.cos(t.roll);
     const vF = t.vel.x * f.x + t.vel.y * f.y;
 
+    if (arena.tops) {
+      const a = this.atop;
+      for (let i = 0; i < 4; i++) a[i] = this.wz[i] > 0.4 && wallTopAt(arena, t.wheels[i], this.wz[i]) > 0;
+      for (let i = 0; i < 4; i++) this.follow[i] = a[i ^ 2] && (a[i ^ 3] || a[i ^ 1]);
+    }
     let Fz = 0, Tp = 0, Tr = 0, touching = 0, hardest = 0;
     let push = 0, turn = 0;
     for (let i = 0; i < 4; i++) {
       const wl = t.wheelLocal(i);
       const under = this.on[i].map((id) => cars.find((c) => c.id === id)).filter((c): c is Car => !!c);
       // highest thing the round tyre rests on, and where round the tyre that is
+      const high = this.follow[i] || this.wz[i] > 0.4;
       let top = -Infinity, at = 0, who: Car | null = null, wp: Vec = t.pos;
       for (const a of ARC) {
         const lift = R * (1 - Math.sqrt(1 - a * a));
         for (const b of ACROSS) {
           const p = t.toWorld(wl.x + a * R, wl.y + b * (t.model.monster!.tyreWidth));
-          let s = groundAt(arena, p) - lift;
+          let s = Math.max(groundAt(arena, p), high ? wallTopAt(arena, p, this.follow[i] ? Infinity : this.wz[i]) : 0) - lift;
           let c: Car | null = null;
           for (const u of under) {
             const l = u.toLocal(p);
@@ -284,7 +295,8 @@ export class Monster {
     if (this.overFor > 0) events.push({ t: 'righted', car: t.id });
     for (let i = 0; i < 4; i++) {
       const wl = t.wheelLocal(i), hang = t.z + wl.x * Math.sin(t.pitch) + wl.y * Math.sin(t.roll);
-      this.surf[i] = this.wz[i] = Math.max(0, hang - DROOP);
+      const bank = this.tumble!.bank;
+      this.surf[i] = this.wz[i] = Math.max(0, hang - DROOP, hang > bank - 0.45 ? bank : 0);
       // still standing on whatever it came down on
       this.on[i] = [...this.tumble!.over];
     }

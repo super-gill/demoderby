@@ -167,6 +167,26 @@
     }
     return h;
   }
+  var WALL_STEP = 0.3;
+  var BANK = 5;
+  function overTop(w, p) {
+    if (pointInPoly(p, w.poly) === !!w.bank) return null;
+    let best = Infinity, n = { x: 1, y: 0 };
+    for (let i = 0; i < w.poly.length; i++) {
+      const a = w.poly[i], b = w.poly[(i + 1) % w.poly.length], ex = b.x - a.x, ey = b.y - a.y;
+      const u = clamp01(((p.x - a.x) * ex + (p.y - a.y) * ey) / (ex * ex + ey * ey || 1)), dx = a.x + ex * u - p.x, dy = a.y + ey * u - p.y, d = Math.hypot(dx, dy);
+      if (d < best) {
+        best = d;
+        if (d > 1e-6) n = { x: dx / d, y: dy / d };
+      }
+    }
+    return { d: best, n };
+  }
+  function wallTopAt(a, p, z = Infinity) {
+    let h = 0;
+    for (const w of a.tops ?? []) if (w.height > h && z > w.height - WALL_STEP && pointInPoly(p, w.poly) !== !!w.bank) h = w.height;
+    return h;
+  }
   function loop(pts, facingIn, height, colors, kind = "barrier") {
     let area = 0;
     for (let i = 0; i < pts.length; i++) {
@@ -264,6 +284,7 @@
       id: "crush",
       name: "Crush Yard",
       walls: loop(outer, true, 1.1, BARRIER),
+      tops: [{ poly: outer, height: 1.1, bank: BANK }],
       posts: [],
       parked,
       spawns: [{ p: { x: -56, y: 0 }, angle: 0 }],
@@ -307,6 +328,7 @@
       id: "stadium",
       name: "Dirt Dome",
       walls: loop(outer, true, 1.1, BARRIER),
+      tops: [{ poly: outer, height: 1.1, bank: BANK }],
       posts: [],
       parked,
       jumps,
@@ -334,6 +356,7 @@
       id: "jump",
       name: "Big Jump",
       walls: loop(outer, true, 1.1, BARRIER),
+      tops: [{ poly: outer, height: 1.1, bank: BANK }],
       posts: [],
       parked,
       tiers: 6,
@@ -357,7 +380,7 @@
     const { startX, outY, backY, postX, postY } = SPRINT;
     const outer = roundedRect(176, 76, 14, 5);
     const up = Math.PI / 2, jumps = [], parked = [], posts = [], lines2 = [];
-    const island = (x0, x1, y0, y1) => loop([{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }], false, 0.8, ["#26262a", "#36363a"], "tyres");
+    const island = [{ x: -80, y: -2.6 }, { x: 87, y: -2.6 }, { x: 87, y: 2.6 }, { x: -80, y: 2.6 }];
     for (const s of [-1, 1]) {
       const hump = (x, y, way, up2, flat, down, height) => jumps.push({ p: { x, y: s * y }, dir: { x: way, y: 0 }, width: 8, up: up2, flat, down, height: height * size, side: 1.2 });
       hump(-38, outY, 1, 7, 5, 9, 1.7);
@@ -372,7 +395,8 @@
     return {
       id: "sprint",
       name: "Sprint",
-      walls: [...loop(outer, true, 1.1, BARRIER), ...island(-80, 87, -2.6, 2.6)],
+      walls: [...loop(outer, true, 1.1, BARRIER), ...loop(island, false, 0.8, ["#26262a", "#36363a"], "tyres")],
+      tops: [{ poly: outer, height: 1.1, bank: BANK }, { poly: island, height: 0.8 }],
       posts,
       parked,
       jumps,
@@ -403,6 +427,7 @@
       id: "bowl",
       name: "The Pit",
       walls,
+      tops: [{ poly: outer, height: 1.1, bank: BANK }],
       posts: [],
       spawns,
       floor: outer,
@@ -1530,17 +1555,25 @@
     return set;
   }
   function carVsWorld(car, arena, out) {
+    if (car.mon?.tumble && arena.tops) return tumbleVsWorld(car, arena, out);
+    const wz = arena.tops && car.mon ? car.mon.wz : null, follow = car.mon?.follow, partly = !!wz && car.mon.atop.includes(true);
+    if (wz) fence(car, arena, car.corners(), out);
     const pokes = pokingVertices(arena);
-    const corners = car.corners();
+    const corners = car.corners(), wheel = [0, 1, 3, 2];
     for (const w of arena.walls) {
+      const reach = wz && w.outer ? 6 : 2.5;
       const ex = w.b.x - w.a.x, ey = w.b.y - w.a.y;
       const el2 = ex * ex + ey * ey;
       let deepest = 0, dp = null;
-      for (const c of corners) {
+      for (let i = 0; i < 4; i++) {
+        let c = corners[i];
+        const up = wz ? wz[wheel[i]] : 0;
+        if (up > w.height - WALL_STEP || follow?.[wheel[i]]) continue;
+        if (up > 0.05) c = rounded(car, c, i < 2 ? -1 : 1, w.height - up);
         const t = ((c.x - w.a.x) * ex + (c.y - w.a.y) * ey) / el2;
         if (t < -0.02 || t > 1.02) continue;
         const d = (c.x - w.a.x) * w.n.x + (c.y - w.a.y) * w.n.y;
-        if (d < 0 && d > -2.5 && d < deepest) {
+        if (d < 0 && d > -reach && d < deepest) {
           deepest = d;
           dp = c;
         }
@@ -1550,6 +1583,8 @@
         if (!pokes.has(e)) continue;
         const l = car.toLocal(e);
         const E = car.ext;
+        const q = (l.x > 0 ? 0 : 2) + (l.y > 0 ? 1 : 0);
+        if (wz && (follow[q] || wz[q] > w.height - WALL_STEP)) continue;
         const ox = l.x > 0 ? E.front - l.x : E.rear + l.x, oy = l.y > 0 ? E.right - l.y : E.left + l.y;
         if (ox > 0 && oy > 0) {
           const f = car.forward, r = car.right;
@@ -1567,6 +1602,57 @@
         }
       }
     }
+    if (partly) lowWheels(car, arena, out);
+    vsPosts(car, arena, out);
+  }
+  function lowWheels(car, arena, out) {
+    const { wz, atop, follow } = car.mon, R = car.model.wheelRadius, hw = car.model.monster.tyreWidth / 2, f = car.forward, r = car.right;
+    for (const w of arena.tops) {
+      let best = null;
+      for (let i = 0; i < 4; i++) {
+        if (atop[i] || follow[i] || wz[i] > w.height - WALL_STEP) continue;
+        const c = car.wheels[i];
+        for (const a of [R, -R]) for (const b of [hw, -hw]) {
+          const p = rounded(car, { x: c.x + f.x * a + r.x * b, y: c.y + f.y * a + r.y * b }, a > 0 ? -1 : 1, w.height - wz[i]), o = overTop(w, p);
+          if (o && o.d > (best?.depth ?? 0)) best = { a: car, b: null, p, n: o.n, depth: Math.min(o.d, 0.4) };
+        }
+      }
+      if (best) out.push(best);
+    }
+  }
+  function rounded(car, c, way, below) {
+    const R = car.model.wheelRadius, k = R - below;
+    if (k <= 0) return c;
+    const back = way * (R - Math.sqrt(R * R - k * k)), f = car.forward;
+    return { x: c.x + f.x * back, y: c.y + f.y * back };
+  }
+  function fence(car, arena, pts, out, at) {
+    for (const w of arena.tops) {
+      if (!w.bank) continue;
+      let best = null;
+      for (const p of pts) {
+        const o = overTop(w, p);
+        if (o && o.d > w.bank && o.d - w.bank > (best?.depth ?? 0)) best = { a: car, b: null, p, n: o.n, depth: o.d - w.bank, z: at?.(p) };
+      }
+      if (best) out.push(best);
+    }
+  }
+  function tumbleVsWorld(car, arena, out) {
+    const pts = car.mon.tumble.points, height = (p) => p.z ?? 0;
+    fence(car, arena, pts, out, height);
+    for (const w of arena.tops) {
+      let best = null;
+      for (const p of pts) {
+        const under = w.height - p.z;
+        if (under < WALL_STEP) continue;
+        const o = overTop(w, p);
+        if (o && o.d < under && o.d > (best?.depth ?? 0)) best = { a: car, b: null, p, n: o.n, depth: o.d, z: p.z };
+      }
+      if (best) out.push(best);
+    }
+    vsPosts(car, arena, out);
+  }
+  function vsPosts(car, arena, out) {
     for (const post of arena.posts) {
       const l = car.toLocal(post.p);
       const qx = clamp(l.x, -car.ext.rear, car.ext.front), qy = clamp(l.y, -car.ext.left, car.ext.right);
@@ -1755,6 +1841,11 @@
       this.settled = false;
       this.calm = 0;
       this.downFor = 0;
+      /** height of the wall top some part of it is lying on, or was a moment ago, 0 if none */
+      this.bank = 0;
+      this.bankFor = 0;
+      /** its outline: corners of the bodywork and round the wheels */
+      this.points = [];
       this.yaw = 0;
       this.thud = 0;
       /** height of its lowest point */
@@ -1772,6 +1863,10 @@
       this.Z = cross(this.F, this.Y);
       this.w = [t.rollRate * this.F[0] + t.pitchRate * s, t.rollRate * this.F[1] - t.pitchRate * c, t.angVel + t.rollRate * this.F[2]];
       this.yaw = t.angVel;
+      const e = t.ext;
+      this.footprint(t);
+      t.ext = e;
+      this.low = 0;
     }
     /** 1 = on its wheels, 0 = on its side, -1 = on its roof */
     get upright() {
@@ -1788,6 +1883,7 @@
       const force = [0, 0, -m * G], tq = [0, 0, 0];
       let touching = 0, hardest = 0, hx = 0, hy = 0;
       this.on = [];
+      if ((this.bankFor -= dt) < 0) this.bank = 0;
       this.wedged = false;
       const near = cars.filter((c) => c !== t && Math.hypot(c.pos.x - t.pos.x, c.pos.y - t.pos.y) < 4.5 + c.halfL);
       const slope = (x, y, z, who) => {
@@ -1812,6 +1908,14 @@
       };
       const floor = (x, y, z) => {
         let g = groundAt(arena, { x, y }, z), who = null;
+        for (const q of arena.tops ?? []) {
+          if (q.height <= g || q.height < z) continue;
+          const o = overTop(q, { x, y });
+          if (o && (q.height - z < WALL_STEP || q.height - z <= o.d)) {
+            g = this.bank = q.height;
+            this.bankFor = 0.5;
+          }
+        }
         for (const c of near) {
           const l = c.toLocal({ x, y }), top = carTop(c, l.x, l.y);
           if (top > g && (z > top - 0.45 || this.over.has(c.id) && top - z < inset(c, l.x, l.y))) {
@@ -2009,13 +2113,27 @@
       t.air = touching ? 0 : t.air + dt;
       return touching >= 2 && !this.wedged && Math.abs(t.roll) < LEVEL && Math.abs(t.pitch) < LEVEL && Math.abs(wb[0]) < 2.5 && Math.abs(wb[1]) < 2.5;
     }
-    /** the box other cars and the walls meet: whatever of the truck is low enough to be in their way */
+    /**
+     * A hit from the side at height `z` that changed the truck's speed by `dv`: caught low down it is tripped and
+     * goes over, and so keeps some of its speed. Returns the share of `dv` left once some has gone into the spin.
+     */
+    trip(t, dv, z) {
+      const r = [0, 0, z - t.z - t.handling.cgHeight], q = cross(r, [dv.x, dv.y, 0]);
+      const a = dot(q, this.F) / 1.25, b = dot(q, this.Y) / 2.9;
+      const spun = cross(this.F.map((f, k) => f * a + this.Y[k] * b), r), v2 = dv.x * dv.x + dv.y * dv.y;
+      const share = v2 > 0 ? 1 / (1 + Math.max(0, spun[0] * dv.x + spun[1] * dv.y) / v2) : 1;
+      for (let k = 0; k < 3; k++) this.w[k] += (this.F[k] * a + this.Y[k] * b) * share;
+      return share;
+    }
+    /** the box other cars meet: whatever of the truck is low enough to be in their way */
     footprint(t) {
       const e = { front: 0.6, rear: 0.6, left: 0.6, right: 0.6 }, f = t.forward, r = t.right, cz = t.z + t.handling.cgHeight, m = t.model;
       let low = Infinity;
+      this.points = [];
       const add = (b) => {
         const p = [0, 1, 2].map((k) => this.F[k] * b[0] + this.Y[k] * b[1] + this.Z[k] * b[2]);
         low = Math.min(low, cz + p[2]);
+        this.points.push({ x: t.pos.x + p[0], y: t.pos.y + p[1], z: cz + p[2] });
         if (cz + p[2] > 1.7) return;
         const x = p[0] * f.x + p[1] * f.y, y = p[0] * r.x + p[1] * r.y;
         e.front = Math.max(e.front, x);
@@ -2047,6 +2165,9 @@
       /** height of the bottom of each tyre */
       this.wz = [0, 0, 0, 0];
       this.surf = [0, 0, 0, 0];
+      /** wheels up on a wall, and wheels following them up it: with one axle on top, the other climbs after it */
+      this.atop = [false, false, false, false];
+      this.follow = [false, false, false, false];
       /** ids of the cars each wheel is up on */
       this.on = [[], [], [], []];
       this.spin = [0, 0, 0, 0];
@@ -2077,6 +2198,8 @@
       this.wz.fill(0);
       this.surf.fill(0);
       this.on = [[], [], [], []];
+      this.atop.fill(false);
+      this.follow.fill(false);
       this.tumble = null;
       this.overFor = 0;
       this.stand = this.standT = 0;
@@ -2112,10 +2235,11 @@
     flip(t) {
       t.pitch = t.roll = t.pitchRate = t.rollRate = t.angVel = t.vz = 0;
       t.vel = { x: 0, y: 0 };
-      const under = [...this.tumble?.over ?? []], low = this.tumble?.low ?? 0;
+      const under = [...this.tumble?.over ?? []], low = this.tumble?.low ?? 0, bank = this.tumble?.bank ?? 0;
       this.reset();
       this.on = this.on.map(() => [...under]);
-      t.z = Math.max(0.6, under.length ? low + 0.3 : 0);
+      t.z = Math.max(0.6, under.length ? low + 0.3 : 0, bank && bank + 0.6);
+      if (bank) this.wz.fill(bank);
       t.updateExtents();
     }
     /**
@@ -2189,17 +2313,23 @@
       const f = t.forward, r = t.right;
       const sp = Math.sin(t.pitch), sr = Math.sin(t.roll), cp = Math.cos(t.pitch), cr = Math.cos(t.roll);
       const vF = t.vel.x * f.x + t.vel.y * f.y;
+      if (arena.tops) {
+        const a = this.atop;
+        for (let i = 0; i < 4; i++) a[i] = this.wz[i] > 0.4 && wallTopAt(arena, t.wheels[i], this.wz[i]) > 0;
+        for (let i = 0; i < 4; i++) this.follow[i] = a[i ^ 2] && (a[i ^ 3] || a[i ^ 1]);
+      }
       let Fz = 0, Tp = 0, Tr = 0, touching = 0, hardest = 0;
       let push = 0, turn = 0;
       for (let i = 0; i < 4; i++) {
         const wl = t.wheelLocal(i);
         const under = this.on[i].map((id) => cars.find((c) => c.id === id)).filter((c) => !!c);
+        const high2 = this.follow[i] || this.wz[i] > 0.4;
         let top = -Infinity, at = 0, who = null, wp = t.pos;
         for (const a of ARC) {
           const lift = R * (1 - Math.sqrt(1 - a * a));
           for (const b of ACROSS) {
             const p = t.toWorld(wl.x + a * R, wl.y + b * t.model.monster.tyreWidth);
-            let s = groundAt(arena, p) - lift;
+            let s = Math.max(groundAt(arena, p), high2 ? wallTopAt(arena, p, this.follow[i] ? Infinity : this.wz[i]) : 0) - lift;
             let c = null;
             for (const u of under) {
               const l = u.toLocal(p);
@@ -2295,7 +2425,8 @@
       if (this.overFor > 0) events.push({ t: "righted", car: t.id });
       for (let i = 0; i < 4; i++) {
         const wl = t.wheelLocal(i), hang = t.z + wl.x * Math.sin(t.pitch) + wl.y * Math.sin(t.roll);
-        this.surf[i] = this.wz[i] = Math.max(0, hang - DROOP);
+        const bank = this.tumble.bank;
+        this.surf[i] = this.wz[i] = Math.max(0, hang - DROOP, hang > bank - 0.45 ? bank : 0);
         this.on[i] = [...this.tumble.over];
       }
       this.tumble = null;
@@ -3296,7 +3427,11 @@
     }
     handleContact(ct, rnd) {
       const { a, b } = ct;
-      const r = resolve(ct, b ? 0.4 : 0.5);
+      const was = { ...a.vel }, r = resolve(ct, b ? 0.4 : 0.5);
+      if (ct.z !== void 0 && a.mon?.tumble) {
+        const dv = { x: a.vel.x - was.x, y: a.vel.y - was.y }, k = a.mon.tumble.trip(a, dv, ct.z);
+        a.vel = { x: was.x + dv.x * k, y: was.y + dv.y * k };
+      }
       if (r.tangentSpeed > 4 && r.impactSpeed < 3) this.events.push({ t: "scrape", x: ct.p.x, y: ct.p.y, s: r.tangentSpeed, a: a.id });
       if (r.impactSpeed < 1.8) return;
       a.sinceContact = 0;
@@ -5223,7 +5358,7 @@ mass    ${c.mass.toFixed(0)} kg`;
           const off = d.wheelOff[i];
           const mark = Math.max(w.slip * 0.6, w.spin);
           const up = c.mon ? c.mon.wz[i] : 0;
-          if ((mark > 0.12 || off) && c.speed > 1 && !(up > 0.1 && up - groundAt(this.arena, w) > 0.1))
+          if ((mark > 0.12 || off) && c.speed > 1 && !(up > 0.1 && up - Math.max(groundAt(this.arena, w), wallTopAt(this.arena, w)) > 0.1))
             this.skid(prev[i], cur[i], off ? 0.12 : c.mon ? 0.8 : 0.28, off ? [200, 190, 170] : [35, 25, 15], off ? 0.35 : Math.min(0.32, mark * 0.3));
         }
         for (let i = 0; i < 4; i++) {
@@ -5639,11 +5774,34 @@ void main() {
         const c = rgb(wall.color);
         t.prism(pts, 0, wall.height, pack2(c), pack2(mix(c, [255, 255, 255], 0.15)));
       }
+      this.buildBanks(t);
       for (const p of arena.posts) this.buildPost(t, p.p, p.r, p.kind);
       for (const j of arena.jumps ?? []) this.buildHump(t, j);
       this.world3.set(t);
       this.buildSeats(t);
       this.seats.set(t);
+    }
+    /** the tops of walls trucks can land on: packed dirt behind the fence, or all over an island */
+    buildBanks(t) {
+      const dirt = pack2(mix(rgb(this.arena.floorColor), [255, 236, 200], 0.1));
+      for (const w of this.arena.tops ?? []) {
+        const n = w.poly.length, z = w.height;
+        const area = w.poly.reduce((s, p, i) => {
+          const q = w.poly[(i + 1) % n];
+          return s + p.x * q.y - q.x * p.y;
+        }, 0);
+        if (!w.bank) {
+          t.fan(w.poly.map((p) => [p.x, p.y, z - 0.02]), dirt, DIRT);
+          continue;
+        }
+        const back = (i, d) => {
+          const o = w.poly[(i + n - 1) % n], p = w.poly[i % n], q = w.poly[(i + 1) % n], s = Math.sign(area);
+          const l1 = Math.hypot(p.x - o.x, p.y - o.y), l2 = Math.hypot(q.x - p.x, q.y - p.y);
+          const ax = s * (p.y - o.y) / l1, ay = -s * (p.x - o.x) / l1, bx = s * (q.y - p.y) / l2, by = -s * (q.x - p.x) / l2, k = d / (1 + ax * bx + ay * by);
+          return [p.x + (ax + bx) * k, p.y + (ay + by) * k, z - 0.02];
+        };
+        for (let i = 0; i < n; i++) t.quad(back(i, 0.6), back(i + 1, 0.6), back(i + 1, w.bank + 0.9), back(i, w.bank + 0.9), dirt, DIRT);
+      }
     }
     buildPost(t, p, r, kind) {
       const oct = (rad) => Array.from({ length: 8 }, (_, i) => ({ x: p.x + Math.cos(i / 8 * 6.283) * rad, y: p.y + Math.sin(i / 8 * 6.283) * rad }));
@@ -5686,6 +5844,7 @@ void main() {
       const walls = this.arena.walls.filter((w) => w.outer), rng = new Rng(99);
       const same = (p, q) => Math.hypot(p.x - q.x, p.y - q.y) < 0.01;
       const shirts = ["#d8d2c4", "#c33333", "#3366cc", "#eecc33", "#33aa33", "#222222", "#ff8800", "#aa44cc", "#eeeeee"].map((s) => rgb(s));
+      const bank = this.arena.tops?.find((w) => w.bank), deep = bank?.bank ?? 0;
       const side = pack2(rgb("#5d5f66")), top = pack2(rgb("#74767d")), skin = pack2([217, 179, 140]);
       for (const w of walls) {
         const from = t.n, before = walls.find((o) => o !== w && same(o.b, w.a)), after = walls.find((o) => o !== w && same(o.a, w.b));
@@ -5694,7 +5853,7 @@ void main() {
           return { x: p.x - (w.n.x + (o ? o.n.x : 0)) * k, y: p.y - (w.n.y + (o ? o.n.y : 0)) * k };
         };
         for (let tier = 0; tier < (this.arena.tiers ?? 4); tier++) {
-          const d = 2.2 + tier * 2.4, z = 0.9 + tier * 0.9;
+          const d = (deep ? deep + 0.9 : 2.2) + tier * 2.4, z = (deep ? bank.height + 0.6 : 0.9) + tier * 0.9;
           const pts = [back(w.a, before, d), back(w.b, after, d), back(w.b, after, d + 2.4), back(w.a, before, d + 2.4)];
           t.prism(pts, 0, z, side, top);
           const count = Math.floor(Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) * 1.3);
@@ -5710,6 +5869,17 @@ void main() {
             lump(0.18, 0, 0.55, pack2(rng.pick(shirts)));
             lump(0.12, 0.55, 0.82, skin);
           }
+        }
+        if (deep) {
+          const steel = pack2([128, 132, 138]), wire = pack2([92, 96, 104]), z = bank.height, H = 3.6;
+          const a = back(w.a, before, deep), b = back(w.b, after, deep), n = Math.max(1, Math.round(Math.hypot(b.x - a.x, b.y - a.y) / 4));
+          const at = (u, up, lean = 0) => [a.x + (b.x - a.x) * u + w.n.x * lean, a.y + (b.y - a.y) * u + w.n.y * lean, z + up];
+          for (let i = 0; i < n; i++) {
+            t.rod(at(i / n, 0), at(i / n, H), 0.12, steel);
+            t.rod(at(i / n, H), at(i / n, H + 0.7, 0.7), 0.1, steel);
+          }
+          for (let up = 0.45; up <= H; up += 0.45) t.rod(at(0, up), at(1, up), 0.035, wire);
+          t.rod(at(0, H + 0.7, 0.7), at(1, H + 0.7, 0.7), 0.05, wire);
         }
         this.seatRuns.push({ from, n: t.n - from, a: w.a, dir: w.n });
       }
@@ -5833,7 +6003,7 @@ void main() {
         m.wheels?.free();
         this.models.delete(id);
       }
-      const lift = (p) => groundAt(this.arena, p);
+      const lift = (p) => Math.max(groundAt(this.arena, p), wallTopAt(this.arena, p));
       for (const w of this.loose) {
         this.updateLoose(w, dt);
         const c = Math.cos(w.ang), s = Math.sin(w.ang), O = [w.x, w.y, w.z + 0.35 + lift(w)];
@@ -5870,7 +6040,7 @@ void main() {
       for (const p of this.parts) {
         const k = Math.max(0, p.life / p.max);
         if (p.k === "debris" || p.k === "glass") continue;
-        const g = groundAt(this.arena, p), at = [p.x, p.y, Math.max(p.z, g)];
+        const g = Math.max(groundAt(this.arena, p), wallTopAt(this.arena, p)), at = [p.x, p.y, Math.max(p.z, g)];
         if (p.k === "spark") {
           const v = [p.vx * 0.03, p.vy * 0.03, p.vz * 0.03], a = v[0] * R[0] + v[1] * R[1] + v[2] * R[2], b = v[0] * U[0] + v[1] * U[1] + v[2] * U[2], l = Math.hypot(a, b) || 1;
           const side = [0, 1, 2].map((q) => (U[q] * a - R[q] * b) / l * 0.035), end = at.map((q, i) => q - v[i]), col2 = pack2([255, 180 + 70 * k, 60 + 120 * k], 1, k);
@@ -5945,7 +6115,7 @@ void main() {
       this.roll += ((over ? 1 : 0) - this.roll) * (1 - Math.exp(-dt * 2));
       const a = this.heading + this.swing[0], el = 0.4 + this.swing[1], back = 14 * Math.max(this.far, 0.65 + 0.4 * this.roll), P = this.pivot;
       const p = [P[0] - Math.cos(a) * Math.cos(el) * back, P[1] - Math.sin(a) * Math.cos(el) * back, P[2] + 1.6 + Math.sin(el) * back];
-      let low = groundAt(this.arena, { x: p[0], y: p[1] }) + 1;
+      let low = Math.max(groundAt(this.arena, { x: p[0], y: p[1] }), wallTopAt(this.arena, { x: p[0], y: p[1] })) + 1;
       for (const o of cars) if (o !== c && Math.hypot(o.pos.x - p[0], o.pos.y - p[1]) < o.halfL + 1.5) low = Math.max(low, o.z + o.model.rideHeight + o.model.bodyHeight + o.model.cabinHeight + 0.7);
       this.floorZ += (low - this.floorZ) * (1 - Math.exp(-dt * (low > this.floorZ ? 14 : 4)));
       p[2] = Math.max(p[2], this.floorZ);
