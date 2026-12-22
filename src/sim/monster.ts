@@ -2,7 +2,7 @@ import { Arena, groundAt } from './arena';
 import type { Car } from './car';
 import { Contact, carVsCar, project } from './collide';
 import { Squash, cabinShare, carTop } from './squash';
-import { TIP_PITCH, TIP_ROLL, Tumble } from './tumble';
+import { TIP_PITCH, TIP_ROLL, Tumble, holdUp } from './tumble';
 import { Vec, clamp } from './vec';
 import type { SimEvent } from './world';
 
@@ -34,6 +34,8 @@ export class Monster {
   on: number[][] = [[], [], [], []];
   spin = [0, 0, 0, 0];
   rearSteer = 0;
+  /** 0..1, up on one axle with the other in the air: rear axle positive, front negative */
+  stand = 0;
   /** set while it is too far over to drive */
   tumble: Tumble | null = null;
   /** seconds spent lying on its side or roof */
@@ -52,6 +54,7 @@ export class Monster {
     this.on = [[], [], [], []];
     this.tumble = null;
     this.overFor = 0;
+    this.stand = 0;
   }
 
   /** put it back on its wheels where it lies */
@@ -108,8 +111,9 @@ export class Monster {
     if (this.tumble) {
       const upright = this.tumble.step(t, dt, arena, cars, events, rnd, crush, (u, x, y, N) => this.lean(t, u, { x, y }, N, 0, t.forward, dt, crush));
       // propped up against something counts as well, or it could sit there for good
-      this.tipT += dt;
-      if (this.tumble.upright < 0.4 || this.tipT > 2) {
+      // riding a wheelie does not
+      this.tipT = this.tumble.stand && t.speed > 1 ? 0 : this.tipT + dt;
+      if ((this.tumble.upright < 0.4 && this.tipT > 0) || this.tipT > 2) {
         if (this.overFor === 0) events.push({ t: 'over', car: t.id });
         this.overFor += dt;
       }
@@ -183,6 +187,14 @@ export class Monster {
     // tyre forces act down at the ground, well below the middle of a very tall truck
     Tp += m * t.aLong * H + push * H * 0.6;
     Tr += m * t.aLat * H;
+    const [fl, fr, rl, rr] = this.load, high = clamp((Math.abs(t.pitch) - 0.32) / 0.15, 0, 1);
+    this.stand = t.wrecked ? 0 : t.pitch > 0 && fl + fr === 0 && rl + rr > 0 ? high : t.pitch < 0 && rl + rr === 0 && fl + fr > 0 ? -high : 0;
+    if (this.stand) {
+      const s = Math.sign(this.stand), hold = s > 0 ? t.controls.throttle : t.controls.brake;
+      // the higher that end goes, the taller the truck and the more its drive lifts it
+      Tp += m * t.aLong * Math.abs(sp) * h.wheelbase / 2 * high;
+      if (hold) Tp += s * m * high * hold * holdUp(s * t.pitch, s * t.pitchRate);
+    }
     if (!touching) {
       // wheels spinning up or braking in the air swing the nose the other way
       Tp += (t.controls.throttle * 0.9 - t.controls.brake * 1.3) * m * 1.6 - t.pitch * m * 1.2 - t.pitchRate * m * 0.9;

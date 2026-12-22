@@ -282,6 +282,7 @@ export class Car {
 
       // longitudinal
       let Fx = driven.includes(i) ? perDrive : 0;
+      if (this.mon?.stand) Fx *= 1 + Math.abs(this.mon.stand); // two wheels in the air: the other two get all of it
       let lockup = 0;
       if (brake > 0 || handbrake || this.wrecked) {
         const bf = this.wrecked ? maxF * 0.7 : handbrake ? Math.max(maxF * 0.9, 1500) : (h.brakeForce / 4) * brake * (front ? 1.15 : 0.85);
