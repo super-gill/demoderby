@@ -14,6 +14,7 @@ import { Audio } from './game/audio';
 import { TunePanel } from './game/tune';
 import { Renderer } from './render/renderer';
 import { Hud } from './render/hud';
+import { Night, NIGHT_EVENTS, PIT_MINUTES, jobsFor, restBetweenEvents, Job } from './game/night';
 
 const canvas = document.getElementById('c') as HTMLCanvasElement;
 const renderer = new Renderer(canvas);
@@ -32,6 +33,9 @@ let paint = store.get('demoderby.paint') ?? PAINTS[0];
 const loadLoadout = (): Loadout => { try { return { ...DEFAULT_LOADOUT, ...JSON.parse(store.get('demoderby.loadout.v1') || '{}') }; } catch { return DEFAULT_LOADOUT; } };
 
 let world: World | null = null;
+/** the banger night in progress, and which entrant each car in the current event is */
+let night: Night | null = null;
+const carEntrant = new Map<number, number>();
 let controllers: Controller[] = [];
 let player: Car | null = null;
 let paused = true;
@@ -66,8 +70,9 @@ let lastVenue: Venue = 'yard';
 const profileFor = (arena: Arena, mode: Mode): AIProfile =>
   mode === 'lcs' || mode === 'sandbox' ? DerbyProfile : arena.crossings?.length ? Figure8Profile : RaceProfile;
 
-function start(venue: Venue) {
-  lastVenue = venue;
+function start(venue: Venue, nightEvent = false) {
+  if (!nightEvent) { night = null; lastVenue = venue; }
+  carEntrant.clear();
   const mode: Mode = venue === 'yard' ? 'sandbox' : venue === 'pit' ? 'lcs' : 'track';
   audio.init();
   const arena: Arena = venue === 'yard' ? testYard() : venue === 'circuit' ? testCircuit() : venue === 'figure8' ? figureEight() : venue === 'oval' ? oval() : venue === 'rallycross' ? rallycross() : bowl();
@@ -76,8 +81,32 @@ function start(venue: Venue) {
   const rng = new Rng(seed);
   const model = CAR_MODELS[modelIdx];
   const saved = tune.saved(model.id);
+  let me: Car;
+  if (night && nightEvent) {
+    // same cars, same dents: rebuild each entrant's car around the damage it brought from the last event
+    controllers = [];
+    const order = night.idx === 0 ? night.entrants.map((_, i) => i).sort(() => rng.next() - 0.5) : night.standings().reverse().map((e) => night!.entrants.indexOf(e));
+    let player: Car | undefined;
+    order.forEach((ei, slot) => {
+      const e = night!.entrants[ei];
+      const sp = arena.spawns[slot % arena.spawns.length];
+      const sv = e.isPlayer ? tune.saved(e.model.id) : null;
+      const c = new Car(e.model, e.name, e.color, e.number, sp.p, sp.angle, e.loadout, sv ? { ...modelHandling(e.model), ...sv } : undefined);
+      restBetweenEvents(e.damage);
+      c.damage = e.damage;
+      c.updateExtents();
+      c.applyHandling();
+      c.isPlayer = e.isPlayer;
+      c.tag = e.tag ?? '';
+      w.cars.push(c);
+      carEntrant.set(c.id, ei);
+      if (e.isPlayer) { player = c; controllers.push(new PlayerController(c.id, kb)); }
+      else controllers.push(new AIDriver(c.id, seed + slot * 77, e.pers!, profileFor(arena, mode)));
+    });
+    me = player!;
+  } else {
   const sp = arena.spawns[0];
-  const me = new Car(model, 'You', paint, 7, sp.p, sp.angle, loadLoadout(), saved ? { ...modelHandling(model), ...saved } : undefined);
+  me = new Car(model, 'You', paint, 7, sp.p, sp.angle, loadLoadout(), saved ? { ...modelHandling(model), ...saved } : undefined);
   me.isPlayer = true;
   w.cars.push(me);
   controllers = [new PlayerController(me.id, kb)];
@@ -100,6 +129,7 @@ function start(venue: Venue) {
     if (mode === 'sandbox') ai.passive = true;
     controllers.push(ai);
   }
+  }
   world = w;
   player = me;
   renderer.setArena(arena);
@@ -109,18 +139,22 @@ function start(venue: Venue) {
   if (tune.invincible) w.invincible.add(me.id);
   $('menu').classList.add('hidden');
   $('results').classList.add('hidden');
+  $('pits').classList.add('hidden');
   paused = false;
   if (mode !== 'sandbox') hud.flash('READY', 1.2);
   if (mode === 'track') {
-    w.raceLaps = RACE_LAPS[venue] ?? 5;
+    w.raceLaps = night && nightEvent ? night.event.laps : RACE_LAPS[venue] ?? 5;
     hud.push(`${arena.name.toUpperCase()}: ${w.raceLaps} LAPS. GO ON GREEN`, '#e8e2d0');
   }
+  if (night && nightEvent) hud.push(`BANGER NIGHT ${night.idx + 1}/${NIGHT_EVENTS.length}: ${night.event.title}`, '#ffd23a');
   else if (mode === 'sandbox') hud.push('Test yard: the other cars are parked. Press 1 to wake them', '#ffd23a');
 }
 
 function toMenu() {
   paused = true;
   world = null;
+  night = null;
+  $('pits').classList.add('hidden');
   $('results').classList.add('hidden');
   $('menu').classList.remove('hidden');
   tune.el.classList.add('hidden');
@@ -144,14 +178,48 @@ function showRaceResults(w: World) {
   $('results').classList.remove('hidden');
 }
 
-function showResults(w: World) {
-  paused = true;
-  if (w.raceLaps) return showRaceResults(w);
-  const ranked = [...w.cars].sort((a, b) => {
+/** last car standing order: survivors by points, then the wrecked, last out first */
+function rankLcs(w: World) {
+  return [...w.cars].sort((a, b) => {
     if (a.wrecked !== b.wrecked) return a.wrecked ? 1 : -1;
     if (a.wrecked && b.wrecked) return b.wreckedAt - a.wreckedAt;
     return b.score - a.score;
   });
+}
+
+function showNightResults(w: World) {
+  const n = night!;
+  const ev = n.event;
+  const order = w.raceLaps ? w.standings() : rankLcs(w);
+  const out = new Set(order.filter((c) => c.wrecked).map((c) => carEntrant.get(c.id)!));
+  const before = new Map(n.entrants.map((e) => [e, e.points]));
+  n.record(order.map((c) => carEntrant.get(c.id)!), out);
+  const me = order.findIndex((c) => c.isPlayer) + 1;
+  const last = n.done;
+  const champ = n.standings()[0];
+  $('resTitle').textContent = last ? (champ.isPlayer ? 'YOU WON THE NIGHT!' : `${champ.name.toUpperCase()} TAKES THE NIGHT`) : `${ev.title.split(':')[0]}: P${me}`;
+  const evRows = order.map((c, i) => {
+    const e = n.entrants[carEntrant.get(c.id)!];
+    const got = e.points - before.get(e)!;
+    return `<tr style="${c.isPlayer ? 'color:#ffd23a' : c.wrecked ? 'opacity:.6' : ''}"><td>${i + 1}</td><td>${c.name}${c.tag ? ` <small style="opacity:.6">${c.tag}</small>` : ''}</td><td>${c.model.name}</td><td>${c.wrecked ? 'Wrecked' : c.finished || !w.raceLaps ? 'Finished' : 'Running'}</td><td>+${got}</td><td>${e.points}</td></tr>`;
+  }).join('');
+  const nightRows = n.standings().map((e, i) =>
+    `<tr style="${e.isPlayer ? 'color:#ffd23a' : ''}"><td>${i + 1}</td><td>${e.name}</td><td>${e.model.name}</td><td>${e.places.join(' · ')}</td><td></td><td>${e.points}</td></tr>`).join('');
+  $('resTable').innerHTML = last
+    ? '<tr><th>#</th><th>Driver</th><th>Car</th><th>Heat · Figure 8 · Final</th><th></th><th>Points</th></tr>' + nightRows
+    : '<tr><th>Pos</th><th>Driver</th><th>Car</th><th>Status</th><th>Pts</th><th>Night</th></tr>' + evRows;
+  $('again').textContent = last ? 'NEW NIGHT' : 'TO THE PITS';
+  $('toMenu').textContent = last ? 'MENU' : 'QUIT NIGHT';
+  $('results').classList.remove('hidden');
+}
+
+function showResults(w: World) {
+  paused = true;
+  $('again').textContent = 'RUN IT BACK';
+  $('toMenu').textContent = 'MENU';
+  if (night) return showNightResults(w);
+  if (w.raceLaps) return showRaceResults(w);
+  const ranked = rankLcs(w);
   const winner = ranked[0];
   if (!winner.wrecked) winner.score += 2000;
   $('resTitle').textContent = winner.isPlayer ? 'LAST ONE RUNNING!' : `${winner.name.toUpperCase()} WINS`;
@@ -168,7 +236,59 @@ $('playTrack').onclick = () => start('circuit');
 $('play8').onclick = () => start('figure8');
 $('playOval').onclick = () => start('oval');
 $('playRx').onclick = () => start('rallycross');
-$('again').onclick = () => start(lastVenue);
+$('again').onclick = () => {
+  if (night && !night.done) return showPits();
+  if (night && night.done) return startNight();
+  start(lastVenue);
+};
+$('playNight').onclick = () => startNight();
+
+function startNight() {
+  night = new Night({ model: CAR_MODELS[modelIdx], color: paint, loadout: loadLoadout() }, (Math.random() * 1e9) | 0);
+  start(night.event.venue, true);
+}
+
+/** The pits: limited time, every problem is fix, bodge or leave. */
+function showPits() {
+  const n = night!;
+  n.pitRivals(new Rng((Math.random() * 1e9) | 0));
+  const d = n.player.damage;
+  const jobs = jobsFor(d).sort((a, b) => b.urgency - a.urgency);
+  const choice = new Map<string, 'leave' | 'fix' | 'bodge'>(jobs.map((j) => [j.id, 'leave']));
+  const used = () => jobs.reduce((s, j) => s + (choice.get(j.id) === 'fix' ? j.fix!.mins : choice.get(j.id) === 'bodge' ? j.bodge!.mins : 0), 0);
+  $('pitTitle').textContent = `THE PITS · NEXT: ${n.event.title}`;
+  const render = () => {
+    const left = PIT_MINUTES - used();
+    $('pitClock').textContent = `${left} of ${PIT_MINUTES} minutes left`;
+    const dead = (d.engine <= 0 && choice.get('engine') === 'leave') || (d.chassis <= 0 && choice.get('chassis') === 'leave');
+    $('pitWarn').textContent = dead ? "As it stands the car won't run. You'll be out of the next event." : '';
+    const btn = (j: Job, kind: 'fix' | 'bodge') => {
+      const f = j[kind];
+      if (!f) return '<td></td>';
+      const on = choice.get(j.id) === kind;
+      const afford = on || f.mins <= left + (choice.get(j.id) !== 'leave' ? (choice.get(j.id) === 'fix' ? j.fix!.mins : j.bodge!.mins) : 0);
+      return `<td><button class="pj${on ? ' on' : ''}" data-j="${j.id}" data-k="${kind}" ${afford ? '' : 'disabled'}>${f.label} · ${f.mins}m</button></td>`;
+    };
+    $('pitJobs').innerHTML = jobs.length
+      ? jobs.map((j) => `<tr><td><b>${j.label}</b><br><small>${j.state}</small></td><td class="hint">${j.hint}</td>${btn(j, 'fix')}${btn(j, 'bodge')}</tr>`).join('')
+      : '<tr><td>Not a scratch on it. Go racing.</td></tr>';
+    $('pitJobs').querySelectorAll('button.pj').forEach((b) => b.addEventListener('click', () => {
+      const id = (b as HTMLElement).dataset.j!, k = (b as HTMLElement).dataset.k as 'fix' | 'bodge';
+      choice.set(id, choice.get(id) === k ? 'leave' : k);
+      render();
+    }));
+  };
+  $('pitRivals').innerHTML = n.rivalNotes.length ? n.rivalNotes.map((t) => `<div>${t}</div>`).join('') : '<div>The other crews are having a smoke.</div>';
+  $('pitStand').innerHTML = n.standings().map((e, i) => `<div style="${e.isPlayer ? 'color:#ffd23a' : ''}">${i + 1}. ${e.name} <span style="float:right">${e.points}</span></div>`).join('');
+  render();
+  $('rollOut').onclick = () => {
+    for (const j of jobs) { const c = choice.get(j.id); if (c === 'fix') j.fix!.apply(d); else if (c === 'bodge') j.bodge!.apply(d); }
+    d.updateCrush();
+    start(n.event.venue, true);
+  };
+  $('results').classList.add('hidden');
+  $('pits').classList.remove('hidden');
+}
 $('toMenu').onclick = toMenu;
 buildMenu();
 

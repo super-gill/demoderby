@@ -36,6 +36,10 @@
   #tune button { font-size: 14px; padding: 6px 10px; margin: 4px 4px 0 0; }
   #telemetry { font-family: monospace; white-space: pre; background: #000; padding: 6px; margin-top: 6px; font-size: 11px; }
   table { border-collapse: collapse; width: 100%; margin: 14px 0; }
+  #pitJobs td { vertical-align: top; }
+  #pitJobs .hint { font-size: 12px; opacity: 0.8; max-width: 300px; }
+  button.pj { font-size: 13px; padding: 6px 9px; background: #3b3b44; white-space: nowrap; }
+  button.pj.on { background: #2f8a3e; }
   td, th { padding: 6px 10px; text-align: left; border-bottom: 1px solid rgba(255,255,255,0.1); }
 </style>
 </head>
@@ -48,6 +52,9 @@
     <div class="sub">Prototype build: driving feel and damage. Everything here is placeholder and tunable.</div>
     <div class="row" id="cars"></div>
     <div class="row" id="paints" style="align-items:center"></div>
+    <div class="row">
+      <button id="playNight" style="background:#c9881a">BANGER NIGHT: HEAT · FIGURE 8 · FINAL</button>
+    </div>
     <div class="row">
       <button id="playYard">TEST YARD</button>
       <button id="playTrack">TEST CIRCUIT</button>
@@ -75,6 +82,21 @@
     <h1 id="resTitle">RESULTS</h1>
     <table id="resTable"></table>
     <div class="row"><button id="again">RUN IT BACK</button><button class="alt" id="toMenu">MENU</button></div>
+  </div>
+</div>
+
+<div id="pits" class="overlay hidden">
+  <div class="menu" style="width:min(1100px,96vw)">
+    <h1 style="font-size:44px" id="pitTitle">THE PITS</h1>
+    <div class="sub"><b id="pitClock"></b> · fix it properly, bodge it, or leave it and drive round it. <span id="pitWarn" style="color:#ff6a4a"></span></div>
+    <div style="display:flex;gap:18px">
+      <div style="flex:3;max-height:62vh;overflow-y:auto"><table id="pitJobs"></table></div>
+      <div style="flex:1;font-size:13px">
+        <h3 style="font-family:Impact;color:#ffd23a;font-weight:normal;margin:6px 0">NIGHT POINTS</h3><div id="pitStand"></div>
+        <h3 style="font-family:Impact;color:#ffd23a;font-weight:normal;margin:14px 0 6px">OTHER CREWS</h3><div id="pitRivals" style="opacity:.8;line-height:1.5"></div>
+      </div>
+    </div>
+    <div class="row" style="margin-top:12px"><button id="rollOut">ROLL OUT</button></div>
   </div>
 </div>
 
@@ -4032,6 +4054,255 @@ mass    ${c.mass.toFixed(0)} kg`;
     }
   };
 
+  // src/game/night.ts
+  var NIGHT_EVENTS = [
+    { venue: "oval", title: "HEAT: SPEEDWAY OVAL", laps: 4, mul: 1 },
+    { venue: "figure8", title: "FIGURE 8", laps: 4, mul: 1 },
+    { venue: "pit", title: "FINAL: LAST CAR STANDING", laps: 0, mul: 2 }
+  ];
+  var PIT_MINUTES = 30;
+  var POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
+  var Night = class {
+    constructor(player2, seed) {
+      this.idx = 0;
+      this.entrants = [];
+      /** what the rivals did in the pits, for the pit screen */
+      this.rivalNotes = [];
+      const rng = new Rng(seed);
+      this.entrants.push({ name: "You", model: player2.model, color: player2.color, number: 7, loadout: player2.loadout, damage: Damage.forModel(player2.loadout, player2.model), isPlayer: true, points: 0, places: [] });
+      const names = [...DRIVER_NAMES].sort(() => rng.next() - 0.5);
+      const paints = PAINTS.filter((p) => p !== player2.color);
+      const numbers = Array.from({ length: 89 }, (_, i) => i + 10).filter((x) => x !== 7).sort(() => rng.next() - 0.5);
+      for (let i = 0; i < 7; i++) {
+        const m = rng.pick(CAR_MODELS);
+        const lo = {
+          bullBar: rng.next() < 0.3,
+          radiator: rng.pick(["stock", "stock", "heavy", "relocated"]),
+          cage: rng.pick(["none", "half", "full"]),
+          tyres: rng.pick(["street", "dirt", "reinforced"]),
+          engineTune: rng.pick(["stock", "stock", "hot"]),
+          fuelCell: rng.next() < 0.4
+        };
+        const pers = rollPersonality(rng);
+        this.entrants.push({ name: names[i], model: m, color: paints[i % paints.length], number: numbers[i], loadout: lo, damage: Damage.forModel(lo, m), pers, tag: describe(pers), isPlayer: false, points: 0, places: [] });
+      }
+    }
+    get event() {
+      return NIGHT_EVENTS[this.idx];
+    }
+    get done() {
+      return this.idx >= NIGHT_EVENTS.length;
+    }
+    get player() {
+      return this.entrants[0];
+    }
+    /** record an event's finishing order (entrant indices), award points, move on */
+    record(order, out) {
+      const ev = this.event;
+      order.forEach((ei, pos) => {
+        const e = this.entrants[ei];
+        const pts = (POINTS[pos] ?? 0) * ev.mul;
+        e.points += pts;
+        e.places.push(out.has(ei) ? `P${pos + 1} (wrecked)` : `P${pos + 1}`);
+      });
+      this.idx++;
+    }
+    standings() {
+      return [...this.entrants].sort((a, b) => b.points - a.points);
+    }
+    /** rivals spend their own pit time, worst problems first */
+    pitRivals(rng) {
+      this.rivalNotes = [];
+      for (const e of this.entrants) {
+        if (e.isPlayer) continue;
+        let mins = PIT_MINUTES;
+        const done = [];
+        const jobs = jobsFor(e.damage).sort((a, b) => b.urgency - a.urgency);
+        for (const j of jobs) {
+          const careful = (e.pers?.caution ?? 0.5) > rng.next();
+          const pick = careful && j.fix && j.fix.mins <= mins ? j.fix : j.bodge && j.bodge.mins <= mins ? j.bodge : j.fix && j.fix.mins <= mins ? j.fix : null;
+          if (!pick) continue;
+          pick.apply(e.damage);
+          mins -= pick.mins;
+          done.push(`${pick === j.bodge ? "bodged" : "fixed"} ${j.label.toLowerCase()}`);
+        }
+        e.damage.updateCrush();
+        if (done.length) this.rivalNotes.push(`${e.name}: ${done.slice(0, 3).join(", ")}${done.length > 3 ? "\u2026" : ""}`);
+      }
+    }
+  };
+  var pct = (v) => `${Math.round(Math.max(0, v) * 100)}%`;
+  var WHEEL = ["FRONT LEFT", "FRONT RIGHT", "REAR LEFT", "REAR RIGHT"];
+  function pullOut(d, f, k) {
+    const df = d.deform;
+    for (let i = 0; i < df.base.length; i++) {
+      const b = df.base[i];
+      if (!f(b.x, b.y)) continue;
+      const c = df.cur[i];
+      df.cur[i] = { x: b.x + (c.x - b.x) * (1 - k), y: b.y + (c.y - b.y) * (1 - k) };
+      df.sag[i] *= 1 - k;
+    }
+    d.updateCrush();
+  }
+  function jobsFor(d) {
+    const jobs = [];
+    const { hl, hw } = d.deform;
+    if (d.engine < 0.97) {
+      const e = d.engine;
+      jobs.push({
+        id: "engine",
+        label: "Engine",
+        state: e <= 0 ? "DEAD" : pct(e),
+        urgency: e <= 0 ? 10 : 3 * (1 - e),
+        hint: e <= 0 ? "Won't start. No engine, no next event." : e < 0.4 ? "Misfiring and well down on power." : `Down on power (${Math.round((1 - (0.25 + 0.75 * e)) * 100)}%).`,
+        fix: { label: "Rebuild", mins: Math.round(6 + 22 * (1 - Math.max(0, e))), apply: (x) => {
+          x.engine = 1;
+        } },
+        bodge: { label: "Patch it up", mins: 6, apply: (x) => {
+          x.engine = Math.min(1, Math.max(x.engine, 0) + 0.3);
+        } }
+      });
+    }
+    if (d.radiator < 0.97 || d.coolant < 0.97) {
+      const leaking = d.radiator < 0.75;
+      jobs.push({
+        id: "cooling",
+        label: "Radiator",
+        state: `${pct(d.radiator)} \xB7 coolant ${pct(d.coolant)}`,
+        urgency: leaking ? 4 + (0.75 - d.radiator) * 6 : 1 - d.coolant,
+        hint: leaking ? "Leaking. It will run hot and start cooking the engine." : d.coolant < 0.9 ? "Low on coolant, runs warm." : "Dented but holding.",
+        fix: { label: "New radiator", mins: 12, apply: (x) => {
+          x.radiator = 1;
+          x.coolant = 1;
+        } },
+        bodge: { label: "Egg in the rad + top up", mins: 3, apply: (x) => {
+          x.coolant = 1;
+          x.radiator = Math.max(x.radiator, 0.62);
+        } }
+      });
+    }
+    if (d.steering < 0.97 || d.steerPull) {
+      jobs.push({
+        id: "steering",
+        label: "Steering",
+        state: pct(d.steering),
+        urgency: 2 * (1 - d.steering) + (d.steerPull ? 0.5 : 0),
+        hint: `${d.steering < 0.6 ? "Lost a lot of lock. " : ""}${d.steerPull ? `Pulls to the ${d.steerPull > 0 ? "right" : "left"}.` : ""}`.trim() || "Sloppy.",
+        fix: { label: "New rack", mins: 10, apply: (x) => {
+          x.steering = 1;
+          x.steerPull = 0;
+        } },
+        bodge: { label: "Bash it straight", mins: 3, apply: (x) => {
+          x.steering = Math.min(0.85, x.steering + 0.3);
+        } }
+      });
+    }
+    const toe = d.toe.reduce((s, t) => s + Math.abs(t), 0);
+    if (toe > 0.02) {
+      jobs.push({
+        id: "align",
+        label: "Wheel alignment",
+        state: `${(toe * 57).toFixed(0)}\xB0 out`,
+        urgency: toe * 8,
+        hint: "Bent suspension: the car wanders and scrubs speed.",
+        fix: { label: "Straighten and align", mins: 6, apply: (x) => {
+          x.toe = [0, 0, 0, 0];
+        } },
+        bodge: { label: "Kick the wheels", mins: 2, apply: (x) => {
+          x.toe = x.toe.map((t) => t * 0.5);
+        } }
+      });
+    }
+    for (let i = 0; i < 4; i++) {
+      const shift = Math.hypot(d.wheelShift[i].x, d.wheelShift[i].y);
+      if (!d.wheelOff[i] && d.wheels[i] > 0.85 && shift < 0.08) continue;
+      jobs.push({
+        id: "wheel" + i,
+        label: `${WHEEL[i]} wheel`,
+        state: d.wheelOff[i] ? "MISSING" : pct(d.wheels[i]),
+        urgency: d.wheelOff[i] ? 8 : 2 * (1 - d.wheels[i]) + shift * 4,
+        hint: d.wheelOff[i] ? "Gone. Three wheels and a lot of sparks." : shift > 0.08 ? "Hub pushed in by the crush. Less grip on that corner." : "Damaged tyre and rim. Less grip.",
+        fix: { label: d.wheelOff[i] ? "New wheel and hub" : "New wheel, reset hub", mins: d.wheelOff[i] ? 6 : 4, apply: (x) => {
+          x.wheels[i] = 1;
+          x.wheelOff[i] = false;
+          x.wheelShift[i] = { x: 0, y: 0 };
+          x.toe[i] = 0;
+        } },
+        bodge: d.wheelOff[i] ? { label: "Bolt on the spare", mins: 3, apply: (x) => {
+          x.wheels[i] = 0.55;
+          x.wheelOff[i] = false;
+        } } : void 0
+      });
+    }
+    const zones = [
+      ["front", "Front end", (x, y) => x > hl * 0.6, d.crush.front, "Crumple zone used up: the next hit goes straight into the radiator and engine."],
+      ["rear", "Rear end", (x, y) => x < -hl * 0.6, d.crush.rear, "Boot is crushed: the next hit reaches the fuel tank."],
+      ["left", "Left side", (x, y) => y < -hw * 0.6 && Math.abs(x) < hl * 0.75, d.crush.left, "Doors pushed in: side hits go straight to the driver and frame."],
+      ["right", "Right side", (x, y) => y > hw * 0.6 && Math.abs(x) < hl * 0.75, d.crush.right, "Doors pushed in: side hits go straight to the driver and frame."]
+    ];
+    for (const [id, label, f, crush, hint] of zones) {
+      if (crush < 12) continue;
+      jobs.push({
+        id: "body-" + id,
+        label,
+        state: `${Math.round(crush)}% crushed`,
+        urgency: crush / 40,
+        hint,
+        fix: { label: "Pull it out on the frame", mins: 9, apply: (x) => pullOut(x, f, 0.85) },
+        bodge: { label: "Chain it to a post", mins: 3, apply: (x) => pullOut(x, f, 0.4) }
+      });
+    }
+    if (d.chassis < 0.92) {
+      jobs.push({
+        id: "chassis",
+        label: "Frame",
+        state: d.chassis <= 0 ? "BROKEN" : pct(d.chassis),
+        urgency: d.chassis <= 0 ? 10 : 4 * (1 - d.chassis),
+        hint: d.chassis <= 0 ? "Frame's folded. Won't run until it's welded." : d.chassis < 0.4 ? "Weak. A couple of big hits and you are out." : "Tired but straight.",
+        fix: { label: "Weld in new rails", mins: 15, apply: (x) => {
+          x.chassis = Math.min(1, Math.max(x.chassis, 0) + 0.4);
+        } },
+        bodge: { label: "Tack weld the cracks", mins: 5, apply: (x) => {
+          x.chassis = Math.min(1, Math.max(x.chassis, 0) + 0.15);
+        } }
+      });
+    }
+    if (d.fuelTank < 0.8) {
+      jobs.push({
+        id: "fuel",
+        label: "Fuel tank",
+        state: pct(d.fuelTank),
+        urgency: 2 * (1 - d.fuelTank),
+        hint: "Split. Real chance of a fire if it is hit again.",
+        fix: { label: "New tank", mins: 6, apply: (x) => {
+          x.fuelTank = 1;
+        } },
+        bodge: { label: "Soap and a patch", mins: 2, apply: (x) => {
+          x.fuelTank = Math.min(1, x.fuelTank + 0.3);
+        } }
+      });
+    }
+    const missing = PANELS.filter((p) => !d.attached(p));
+    if (missing.length) {
+      jobs.push({
+        id: "panels",
+        label: "Missing panels",
+        state: missing.map((p) => PANEL_NAMES[p].toLowerCase()).join(", "),
+        urgency: missing.length * 0.3,
+        hint: `${!d.attached("bonnet") ? "No bonnet: engine takes more from every hit. " : ""}${!d.attached("doorL") || !d.attached("doorR") ? "No door: side hits hurt more. " : ""}${!d.attached("bumperF") || !d.attached("bumperR") ? "No bumper: that end crumples sooner." : ""}`.trim() || "Cosmetic, mostly.",
+        fix: { label: "Refit them", mins: 2 * missing.length, apply: (x) => {
+          for (const p of missing) x.panel[p] = 1;
+        } }
+      });
+    }
+    return jobs;
+  }
+  function restBetweenEvents(d) {
+    d.temp = 70;
+    d.fire = 0;
+    d.sputter = 0;
+  }
+
   // src/main.ts
   var canvas = document.getElementById("c");
   var renderer = new Renderer(canvas);
@@ -4065,6 +4336,8 @@ mass    ${c.mass.toFixed(0)} kg`;
     }
   };
   var world = null;
+  var night = null;
+  var carEntrant = /* @__PURE__ */ new Map();
   var controllers = [];
   var player = null;
   var paused = true;
@@ -4100,8 +4373,12 @@ mass    ${c.mass.toFixed(0)} kg`;
   var RACE_LAPS = { circuit: 6, figure8: 5, oval: 6, rallycross: 4 };
   var lastVenue = "yard";
   var profileFor = (arena, mode) => mode === "lcs" || mode === "sandbox" ? DerbyProfile : arena.crossings?.length ? Figure8Profile : RaceProfile;
-  function start(venue) {
-    lastVenue = venue;
+  function start(venue, nightEvent = false) {
+    if (!nightEvent) {
+      night = null;
+      lastVenue = venue;
+    }
+    carEntrant.clear();
     const mode = venue === "yard" ? "sandbox" : venue === "pit" ? "lcs" : "track";
     audio.init();
     const arena = venue === "yard" ? testYard() : venue === "circuit" ? testCircuit() : venue === "figure8" ? figureEight() : venue === "oval" ? oval() : venue === "rallycross" ? rallycross() : bowl();
@@ -4110,33 +4387,59 @@ mass    ${c.mass.toFixed(0)} kg`;
     const rng = new Rng(seed);
     const model = CAR_MODELS[modelIdx];
     const saved = tune.saved(model.id);
-    const sp = arena.spawns[0];
-    const me = new Car(model, "You", paint, 7, sp.p, sp.angle, loadLoadout(), saved ? { ...modelHandling(model), ...saved } : void 0);
-    me.isPlayer = true;
-    w.cars.push(me);
-    controllers = [new PlayerController(me.id, kb)];
-    const names = [...DRIVER_NAMES].sort(() => rng.next() - 0.5);
-    const paints = PAINTS.filter((p) => p !== paint);
-    const n = mode === "sandbox" ? 5 : 7;
-    const numbers = Array.from({ length: 89 }, (_, i) => i + 10).filter((x) => x !== 7).sort(() => rng.next() - 0.5);
-    for (let i = 0; i < n; i++) {
-      const s = arena.spawns[(i + 1) % arena.spawns.length];
-      const m = rng.pick(CAR_MODELS);
-      const lo = {
-        bullBar: rng.next() < 0.3,
-        radiator: rng.pick(["stock", "stock", "heavy", "relocated"]),
-        cage: rng.pick(["none", "half", "full"]),
-        tyres: rng.pick(["street", "dirt", "reinforced"]),
-        engineTune: rng.pick(["stock", "stock", "hot"]),
-        fuelCell: rng.next() < 0.4
-      };
-      const c = new Car(m, names[i], paints[i % paints.length], numbers[i], s.p, s.angle, lo);
-      w.cars.push(c);
-      const pers = rollPersonality(rng, mode === "sandbox" ? { aggression: 0.5 } : {});
-      const ai = new AIDriver(c.id, seed + i * 77, pers, profileFor(arena, mode));
-      c.tag = describe(pers);
-      if (mode === "sandbox") ai.passive = true;
-      controllers.push(ai);
+    let me;
+    if (night && nightEvent) {
+      controllers = [];
+      const order = night.idx === 0 ? night.entrants.map((_, i) => i).sort(() => rng.next() - 0.5) : night.standings().reverse().map((e) => night.entrants.indexOf(e));
+      let player2;
+      order.forEach((ei, slot) => {
+        const e = night.entrants[ei];
+        const sp = arena.spawns[slot % arena.spawns.length];
+        const sv = e.isPlayer ? tune.saved(e.model.id) : null;
+        const c = new Car(e.model, e.name, e.color, e.number, sp.p, sp.angle, e.loadout, sv ? { ...modelHandling(e.model), ...sv } : void 0);
+        restBetweenEvents(e.damage);
+        c.damage = e.damage;
+        c.updateExtents();
+        c.applyHandling();
+        c.isPlayer = e.isPlayer;
+        c.tag = e.tag ?? "";
+        w.cars.push(c);
+        carEntrant.set(c.id, ei);
+        if (e.isPlayer) {
+          player2 = c;
+          controllers.push(new PlayerController(c.id, kb));
+        } else controllers.push(new AIDriver(c.id, seed + slot * 77, e.pers, profileFor(arena, mode)));
+      });
+      me = player2;
+    } else {
+      const sp = arena.spawns[0];
+      me = new Car(model, "You", paint, 7, sp.p, sp.angle, loadLoadout(), saved ? { ...modelHandling(model), ...saved } : void 0);
+      me.isPlayer = true;
+      w.cars.push(me);
+      controllers = [new PlayerController(me.id, kb)];
+      const names = [...DRIVER_NAMES].sort(() => rng.next() - 0.5);
+      const paints = PAINTS.filter((p) => p !== paint);
+      const n = mode === "sandbox" ? 5 : 7;
+      const numbers = Array.from({ length: 89 }, (_, i) => i + 10).filter((x) => x !== 7).sort(() => rng.next() - 0.5);
+      for (let i = 0; i < n; i++) {
+        const s = arena.spawns[(i + 1) % arena.spawns.length];
+        const m = rng.pick(CAR_MODELS);
+        const lo = {
+          bullBar: rng.next() < 0.3,
+          radiator: rng.pick(["stock", "stock", "heavy", "relocated"]),
+          cage: rng.pick(["none", "half", "full"]),
+          tyres: rng.pick(["street", "dirt", "reinforced"]),
+          engineTune: rng.pick(["stock", "stock", "hot"]),
+          fuelCell: rng.next() < 0.4
+        };
+        const c = new Car(m, names[i], paints[i % paints.length], numbers[i], s.p, s.angle, lo);
+        w.cars.push(c);
+        const pers = rollPersonality(rng, mode === "sandbox" ? { aggression: 0.5 } : {});
+        const ai = new AIDriver(c.id, seed + i * 77, pers, profileFor(arena, mode));
+        c.tag = describe(pers);
+        if (mode === "sandbox") ai.passive = true;
+        controllers.push(ai);
+      }
     }
     world = w;
     player = me;
@@ -4147,16 +4450,21 @@ mass    ${c.mass.toFixed(0)} kg`;
     if (tune.invincible) w.invincible.add(me.id);
     $("menu").classList.add("hidden");
     $("results").classList.add("hidden");
+    $("pits").classList.add("hidden");
     paused = false;
     if (mode !== "sandbox") hud.flash("READY", 1.2);
     if (mode === "track") {
-      w.raceLaps = RACE_LAPS[venue] ?? 5;
+      w.raceLaps = night && nightEvent ? night.event.laps : RACE_LAPS[venue] ?? 5;
       hud.push(`${arena.name.toUpperCase()}: ${w.raceLaps} LAPS. GO ON GREEN`, "#e8e2d0");
-    } else if (mode === "sandbox") hud.push("Test yard: the other cars are parked. Press 1 to wake them", "#ffd23a");
+    }
+    if (night && nightEvent) hud.push(`BANGER NIGHT ${night.idx + 1}/${NIGHT_EVENTS.length}: ${night.event.title}`, "#ffd23a");
+    else if (mode === "sandbox") hud.push("Test yard: the other cars are parked. Press 1 to wake them", "#ffd23a");
   }
   function toMenu() {
     paused = true;
     world = null;
+    night = null;
+    $("pits").classList.add("hidden");
     $("results").classList.add("hidden");
     $("menu").classList.remove("hidden");
     tune.el.classList.add("hidden");
@@ -4177,14 +4485,42 @@ mass    ${c.mass.toFixed(0)} kg`;
     $("resTable").innerHTML = "<tr><th>Pos</th><th>Driver</th><th>Car</th><th>Time</th><th>Best lap</th></tr>" + order.map((c, i) => `<tr style="${c.isPlayer ? "color:#ffd23a" : c.wrecked ? "opacity:.6" : ""}"><td>${c.wrecked ? "-" : i + 1}</td><td>${c.name}${c.tag ? ` <small style="opacity:.6">${c.tag}</small>` : ""}</td><td>${c.model.name}</td><td>${status(c)}</td><td>${c.bestLap ? fmtLap(c.bestLap) : "-"}</td></tr>`).join("");
     $("results").classList.remove("hidden");
   }
-  function showResults(w) {
-    paused = true;
-    if (w.raceLaps) return showRaceResults(w);
-    const ranked = [...w.cars].sort((a, b) => {
+  function rankLcs(w) {
+    return [...w.cars].sort((a, b) => {
       if (a.wrecked !== b.wrecked) return a.wrecked ? 1 : -1;
       if (a.wrecked && b.wrecked) return b.wreckedAt - a.wreckedAt;
       return b.score - a.score;
     });
+  }
+  function showNightResults(w) {
+    const n = night;
+    const ev = n.event;
+    const order = w.raceLaps ? w.standings() : rankLcs(w);
+    const out = new Set(order.filter((c) => c.wrecked).map((c) => carEntrant.get(c.id)));
+    const before = new Map(n.entrants.map((e) => [e, e.points]));
+    n.record(order.map((c) => carEntrant.get(c.id)), out);
+    const me = order.findIndex((c) => c.isPlayer) + 1;
+    const last2 = n.done;
+    const champ = n.standings()[0];
+    $("resTitle").textContent = last2 ? champ.isPlayer ? "YOU WON THE NIGHT!" : `${champ.name.toUpperCase()} TAKES THE NIGHT` : `${ev.title.split(":")[0]}: P${me}`;
+    const evRows = order.map((c, i) => {
+      const e = n.entrants[carEntrant.get(c.id)];
+      const got = e.points - before.get(e);
+      return `<tr style="${c.isPlayer ? "color:#ffd23a" : c.wrecked ? "opacity:.6" : ""}"><td>${i + 1}</td><td>${c.name}${c.tag ? ` <small style="opacity:.6">${c.tag}</small>` : ""}</td><td>${c.model.name}</td><td>${c.wrecked ? "Wrecked" : c.finished || !w.raceLaps ? "Finished" : "Running"}</td><td>+${got}</td><td>${e.points}</td></tr>`;
+    }).join("");
+    const nightRows = n.standings().map((e, i) => `<tr style="${e.isPlayer ? "color:#ffd23a" : ""}"><td>${i + 1}</td><td>${e.name}</td><td>${e.model.name}</td><td>${e.places.join(" \xB7 ")}</td><td></td><td>${e.points}</td></tr>`).join("");
+    $("resTable").innerHTML = last2 ? "<tr><th>#</th><th>Driver</th><th>Car</th><th>Heat \xB7 Figure 8 \xB7 Final</th><th></th><th>Points</th></tr>" + nightRows : "<tr><th>Pos</th><th>Driver</th><th>Car</th><th>Status</th><th>Pts</th><th>Night</th></tr>" + evRows;
+    $("again").textContent = last2 ? "NEW NIGHT" : "TO THE PITS";
+    $("toMenu").textContent = last2 ? "MENU" : "QUIT NIGHT";
+    $("results").classList.remove("hidden");
+  }
+  function showResults(w) {
+    paused = true;
+    $("again").textContent = "RUN IT BACK";
+    $("toMenu").textContent = "MENU";
+    if (night) return showNightResults(w);
+    if (w.raceLaps) return showRaceResults(w);
+    const ranked = rankLcs(w);
     const winner = ranked[0];
     if (!winner.wrecked) winner.score += 2e3;
     $("resTitle").textContent = winner.isPlayer ? "LAST ONE RUNNING!" : `${winner.name.toUpperCase()} WINS`;
@@ -4199,7 +4535,58 @@ mass    ${c.mass.toFixed(0)} kg`;
   $("play8").onclick = () => start("figure8");
   $("playOval").onclick = () => start("oval");
   $("playRx").onclick = () => start("rallycross");
-  $("again").onclick = () => start(lastVenue);
+  $("again").onclick = () => {
+    if (night && !night.done) return showPits();
+    if (night && night.done) return startNight();
+    start(lastVenue);
+  };
+  $("playNight").onclick = () => startNight();
+  function startNight() {
+    night = new Night({ model: CAR_MODELS[modelIdx], color: paint, loadout: loadLoadout() }, Math.random() * 1e9 | 0);
+    start(night.event.venue, true);
+  }
+  function showPits() {
+    const n = night;
+    n.pitRivals(new Rng(Math.random() * 1e9 | 0));
+    const d = n.player.damage;
+    const jobs = jobsFor(d).sort((a, b) => b.urgency - a.urgency);
+    const choice = new Map(jobs.map((j) => [j.id, "leave"]));
+    const used = () => jobs.reduce((s, j) => s + (choice.get(j.id) === "fix" ? j.fix.mins : choice.get(j.id) === "bodge" ? j.bodge.mins : 0), 0);
+    $("pitTitle").textContent = `THE PITS \xB7 NEXT: ${n.event.title}`;
+    const render = () => {
+      const left = PIT_MINUTES - used();
+      $("pitClock").textContent = `${left} of ${PIT_MINUTES} minutes left`;
+      const dead = d.engine <= 0 && choice.get("engine") === "leave" || d.chassis <= 0 && choice.get("chassis") === "leave";
+      $("pitWarn").textContent = dead ? "As it stands the car won't run. You'll be out of the next event." : "";
+      const btn = (j, kind) => {
+        const f = j[kind];
+        if (!f) return "<td></td>";
+        const on = choice.get(j.id) === kind;
+        const afford = on || f.mins <= left + (choice.get(j.id) !== "leave" ? choice.get(j.id) === "fix" ? j.fix.mins : j.bodge.mins : 0);
+        return `<td><button class="pj${on ? " on" : ""}" data-j="${j.id}" data-k="${kind}" ${afford ? "" : "disabled"}>${f.label} \xB7 ${f.mins}m</button></td>`;
+      };
+      $("pitJobs").innerHTML = jobs.length ? jobs.map((j) => `<tr><td><b>${j.label}</b><br><small>${j.state}</small></td><td class="hint">${j.hint}</td>${btn(j, "fix")}${btn(j, "bodge")}</tr>`).join("") : "<tr><td>Not a scratch on it. Go racing.</td></tr>";
+      $("pitJobs").querySelectorAll("button.pj").forEach((b) => b.addEventListener("click", () => {
+        const id = b.dataset.j, k = b.dataset.k;
+        choice.set(id, choice.get(id) === k ? "leave" : k);
+        render();
+      }));
+    };
+    $("pitRivals").innerHTML = n.rivalNotes.length ? n.rivalNotes.map((t) => `<div>${t}</div>`).join("") : "<div>The other crews are having a smoke.</div>";
+    $("pitStand").innerHTML = n.standings().map((e, i) => `<div style="${e.isPlayer ? "color:#ffd23a" : ""}">${i + 1}. ${e.name} <span style="float:right">${e.points}</span></div>`).join("");
+    render();
+    $("rollOut").onclick = () => {
+      for (const j of jobs) {
+        const c = choice.get(j.id);
+        if (c === "fix") j.fix.apply(d);
+        else if (c === "bodge") j.bodge.apply(d);
+      }
+      d.updateCrush();
+      start(n.event.venue, true);
+    };
+    $("results").classList.add("hidden");
+    $("pits").classList.remove("hidden");
+  }
   $("toMenu").onclick = toMenu;
   buildMenu();
   function repair(c, fix = true) {
