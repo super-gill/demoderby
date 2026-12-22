@@ -219,7 +219,11 @@ export class World {
 
   private handleContact(ct: Contact, rnd: () => number) {
     const { a, b } = ct;
-    const r = resolve(ct, b ? 0.4 : 0.5);
+    const was = { ...a.vel }, r = resolve(ct, b ? 0.4 : 0.5);
+    if (ct.z !== undefined && a.mon?.tumble) {
+      const dv = { x: a.vel.x - was.x, y: a.vel.y - was.y }, k = a.mon.tumble.trip(a, dv, ct.z);
+      a.vel = { x: was.x + dv.x * k, y: was.y + dv.y * k };
+    }
     if (r.tangentSpeed > 4 && r.impactSpeed < 3) this.events.push({ t: 'scrape', x: ct.p.x, y: ct.p.y, s: r.tangentSpeed, a: a.id });
     if (r.impactSpeed < 1.8) return;
     a.sinceContact = 0;

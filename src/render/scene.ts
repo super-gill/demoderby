@@ -1,4 +1,4 @@
-import { Arena, Jump, Wall, distToLine, groundAt } from '../sim/arena';
+import { Arena, Jump, Wall, distToLine, groundAt, wallTopAt } from '../sim/arena';
 import { Car } from '../sim/car';
 import { Rng, Vec } from '../sim/vec';
 import { SimEvent, World } from '../sim/world';
@@ -331,7 +331,7 @@ export abstract class Scene {
         const off = d.wheelOff[i];
         const mark = Math.max(w.slip * 0.6, w.spin);
         const up = c.mon ? c.mon.wz[i] : 0;
-        if ((mark > 0.12 || off) && c.speed > 1 && !(up > 0.1 && up - groundAt(this.arena, w) > 0.1))
+        if ((mark > 0.12 || off) && c.speed > 1 && !(up > 0.1 && up - Math.max(groundAt(this.arena, w), wallTopAt(this.arena, w)) > 0.1))
           this.skid(prev[i], cur[i], off ? 0.12 : c.mon ? 0.8 : 0.28, off ? [200, 190, 170] : [35, 25, 15], off ? 0.35 : Math.min(0.32, mark * 0.3));
       }
       for (let i = 0; i < 4; i++) {

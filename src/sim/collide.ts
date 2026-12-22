@@ -1,5 +1,5 @@
 import { Car } from './car';
-import { Arena, Wall } from './arena';
+import { Arena, WALL_STEP, Wall, overTop } from './arena';
 import { Vec, clamp } from './vec';
 
 export interface Contact {
@@ -8,6 +8,8 @@ export interface Contact {
   p: Vec; // contact point
   n: Vec; // normal pushing a away from b
   depth: number;
+  /** height of the contact, where it matters: a tumbling truck is tripped by a wall that catches it low down */
+  z?: number;
 }
 
 export function project(c: Vec[], ax: Vec) {
@@ -73,17 +75,27 @@ function pokingVertices(arena: Arena) {
 }
 
 export function carVsWorld(car: Car, arena: Arena, out: Contact[]) {
+  if (car.mon?.tumble && arena.tops) return tumbleVsWorld(car, arena, out);
+  // a truck's wheels can be above a wall: those are over it, not up against it
+  const wz = arena.tops && car.mon ? car.mon.wz : null, follow = car.mon?.follow, partly = !!wz && car.mon!.atop.includes(true);
+  if (wz) fence(car, arena, car.corners(), out);
   const pokes = pokingVertices(arena);
-  const corners = car.corners();
+  const corners = car.corners(), wheel = [0, 1, 3, 2];
   for (const w of arena.walls) {
+    // set back on its wheels across a wall, a truck can start out further into it than anything drives
+    const reach = wz && w.outer ? 6 : 2.5;
     const ex = w.b.x - w.a.x, ey = w.b.y - w.a.y;
     const el2 = ex * ex + ey * ey;
     let deepest = 0, dp: Vec | null = null;
-    for (const c of corners) {
+    for (let i = 0; i < 4; i++) {
+      let c = corners[i];
+      const up = wz ? wz[wheel[i]] : 0;
+      if (up > w.height - WALL_STEP || follow?.[wheel[i]]) continue;
+      if (up > 0.05) c = rounded(car, c, i < 2 ? -1 : 1, w.height - up);
       const t = ((c.x - w.a.x) * ex + (c.y - w.a.y) * ey) / el2;
       if (t < -0.02 || t > 1.02) continue;
       const d = (c.x - w.a.x) * w.n.x + (c.y - w.a.y) * w.n.y;
-      if (d < 0 && d > -2.5 && d < deepest) { deepest = d; dp = c; }
+      if (d < 0 && d > -reach && d < deepest) { deepest = d; dp = c; }
     }
     if (dp) out.push({ a: car, b: null, p: dp, n: w.n, depth: -deepest });
     // wall end point poking into the car (island corners)
@@ -91,6 +103,8 @@ export function carVsWorld(car: Car, arena: Arena, out: Contact[]) {
       if (!pokes.has(e)) continue;
       const l = car.toLocal(e);
       const E = car.ext;
+      const q = (l.x > 0 ? 0 : 2) + (l.y > 0 ? 1 : 0);
+      if (wz && (follow![q] || wz[q] > w.height - WALL_STEP)) continue;
       const ox = l.x > 0 ? E.front - l.x : E.rear + l.x, oy = l.y > 0 ? E.right - l.y : E.left + l.y;
       if (ox > 0 && oy > 0) {
         const f = car.forward, r = car.right;
@@ -101,6 +115,67 @@ export function carVsWorld(car: Car, arena: Arena, out: Contact[]) {
       }
     }
   }
+  if (partly) lowWheels(car, arena, out);
+  vsPosts(car, arena, out);
+}
+
+/** With some wheels up on a wall and others down beside it, the lower ones meet its side with their own edges, not the corners of the truck. */
+function lowWheels(car: Car, arena: Arena, out: Contact[]) {
+  const { wz, atop, follow } = car.mon!, R = car.model.wheelRadius, hw = car.model.monster!.tyreWidth / 2, f = car.forward, r = car.right;
+  for (const w of arena.tops!) {
+    let best: Contact | null = null;
+    for (let i = 0; i < 4; i++) {
+      if (atop[i] || follow[i] || wz[i] > w.height - WALL_STEP) continue;
+      const c = car.wheels[i];
+      for (const a of [R, -R]) for (const b of [hw, -hw]) {
+        const p = rounded(car, { x: c.x + f.x * a + r.x * b, y: c.y + f.y * a + r.y * b }, a > 0 ? -1 : 1, w.height - wz[i]), o = overTop(w, p);
+        if (o && o.d > (best?.depth ?? 0)) best = { a: car, b: null, p, n: o.n, depth: Math.min(o.d, 0.4) };
+      }
+    }
+    if (best) out.push(best);
+  }
+}
+
+/** A tyre is round: once its hub is above a wall, it reaches less far forward at the height of that wall. */
+function rounded(car: Car, c: Vec, way: number, below: number): Vec {
+  const R = car.model.wheelRadius, k = R - below;
+  if (k <= 0) return c;
+  const back = way * (R - Math.sqrt(R * R - k * k)), f = car.forward;
+  return { x: c.x + f.x * back, y: c.y + f.y * back };
+}
+
+/** The catch fence at the back of the bank behind an arena wall. There is no going over this one. */
+function fence(car: Car, arena: Arena, pts: Vec[], out: Contact[], at?: (p: Vec) => number) {
+  for (const w of arena.tops!) {
+    if (!w.bank) continue;
+    let best: Contact | null = null;
+    for (const p of pts) {
+      const o = overTop(w, p);
+      if (o && o.d > w.bank && o.d - w.bank > (best?.depth ?? 0)) best = { a: car, b: null, p, n: o.n, depth: o.d - w.bank, z: at?.(p) };
+    }
+    if (best) out.push(best);
+  }
+}
+
+/** A truck off its wheels against the walls: it is caught by whichever parts of it are down beside them, not by the parts above. */
+function tumbleVsWorld(car: Car, arena: Arena, out: Contact[]) {
+  const pts = car.mon!.tumble!.points, height = (p: Vec) => (p as { z?: number }).z ?? 0;
+  fence(car, arena, pts, out, height);
+  for (const w of arena.tops!) {
+    let best: Contact | null = null;
+    for (const p of pts) {
+      const under = w.height - p.z;
+      if (under < WALL_STEP) continue;
+      const o = overTop(w, p);
+      // nearer the top than the side: it is lying on it
+      if (o && o.d < under && o.d > (best?.depth ?? 0)) best = { a: car, b: null, p, n: o.n, depth: o.d, z: p.z };
+    }
+    if (best) out.push(best);
+  }
+  vsPosts(car, arena, out);
+}
+
+function vsPosts(car: Car, arena: Arena, out: Contact[]) {
   for (const post of arena.posts) {
     const l = car.toLocal(post.p);
     const qx = clamp(l.x, -car.ext.rear, car.ext.front), qy = clamp(l.y, -car.ext.left, car.ext.right);
