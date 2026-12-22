@@ -41,6 +41,8 @@ export interface CarModel {
   armor: number; // damage divisor
   /** wheels big enough to drive over cars: where they sit and how fat they are, and the footprint that meets walls */
   monster?: { wheelY: number; tyreWidth: number; halfL: number; halfW: number };
+  /** a coach somebody drives: engine and radiator in the tail, and long enough that walls and ramps are felt along its length */
+  bus?: boolean;
   handling: Partial<Handling>;
 }
 
@@ -118,6 +120,21 @@ export const COACH: CarModel = {
   pillars: [0.14, 0.28, 0.42, 0.56, 0.7, 0.84], doorFrom: 0.86, grille: 0.5, bumper: 'chrome',
   armor: 1.5, handling: { mass: 7500, wheelbase: 5.6, enginePower: 150, cgHeight: 1.1 },
 };
+
+/** The same coach with someone at the wheel. The parked ones stay as they are, whatever is tuned here. */
+export const DRIVEN_COACH: CarModel = {
+  ...COACH, id: 'duchess', name: 'Duchess', blurb: 'Fifty-seat coach. Slow to go, slower to stop. Engine in the tail, so guard it.',
+  bus: true, armor: 1.1, // thin skin over a lot of metal
+  handling: {
+    mass: 7500, wheelbase: 5.6, enginePower: 310, maxDriveForce: 20500, drag: 8, rolling: 700, brakeForce: 28000, reverseForce: 20000,
+    cgFront: 0.5, cgHeight: 1.1, gripFront: 0.98, gripRear: 0.98, peakSlip: 0.22, slideGrip: 0.84, inertiaScale: 0.8, restitution: 0.12,
+    steerMax: 0.68, steerSpeed: 1.7, steerHighSpeed: 0.55, relaxLength: 1.5,
+    rollGain: 11, rollFreq: 0.75, rollDamping: 0.26, rollBalance: 0.6, pitchGain: 4, pitchFreq: 0.9, pitchDamping: 0.3,
+  },
+};
+
+/** What the player can choose from. Rivals only ever pick from CAR_MODELS. */
+export const PLAYER_MODELS: CarModel[] = [...CAR_MODELS, DRIVEN_COACH];
 
 export const modelHandling = (m: CarModel): Handling => ({ ...DEFAULT_HANDLING, ...m.handling });
 

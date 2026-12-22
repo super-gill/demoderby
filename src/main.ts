@@ -1,8 +1,8 @@
-import { JUMP_LIP, JUMP_ZONE, SPRINT, bigJump, bowl, crushYard, jumpSafe, sprintTrack, stadium, testYard, testCircuit, figureEight, oval, rallycross, distToLine, Arena } from './sim/arena';
+import { JUMP_LIP, JUMP_ZONE, SPRINT, bigJump, bowl, crushYard, jumpSafe, sprintTrack, stadium, testYard, testCircuit, figureEight, oval, rallycross, distToLine, grid, Arena } from './sim/arena';
 import { Car } from './sim/car';
-import { CAR_MODELS, COACH, MONSTER_TRUCK, DRIVER_NAMES, PAINTS, modelHandling } from './sim/data';
-import { Damage, DEFAULT_LOADOUT, Loadout, PANEL_NAMES } from './sim/damage';
-import { PREP_BUDGET, PREP_SLOTS, prepCost, prepSummary, setPrep } from './game/prep';
+import { CAR_MODELS, COACH, PLAYER_MODELS, MONSTER_TRUCK, DRIVER_NAMES, PAINTS, modelHandling } from './sim/data';
+import { Damage, DEFAULT_LOADOUT, Loadout, panelName } from './sim/damage';
+import { PREP_BUDGET, prepSlots, prepCost, prepSummary, setPrep } from './game/prep';
 import { JumpTry, Sprint } from './sim/events';
 import { TruckRacer } from './game/ai/truck';
 import { ControlInput } from './sim/types';
@@ -48,7 +48,7 @@ let paused = true;
 function buildMenu() {
   const cars = $('cars');
   cars.innerHTML = '';
-  CAR_MODELS.forEach((m, i) => {
+  PLAYER_MODELS.forEach((m, i) => {
     const h = modelHandling(m);
     const d = document.createElement('div');
     d.className = 'card' + (i === modelIdx ? ' sel' : '');
@@ -96,13 +96,15 @@ function start(venue: Venue, nightEvent = false, truck = false, free = false) {
   const seed = (Math.random() * 1e9) | 0;
   const w = new World(arena, mode, seed, venue === 'stadium' ? (practice ? Infinity : tune.show.secs) : undefined);
   const rng = new Rng(seed);
-  const model = inTruck ? MONSTER_TRUCK : CAR_MODELS[modelIdx];
+  const model = inTruck ? MONSTER_TRUCK : PLAYER_MODELS[modelIdx];
   const saved = tune.saved(model.id);
   let me: Car;
   if (night && nightEvent) {
     // same cars, same dents: rebuild each entrant's car around the damage it brought from the last event
     controllers = [];
     const order = night.idx === 0 ? night.entrants.map((_, i) => i).sort(() => rng.next() - 0.5) : night.standings().reverse().map((e) => night!.entrants.indexOf(e));
+    const long = order.findIndex((ei) => night!.entrants[ei].model.bus);
+    if (long >= 0) makeRoom(arena, long);
     let player: Car | undefined;
     order.forEach((ei, slot) => {
       const e = night!.entrants[ei];
@@ -122,6 +124,7 @@ function start(venue: Venue, nightEvent = false, truck = false, free = false) {
     });
     me = player!;
   } else {
+  if (model.bus) makeRoom(arena, 0);
   const sp = arena.spawns[0];
   me = new Car(model, 'You', paint, 7, sp.p, sp.angle, loadLoadout(), saved ? { ...modelHandling(model), ...saved } : undefined);
   me.isPlayer = true;
@@ -181,6 +184,11 @@ function start(venue: Venue, nightEvent = false, truck = false, free = false) {
   else if (venue === 'sprint') hud.push(`${ROUNDS[round]}: out, right around the tyres, and back over the line`, '#ffd23a');
   else if (!w.show && arena.parked) hud.push('Drive over things. 1 brings in fresh cars', '#ffd23a');
   else if (mode === 'sandbox') hud.push('Test yard: the other cars are parked. Press 1 to wake them', '#ffd23a');
+}
+
+/** a coach on the start grid needs a longer slot than a car */
+function makeRoom(arena: Arena, slot: number) {
+  if (arena.centerline) arena.spawns = grid(arena.centerline, arena.trackWidth!, slot);
 }
 
 /** fill the yard with scrap to drive over */
@@ -339,7 +347,7 @@ $('again').onclick = () => {
 $('playNight').onclick = () => startNight();
 
 function startNight() {
-  night = new Night({ model: CAR_MODELS[modelIdx], color: paint, loadout: DEFAULT_LOADOUT }, (Math.random() * 1e9) | 0);
+  night = new Night({ model: PLAYER_MODELS[modelIdx], color: paint, loadout: DEFAULT_LOADOUT }, (Math.random() * 1e9) | 0);
   showPrep();
 }
 
@@ -351,7 +359,7 @@ function showPrep() {
   const render = () => {
     const left = PREP_BUDGET - prepCost(lo);
     $('prepCash').textContent = `£${left} of £${PREP_BUDGET} left`;
-    $('prepSlots').innerHTML = PREP_SLOTS.map((s) => {
+    $('prepSlots').innerHTML = prepSlots(n.player.model.bus).map((s) => {
       const chosen = s.options.find((o) => o.value === cur(s.key))!;
       const btns = s.options.map((o) => {
         const on = o.value === cur(s.key);
@@ -537,7 +545,7 @@ function frame(now: number) {
     else if (e.t === 'over' && e.car === player.id) hud.push('OVER SHE GOES', '#ff6a4a');
     else if (e.t === 'righted' && e.car === player.id) hud.push('BACK ON ITS WHEELS', '#58d16a');
     else if (e.t === 'wheeloff' && e.car === player.id) hud.push('LOST A WHEEL', '#ff6a4a');
-    else if (e.t === 'panel' && e.car === player.id) hud.push(`LOST THE ${PANEL_NAMES[e.panel]}`, '#ffb24a');
+    else if (e.t === 'panel' && e.car === player.id) hud.push(`LOST THE ${panelName(e.panel, player.model.bus)}`, '#ffb24a');
     else if (e.t === 'lap' && e.car === player.id) {
       const of = w.raceLaps ? ` ${Math.min(player.laps, w.raceLaps)}/${w.raceLaps}` : '';
       hud.push(`LAP${of}  ${fmtLap(e.time)}${e.best ? '  BEST' : ''}`, e.best ? '#58d16a' : '#ffd23a');
@@ -589,4 +597,4 @@ if (renderer.works) requestAnimationFrame(frame);
 else $('menu').innerHTML = '<div class="menu"><h1>DEMO DERBY</h1><div class="sub">This browser can\'t draw 3D graphics (WebGL 2). Try an up to date Chrome, Edge or Firefox, with hardware acceleration switched on.</div></div>';
 
 // expose for debugging and automated tests
-(window as unknown as Record<string, unknown>).__derby = { get world() { return world; }, get player() { return player; }, start, renderer, models: CAR_MODELS };
+(window as unknown as Record<string, unknown>).__derby = { get world() { return world; }, get player() { return player; }, start, renderer, models: PLAYER_MODELS };

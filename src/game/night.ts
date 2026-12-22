@@ -1,5 +1,5 @@
 import { CAR_MODELS, CarModel, DRIVER_NAMES, PAINTS } from '../sim/data';
-import { Damage, Loadout, PANELS, PANEL_NAMES } from '../sim/damage';
+import { Damage, Loadout, PANELS, panelName } from '../sim/damage';
 import { rivalPrep } from './prep';
 import { Rng } from '../sim/vec';
 import { Personality, rollPersonality, describe } from './ai/personality';
@@ -157,8 +157,8 @@ export function jobsFor(d: Damage): Job[] {
     });
   }
   const zones: [string, string, (x: number, y: number) => boolean, number, string][] = [
-    ['front', 'Front end', (x, y) => x > hl * 0.6, d.crush.front, 'Crumple zone used up: the next hit goes straight into the radiator and engine.'],
-    ['rear', 'Rear end', (x, y) => x < -hl * 0.6, d.crush.rear, 'Boot is crushed: the next hit reaches the fuel tank.'],
+    ['front', 'Front end', (x, y) => x > hl * 0.6, d.crush.front, d.bus ? 'Crumple zone used up: the next hit goes into the steering and the frame.' : 'Crumple zone used up: the next hit goes straight into the radiator and engine.'],
+    ['rear', 'Rear end', (x, y) => x < -hl * 0.6, d.crush.rear, d.bus ? 'Tail is crushed: the next hit goes straight into the radiator and engine.' : 'Boot is crushed: the next hit reaches the fuel tank.'],
     ['left', 'Left side', (x, y) => y < -hw * 0.6 && Math.abs(x) < hl * 0.75, d.crush.left, 'Doors pushed in: side hits go straight to the driver and frame.'],
     ['right', 'Right side', (x, y) => y > hw * 0.6 && Math.abs(x) < hl * 0.75, d.crush.right, 'Doors pushed in: side hits go straight to the driver and frame.'],
   ];
@@ -190,8 +190,8 @@ export function jobsFor(d: Damage): Job[] {
   const missing = PANELS.filter((p) => !d.attached(p));
   if (missing.length) {
     jobs.push({
-      id: 'panels', label: 'Missing panels', state: missing.map((p) => PANEL_NAMES[p].toLowerCase()).join(', '), urgency: missing.length * 0.3,
-      hint: `${!d.attached('bonnet') ? 'No bonnet: engine takes more from every hit. ' : ''}${!d.attached('doorL') || !d.attached('doorR') ? 'No door: side hits hurt more. ' : ''}${!d.attached('bumperF') || !d.attached('bumperR') ? 'No bumper: that end crumples sooner.' : ''}`.trim() || 'Cosmetic, mostly.',
+      id: 'panels', label: 'Missing panels', state: missing.map((p) => panelName(p, d.bus).toLowerCase()).join(', '), urgency: missing.length * 0.3,
+      hint: `${!d.attached(d.bus ? 'boot' : 'bonnet') ? `No ${d.bus ? 'engine cover' : 'bonnet'}: engine takes more from every hit. ` : ''}${!d.attached('doorL') || !d.attached('doorR') ? 'No door: side hits hurt more. ' : ''}${!d.attached('bumperF') || !d.attached('bumperR') ? 'No bumper: that end crumples sooner.' : ''}`.trim() || 'Cosmetic, mostly.',
       fix: { label: 'Refit them', mins: 2 * missing.length, apply: (x) => { for (const p of missing) x.panel[p] = 1; } },
     });
   }

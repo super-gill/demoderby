@@ -28,6 +28,7 @@ export const PANELS: PanelId[] = ['bonnet', 'boot', 'wingL', 'wingR', 'doorL', '
 export const PANEL_NAMES: Record<PanelId, string> = {
   bonnet: 'BONNET', boot: 'BOOT LID', wingL: 'LEFT WING', wingR: 'RIGHT WING', doorL: 'LEFT DOOR', doorR: 'RIGHT DOOR', bumperF: 'FRONT BUMPER', bumperR: 'REAR BUMPER',
 };
+export const panelName = (p: PanelId, bus?: boolean) => (bus && p === 'boot' ? 'ENGINE COVER' : PANEL_NAMES[p]);
 /** how much crush a panel takes before its hinges or bolts let go (bigger = tougher) */
 const PANEL_TOUGH: Record<PanelId, number> = { bonnet: 3.2, boot: 2.8, wingL: 2.0, wingR: 2.0, doorL: 3.0, doorR: 3.0, bumperF: 2.3, bumperR: 2.3 };
 
@@ -59,11 +60,11 @@ export class Damage {
   static forModel(loadout: Loadout, m: CarModel) {
     // doors run from the windscreen back; a panel van only has doors on the cab
     const door = m.cabinRear + (m.cabinFront - m.cabinRear) * m.doorFrom;
-    return new Damage(loadout, m.armor, m.length, m.width, { front: m.cabinFront, rear: m.cabinRear, door });
+    return new Damage(loadout, m.armor, m.length, m.width, { front: m.cabinFront, rear: m.cabinRear, door }, m.bus);
   }
 
-  constructor(public loadout: Loadout = DEFAULT_LOADOUT, public armor = 1, length = 4.6, width = 1.9, public cab = { front: 0.6, rear: -1.3, door: -1.1 }) {
-    this.deform = new Deform(length / 2, width / 2);
+  constructor(public loadout: Loadout = DEFAULT_LOADOUT, public armor = 1, length = 4.6, width = 1.9, public cab = { front: 0.6, rear: -1.3, door: -1.1 }, public bus = false) {
+    this.deform = new Deform(length / 2, width / 2, bus ? 72 : 40);
     // the cabin cell stops side intrusion; a cage brings that wall closer to the skin
     const side = (loadout.cage === 'full' ? 0.65 : loadout.cage === 'half' ? 0.8 : 1) * (loadout.stripped ? 1.12 : 1);
     const df = this.deform;
@@ -139,6 +140,13 @@ export class Damage {
   components() {
     const { hl } = this.deform;
     const L = this.loadout;
+    // a coach has it all in the tail, and its tank between the axles
+    if (this.bus) return {
+      radiator: L.radiator === 'relocated' ? { x: -hl * 0.25, y: 0 } : { x: -hl + 0.45, y: 0 },
+      engine: { x: -hl + 1.05, y: 0 },
+      steering: { x: hl - 0.85, y: 0 },
+      fuel: L.fuelCell ? { x: 0, y: 0 } : { x: hl * 0.2, y: 0 },
+    };
     return {
       radiator: L.radiator === 'relocated' ? { x: -hl * 0.25, y: 0 } : { x: hl - 0.3, y: 0 },
       engine: { x: hl - 1.05, y: 0 },
@@ -183,9 +191,9 @@ export class Damage {
       return s;
     };
     const comp = this.components();
-    const radShield = L.bullBar && L.radiator !== 'relocated' ? 0.5 : 1;
+    const radShield = L.bullBar && L.radiator !== 'relocated' && !this.bus ? 0.5 : 1;
     // one hit can hurt a part badly but not delete it outright
-    const bare = this.attached('bonnet') ? 1 : 1.25; // no bonnet, nothing between the hit and the engine bay
+    const bare = this.attached(this.bus ? 'boot' : 'bonnet') ? 1 : 1.25; // no bonnet, nothing between the hit and the engine bay
     this.radiator -= Math.min(0.55, reach(comp.radiator) * 0.25 * radShield * bare);
     this.engine -= Math.min(0.3, reach(comp.engine, 0.7) * 0.2 * bare);
     this.steering -= reach(comp.steering, 0.8) * 0.17;
@@ -205,7 +213,7 @@ export class Damage {
       if (pid) hit[pid] = (hit[pid] ?? 0) + added[i];
       // the bonnet and boot lid buckle when either end folds
       if (b.x > this.cab.front + 0.3) hit.bonnet = (hit.bonnet ?? 0) + added[i] * 0.45;
-      if (b.x < this.cab.rear - 0.3) hit.boot = (hit.boot ?? 0) + added[i] * 0.45;
+      if (b.x < (this.bus ? -df.hl * 0.85 : this.cab.rear - 0.3)) hit.boot = (hit.boot ?? 0) + added[i] * 0.45;
     }
     for (const pid of PANELS) {
       const h = hit[pid];
