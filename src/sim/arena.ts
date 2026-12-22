@@ -3,9 +3,6 @@ import { Vec } from './vec';
 
 export interface Wall { a: Vec; b: Vec; n: Vec; /** visual */ height: number; color: string; kind: 'barrier' | 'tyres'; /** perimeter fence (grandstands may go behind it) */ outer?: boolean }
 export interface Post { p: Vec; r: number; kind: 'tyres' | 'pillar' }
-export const POST_HEIGHT = { tyres: 1.1, pillar: 2.2 };
-/** a post as something a truck can come down on */
-const postTop = (q: Post): WallTop => ({ poly: ellipse(q.p.x, q.p.y, q.r, q.r, 12), height: POST_HEIGHT[q.kind] });
 export interface Spawn { p: Vec; angle: number }
 /**
  * A hump of dirt: a run-up face to the crest, an optional flat top, then a landing slope.
@@ -328,7 +325,7 @@ export function sprintTrack(size = 1): Arena {
   }
   return {
     id: 'sprint', name: 'Sprint', walls: [...loop(outer, true, 1.1, BARRIER), ...loop(island, false, 0.8, ['#26262a', '#36363a'], 'tyres')],
-    tops: [{ poly: outer, height: 1.1, bank: BANK }, { poly: island, height: 0.8 }, ...posts.map(postTop)],
+    tops: [{ poly: outer, height: 1.1, bank: BANK }, { poly: island, height: 0.8 }],
     posts, parked, jumps, lines, tiers: 6, bigAir: true, pads: [],
     spawns: [{ p: { x: startX, y: outY }, angle: 0 }, { p: { x: startX, y: -outY }, angle: 0 }],
     floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.88, floorColor: '#86613f',
