@@ -64,7 +64,10 @@ export class Audio {
   events(events: SimEvent[], listener: Car | undefined) {
     if (!this.ctx || !this.noise || !listener) return;
     for (const e of events) {
-      if (e.t === 'impact' && e.s > 2.5) {
+      if ((e.t === 'impact' || e.t === 'land') && e.loud < 1) {
+        const d = Math.hypot(e.x - listener.pos.x, e.y - listener.pos.y);
+        this.thump(e.loud * Math.min(1, 12 / (d + 4)));
+      } else if (e.t === 'impact' && e.s > 2.5) {
         const d = Math.hypot(e.x - listener.pos.x, e.y - listener.pos.y);
         this.crash(Math.min(1, e.s / 18) * Math.min(1, 12 / (d + 4)));
       } else if (e.t === 'crush' || e.t === 'land') {
@@ -72,6 +75,21 @@ export class Audio {
         this.crash(Math.min(e.t === 'crush' ? 0.5 : 0.8, 0.12 + e.s * 0.08) * Math.min(1, 12 / (d + 4)));
       } else if (e.t === 'wheeloff' || e.t === 'fire') this.crash(0.4);
     }
+  }
+
+  /** bodywork rolling over dirt: a dull knock and a bit of scrape, no two the same, none of the clang of a real hit */
+  private thump(vol: number) {
+    if (vol < 0.03) return;
+    const ctx = this.ctx!, t = ctx.currentTime, long = 0.18 + Math.random() * 0.25;
+    const src = ctx.createBufferSource(); src.buffer = this.noise!; src.playbackRate.value = 0.5 + Math.random() * 0.5;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 260 + Math.random() * 420;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(vol * 0.6, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + long);
+    src.connect(lp); lp.connect(g); g.connect(this.master!);
+    src.start(t, Math.random()); src.stop(t + long);
+    const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(55 + Math.random() * 35, t); o.frequency.exponentialRampToValueAtTime(32, t + 0.18);
+    const og = ctx.createGain(); og.gain.setValueAtTime(vol * 0.6, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+    o.connect(og); og.connect(this.master!); o.start(t); o.stop(t + 0.22);
   }
 
   private crash(vol: number) {

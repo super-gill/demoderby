@@ -316,7 +316,7 @@ export class Renderer {
     const me = world.car(playerId);
     for (const e of events) {
       if (e.t === 'impact') {
-        const s = e.s;
+        const s = e.s * e.loud;
         const n = Math.min(40, Math.floor(s * 2));
         for (let i = 0; i < n; i++) {
           const a = Math.random() * 6.28, sp = 3 + Math.random() * s * 0.9;
@@ -384,12 +384,12 @@ export class Renderer {
         this.excitement = Math.min(1, this.excitement + 0.12);
         if (e.by === playerId || e.car === playerId) this.shake = Math.max(this.shake, Math.min(9, 2 + e.s));
       } else if (e.t === 'land') {
-        for (let i = 0; i < 26; i++) {
-          const a = Math.random() * 6.28, sp = 2 + Math.random() * 5;
+        for (let i = 0; i < 26 * e.loud * e.loud; i++) {
+          const a = Math.random() * 6.28, sp = (2 + Math.random() * 5) * (0.4 + 0.6 * e.loud);
           this.emit('dust', e.x + Math.cos(a) * 1.8, e.y + Math.sin(a) * 1.8, 0.2 + groundAt(this.arena, e), Math.cos(a) * sp, Math.sin(a) * sp, 0.8, 1.3, 1.5, [150, 120, 90]);
         }
         this.excitement = Math.min(1, this.excitement + e.air * 0.6);
-        if (e.car === playerId) this.shake = Math.max(this.shake, Math.min(18, e.s * 2.2));
+        if (e.car === playerId) this.shake = Math.max(this.shake, Math.min(18, e.s * 2.2) * e.loud);
       } else if (e.t === 'flat') this.excitement = 1;
       else if (e.t === 'wreck') {
         const c = world.car(e.car);

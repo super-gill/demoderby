@@ -8,14 +8,15 @@ import { Freestyle } from './freestyle';
 import { Rng, clamp } from './vec';
 
 export type SimEvent =
-  | { t: 'impact'; x: number; y: number; s: number; a: number; b: number; dmg: number }
+  // `loud` 0..1: under 1 is one more thump in a roll that has already had its big hit
+  | { t: 'impact'; x: number; y: number; s: number; a: number; b: number; dmg: number; loud: number }
   | { t: 'scrape'; x: number; y: number; s: number; a: number }
   | { t: 'wheeloff'; car: number; i: number }
   | { t: 'panel'; car: number; panel: PanelId }
   | { t: 'fire'; car: number }
   | { t: 'crush'; car: number; by: number; x: number; y: number; s: number }
   | { t: 'flat'; car: number; by: number }
-  | { t: 'land'; car: number; x: number; y: number; s: number; air: number }
+  | { t: 'land'; car: number; x: number; y: number; s: number; air: number; loud: number }
   | { t: 'misfire'; car: number }
   | { t: 'wreck'; car: number; by: number; why?: 'nohit' | 'over' }
   | { t: 'over'; car: number }
@@ -226,7 +227,10 @@ export class World {
     const dealt = this.damageCar(a, ct.p, ct.n, r.impactSpeed, b ? Math.sqrt(b.mass / a.mass) : 1.15, rnd, b);
     let dealtB = 0;
     if (b) dealtB = this.damageCar(b, ct.p, { x: -ct.n.x, y: -ct.n.y }, r.impactSpeed, Math.sqrt(a.mass / b.mass), rnd, a);
-    this.events.push({ t: 'impact', x: ct.p.x, y: ct.p.y, s: r.impactSpeed, a: a.id, b: b ? b.id : -1, dmg: dealt + dealtB });
+    // a truck rolling through cars touches them many times a second
+    const rolling = a.mon?.tumble ? a.mon : b?.mon?.tumble ? b.mon : null;
+    const loud = rolling ? rolling.thump(r.impactSpeed * 0.6) : 1;
+    if (loud) this.events.push({ t: 'impact', x: ct.p.x, y: ct.p.y, s: r.impactSpeed, a: a.id, b: b ? b.id : -1, dmg: dealt + dealtB, loud });
   }
 
   /** Ramps and flight: the car rides the ground, leaves it when the ground falls away faster than gravity, and lands hard. */
@@ -238,7 +242,7 @@ export class World {
     if (c.z <= gh) {
       const rel = c.vz - groundRate;
       if (c.air > 0.2 && rel < -2.5) {
-        this.events.push({ t: 'impact', x: c.pos.x, y: c.pos.y, s: -rel, a: c.id, b: -1, dmg: 0 });
+        this.events.push({ t: 'impact', x: c.pos.x, y: c.pos.y, s: -rel, a: c.id, b: -1, dmg: 0, loud: 1 });
         c.pitchRate -= rel * 0.25;
         const over = -rel - 5;
         if (over > 0 && !c.wrecked && !this.invincible.has(c.id)) {

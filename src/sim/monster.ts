@@ -51,6 +51,9 @@ export class Monster {
   private tipT = 0;
   /** it left a steep ramp nose-high, so the driver can flip it: seconds spent turning it so far, -1 = not that kind of jump */
   flipT = -1;
+  /** hardest hit lately, fading, and seconds since one was last reported */
+  private din = 0;
+  private quiet = 9;
   /** counts down to the next crunch report */
   private crunchT = 0;
 
@@ -80,6 +83,18 @@ export class Monster {
     if (!way) return upright > 0.3 ? -rate * 4 : 0;
     this.flipT += dt;
     return clamp((way * (FLIP_RATE + 0.8 * this.flipT) - rate) * 14, -26, 26);
+  }
+
+  /**
+   * How loud a hit on the bodywork should be, 0 for not worth a sound. The first one, or one clearly harder than
+   * the last few, is a slam. The rest of a roll is duller thumps with room between them.
+   */
+  thump(hit: number) {
+    const slam = hit > 1.6 && this.quiet > 0.18 && hit > this.din * 1.3 + 0.6;
+    const loud = slam ? 1 : hit > 1.6 && this.quiet > 0.38 ? clamp(0.12 + hit * 0.05, 0.2, 0.45) : 0;
+    this.din = Math.max(this.din, hit);
+    if (loud) this.quiet = 0;
+    return loud;
   }
 
   /** put it back on its wheels where it lies */
@@ -133,6 +148,8 @@ export class Monster {
 
   /** One substep of the truck standing, climbing, flying and landing. Runs after its flat driving step. */
   step(t: Car, dt: number, arena: Arena, cars: Car[], events: SimEvent[], rnd: () => number, crush: CrushFn) {
+    this.din *= Math.exp(-dt / 3);
+    this.quiet += dt;
     if (this.tumble) {
       const upright = this.tumble.step(t, dt, arena, cars, events, rnd, crush, (u, x, y, N) => this.lean(t, u, { x, y }, N, 0, t.forward, dt, crush));
       // propped up against something counts as well, or it could sit there for good
@@ -239,7 +256,9 @@ export class Monster {
     this.crunchT -= dt;
     if (touching) {
       if (t.air > 0.25 && hardest > 3) {
-        events.push({ t: 'land', car: t.id, x: t.pos.x, y: t.pos.y, s: hardest, air: t.air });
+        events.push({ t: 'land', car: t.id, x: t.pos.x, y: t.pos.y, s: hardest, air: t.air, loud: 1 });
+        this.din = Math.max(this.din, hardest);
+        this.quiet = 0;
         this.crunchT = 0.15;
       }
       t.air = 0;
@@ -293,10 +312,10 @@ export class Monster {
     if (lost.cabin + lost.body > 0) crush(u, lost, l.x, l.y);
   }
 
-  /** true about eight times a second while metal is folding, to pace sound and debris */
+  /** true about eight times a second while metal is folding, less in a roll, to pace sound and debris */
   crunch() {
     if (this.crunchT > 0) return false;
-    this.crunchT = 0.12;
+    this.crunchT = this.tumble ? 0.35 : 0.12;
     return true;
   }
 }
