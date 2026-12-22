@@ -94,6 +94,20 @@
   </div>
 </div>
 
+<div id="prep" class="overlay hidden">
+  <div class="menu" style="width:min(1100px,96vw)">
+    <h1 style="font-size:44px">PREP THE CAR</h1>
+    <div class="sub"><b id="prepCash"></b> · you can't have everything. Whatever you build has to last the whole night.</div>
+    <div style="display:flex;gap:18px">
+      <div style="flex:3;max-height:62vh;overflow-y:auto"><table id="prepSlots"></table></div>
+      <div style="flex:1;font-size:13px">
+        <h3 style="font-family:Impact;color:#ffd23a;font-weight:normal;margin:6px 0">OTHER CREWS</h3><div id="prepRivals" style="opacity:.8;line-height:1.5"></div>
+      </div>
+    </div>
+    <div class="row" style="margin-top:12px"><button id="prepGo">TO THE HEAT</button><button class="alt" id="prepBack">MENU</button></div>
+  </div>
+</div>
+
 <div id="pits" class="overlay hidden">
   <div class="menu" style="width:min(1100px,96vw)">
     <h1 style="font-size:44px" id="pitTitle">THE PITS</h1>
@@ -1023,7 +1037,7 @@
     engineTune: "stock",
     fuelCell: false
   };
-  var loadoutMass = (l) => (l.bullBar ? 70 : 0) + (l.radiator === "heavy" ? 15 : 0) + (l.cage === "half" ? 55 : l.cage === "full" ? 110 : 0) + (l.fuelCell ? 20 : 0);
+  var loadoutMass = (l) => (l.bullBar ? 70 : 0) + (l.radiator === "heavy" ? 15 : 0) + (l.cage === "half" ? 55 : l.cage === "full" ? 110 : 0) + (l.fuelCell ? 20 : 0) - (l.stripped ? 60 : 0);
   var PANELS = ["bonnet", "boot", "wingL", "wingR", "doorL", "doorR", "bumperF", "bumperR"];
   var PANEL_NAMES = {
     bonnet: "BONNET",
@@ -1066,7 +1080,7 @@
       /** how far each wheel's mount has been shoved by crushed structure, car-local m */
       this.wheelShift = [0, 1, 2, 3].map(() => ({ x: 0, y: 0 }));
       this.deform = new Deform(length / 2, width / 2);
-      const side = loadout.cage === "full" ? 0.65 : loadout.cage === "half" ? 0.8 : 1;
+      const side = (loadout.cage === "full" ? 0.65 : loadout.cage === "half" ? 0.8 : 1) * (loadout.stripped ? 1.12 : 1);
       const df = this.deform;
       for (let i = 0; i < df.base.length; i++) if (Math.abs(df.base[i].x) / df.hl <= 0.6) df.limit[i] *= side;
     }
@@ -2018,6 +2032,82 @@
     }
   };
 
+  // src/game/prep.ts
+  var PREP_BUDGET = 400;
+  var PREP_SLOTS = [
+    { key: "bullBar", label: "FRONT", options: [
+      { value: "false", label: "Stock bumper", cost: 0, hint: "" },
+      { value: "true", label: "Bull bar", cost: 140, hint: "Nose hits hurt you 40% less and it guards the radiator. 70 kg on the front." }
+    ] },
+    { key: "radiator", label: "COOLING", options: [
+      { value: "stock", label: "Stock radiator", cost: 0, hint: "" },
+      { value: "heavy", label: "Heavy-duty radiator", cost: 70, hint: "Runs cooler and holds more coolant. Still sits in the nose." },
+      { value: "relocated", label: "Radiator in the back seat", cost: 130, hint: "Safe from nose hits, but a big hit from behind reaches it, and it runs a bit hotter." }
+    ] },
+    { key: "cage", label: "CAGE", options: [
+      { value: "none", label: "No cage", cost: 0, hint: "" },
+      { value: "half", label: "Half cage", cost: 110, hint: "Side hits crush in less. 55 kg." },
+      { value: "full", label: "Full cage", cost: 220, hint: "Side hits barely reach you. 110 kg, so you are slower to get going." }
+    ] },
+    { key: "tyres", label: "TYRES", options: [
+      { value: "street", label: "Street tyres", cost: 0, hint: "" },
+      { value: "dirt", label: "Dirt tyres", cost: 50, hint: "6% more grip, but the wheels break sooner." },
+      { value: "reinforced", label: "Reinforced rims", cost: 70, hint: "Wheels take 60% more punishment. A little less grip." }
+    ] },
+    { key: "engineTune", label: "ENGINE", options: [
+      { value: "stock", label: "Stock engine", cost: 0, hint: "" },
+      { value: "hot", label: "Hot tune", cost: 140, hint: "15% more power, hits harder. Makes a lot more heat." }
+    ] },
+    { key: "fuelCell", label: "FUEL", options: [
+      { value: "false", label: "Stock tank", cost: 0, hint: "" },
+      { value: "true", label: "Fuel cell", cost: 60, hint: "Moved inboard and armoured, rarely catches fire. 20 kg." }
+    ] },
+    { key: "stripped", label: "INTERIOR", options: [
+      { value: "false", label: "Interior in", cost: 0, hint: "" },
+      { value: "true", label: "Stripped out", cost: 30, hint: "60 kg lighter and quicker, but the doors fold in further and you hit with less weight." }
+    ] }
+  ];
+  var get = (l, k) => String(l[k]);
+  function setPrep(l, k, v) {
+    const val = v === "true" ? true : v === "false" ? false : v;
+    return { ...l, [k]: val };
+  }
+  function prepCost(l) {
+    let c = 0;
+    for (const s of PREP_SLOTS) c += s.options.find((o) => o.value === get(l, s.key))?.cost ?? 0;
+    return c;
+  }
+  function prepSummary(l) {
+    const parts = PREP_SLOTS.map((s) => s.options.find((o) => o.value === get(l, s.key))).filter((o) => o && o.cost > 0).map((o) => o.label);
+    return parts.length ? parts.join(", ") : "Nothing done, straight off the street";
+  }
+  function rivalPrep(p, rng) {
+    let l = { ...DEFAULT_LOADOUT };
+    const want = [
+      { k: "bullBar", v: "true", w: 0.5 + p.aggression },
+      { k: "radiator", v: "heavy", w: 0.4 + p.caution * 0.5 },
+      { k: "radiator", v: "relocated", w: 0.3 + p.caution * 0.8 },
+      { k: "cage", v: "half", w: 0.4 + p.caution * 0.6 },
+      { k: "cage", v: "full", w: 0.2 + p.caution * 0.9 },
+      { k: "tyres", v: "dirt", w: 0.2 + p.skill * 0.5 },
+      { k: "tyres", v: "reinforced", w: 0.3 + p.caution * 0.4 },
+      { k: "engineTune", v: "hot", w: 0.2 + p.aggression * 0.8 - p.caution * 0.3 },
+      { k: "fuelCell", v: "true", w: 0.3 + p.caution * 0.4 },
+      { k: "stripped", v: "true", w: 0.2 + p.skill * 0.4 - p.caution * 0.2 }
+    ];
+    const taken = /* @__PURE__ */ new Set();
+    for (let n = 0; n < 8; n++) {
+      const left = PREP_BUDGET - prepCost(l);
+      const opts = want.filter((x) => !taken.has(x.k) && x.w > 0 && PREP_SLOTS.find((s) => s.key === x.k).options.find((o) => o.value === x.v).cost <= left);
+      if (!opts.length) break;
+      let r = rng.next() * opts.reduce((s, x) => s + x.w, 0);
+      const pick = opts.find((x) => (r -= x.w) <= 0) ?? opts[opts.length - 1];
+      l = setPrep(l, pick.k, pick.v);
+      taken.add(pick.k);
+    }
+    return l;
+  }
+
   // src/sim/world.ts
   var NO_HIT_LIMIT = 60;
   var World = class {
@@ -2794,15 +2884,6 @@
       o1.start();
       o2.start();
       this.eng = { o1, o2, f, g };
-      const so = ctx.createOscillator();
-      so.type = "triangle";
-      so.frequency.value = 900;
-      const sg = ctx.createGain();
-      sg.gain.value = 0;
-      so.connect(sg);
-      sg.connect(this.master);
-      so.start();
-      this.squeal = { o: so, g: sg };
       const src = ctx.createBufferSource();
       src.buffer = this.noise;
       src.loop = true;
@@ -2838,9 +2919,6 @@
       this.eng.o2.frequency.setTargetAtTime(base * 0.5, t, 0.05);
       this.eng.f.frequency.setTargetAtTime(300 + thr * 900 + sp * 15, t, 0.08);
       this.eng.g.gain.setTargetAtTime(c.wrecked ? 0 : 0.07 + thr * 0.07, t, 0.05);
-      const slip = Math.max(...c.wheels.map((w) => w.slip + w.spin * 0.5));
-      this.squeal.g.gain.setTargetAtTime(sp > 4 && slip > 0.3 ? Math.min(0.05, (slip - 0.3) * 0.05) : 0, t, 0.04);
-      this.squeal.o.frequency.setTargetAtTime(800 + Math.sin(t * 30) * 40 + slip * 100, t, 0.02);
       this.crowd.g.gain.setTargetAtTime(0.015 + excitement * 0.06, t, 0.3);
     }
     events(events, listener) {
@@ -4213,6 +4291,13 @@ mass    ${c.mass.toFixed(0)} kg`;
         ctx.lineTo(cr - 0.1, hw - 0.3);
         ctx.stroke();
       }
+      if (d.loadout.engineTune === "hot" && !bonnetOff && hl - cf > 0.7) {
+        const sx = cf + (hl - cf) * 0.3, sl = Math.min(0.7, (hl - cf) * 0.45);
+        ctx.fillStyle = "#1c1c1e";
+        ctx.fillRect(sx, -0.28, sl, 0.56);
+        ctx.fillStyle = css(body, 0.8);
+        ctx.fillRect(sx, -0.28, 0.08, 0.56);
+      }
       if (bonnetOff) {
         ctx.fillStyle = css(cabinDark);
         ctx.fillRect(cf + 0.12, -hw + 0.2, hl - cf - 0.24, hw * 2 - 0.4);
@@ -4775,15 +4860,8 @@ mass    ${c.mass.toFixed(0)} kg`;
       const numbers = Array.from({ length: 89 }, (_, i) => i + 10).filter((x) => x !== 7).sort(() => rng.next() - 0.5);
       for (let i = 0; i < 7; i++) {
         const m = rng.pick(CAR_MODELS);
-        const lo = {
-          bullBar: rng.next() < 0.3,
-          radiator: rng.pick(["stock", "stock", "heavy", "relocated"]),
-          cage: rng.pick(["none", "half", "full"]),
-          tyres: rng.pick(["street", "dirt", "reinforced"]),
-          engineTune: rng.pick(["stock", "stock", "hot"]),
-          fuelCell: rng.next() < 0.4
-        };
         const pers = rollPersonality(rng);
+        const lo = rivalPrep(pers, rng);
         this.entrants.push({ name: names[i], model: m, color: paints[i % paints.length], number: numbers[i], loadout: lo, damage: Damage.forModel(lo, m), pers, tag: describe(pers), isPlayer: false, points: 0, places: [] });
       }
     }
@@ -4795,6 +4873,12 @@ mass    ${c.mass.toFixed(0)} kg`;
     }
     get player() {
       return this.entrants[0];
+    }
+    /** the player's prep, chosen before the first event */
+    setPlayerPrep(lo) {
+      const p = this.entrants[0];
+      p.loadout = lo;
+      p.damage = Damage.forModel(lo, p.model);
     }
     /** record an event's finishing order (entrant indices), award points, move on */
     record(order, out) {
@@ -5154,6 +5238,7 @@ mass    ${c.mass.toFixed(0)} kg`;
     $("menu").classList.add("hidden");
     $("results").classList.add("hidden");
     $("pits").classList.add("hidden");
+    $("prep").classList.add("hidden");
     paused = false;
     if (mode !== "sandbox") hud.flash("READY", 1.2);
     if (mode === "track") {
@@ -5176,6 +5261,7 @@ mass    ${c.mass.toFixed(0)} kg`;
     world = null;
     night = null;
     $("pits").classList.add("hidden");
+    $("prep").classList.add("hidden");
     $("results").classList.add("hidden");
     $("menu").classList.remove("hidden");
     tune.el.classList.add("hidden");
@@ -5255,8 +5341,49 @@ mass    ${c.mass.toFixed(0)} kg`;
   };
   $("playNight").onclick = () => startNight();
   function startNight() {
-    night = new Night({ model: CAR_MODELS[modelIdx], color: paint, loadout: loadLoadout() }, Math.random() * 1e9 | 0);
-    start(night.event.venue, true);
+    night = new Night({ model: CAR_MODELS[modelIdx], color: paint, loadout: DEFAULT_LOADOUT }, Math.random() * 1e9 | 0);
+    showPrep();
+  }
+  function showPrep() {
+    const n = night;
+    let lo = (() => {
+      try {
+        const s = JSON.parse(store.get("demoderby.prep.v1") || "null");
+        return s && prepCost({ ...DEFAULT_LOADOUT, ...s }) <= PREP_BUDGET ? { ...DEFAULT_LOADOUT, ...s } : { ...DEFAULT_LOADOUT };
+      } catch {
+        return { ...DEFAULT_LOADOUT };
+      }
+    })();
+    const cur = (k) => String(lo[k] ?? false);
+    const render = () => {
+      const left = PREP_BUDGET - prepCost(lo);
+      $("prepCash").textContent = `\xA3${left} of \xA3${PREP_BUDGET} left`;
+      $("prepSlots").innerHTML = PREP_SLOTS.map((s) => {
+        const chosen = s.options.find((o) => o.value === cur(s.key));
+        const btns = s.options.map((o) => {
+          const on = o.value === cur(s.key);
+          const afford = on || o.cost - chosen.cost <= left;
+          return `<button class="pj${on ? " on" : ""}" data-k="${s.key}" data-v="${o.value}" ${afford ? "" : "disabled"}>${o.label}${o.cost ? " \xB7 \xA3" + o.cost : ""}</button>`;
+        }).join(" ");
+        return `<tr><td><b>${s.label}</b></td><td>${btns}<br><small class="hint">${chosen.hint}</small></td></tr>`;
+      }).join("");
+      $("prepSlots").querySelectorAll("button.pj").forEach((b) => b.addEventListener("click", () => {
+        const el = b;
+        lo = setPrep(lo, el.dataset.k, el.dataset.v);
+        render();
+      }));
+    };
+    $("prepRivals").innerHTML = n.entrants.filter((e) => !e.isPlayer).map((e) => `<div><b>${e.name}</b> <small>(${e.tag})</small><br><small>${prepSummary(e.loadout)}</small></div>`).join("");
+    render();
+    $("prepGo").onclick = () => {
+      store.set("demoderby.prep.v1", JSON.stringify(lo));
+      n.setPlayerPrep(lo);
+      start(n.event.venue, true);
+    };
+    $("prepBack").onclick = toMenu;
+    $("menu").classList.add("hidden");
+    $("results").classList.add("hidden");
+    $("prep").classList.remove("hidden");
   }
   function showPits() {
     const n = night;

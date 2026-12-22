@@ -1001,6 +1001,12 @@ export class Renderer {
     ctx.beginPath(); ctx.moveTo(cf + 0.1, -hw + 0.3); ctx.lineTo(cf + 0.1, hw - 0.3); ctx.stroke();
     const bootDeck = !m.bed && !hatch;
     if (bootDeck) { ctx.beginPath(); ctx.moveTo(cr - 0.1, -hw + 0.3); ctx.lineTo(cr - 0.1, hw - 0.3); ctx.stroke(); }
+    // hot-tuned engines get an air scoop cut into the bonnet
+    if (d.loadout.engineTune === 'hot' && !bonnetOff && hl - cf > 0.7) {
+      const sx = cf + (hl - cf) * 0.3, sl = Math.min(0.7, (hl - cf) * 0.45);
+      ctx.fillStyle = '#1c1c1e'; ctx.fillRect(sx, -0.28, sl, 0.56);
+      ctx.fillStyle = css(body, 0.8); ctx.fillRect(sx, -0.28, 0.08, 0.56);
+    }
     // engine bay and boot well where those lids came off
     if (bonnetOff) { ctx.fillStyle = css(cabinDark); ctx.fillRect(cf + 0.12, -hw + 0.2, hl - cf - 0.24, hw * 2 - 0.4); }
     if (bootDeck && !d.attached('boot')) {

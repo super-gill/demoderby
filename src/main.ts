@@ -2,6 +2,7 @@ import { bowl, crushYard, testYard, testCircuit, figureEight, oval, rallycross, 
 import { Car } from './sim/car';
 import { CAR_MODELS, MONSTER_TRUCK, DRIVER_NAMES, PAINTS, modelHandling } from './sim/data';
 import { Damage, DEFAULT_LOADOUT, Loadout, PANEL_NAMES } from './sim/damage';
+import { PREP_BUDGET, PREP_SLOTS, prepCost, prepSummary, setPrep } from './game/prep';
 import { ControlInput } from './sim/types';
 import { Rng } from './sim/vec';
 import { Mode, World } from './sim/world';
@@ -144,6 +145,7 @@ function start(venue: Venue, nightEvent = false, truck = false) {
   $('menu').classList.add('hidden');
   $('results').classList.add('hidden');
   $('pits').classList.add('hidden');
+  $('prep').classList.add('hidden');
   paused = false;
   if (mode !== 'sandbox') hud.flash('READY', 1.2);
   if (mode === 'track') {
@@ -169,6 +171,7 @@ function toMenu() {
   world = null;
   night = null;
   $('pits').classList.add('hidden');
+  $('prep').classList.add('hidden');
   $('results').classList.add('hidden');
   $('menu').classList.remove('hidden');
   tune.el.classList.add('hidden');
@@ -260,8 +263,44 @@ $('again').onclick = () => {
 $('playNight').onclick = () => startNight();
 
 function startNight() {
-  night = new Night({ model: CAR_MODELS[modelIdx], color: paint, loadout: loadLoadout() }, (Math.random() * 1e9) | 0);
-  start(night.event.venue, true);
+  night = new Night({ model: CAR_MODELS[modelIdx], color: paint, loadout: DEFAULT_LOADOUT }, (Math.random() * 1e9) | 0);
+  showPrep();
+}
+
+/** Car prep before the heat: a fixed budget, every mod has a downside, it all has to last the night. */
+function showPrep() {
+  const n = night!;
+  let lo: Loadout = (() => { try { const s = JSON.parse(store.get('demoderby.prep.v1') || 'null'); return s && prepCost({ ...DEFAULT_LOADOUT, ...s }) <= PREP_BUDGET ? { ...DEFAULT_LOADOUT, ...s } : { ...DEFAULT_LOADOUT }; } catch { return { ...DEFAULT_LOADOUT }; } })();
+  const cur = (k: keyof Loadout) => String(lo[k] ?? false);
+  const render = () => {
+    const left = PREP_BUDGET - prepCost(lo);
+    $('prepCash').textContent = `£${left} of £${PREP_BUDGET} left`;
+    $('prepSlots').innerHTML = PREP_SLOTS.map((s) => {
+      const chosen = s.options.find((o) => o.value === cur(s.key))!;
+      const btns = s.options.map((o) => {
+        const on = o.value === cur(s.key);
+        const afford = on || o.cost - chosen.cost <= left;
+        return `<button class="pj${on ? ' on' : ''}" data-k="${s.key}" data-v="${o.value}" ${afford ? '' : 'disabled'}>${o.label}${o.cost ? ' · £' + o.cost : ''}</button>`;
+      }).join(' ');
+      return `<tr><td><b>${s.label}</b></td><td>${btns}<br><small class="hint">${chosen.hint}</small></td></tr>`;
+    }).join('');
+    $('prepSlots').querySelectorAll('button.pj').forEach((b) => b.addEventListener('click', () => {
+      const el = b as HTMLElement;
+      lo = setPrep(lo, el.dataset.k as keyof Loadout, el.dataset.v!);
+      render();
+    }));
+  };
+  $('prepRivals').innerHTML = n.entrants.filter((e) => !e.isPlayer).map((e) => `<div><b>${e.name}</b> <small>(${e.tag})</small><br><small>${prepSummary(e.loadout)}</small></div>`).join('');
+  render();
+  $('prepGo').onclick = () => {
+    store.set('demoderby.prep.v1', JSON.stringify(lo));
+    n.setPlayerPrep(lo);
+    start(n.event.venue, true);
+  };
+  $('prepBack').onclick = toMenu;
+  $('menu').classList.add('hidden');
+  $('results').classList.add('hidden');
+  $('prep').classList.remove('hidden');
 }
 
 /** The pits: limited time, every problem is fix, bodge or leave. */

@@ -1,5 +1,6 @@
 import { CAR_MODELS, CarModel, DRIVER_NAMES, PAINTS } from '../sim/data';
 import { Damage, Loadout, PANELS, PANEL_NAMES } from '../sim/damage';
+import { rivalPrep } from './prep';
 import { Rng } from '../sim/vec';
 import { Personality, rollPersonality, describe } from './ai/personality';
 
@@ -36,17 +37,19 @@ export class Night {
     const numbers = Array.from({ length: 89 }, (_, i) => i + 10).filter((x) => x !== 7).sort(() => rng.next() - 0.5);
     for (let i = 0; i < 7; i++) {
       const m = rng.pick(CAR_MODELS);
-      const lo: Loadout = {
-        bullBar: rng.next() < 0.3, radiator: rng.pick(['stock', 'stock', 'heavy', 'relocated']), cage: rng.pick(['none', 'half', 'full']),
-        tyres: rng.pick(['street', 'dirt', 'reinforced']), engineTune: rng.pick(['stock', 'stock', 'hot']), fuelCell: rng.next() < 0.4,
-      };
       const pers = rollPersonality(rng);
+      const lo: Loadout = rivalPrep(pers, rng);
       this.entrants.push({ name: names[i], model: m, color: paints[i % paints.length], number: numbers[i], loadout: lo, damage: Damage.forModel(lo, m), pers, tag: describe(pers), isPlayer: false, points: 0, places: [] });
     }
   }
   get event() { return NIGHT_EVENTS[this.idx]; }
   get done() { return this.idx >= NIGHT_EVENTS.length; }
   get player() { return this.entrants[0]; }
+  /** the player's prep, chosen before the first event */
+  setPlayerPrep(lo: Loadout) {
+    const p = this.entrants[0];
+    p.loadout = lo; p.damage = Damage.forModel(lo, p.model);
+  }
 
   /** record an event's finishing order (entrant indices), award points, move on */
   record(order: number[], out: Set<number>) {
