@@ -531,8 +531,8 @@ export class Renderer extends Scene {
     [c.pos.x, c.pos.y, c.z].forEach((q, k) => { this.pivot![k] += (q - this.pivot![k]) * (1 - Math.exp(-dt * (k < 2 ? 9 : 5))); });
     // stand further off a truck on its roof, which fills more of the view with its wheels in the air
     this.roll += ((over ? 1 : 0) - this.roll) * (1 - Math.exp(-dt * 2));
-    const a = this.heading + this.swing[0], el = 0.4 + this.swing[1], back = 14 * Math.max(this.far, 0.65 + 0.4 * this.roll), P = this.pivot;
-    const p = [P[0] - Math.cos(a) * Math.cos(el) * back, P[1] - Math.sin(a) * Math.cos(el) * back, P[2] + 1.6 + Math.sin(el) * back];
+    const a = this.heading + this.swing[0], el = 0.4 + this.swing[1], back = (14 + c.extra * 1.5) * Math.max(this.far, 0.65 + 0.4 * this.roll), P = this.pivot;
+    const p = [P[0] - Math.cos(a) * Math.cos(el) * back, P[1] - Math.sin(a) * Math.cos(el) * back, P[2] + 1.6 + c.extra * 0.4 + Math.sin(el) * back];
     // never inside a ramp, or a coach
     let low = Math.max(groundAt(this.arena, { x: p[0], y: p[1] }), wallTopAt(this.arena, { x: p[0], y: p[1] })) + 1;
     for (const o of cars) if (o !== c && Math.hypot(o.pos.x - p[0], o.pos.y - p[1]) < o.halfL + 1.5) low = Math.max(low, o.z + o.model.rideHeight + o.model.bodyHeight + o.model.cabinHeight + 0.7);

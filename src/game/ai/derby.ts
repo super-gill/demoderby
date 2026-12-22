@@ -24,9 +24,10 @@ export const DerbyProfile: AIProfile = {
     const dm = me.damage;
     // which end still has wheels decides which way the car can actually push
     const offF = +dm.wheelOff[0] + +dm.wheelOff[1], offR = +dm.wheelOff[2] + +dm.wheelOff[3];
-    const frontHurt = offR > offF ? false : offF > offR ? true : dm.crush.front > 75 - p.caution * 35 || (dm.loadout.radiator !== 'relocated' && dm.radiator < 0.2 + p.caution * 0.3) || dm.temp > 118;
+    // (a coach keeps its engine in the tail, so it never does better backwards)
+    const frontHurt = offR > offF ? false : offF > offR ? true : me.model.bus ? false : dm.crush.front > 75 - p.caution * 35 || (dm.loadout.radiator !== 'relocated' && dm.radiator < 0.2 + p.caution * 0.3) || dm.temp > 118;
 
-    const dist = Math.hypot(target.pos.x - me.pos.x, target.pos.y - me.pos.y);
+    const dist = gap(target, me);
 
     // --- pile-ups: notice being pinned, get out by whichever way is free, then come back with speed ---
     if ((m.escape ?? 0) > 0) {
@@ -41,7 +42,7 @@ export const DerbyProfile: AIProfile = {
       if (m.escape <= 0) m.regroup = 1.5 + d.rng.next() * 1.5 - p.aggression * 0.8;
       return escapeDrive(me, m.escAng, !!m.escFwd);
     }
-    const boxed = w.cars.some(o => o !== me && Math.hypot(o.pos.x - me.pos.x, o.pos.y - me.pos.y) < 7) || !w.arena.inside(me.pos, 3.5);
+    const boxed = w.cars.some(o => o !== me && gap(o, me) < 7 + me.extra) || !w.arena.inside(me.pos, 3.5);
     m.pinned = speed < 2.2 && boxed ? (m.pinned ?? 0) + dt : Math.max(0, (m.pinned ?? 0) - dt * 2);
     if (m.pinned > 0.6 + p.caution * 0.4 - p.aggression * 0.2) {
       m.pinned = 0;
@@ -69,7 +70,9 @@ export const DerbyProfile: AIProfile = {
       m.regroup = 0;
     }
     const lead = clamp(dist / Math.max(speed + 6, 8), 0, 1.4) * (0.5 + p.skill * 0.5);
-    const tx = target.pos.x + target.vel.x * lead, ty = target.pos.y + target.vel.y * lead;
+    // a coach is soft at the back, where its engine is: the cannier the driver, the further back they aim
+    const tail = target.model.bus ? target.halfL * p.skill : 0, tf = target.forward;
+    const tx = target.pos.x + target.vel.x * lead - tf.x * tail, ty = target.pos.y + target.vel.y * lead - tf.y * tail;
     const want = Math.atan2(ty - me.pos.y, tx - me.pos.x);
     const wobble = (d.rng.next() - 0.5) * 0.4 * (1 - p.consistency);
 
@@ -91,14 +94,18 @@ export const DerbyProfile: AIProfile = {
   },
 };
 
+/** distance between two cars, to the nearest part of a long one */
+const gap = (o: Car, me: Car) => { const q = o.nearest(me.pos); return Math.hypot(q.x - me.pos.x, q.y - me.pos.y); };
+
 function pickTarget(d: AIDriver, w: World, me: Car, avoid = -1) {
   let best: Car | undefined, bestScore = Infinity;
   for (const c of w.cars) {
     if (c === me || c.wrecked) continue;
     if (c.id === avoid && d.rng.next() < 0.8) continue;
-    const dist = Math.hypot(c.pos.x - me.pos.x, c.pos.y - me.pos.y);
+    const dist = gap(c, me);
     let s = dist * (0.7 + d.rng.next() * 0.6);
     if (c.isPlayer) s *= 0.8;
+    if (c.model.bus) s *= 0.65; // everyone wants to be the one who stopped the coach
     // someone already wedged in a heap is a poor target: going in just adds another car to it
     let crowd = 0;
     for (const o of w.cars) if (o !== c && o !== me && !o.wrecked && Math.hypot(o.pos.x - c.pos.x, o.pos.y - c.pos.y) < 7) crowd++;
@@ -114,7 +121,7 @@ function freeAngle(w: World, me: Car, prev: number, bias = 0.25) {
   let ex = 0, ey = 0;
   for (const o of w.cars) {
     if (o === me) continue; // wrecks are obstacles too
-    const dx = me.pos.x - o.pos.x, dy = me.pos.y - o.pos.y, dd = Math.hypot(dx, dy);
+    const q = o.nearest(me.pos), dx = me.pos.x - q.x, dy = me.pos.y - q.y, dd = Math.hypot(dx, dy);
     if (dd > 10 || dd < 1e-3) continue;
     const k = 1 / (dd * dd);
     ex += dx / dd * k * 10; ey += dy / dd * k * 10;

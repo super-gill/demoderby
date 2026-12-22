@@ -107,7 +107,7 @@ export class TunePanel {
     const sel = (k: keyof Loadout, opts: [string, string][]) => `<label>${k === 'bullBar' ? 'Bull bar' : k === 'fuelCell' ? 'Fuel cell' : k === 'engineTune' ? 'Engine' : k[0].toUpperCase() + k.slice(1)}<select data-l="${k}" style="grid-column: span 2">${opts.map(([v, t]) => `<option value="${v}" ${String(L[k]) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
     html += `<h3>Derby prep (damage)</h3><div class="hint">Trade-offs feed the damage model. Press R to apply to a fresh car.</div>`;
     html += sel('bullBar', [['false', 'None'], ['true', 'Bull bar (+70kg, shields front)']]);
-    html += sel('radiator', [['stock', 'Stock, front'], ['heavy', 'Heavy duty, front'], ['relocated', 'Relocated to rear seat']]);
+    html += sel('radiator', [['stock', c.model.bus ? 'Stock, rear' : 'Stock, front'], ['heavy', c.model.bus ? 'Heavy duty, rear' : 'Heavy duty, front'], ['relocated', c.model.bus ? 'Moved to the aisle' : 'Relocated to rear seat']]);
     html += sel('cage', [['none', 'None'], ['half', 'Half cage (+55kg)'], ['full', 'Full cage (+110kg)']]);
     html += sel('tyres', [['street', 'Street'], ['dirt', 'Dirt (grip+, fragile)'], ['reinforced', 'Reinforced (tough)']]);
     html += sel('engineTune', [['stock', 'Stock'], ['hot', 'Hot tune (+15% power, runs hot)']]);

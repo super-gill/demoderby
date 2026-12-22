@@ -15,6 +15,7 @@ export class Deform {
   /** unit normal pointing into the car at each base vertex */
   inward: Vec[] = [];
 
+  /** n: points round the outline; a long body needs more for its dents to be as sharp */
   constructor(public hl: number, public hw: number, n = 40) {
     // rounded rectangle, vertices spaced evenly along the perimeter
     const r = Math.min(0.35, hw * 0.35);
