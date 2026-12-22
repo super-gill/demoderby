@@ -7,7 +7,6 @@ export class Audio {
   master?: GainNode;
   muted = false;
   private eng?: { o1: OscillatorNode; o2: OscillatorNode; f: BiquadFilterNode; g: GainNode };
-  private squeal?: { o: OscillatorNode; g: GainNode };
   private noise?: AudioBuffer;
   private crowd?: { g: GainNode };
 
@@ -30,11 +29,6 @@ export class Audio {
     o1.connect(f); o2.connect(f); f.connect(g); g.connect(this.master);
     o1.start(); o2.start();
     this.eng = { o1, o2, f, g };
-
-    const so = ctx.createOscillator(); so.type = 'triangle'; so.frequency.value = 900;
-    const sg = ctx.createGain(); sg.gain.value = 0;
-    so.connect(sg); sg.connect(this.master); so.start();
-    this.squeal = { o: so, g: sg };
 
     const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
     const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 0.6;
@@ -63,9 +57,6 @@ export class Audio {
     this.eng.o2.frequency.setTargetAtTime(base * 0.5, t, 0.05);
     this.eng.f.frequency.setTargetAtTime(300 + thr * 900 + sp * 15, t, 0.08);
     this.eng.g.gain.setTargetAtTime(c.wrecked ? 0 : 0.07 + thr * 0.07, t, 0.05);
-    const slip = Math.max(...c.wheels.map((w) => w.slip + w.spin * 0.5));
-    this.squeal!.g.gain.setTargetAtTime(sp > 4 && slip > 0.3 ? Math.min(0.05, (slip - 0.3) * 0.05) : 0, t, 0.04);
-    this.squeal!.o.frequency.setTargetAtTime(800 + Math.sin(t * 30) * 40 + slip * 100, t, 0.02);
     this.crowd!.g.gain.setTargetAtTime(0.015 + excitement * 0.06, t, 0.3);
   }
 

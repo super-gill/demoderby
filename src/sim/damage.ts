@@ -13,12 +13,13 @@ export interface Loadout {
   tyres: 'street' | 'dirt' | 'reinforced';
   engineTune: 'stock' | 'hot';
   fuelCell: boolean; // relocated, protected tank
+  stripped?: boolean; // interior out: lighter, but less in the doors
 }
 export const DEFAULT_LOADOUT: Loadout = {
   bullBar: false, radiator: 'stock', cage: 'none', tyres: 'street', engineTune: 'stock', fuelCell: false,
 };
 export const loadoutMass = (l: Loadout) =>
-  (l.bullBar ? 70 : 0) + (l.radiator === 'heavy' ? 15 : 0) + (l.cage === 'half' ? 55 : l.cage === 'full' ? 110 : 0) + (l.fuelCell ? 20 : 0);
+  (l.bullBar ? 70 : 0) + (l.radiator === 'heavy' ? 15 : 0) + (l.cage === 'half' ? 55 : l.cage === 'full' ? 110 : 0) + (l.fuelCell ? 20 : 0) - (l.stripped ? 60 : 0);
 
 /** Bolt-on panels that can be knocked off. The structure (frame, cage, engine, wheel mounts) stays. */
 export type PanelId = 'bonnet' | 'boot' | 'wingL' | 'wingR' | 'doorL' | 'doorR' | 'bumperF' | 'bumperR';
@@ -61,7 +62,7 @@ export class Damage {
   constructor(public loadout: Loadout = DEFAULT_LOADOUT, public armor = 1, length = 4.6, width = 1.9, public cab = { front: 0.6, rear: -1.3, door: -1.1 }) {
     this.deform = new Deform(length / 2, width / 2);
     // the cabin cell stops side intrusion; a cage brings that wall closer to the skin
-    const side = loadout.cage === 'full' ? 0.65 : loadout.cage === 'half' ? 0.8 : 1;
+    const side = (loadout.cage === 'full' ? 0.65 : loadout.cage === 'half' ? 0.8 : 1) * (loadout.stripped ? 1.12 : 1);
     const df = this.deform;
     for (let i = 0; i < df.base.length; i++) if (Math.abs(df.base[i].x) / df.hl <= 0.6) df.limit[i] *= side;
   }
