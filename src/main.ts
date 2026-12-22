@@ -1,12 +1,10 @@
 import { JUMP_LIP, JUMP_ZONE, SPRINT, bigJump, bowl, crushYard, jumpSafe, sprintTrack, stadium, testYard, testCircuit, figureEight, oval, rallycross, distToLine, grid, Arena } from './sim/arena';
 import { desertLoop } from './sim/desert';
-import { rattlesnakeRun } from './sim/rattlesnake';
 import { Car } from './sim/car';
 import { CAR_MODELS, COACH, PLAYER_MODELS, MONSTER_TRUCK, TROPHY_TRUCK, DRIVER_NAMES, PAINTS, modelHandling } from './sim/data';
 import { Damage, DEFAULT_LOADOUT, Loadout, panelName } from './sim/damage';
 import { PREP_BUDGET, prepSlots, prepCost, prepSummary, setPrep } from './game/prep';
 import { JumpTry, Sprint } from './sim/events';
-import { LapTimer } from './game/laptimer';
 import { TruckRacer } from './game/ai/truck';
 import { ControlInput } from './sim/types';
 import { Rng } from './sim/vec';
@@ -70,8 +68,7 @@ function buildMenu() {
   }
 }
 
-type Venue = 'yard' | 'pit' | 'circuit' | 'figure8' | 'oval' | 'rallycross' | 'crush' | 'stadium' | 'jump' | 'sprint' | 'desert' | 'rattlesnake';
-const inDesert = (v: Venue) => v === 'desert' || v === 'rattlesnake';
+type Venue = 'yard' | 'pit' | 'circuit' | 'figure8' | 'oval' | 'rallycross' | 'crush' | 'stadium' | 'jump' | 'sprint' | 'desert';
 /** race length per track, aiming for two to three minutes */
 const RACE_LAPS: Partial<Record<Venue, number>> = { circuit: 6, figure8: 5, oval: 6, rallycross: 4 };
 let lastVenue: Venue = 'yard';
@@ -81,8 +78,6 @@ let inTruck = false;
 let practice = false;
 /** the desert is too fast to drive from above, so it switches to the chase camera; the next venue switches back unless the driver has chosen for themselves */
 let lentChase = false;
-/** section and lap times, on a course that has them */
-let timer: LapTimer | null = null;
 /** the big jump so far: how many cars are out there, misses, and the best cleared */
 const FIRST_CARS = 6, MISSES = 3;
 let jump = { cars: FIRST_CARS, misses: 0, best: 0, far: 0 };
@@ -98,13 +93,13 @@ function start(venue: Venue, nightEvent = false, truck = false, free = false) {
   inTruck = truck && !nightEvent;
   if (!nightEvent) { night = null; lastVenue = venue; }
   carEntrant.clear();
-  const mode: Mode = venue === 'yard' || venue === 'crush' || inDesert(venue) ? 'sandbox' : venue === 'pit' ? 'lcs' : venue === 'stadium' ? 'freestyle' : venue === 'jump' || venue === 'sprint' ? 'event' : 'track';
+  const mode: Mode = venue === 'yard' || venue === 'crush' || venue === 'desert' ? 'sandbox' : venue === 'pit' ? 'lcs' : venue === 'stadium' ? 'freestyle' : venue === 'jump' || venue === 'sprint' ? 'event' : 'track';
   audio.init();
-  const arena: Arena = venue === 'yard' ? testYard() : venue === 'crush' ? crushYard() : venue === 'desert' ? desertLoop() : venue === 'rattlesnake' ? rattlesnakeRun() : venue === 'stadium' ? stadium(tune.show.size) : venue === 'jump' ? bigJump(jump.cars, tune.show.size) : venue === 'sprint' ? sprintTrack(tune.show.size) : venue === 'circuit' ? testCircuit() : venue === 'figure8' ? figureEight() : venue === 'oval' ? oval() : venue === 'rallycross' ? rallycross() : bowl();
+  const arena: Arena = venue === 'yard' ? testYard() : venue === 'crush' ? crushYard() : venue === 'desert' ? desertLoop() : venue === 'stadium' ? stadium(tune.show.size) : venue === 'jump' ? bigJump(jump.cars, tune.show.size) : venue === 'sprint' ? sprintTrack(tune.show.size) : venue === 'circuit' ? testCircuit() : venue === 'figure8' ? figureEight() : venue === 'oval' ? oval() : venue === 'rallycross' ? rallycross() : bowl();
   const seed = (Math.random() * 1e9) | 0;
   const w = new World(arena, mode, seed, venue === 'stadium' ? (practice ? Infinity : tune.show.secs) : undefined);
   const rng = new Rng(seed);
-  const model = inDesert(venue) ? TROPHY_TRUCK : inTruck ? MONSTER_TRUCK : PLAYER_MODELS[modelIdx];
+  const model = venue === 'desert' ? TROPHY_TRUCK : inTruck ? MONSTER_TRUCK : PLAYER_MODELS[modelIdx];
   const saved = tune.saved(model);
   let me: Car;
   if (night && nightEvent) {
@@ -170,12 +165,11 @@ function start(venue: Venue, nightEvent = false, truck = false, free = false) {
   }
   world = w;
   player = me;
-  timer = arena.sections ? new LapTimer(w, me, store) : null;
   renderer.setArena(arena);
   renderer.followId = me.id;
   renderer.cam = { ...me.pos, z: me.z };
-  if (inDesert(venue) && !renderer.chase) renderer.chase = lentChase = true;
-  else if (!inDesert(venue) && lentChase) renderer.chase = lentChase = false;
+  if (venue === 'desert' && !renderer.chase) renderer.chase = lentChase = true;
+  else if (venue !== 'desert' && lentChase) renderer.chase = lentChase = false;
   tune.inShow = !!w.show || !!w.event;
   tune.attach(me, w.cars.filter((c) => c !== me));
   if (tune.invincible) w.invincible.add(me.id);
@@ -194,7 +188,7 @@ function start(venue: Venue, nightEvent = false, truck = false, free = false) {
   if (w.show) hud.push(practice ? 'PRACTICE: no clock, ride it as long as you like' : `${w.timeLimit} SECONDS. PUT ON A SHOW`, '#ffd23a');
   if (venue === 'jump') hud.push(`${jump.cars} CARS. ${MISSES - jump.misses} ${MISSES - jump.misses === 1 ? 'MISS' : 'MISSES'} LEFT. Land on the far ramp`, '#ffd23a');
   else if (venue === 'sprint') hud.push(`${ROUNDS[round]}: out, right around the tyres, and back over the line`, '#ffd23a');
-  else if (inDesert(venue)) { hud.push(timer ? 'The clock starts at the line. Six sections, each with its own rhythm to find' : 'Follow the flags. Find the speed that floats the whoops, and lift where a jump would throw you too far', '#ffd23a'); hud.push('CHASE CAMERA: move the mouse to look around, V to change', '#58d16a'); }
+  else if (venue === 'desert') { hud.push('Follow the flags. Find the speed that floats the whoops, and lift where a jump would throw you too far', '#ffd23a'); hud.push('CHASE CAMERA: move the mouse to look around, V to change', '#58d16a'); }
   else if (!w.show && arena.parked) hud.push('Drive over things. 1 brings in fresh cars', '#ffd23a');
   else if (mode === 'sandbox') hud.push('Test yard: the other cars are parked. Press 1 to wake them', '#ffd23a');
 }
@@ -345,7 +339,6 @@ const newJump = () => { jump = { cars: FIRST_CARS, misses: 0, best: 0, far: 0 };
 $('truckJump').onclick = newJump;
 $('truckSprint').onclick = () => { round = 0; start('sprint', false, true); };
 $('truckYard').onclick = () => start('crush', false, true);
-$('playRattlesnake').onclick = () => start('rattlesnake');
 $('playDesert').onclick = () => start('desert');
 $('truckPit').onclick = () => start('pit', false, true);
 $('playPit').onclick = () => start('pit');
@@ -460,7 +453,7 @@ function repair(c: Car, fix = true) {
   const line = world!.arena.centerline;
   if (line) {
     // put the car back on the racing line where it is, pointing the right way
-    const idx = world!.arena.course ? c.trackIdx : distToLine(line, c.pos).idx;
+    const { idx } = distToLine(line, c.pos);
     const a = line[idx], b = line[(idx + 2) % line.length];
     c.pos = { ...a };
     c.angle = Math.atan2(b.y - a.y, b.x - a.x);
@@ -535,8 +528,6 @@ function frame(now: number) {
       for (const c of controllers) inputs.set(c.carId, c.update(w, STEP));
       const wasCount = w.countdown;
       w.step(STEP, inputs);
-      const split = timer?.step(STEP);
-      if (split) hud.push(`${split.name}  ${split.time.toFixed(1)}${split.gain === null ? '' : `  ${split.gain < 0 ? '' : '+'}${split.gain.toFixed(1)}`}`, split.gain !== null && split.gain < 0 ? '#58d16a' : '#e8e2d0');
       if (wasCount > 0) {
         const a = Math.ceil(wasCount), b = Math.ceil(w.countdown);
         if (a !== b) hud.flash(b > 0 ? String(b) : 'GO!', 0.9, b > 0 ? '#ffd23a' : '#58d16a');
@@ -599,7 +590,7 @@ function frame(now: number) {
     ? 'T tune · R repair · 1 wake/park cars · Z/X zoom · Esc menu'
     : player.wrecked ? 'You are out. Spectating. Esc for menu' : 'Esc menu · M mute';
   const views = 'V camera' + (renderer.chase ? ' · Mouse look, click to hold it' : ' · Q/E turn view') + ' · ';
-  hud.draw(renderer.ctx, renderer.W, renderer.H, w, player, paused ? 0 : dt, time, views + hint, tune.visible ? 300 : 0, timer);
+  hud.draw(renderer.ctx, renderer.W, renderer.H, w, player, paused ? 0 : dt, time, views + hint, tune.visible ? 300 : 0);
   tune.telemetry(player);
 
   if (w.finished && !paused) {

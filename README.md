@@ -33,8 +33,6 @@ Has its own menu buttons and is kept out of `CAR_MODELS`, so rivals and banger n
 
 An arena can carry a `Terrain` (`src/sim/terrain.ts`), a grid of heights read by `groundAt`. Wheels, rollovers, shadows, tyre marks, dust, the camera and the drawn mesh all use that one grid. Keep it level at 0 along the walls. Ordinary cars still stand on one height for the whole car, so they are not ready for it. `desertLoop()` in `src/sim/desert.ts` lays out the first one: whoops, jumps, rollers, a ledge, a banked turn and hills in the middle. `src/render/desert.ts` draws it.
 
-`rattlesnakeRun()` in `src/sim/rattlesnake.ts` is the full course: 2.4 km in six named sections. `COURSE` is a table of corners, each with its radius, its banking and the leg out of it (how high the land is and what bumps are on it). `course: true` on an arena means it has to be followed: cutting across to another part does not count, and R goes back to where the course was left. `sections` turns on the section clock (`src/game/laptimer.ts`), which keeps the best lap and best sections in the browser. Posts of kind `rock` are solid and too tall to land on.
-
 ## Freestyle arena
 
 `stadium()` in `src/sim/arena.ts` lays out the dirt and scrap: humps can have flat tops, sloped sides and curved run-ups. `src/sim/freestyle.ts` watches the truck and scores the run; every value is in `TRICKS`. An arena with `flips` set lets the driver turn the truck over off a steep ramp (the freestyle arena only). `bigAir` gives firmer trim in the air and softens the rebound of very big landings (all three truck events). Other arenas are untouched by that. Run length and ramp height are in the tuning panel (T).

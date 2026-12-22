@@ -1,4 +1,3 @@
-import type { LapTimer } from '../game/laptimer';
 import { Car } from '../sim/car';
 import { TRICKS } from '../sim/freestyle';
 import { World, NO_HIT_LIMIT, OVER_LIMIT } from '../sim/world';
@@ -31,24 +30,7 @@ export class Hud {
   }
   flash(text: string, secs = 1.5, color = '#ffd23a') { this.big = text; this.bigT = secs; this.bigColor = color; }
 
-  /** each stretch of the course: the time this lap and how that compares, or the best to beat */
-  private drawSections(ctx: CanvasRenderingContext2D, t: LapTimer, x: number) {
-    ctx.font = '12px "Trebuchet MS", sans-serif';
-    t.names.forEach((name, i) => {
-      const y = 78 + i * 18, on = i === t.now, time = on ? t.current : t.times[i], gain = on ? null : t.gains[i], best = t.bests.sections[i];
-      if (on) { ctx.fillStyle = 'rgba(255,210,58,0.16)'; ctx.fillRect(x - 6, y - 13, 212, 18); }
-      ctx.fillStyle = on ? '#ffd23a' : time === null ? 'rgba(232,226,208,0.6)' : '#e8e2d0';
-      ctx.textAlign = 'left';
-      ctx.fillText(name, x, y);
-      ctx.textAlign = 'right';
-      ctx.fillText(time !== null ? time.toFixed(1) : best ? best.toFixed(1) : '-', x + 160, y);
-      if (gain !== null) { ctx.fillStyle = gain < 0 ? '#58d16a' : '#ff8a6a'; ctx.fillText(`${gain < 0 ? '' : '+'}${gain.toFixed(1)}`, x + 200, y); }
-      else if (on && best) { ctx.fillStyle = 'rgba(232,226,208,0.6)'; ctx.fillText(best.toFixed(1), x + 200, y); }
-    });
-    ctx.textAlign = 'left';
-  }
-
-  draw(ctx: CanvasRenderingContext2D, W: number, H: number, w: World, me: Car | undefined, dt: number, time: number, extra: string, rightInset = 0, timer: LapTimer | null = null) {
+  draw(ctx: CanvasRenderingContext2D, W: number, H: number, w: World, me: Car | undefined, dt: number, time: number, extra: string, rightInset = 0) {
     ctx.save();
     ctx.lineJoin = 'round';
     if (me) this.drawCarPanel(ctx, me, time);
@@ -58,7 +40,7 @@ export class Hud {
     // a yard of parked scrap needs a tally, not a leaderboard
     const show = w.show, board = w.event?.board();
     const scrap = w.arena.parked ? w.cars.filter((c) => c !== me) : null;
-    ctx.fillRect(x - 10, 10, 220, show ? 84 : board ? 56 + board.rows.length * 17 : timer ? 74 + timer.names.length * 18 : scrap ? 56 : 46 + w.cars.length * 18);
+    ctx.fillRect(x - 10, 10, 220, show ? 84 : board ? 56 + board.rows.length * 17 : scrap ? 56 : 46 + w.cars.length * 18);
     ctx.fillStyle = '#ffd23a';
     ctx.font = 'bold 18px Impact, sans-serif';
     ctx.textAlign = 'left';
@@ -96,7 +78,6 @@ export class Hud {
       ctx.fillText(`LAP ${me.laps + 1}  ${f(w.time - me.lapStart)}`, x, 34);
       ctx.font = '12px "Trebuchet MS", sans-serif'; ctx.fillStyle = '#e8e2d0';
       ctx.fillText(me.bestLap ? `best ${f(me.bestLap)}   last ${f(me.lastLap)}` : 'no lap yet', x, 54);
-      if (timer) this.drawSections(ctx, timer, x);
     } else ctx.fillText(scrap ? `FLATTENED ${scrap.filter((c) => c.damage.squash?.flat).length}/${scrap.length}` : 'TEST YARD', x, 34);
     if (scrap && me && !show && !board && !w.arena.centerline) { ctx.font = '12px "Trebuchet MS", sans-serif'; ctx.fillStyle = '#e8e2d0'; ctx.fillText(`${me.score} points`, x, 54); }
     const racing = w.mode === 'track' && w.raceLaps > 0;
@@ -144,11 +125,6 @@ export class Hud {
       ctx.fillText(f.text, W / 2, H - 120 - i * 22);
     });
     ctx.globalAlpha = 1;
-    if (timer?.offCourse && !me?.mon?.tumble) {
-      ctx.font = 'bold 26px Impact, sans-serif';
-      ctx.fillStyle = '#ffd23a';
-      ctx.fillText('OFF COURSE: R puts you back', W / 2, 96);
-    }
     // derby no-contact rule: warn the player before they get ruled out
     if (w.mode === 'lcs' && me && !me.wrecked && w.alive.length > 1 && me.sinceCarHit > NO_HIT_LIMIT - 15) {
       const left = Math.ceil(NO_HIT_LIMIT - me.sinceCarHit);

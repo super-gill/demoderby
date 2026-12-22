@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Demo Derby</title>
-<meta name="claude:search" content="A 3D demolition derby driving prototype played with the keyboard. Drive chunky retro cars around a dirt test yard or a walled bowl, smash AI opponents and watch per-system damage to engine, radiator, steering and wheels. Includes a trophy truck with a timed 2.4 km desert course, a monster truck with a timed stadium freestyle event (flips, wheelies, combos) and a live handling tuning panel. A car combat and crash physics game in the style of 1990s console derby games.">
+<meta name="claude:search" content="A 3D demolition derby driving prototype played with the keyboard. Drive chunky retro cars around a dirt test yard or a walled bowl, smash AI opponents and watch per-system damage to engine, radiator, steering and wheels. Includes a trophy truck on a rough desert loop, a monster truck with a timed stadium freestyle event (flips, wheelies, combos) and a live handling tuning panel. A car combat and crash physics game in the style of 1990s console derby games.">
 <style>
   html, body { margin: 0; height: 100%; background: #111; overflow: hidden; font-family: "Trebuchet MS", sans-serif; color: #e8e2d0; }
   canvas { display: block; position: fixed; left: 0; top: 0; }
@@ -70,8 +70,7 @@
       <button id="truckPit" style="background:#2f7d4a">TRUCK IN THE PIT</button>
     </div>
     <div class="row">
-      <button id="playRattlesnake" style="background:#c9881a">TROPHY TRUCK: RATTLESNAKE RUN</button>
-      <button id="playDesert" style="background:#2f7d4a">DESERT TEST LOOP</button>
+      <button id="playDesert" style="background:#c9881a">TROPHY TRUCK: DESERT LOOP</button>
     </div>
     <div class="row">
       <button id="playYard">TEST YARD</button>
@@ -137,8 +136,8 @@
 <script>"use strict";
 (() => {
   // src/sim/arena.ts
-  var POST_HEIGHT = { tyres: 1.1, pillar: 2.2, rock: 40 };
-  var postTop = (q) => ({ poly: ellipse(q.p.x, q.p.y, q.r, q.r, 12), height: POST_HEIGHT[q.kind], sheer: q.kind === "rock" });
+  var POST_HEIGHT = { tyres: 1.1, pillar: 2.2 };
+  var postTop = (q) => ({ poly: ellipse(q.p.x, q.p.y, q.r, q.r, 12), height: POST_HEIGHT[q.kind] });
   var profiles = /* @__PURE__ */ new WeakMap();
   function profileOf(j) {
     let out = profiles.get(j);
@@ -190,7 +189,7 @@
   }
   function wallTopAt(a, p, z = Infinity) {
     let h = 0;
-    for (const w of a.tops ?? []) if (!w.sheer && w.height > h && z > w.height - WALL_STEP && pointInPoly(p, w.poly) !== !!w.bank) h = w.height;
+    for (const w of a.tops ?? []) if (w.height > h && z > w.height - WALL_STEP && pointInPoly(p, w.poly) !== !!w.bank) h = w.height;
     return h;
   }
   function loop(pts, facingIn, height2, colors, kind = "barrier") {
@@ -515,8 +514,8 @@
   function grid(line, width, long = Infinity) {
     const n = line.length;
     return Array.from({ length: 8 }, (_, i) => {
-      const row2 = Math.floor(i / 2), col = i % 2 ? 1 : -1, back = i === long ? 1 : row2 > Math.floor(long / 2) ? 2 : 0;
-      const bi = (n - 3 - row2 * 4 - back) % n;
+      const row = Math.floor(i / 2), col = i % 2 ? 1 : -1, back = i === long ? 1 : row > Math.floor(long / 2) ? 2 : 0;
+      const bi = (n - 3 - row * 4 - back) % n;
       const base = line[bi], nxt = line[(bi + 1) % n];
       const dir = Math.atan2(nxt.y - base.y, nxt.x - base.x);
       const px = -Math.sin(dir), py = Math.cos(dir);
@@ -848,8 +847,8 @@
     let track = Math.abs(x) <= LOOP.x ? y < 0 ? outward(x) : homeward(x) : 0;
     track += 0.045 * Math.sin(x * 1.9 + y * 0.6) * Math.sin(y * 1.3 - x * 0.4) * (x < -LOOP.x ? 1.6 : 1);
     const lane = 1 - ease((Math.abs(y) - 5) / 5), out = d > 0;
-    const table2 = x < -10 ? 3.8 * Math.pow(clamp((x + 34) / 24, 0, 1), 1.25) : x < 2 ? 3.8 : 3.8 * (1 - ease((x - 2) / 30));
-    const wild = out ? 0.75 * hills(x, y) : lerp(1.15 * hills(x, y), Math.abs(x) < 90 ? table2 : 0, Math.abs(x) < 110 ? lane : 0);
+    const table = x < -10 ? 3.8 * Math.pow(clamp((x + 34) / 24, 0, 1), 1.25) : x < 2 ? 3.8 : 3.8 * (1 - ease((x - 2) / 30));
+    const wild = out ? 0.75 * hills(x, y) : lerp(1.15 * hills(x, y), Math.abs(x) < 90 ? table : 0, Math.abs(x) < 110 ? lane : 0);
     const bank = ease((x - 100) / 32), u = clamp(d + 9, 0, 19), rise = u * (0.15 + 0.012 * u) * (1 - ease((d - 10.5) / 16));
     return land * (1.7 + lerp(wild, track, on) * (d > 0 ? 1 - bank * (1 - on) : 1) + bank * rise);
   }
@@ -890,185 +889,6 @@
         const qx = Math.abs(p.x) - (HALF_X - CORNER), qy = Math.abs(p.y) - (HALF_Y - CORNER);
         return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) < CORNER - m;
       }
-    };
-  }
-
-  // src/sim/rattlesnake.ts
-  var HALF_X2 = 230;
-  var HALF_Y2 = 150;
-  var CORNER2 = 60;
-  var WIDTH = 16;
-  var STEP = 2;
-  var row = (u, first, gap2, n, high, long = gap2) => {
-    let h = 0;
-    for (let i = 0; i < n; i++) h += high(i) * swell(u, first + i * gap2, long);
-    return h;
-  };
-  var table = (u, lip, way, run2, flat, down, high, bend = 1.3) => {
-    const s = (u - lip) * way;
-    return s < -run2 ? 0 : s <= 0 ? high * Math.pow(1 + s / run2, bend) : s < flat ? high : high * (1 - ease((s - flat) / down));
-  };
-  var MESA = 6.5;
-  var COURSE = [
-    // whoops that start gently and get deeper, down the longest straight
-    [-200, -122, 35, 0.35, { name: "WASHBOARD", bumps: (x) => row(x, -62, 7.5, 14, (i) => 0.4 + 0.035 * i) + 1.3 * swell(x, 82, 30) }],
-    // two tables: roll the first or clear it, and the second wants everything the straight can give
-    [200, -122, 27, 1],
-    [200, -68, 27, 1, { name: "THE TABLES", bumps: (x) => table(x, 128, -1, 13, 9, 15, 1.7) + table(x, 52, -1, 20, 20, 26, 2.9) + row(x, -26, 20, 2, () => 0.9) }],
-    [-100, -68, 27, 0],
-    // even humps, a beat to find: one at a time, or two at a time with more nerve
-    [-100, -14, 27, 0, { name: "THE RATTLE", bumps: (x) => row(x, -42, 17, 7, (i) => i % 2 ? 0.75 : 0.95) + kicker(x, 122, 1, 18, 26, 1.8) }],
-    // up on to the mesa
-    [200, -14, 33, 0.7, { base: (y) => MESA * ease((y - 12) / 72) }],
-    [200, 118, 33, 0.7, { name: "THE MESA", base: (x) => x > 34 ? MESA : MESA * (1 - ease((34 - x) / 46)), bumps: (x) => 0.7 * swell(x, 120, 24) + 0.7 * swell(x, 92, 24) + kicker(x, 34, -1, 16, 9, 1.1, 1.2) + row(x, -112, 27, 3, () => 1.25) }],
-    [-200, 118, 23, 0.5],
-    // a dry river bed, winding between its banks
-    [-200, 72, 23, 0.5, { name: "DRY WASH", sunk: 1 }],
-    [-150, 72, 40, 0, { sunk: 1 }],
-    [-105, 85, 45, 0, { sunk: 1 }],
-    [-50, 60, 45, 0, { sunk: 1 }],
-    [5, 85, 45, 0, { sunk: 1 }],
-    [55, 65, 45, 0, { sunk: 1 }],
-    [85, 72, 40, 0],
-    [118, 72, 22, 1],
-    // the big one, then long swells to settle on
-    [118, 28, 22, 1, { name: "THE LONG JUMP", bumps: (x) => table(x, 16, -1, 24, 20, 34, 3.6, 1.35) + row(x, -84, 24, 3, () => 1) }],
-    [-200, 28, 30, 0.4, { bumps: (y) => -0.8 * swell(y, -28, 18) - 0.8 * swell(y, -50, 18) }]
-  ];
-  function survey() {
-    const n = COURSE.length, raw = [];
-    const cut = COURSE.map(([x, y, r], i) => {
-      const [ax, ay] = COURSE[(i + n - 1) % n], [bx, by] = COURSE[(i + 1) % n], la = Math.hypot(ax - x, ay - y), lb = Math.hypot(bx - x, by - y);
-      const a = { x: (ax - x) / la, y: (ay - y) / la }, b2 = { x: (bx - x) / lb, y: (by - y) / lb };
-      const half = Math.acos(clamp(a.x * b2.x + a.y * b2.y, -1, 1)) / 2, d = r / Math.tan(half);
-      return { x, y, a, b: b2, d, mid: r / Math.sin(half), r };
-    });
-    for (let i = 0; i <= n; i++) {
-      const c = cut[i % n], p = { x: c.x + c.a.x * c.d, y: c.y + c.a.y * c.d }, q = { x: c.x + c.b.x * c.d, y: c.y + c.b.y * c.d };
-      if (i === 0) {
-        raw.push({ x: START, y: c.y });
-        continue;
-      }
-      const m2 = Math.hypot(c.a.x + c.b.x, c.a.y + c.b.y), o = { x: c.x + (c.a.x + c.b.x) / m2 * c.mid, y: c.y + (c.a.y + c.b.y) / m2 * c.mid };
-      const t0 = Math.atan2(p.y - o.y, p.x - o.x), dt = Math.atan2(q.y - o.y, q.x - o.x) - t0, turn = Math.atan2(Math.sin(dt), Math.cos(dt)), k = Math.max(4, Math.ceil(Math.abs(turn) * 14));
-      for (let j = 0; j <= k; j++) raw.push({ x: o.x + Math.cos(t0 + turn * j / k) * c.r, y: o.y + Math.sin(t0 + turn * j / k) * c.r });
-    }
-    const pts = resample(raw, STEP), m = pts.length;
-    const marks = pts.map((p) => {
-      let leg = 0, best = Infinity;
-      for (let i = 0; i < n; i++) {
-        const [ax, ay] = COURSE[i], [bx, by] = COURSE[(i + 1) % n], ex = bx - ax, ey = by - ay, t = clamp(((p.x - ax) * ex + (p.y - ay) * ey) / (ex * ex + ey * ey), 0, 1), d = Math.hypot(ax + ex * t - p.x, ay + ey * t - p.y);
-        if (d < best) {
-          best = d;
-          leg = i;
-        }
-      }
-      const l = COURSE[leg][4], u = along(leg, p);
-      return { ...p, leg, bank: 0, base: l?.base?.(u) ?? 0, out: 0, wash: l?.sunk ?? 0 };
-    });
-    const bank = marks.map((p, i) => {
-      const a = marks[(i + m - 4) % m], b2 = marks[(i + 4) % m], turn = (p.x - a.x) * (b2.y - p.y) - (p.y - a.y) * (b2.x - p.x);
-      if (Math.abs(turn) < 6) return 0;
-      let best = Infinity, k = 0;
-      COURSE.forEach(([x, y], j) => {
-        const d = Math.hypot(x - p.x, y - p.y);
-        if (d < best) {
-          best = d;
-          k = j;
-        }
-      });
-      return -Math.sign(turn) * COURSE[k][3];
-    });
-    const smooth = (v, w) => v.map((_, i) => {
-      let s = 0;
-      for (let k = -w; k <= w; k++) s += v[(i + k + m) % m];
-      return s / (2 * w + 1);
-    });
-    const b = smooth(smooth(bank, 4), 4), z = smooth(marks.map((q) => q.base), 6), wash = smooth(marks.map((q) => q.wash), 9);
-    marks.forEach((q, i) => {
-      q.bank = Math.abs(b[i]);
-      q.out = Math.sign(b[i]);
-      q.base = z[i];
-      q.wash = wash[i];
-    });
-    return marks;
-  }
-  function along(leg, p) {
-    const [ax, ay] = COURSE[leg], [bx, by] = COURSE[(leg + 1) % COURSE.length];
-    return Math.abs(bx - ax) >= Math.abs(by - ay) ? p.x : p.y;
-  }
-  var START = -128;
-  function rattlesnakeRun() {
-    const marks = survey(), n = marks.length, outer = roundedRect(HALF_X2 * 2, HALF_Y2 * 2, CORNER2, 8), few = marks.filter((_, i) => i % 6 === 0);
-    const depth = (x, y) => {
-      const qx = Math.abs(x) - (HALF_X2 - CORNER2), qy = Math.abs(y) - (HALF_Y2 - CORNER2);
-      return CORNER2 - (Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0));
-    };
-    const height2 = (x, y) => {
-      const land = ease((depth(x, y) - 3) / 16);
-      if (!land) return 0;
-      let near = 0, best = Infinity, sum = 0, weight = 0;
-      few.forEach((q2, k) => {
-        const d2 = (q2.x - x) ** 2 + (q2.y - y) ** 2, w = 1 / (d2 * d2 + 1e4);
-        sum += q2.base * w;
-        weight += w;
-        if (d2 < best) {
-          best = d2;
-          near = k * 6;
-        }
-      });
-      let at = near, dist = Infinity;
-      for (let k = -6; k <= 6; k++) {
-        const i = (near + k + n) % n, d2 = (marks[i].x - x) ** 2 + (marks[i].y - y) ** 2;
-        if (d2 < dist) {
-          dist = d2;
-          at = i;
-        }
-      }
-      const q = marks[at], a = marks[(at + n - 1) % n], b = marks[(at + 1) % n], l = Math.hypot(b.x - a.x, b.y - a.y), tx = (b.x - a.x) / l, ty = (b.y - a.y) / l;
-      const s = (x - q.x) * tx + (y - q.y) * ty, side = -(x - q.x) * ty + (y - q.y) * tx, d = Math.abs(side), next = s > 0 ? b : a, blend = Math.min(1, Math.abs(s) / STEP);
-      const base = lerp(q.base, next.base, blend), bank = lerp(q.bank, next.bank, blend), leg = COURSE[q.leg][4], u = along(q.leg, { x, y });
-      const on = 1 - ease((d - WIDTH / 2 - 0.5) / 7);
-      let track = base + (leg?.bumps?.(u) ?? 0) + 0.04 * Math.sin(x * 1.9 + y * 0.6) * Math.sin(y * 1.3 - x * 0.4);
-      const wash = lerp(q.wash, next.wash, blend);
-      track += wash * (0.033 * clamp(d - 4, 0, 7) ** 2 + 0.1 * Math.sin(x * 0.55) - 0.3);
-      const out = side * (q.out || next.out), up = clamp(out + 8, 0, 18), rise = bank * up * (0.1 + 0.0105 * up) * (1 - ease((out - 10) / 14));
-      const dunes = (0.55 + 0.45 * Math.sin(x * 0.021 + 1.3) * Math.cos(y * 0.027)) * hills(x + 14 * Math.sin(y * 0.031), y + 11 * Math.sin(x * 0.037));
-      const wild = sum / weight + 1.5 * dunes;
-      return land * (1.7 + lerp(wild, track, Math.max(on, out > 0 ? Math.min(1, bank * 2) * (1 - ease((d - 14) / 12)) : 0)) + rise);
-    };
-    const cell = 0.9, terrain = new Terrain(-HALF_X2, -HALF_Y2, Math.ceil(HALF_X2 * 2 / cell) + 1, Math.ceil(HALF_Y2 * 2 / cell) + 1, cell, height2);
-    const line = marks.map(({ x, y }) => ({ x, y }));
-    const posts = [{ p: { x: 163, y: 50 }, r: 12, kind: "rock" }, { p: { x: -160, y: -44 }, r: 10, kind: "rock" }], rng = new Rng(5);
-    for (let k = 0; k < 900 && posts.length < 26; k++) {
-      const p = { x: (rng.next() * 2 - 1) * (HALF_X2 - 14), y: (rng.next() * 2 - 1) * (HALF_Y2 - 14) }, r = 1.4 + rng.next() * 2;
-      if (depth(p.x, p.y) > 22 && distToLine(line, p).d > WIDTH / 2 + 9 + r && posts.every((o) => Math.hypot(o.p.x - p.x, o.p.y - p.y) > o.r + r + 16)) posts.push({ p, r, kind: "rock" });
-    }
-    const sections = [];
-    marks.forEach((q, i) => {
-      const name = COURSE[q.leg][4]?.name;
-      if (name && !sections.some((s) => s.name === name)) sections.push({ name, from: sections.length ? i : 0 });
-    });
-    return {
-      id: "rattlesnake",
-      name: "Rattlesnake Run",
-      walls: loop(outer, true, 1.1, ["#a9774a", "#a17044"]),
-      tops: [{ poly: outer, height: 1.1, bank: BANK }, ...posts.map(postTop)],
-      posts,
-      parked: [],
-      terrain,
-      desert: true,
-      course: true,
-      sections,
-      centerline: line,
-      trackWidth: WIDTH,
-      flags: [WIDTH / 2 + 1, -WIDTH / 2 - 1].flatMap((d) => offsetLine(line, d).filter((_, i) => i % 6 === 4)),
-      spawns: [{ p: { x: START - 6, y: COURSE[0][1] }, angle: 0 }],
-      floor: outer,
-      bounds: boundsOf(outer),
-      surfaceGrip: 0.8,
-      floorColor: "#bd8452",
-      inside: (p, m) => depth(p.x, p.y) > m
     };
   }
 
@@ -2429,9 +2249,9 @@
       const w0 = 2 * Math.PI * h.pitchFreq, kSpring = m * w0 * w0 / 4, sag = m * G / 4 / kSpring;
       const treadsWere = Math.max(1, this.treads), stand = this.stand;
       const heading = Math.hypot(F[0], F[1]) > 0.35 ? Math.atan2(F[1], F[0]) : t.angle;
-      const along2 = t.vel.x * Math.cos(heading) + t.vel.y * Math.sin(heading);
+      const along = t.vel.x * Math.cos(heading) + t.vel.y * Math.sin(heading);
       const tilt = stand * Math.atan2(F[2], Z[2]), rising = -stand * dot(w, Y), hold = stand > 0 ? thr : brk;
-      const drive = Math.min(h.maxDriveForce, h.enginePower * 1e3 * t.damage.powerFactor() / Math.max(1, Math.abs(along2)));
+      const drive = Math.min(h.maxDriveForce, h.enginePower * 1e3 * t.damage.powerFactor() / Math.max(1, Math.abs(along)));
       const riding = t.mon.standT > STAND.after;
       const ease3 = this.resting ? 1 : stand ? clamp(1 - (tilt - BALANCE) / 0.45, riding ? 0.35 : 0, 1) : 1;
       const loaded = [];
@@ -2588,7 +2408,7 @@
         const push = back && tilt > BALANCE ? back * clamp(15 * (-STAND.drop - rising), -15, 0) : this.resting ? tip * clamp(22 * (1.2 - rising), 0, 30) - (1 - tip) * clamp(15 * rising + (hold ? 5 : 0), -15, 15) : holdUp(tilt, rising, hold, t.mon.standT);
         const nose = push * this.stand * m;
         const roll = clamp(-Y[2] * 14 - dot(w, F) * 4, -7, 7) * m;
-        const yaw = steer * Math.min(1, 6 / Math.max(1, Math.abs(along2))) * clamp(along2 / 3, -1, 1);
+        const yaw = steer * Math.min(1, 6 / Math.max(1, Math.abs(along))) * clamp(along / 3, -1, 1);
         for (let k = 0; k < 3; k++) tq[k] += F[k] * roll - Y[k] * nose;
         if (loaded.length) tq[2] += clamp((yaw - w[2]) * 12, -9, 9) * m;
       } else if (!touching && t.mon.flipT >= 0 && (thr || brk)) {
@@ -3567,76 +3387,6 @@
     }
   };
 
-  // src/game/laptimer.ts
-  var LOST_AFTER = 1.2;
-  var LapTimer = class {
-    constructor(w, c, store2) {
-      this.w = w;
-      this.c = c;
-      this.store = store2;
-      /** which stretch it is on, and the time each has taken this lap */
-      this.now = 0;
-      /** the clock waits for the start line the first time */
-      this.running = false;
-      /** seconds spent away from the course, where nothing counts */
-      this.lost = 0;
-      this.began = 0;
-      this.prev = -1;
-      const s = w.arena.sections;
-      this.names = s.map((q) => q.name);
-      this.times = s.map(() => null);
-      this.gains = s.map(() => null);
-      this.key = `demoderby.best.${w.arena.id}.v1`;
-      let old = {};
-      try {
-        old = JSON.parse(store2.get(this.key) || "{}") ?? {};
-      } catch {
-      }
-      this.bests = { lap: old.lap || 0, sections: s.map((_, i) => old.sections?.[i] || null) };
-      c.bestLap = this.bests.lap;
-    }
-    /** time so far on the stretch it is on */
-    get current() {
-      return this.running ? this.w.time - this.began : 0;
-    }
-    /** once per step, after the world has moved. Returns a stretch that has just been finished */
-    step(dt) {
-      const { w, c } = this, { sections, centerline, trackWidth } = w.arena, n = centerline.length, i = c.trackIdx, was = this.prev;
-      this.prev = i;
-      this.lost = distToLine(centerline, c.pos).d > trackWidth * 1.4 || c.wrecked ? this.lost + dt : 0;
-      if (!this.running) {
-        c.lapStart = w.time;
-        if (was > n * 0.8 && i < n * 0.2) {
-          this.running = true;
-          this.began = w.time;
-        }
-        return null;
-      }
-      const k = this.now, next = (k + 1) % this.names.length;
-      let at = 0;
-      sections.forEach((s, j) => {
-        if (i >= s.from) at = j;
-      });
-      if (at !== next) return null;
-      if (k === 0) {
-        this.times.fill(null);
-        this.gains.fill(null);
-      }
-      const time2 = w.time - this.began, best = this.bests.sections[k], gain = best ? time2 - best : null;
-      this.times[k] = time2;
-      this.gains[k] = gain;
-      if (!best || time2 < best) this.bests.sections[k] = time2;
-      if (next === 0 && c.bestLap && (!this.bests.lap || c.bestLap < this.bests.lap)) this.bests.lap = c.bestLap;
-      this.store.set(this.key, JSON.stringify(this.bests));
-      this.now = next;
-      this.began = w.time;
-      return { name: this.names[k], time: time2, gain };
-    }
-    get offCourse() {
-      return this.lost > LOST_AFTER && !this.c.wrecked;
-    }
-  };
-
   // src/game/ai/truck.ts
   var TruckRacer = class {
     constructor(carId, seed, skill, side) {
@@ -4032,7 +3782,7 @@
           if (c.wrecked) continue;
           const prevBest = c.bestLap;
           const near = distToLineNear(line, c.pos, c.trackIdx);
-          const idx = this.arena.course ? near.d < this.arena.trackWidth * 1.4 ? near.idx : c.trackIdx : near.d < (this.arena.trackWidth ?? 15) ? near.idx : distToLine(line, c.pos).idx;
+          const idx = near.d < (this.arena.trackWidth ?? 15) ? near.idx : distToLine(line, c.pos).idx;
           const keepBest = c.finished ? c.bestLap : -1;
           const lapped = c.trackProgress(idx, line.length, this.time);
           if (keepBest >= 0) c.bestLap = keepBest;
@@ -5906,10 +5656,9 @@ mass    ${c.mass.toFixed(0)} kg`;
     line.forEach((p, i) => i ? path.lineTo(p.x, p.y) : path.moveTo(p.x, p.y));
     path.closePath();
     g.lineJoin = "round";
-    const worn = a.course ? 1.5 : 1;
     for (const [extra, alpha] of [[3, 0.2], [1, 0.3], [-1.5, 0.35]]) {
       g.lineWidth = width + extra;
-      g.strokeStyle = css(mix(sand, [120, 74, 42], 0.55), 1, alpha * worn);
+      g.strokeStyle = css(mix(sand, [120, 74, 42], 0.55), 1, alpha);
       g.stroke(path);
     }
     for (let k = 0; k < 26; k++) {
@@ -5941,8 +5690,7 @@ mass    ${c.mass.toFixed(0)} kg`;
       t.rod([p.x, p.y, z - 0.2], [p.x, p.y, z + 2], 0.07, pack2([232, 228, 218]));
       t.quad([p.x, p.y, z + 2], [p.x - 0.8, p.y + 0.12, z + 1.88], [p.x - 0.8, p.y + 0.12, z + 1.42], [p.x, p.y, z + 1.36], col);
     });
-    if (a.sections) buildGate(t, a);
-    for (let n = 0; n < (b.maxX - b.minX > 420 ? 1100 : 420); n++) {
+    for (let n = 0; n < 420; n++) {
       const p = { x: b.minX + rng.next() * (b.maxX - b.minX), y: b.minY + rng.next() * (b.maxY - b.minY) };
       if (!a.inside(p, 2) || distToLine(a.centerline, p).d < a.trackWidth / 2 + 2.5) continue;
       const z = groundAt(a, p), r = 0.3 + rng.next() * 0.55, green = mix([112, 116, 62], [150, 128, 78], rng.next());
@@ -5951,31 +5699,6 @@ mass    ${c.mass.toFixed(0)} kg`;
         t.tri([p.x - y * w, p.y + x * w, z - 0.05], [p.x + y * w, p.y - x * w, z - 0.05], [p.x + x * l, p.y + y * l, z + r * (0.8 + rng.next() * 0.7)], pack2(green, 0.75 + rng.next() * 0.4));
       }
     }
-  }
-  function buildGate(t, a) {
-    const [p, q] = a.centerline, l = Math.hypot(q.x - p.x, q.y - p.y), nx = -(q.y - p.y) / l, ny = (q.x - p.x) / l, half = a.trackWidth / 2 + 2, z = groundAt(a, p) + 5.2, steel = pack2([70, 66, 64]);
-    const at = (d, h) => [p.x + nx * d, p.y + ny * d, h];
-    for (const s of [-1, 1]) t.rod(at(half * s, groundAt(a, { x: p.x + nx * half * s, y: p.y + ny * half * s }) - 0.3), at(half * s, z + 1.7), 0.22, steel);
-    const n = 20, w = half * 2 / n;
-    for (let k = 0; k < n; k++) for (let r = 0; r < 2; r++) t.quad(at(-half + k * w, z + r * 0.8), at(-half + (k + 1) * w, z + r * 0.8), at(-half + (k + 1) * w, z + (r + 1) * 0.8), at(-half + k * w, z + (r + 1) * 0.8), pack2((k + r) % 2 ? [28, 26, 26] : [244, 238, 224]));
-  }
-  function buildRock(t, p, r, z) {
-    const n = r > 6 ? 18 : 9, tall = r > 6 ? 17 + r * 0.4 : r * (2 + 1.4 * Math.abs(Math.sin(p.x * 3.1 + p.y)));
-    const bands = [[1, -0.12, [0, 0, 0]], [0.95, 0.14, [150, 84, 52]], [0.86, 0.2, [190, 116, 72]], [0.84, 0.5, [164, 92, 56]], [0.78, 0.55, [204, 132, 84]], [0.8, 0.82, [172, 98, 60]], [0.7, 0.86, [196, 126, 80]], [0.62, 1, [180, 106, 66]]];
-    const ring = (k) => Array.from({ length: n }, (_, i) => {
-      const a = i / n * Math.PI * 2, rough = k ? 0.94 + 0.06 * Math.sin(i * 2.4 + p.x + k * 0.7) : 1, q = r * bands[k][0] * rough;
-      return [p.x + Math.cos(a) * q, p.y + Math.sin(a) * q, z + tall * bands[k][1]];
-    });
-    let last2 = ring(0);
-    for (let k = 1; k < bands.length; k++) {
-      const next = ring(k), under = last2;
-      for (let i = 0; i < n; i++) {
-        const j = (i + 1) % n, lit = 0.82 + 0.26 * Math.cos(i / n * Math.PI * 2 - 2.4);
-        t.quad(under[i], under[j], next[j], next[i], pack2(bands[k][2], lit), PLAIN);
-      }
-      last2 = next;
-    }
-    t.fan(last2, pack2([206, 142, 96]), PLAIN);
   }
   function buildCliff(t, back, long, z, deep) {
     const n = Math.max(1, Math.round(long / 5)), seed = (p, k) => {
@@ -6000,7 +5723,6 @@ mass    ${c.mass.toFixed(0)} kg`;
 
   // src/render/scene.ts
   var FLOOR_RES = 12;
-  var FLOOR_RES_BIG = 8;
   var MARGIN = 26;
   var WALL_DEEP = 0.7;
   var Scene = class {
@@ -6019,7 +5741,6 @@ mass    ${c.mass.toFixed(0)} kg`;
       this.parts = [];
       this.loose = [];
       this.panels = [];
-      this.res = FLOOR_RES;
       this.fb = { minX: 0, minY: 0 };
       /** each wall and its outline on the ground */
       this.walls = [];
@@ -6062,9 +5783,8 @@ mass    ${c.mass.toFixed(0)} kg`;
     }
     buildFloor(a) {
       const b = a.bounds;
-      this.res = b.maxX - b.minX > 420 ? FLOOR_RES_BIG : FLOOR_RES;
       const minX = b.minX - MARGIN, minY = b.minY - MARGIN;
-      const w = (b.maxX - b.minX + MARGIN * 2) * this.res, h = (b.maxY - b.minY + MARGIN * 2) * this.res;
+      const w = (b.maxX - b.minX + MARGIN * 2) * FLOOR_RES, h = (b.maxY - b.minY + MARGIN * 2) * FLOOR_RES;
       this.fb = { minX, minY };
       const c = document.createElement("canvas");
       c.width = w;
@@ -6078,8 +5798,8 @@ mass    ${c.mass.toFixed(0)} kg`;
         g.fillStyle = `rgba(${rng.int(30, 70)},${rng.int(40, 70)},${rng.int(25, 45)},0.35)`;
         g.fillRect(rng.next() * w, rng.next() * h, 6 + rng.next() * 20, 6 + rng.next() * 20);
       }
-      g.setTransform(this.res, 0, 0, this.res, -minX * this.res, -minY * this.res);
-      if (a.desert) return paintDesert(g, a, minX, minY, w / this.res, h / this.res);
+      g.setTransform(FLOOR_RES, 0, 0, FLOOR_RES, -minX * FLOOR_RES, -minY * FLOOR_RES);
+      if (a.desert) return paintDesert(g, a, minX, minY, w / FLOOR_RES, h / FLOOR_RES);
       g.beginPath();
       a.floor.forEach((p, i) => {
         const cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2;
@@ -6785,7 +6505,7 @@ void main() {
     load() {
       const gl = this.gl, arena = this.arena;
       const w = this.floor.width, h = this.floor.height;
-      this.area = [this.fb.minX, this.fb.minY, w / this.res, h / this.res];
+      this.area = [this.fb.minX, this.fb.minY, w / FLOOR_RES, h / FLOOR_RES];
       gl.bindTexture(gl.TEXTURE_2D, this.floorTex);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.floor);
       gl.generateMipmap(gl.TEXTURE_2D);
@@ -6818,8 +6538,7 @@ void main() {
         t.prism(pts, 0, wall.height, pack3(c), pack3(mix(c, [255, 255, 255], 0.15)));
       }
       this.buildBanks(t);
-      for (const p of arena.posts) if (p.kind === "rock") buildRock(t, p.p, p.r, groundAt(arena, p.p));
-      else this.buildPost(t, p.p, p.r, p.kind);
+      for (const p of arena.posts) this.buildPost(t, p.p, p.r, p.kind);
       for (const j of arena.jumps ?? []) this.buildHump(t, j);
       if (arena.desert) buildScenery(t, arena);
       this.world3.set(t);
@@ -6830,7 +6549,6 @@ void main() {
     buildBanks(t) {
       const dirt = pack3(mix(rgb(this.arena.floorColor), [255, 236, 200], 0.1));
       for (const w of this.arena.tops ?? []) {
-        if (w.sheer) continue;
         const n = w.poly.length, z = w.height;
         const area = w.poly.reduce((s, p, i) => {
           const q = w.poly[(i + 1) % n];
@@ -7307,31 +7025,7 @@ void main() {
       this.bigT = secs;
       this.bigColor = color;
     }
-    /** each stretch of the course: the time this lap and how that compares, or the best to beat */
-    drawSections(ctx, t, x) {
-      ctx.font = '12px "Trebuchet MS", sans-serif';
-      t.names.forEach((name, i) => {
-        const y = 78 + i * 18, on = i === t.now, time2 = on ? t.current : t.times[i], gain = on ? null : t.gains[i], best = t.bests.sections[i];
-        if (on) {
-          ctx.fillStyle = "rgba(255,210,58,0.16)";
-          ctx.fillRect(x - 6, y - 13, 212, 18);
-        }
-        ctx.fillStyle = on ? "#ffd23a" : time2 === null ? "rgba(232,226,208,0.6)" : "#e8e2d0";
-        ctx.textAlign = "left";
-        ctx.fillText(name, x, y);
-        ctx.textAlign = "right";
-        ctx.fillText(time2 !== null ? time2.toFixed(1) : best ? best.toFixed(1) : "-", x + 160, y);
-        if (gain !== null) {
-          ctx.fillStyle = gain < 0 ? "#58d16a" : "#ff8a6a";
-          ctx.fillText(`${gain < 0 ? "" : "+"}${gain.toFixed(1)}`, x + 200, y);
-        } else if (on && best) {
-          ctx.fillStyle = "rgba(232,226,208,0.6)";
-          ctx.fillText(best.toFixed(1), x + 200, y);
-        }
-      });
-      ctx.textAlign = "left";
-    }
-    draw(ctx, W, H, w, me, dt, time2, extra, rightInset = 0, timer2 = null) {
+    draw(ctx, W, H, w, me, dt, time2, extra, rightInset = 0) {
       ctx.save();
       ctx.lineJoin = "round";
       if (me) this.drawCarPanel(ctx, me, time2);
@@ -7339,7 +7033,7 @@ void main() {
       ctx.fillStyle = "rgba(10,10,12,0.6)";
       const show = w.show, board = w.event?.board();
       const scrap = w.arena.parked ? w.cars.filter((c) => c !== me) : null;
-      ctx.fillRect(x - 10, 10, 220, show ? 84 : board ? 56 + board.rows.length * 17 : timer2 ? 74 + timer2.names.length * 18 : scrap ? 56 : 46 + w.cars.length * 18);
+      ctx.fillRect(x - 10, 10, 220, show ? 84 : board ? 56 + board.rows.length * 17 : scrap ? 56 : 46 + w.cars.length * 18);
       ctx.fillStyle = "#ffd23a";
       ctx.font = "bold 18px Impact, sans-serif";
       ctx.textAlign = "left";
@@ -7378,7 +7072,6 @@ void main() {
         ctx.font = '12px "Trebuchet MS", sans-serif';
         ctx.fillStyle = "#e8e2d0";
         ctx.fillText(me.bestLap ? `best ${f(me.bestLap)}   last ${f(me.lastLap)}` : "no lap yet", x, 54);
-        if (timer2) this.drawSections(ctx, timer2, x);
       } else ctx.fillText(scrap ? `FLATTENED ${scrap.filter((c) => c.damage.squash?.flat).length}/${scrap.length}` : "TEST YARD", x, 34);
       if (scrap && me && !show && !board && !w.arena.centerline) {
         ctx.font = '12px "Trebuchet MS", sans-serif';
@@ -7430,11 +7123,6 @@ void main() {
         ctx.fillText(f.text, W / 2, H - 120 - i * 22);
       });
       ctx.globalAlpha = 1;
-      if (timer2?.offCourse && !me?.mon?.tumble) {
-        ctx.font = "bold 26px Impact, sans-serif";
-        ctx.fillStyle = "#ffd23a";
-        ctx.fillText("OFF COURSE: R puts you back", W / 2, 96);
-      }
       if (w.mode === "lcs" && me && !me.wrecked && w.alive.length > 1 && me.sinceCarHit > NO_HIT_LIMIT - 15) {
         const left = Math.ceil(NO_HIT_LIMIT - me.sinceCarHit);
         ctx.font = "bold 26px Impact, sans-serif";
@@ -7918,13 +7606,11 @@ void main() {
       pp.appendChild(s);
     }
   }
-  var inDesert = (v) => v === "desert" || v === "rattlesnake";
   var RACE_LAPS = { circuit: 6, figure8: 5, oval: 6, rallycross: 4 };
   var lastVenue = "yard";
   var inTruck = false;
   var practice = false;
   var lentChase = false;
-  var timer = null;
   var FIRST_CARS = 6;
   var MISSES = 3;
   var jump = { cars: FIRST_CARS, misses: 0, best: 0, far: 0 };
@@ -7940,13 +7626,13 @@ void main() {
       lastVenue = venue;
     }
     carEntrant.clear();
-    const mode = venue === "yard" || venue === "crush" || inDesert(venue) ? "sandbox" : venue === "pit" ? "lcs" : venue === "stadium" ? "freestyle" : venue === "jump" || venue === "sprint" ? "event" : "track";
+    const mode = venue === "yard" || venue === "crush" || venue === "desert" ? "sandbox" : venue === "pit" ? "lcs" : venue === "stadium" ? "freestyle" : venue === "jump" || venue === "sprint" ? "event" : "track";
     audio.init();
-    const arena = venue === "yard" ? testYard() : venue === "crush" ? crushYard() : venue === "desert" ? desertLoop() : venue === "rattlesnake" ? rattlesnakeRun() : venue === "stadium" ? stadium(tune.show.size) : venue === "jump" ? bigJump(jump.cars, tune.show.size) : venue === "sprint" ? sprintTrack(tune.show.size) : venue === "circuit" ? testCircuit() : venue === "figure8" ? figureEight() : venue === "oval" ? oval() : venue === "rallycross" ? rallycross() : bowl();
+    const arena = venue === "yard" ? testYard() : venue === "crush" ? crushYard() : venue === "desert" ? desertLoop() : venue === "stadium" ? stadium(tune.show.size) : venue === "jump" ? bigJump(jump.cars, tune.show.size) : venue === "sprint" ? sprintTrack(tune.show.size) : venue === "circuit" ? testCircuit() : venue === "figure8" ? figureEight() : venue === "oval" ? oval() : venue === "rallycross" ? rallycross() : bowl();
     const seed = Math.random() * 1e9 | 0;
     const w = new World(arena, mode, seed, venue === "stadium" ? practice ? Infinity : tune.show.secs : void 0);
     const rng = new Rng(seed);
-    const model = inDesert(venue) ? TROPHY_TRUCK : inTruck ? MONSTER_TRUCK : PLAYER_MODELS[modelIdx];
+    const model = venue === "desert" ? TROPHY_TRUCK : inTruck ? MONSTER_TRUCK : PLAYER_MODELS[modelIdx];
     const saved = tune.saved(model);
     let me;
     if (night && nightEvent) {
@@ -8020,12 +7706,11 @@ void main() {
     }
     world = w;
     player = me;
-    timer = arena.sections ? new LapTimer(w, me, store) : null;
     renderer.setArena(arena);
     renderer.followId = me.id;
     renderer.cam = { ...me.pos, z: me.z };
-    if (inDesert(venue) && !renderer.chase) renderer.chase = lentChase = true;
-    else if (!inDesert(venue) && lentChase) renderer.chase = lentChase = false;
+    if (venue === "desert" && !renderer.chase) renderer.chase = lentChase = true;
+    else if (venue !== "desert" && lentChase) renderer.chase = lentChase = false;
     tune.inShow = !!w.show || !!w.event;
     tune.attach(me, w.cars.filter((c) => c !== me));
     if (tune.invincible) w.invincible.add(me.id);
@@ -8044,8 +7729,8 @@ void main() {
     if (w.show) hud.push(practice ? "PRACTICE: no clock, ride it as long as you like" : `${w.timeLimit} SECONDS. PUT ON A SHOW`, "#ffd23a");
     if (venue === "jump") hud.push(`${jump.cars} CARS. ${MISSES - jump.misses} ${MISSES - jump.misses === 1 ? "MISS" : "MISSES"} LEFT. Land on the far ramp`, "#ffd23a");
     else if (venue === "sprint") hud.push(`${ROUNDS[round]}: out, right around the tyres, and back over the line`, "#ffd23a");
-    else if (inDesert(venue)) {
-      hud.push(timer ? "The clock starts at the line. Six sections, each with its own rhythm to find" : "Follow the flags. Find the speed that floats the whoops, and lift where a jump would throw you too far", "#ffd23a");
+    else if (venue === "desert") {
+      hud.push("Follow the flags. Find the speed that floats the whoops, and lift where a jump would throw you too far", "#ffd23a");
       hud.push("CHASE CAMERA: move the mouse to look around, V to change", "#58d16a");
     } else if (!w.show && arena.parked) hud.push("Drive over things. 1 brings in fresh cars", "#ffd23a");
     else if (mode === "sandbox") hud.push("Test yard: the other cars are parked. Press 1 to wake them", "#ffd23a");
@@ -8180,7 +7865,6 @@ void main() {
     start("sprint", false, true);
   };
   $("truckYard").onclick = () => start("crush", false, true);
-  $("playRattlesnake").onclick = () => start("rattlesnake");
   $("playDesert").onclick = () => start("desert");
   $("truckPit").onclick = () => start("pit", false, true);
   $("playPit").onclick = () => start("pit");
@@ -8300,7 +7984,7 @@ void main() {
     c.roll = c.pitch = c.rollRate = c.pitchRate = 0;
     const line = world.arena.centerline;
     if (line) {
-      const idx = world.arena.course ? c.trackIdx : distToLine(line, c.pos).idx;
+      const { idx } = distToLine(line, c.pos);
       const a = line[idx], b = line[(idx + 2) % line.length];
       c.pos = { ...a };
       c.angle = Math.atan2(b.y - a.y, b.x - a.x);
@@ -8312,7 +7996,7 @@ void main() {
     c.applyHandling();
     c.mon?.settle(c, world.arena);
   }
-  var STEP2 = 1 / 60;
+  var STEP = 1 / 60;
   var acc = 0;
   var last = performance.now();
   var time = 0;
@@ -8374,18 +8058,16 @@ void main() {
     else w.invincible.delete(player.id);
     if (!paused) {
       acc += dt;
-      while (acc >= STEP2) {
+      while (acc >= STEP) {
         const inputs = /* @__PURE__ */ new Map();
-        for (const c of controllers) inputs.set(c.carId, c.update(w, STEP2));
+        for (const c of controllers) inputs.set(c.carId, c.update(w, STEP));
         const wasCount = w.countdown;
-        w.step(STEP2, inputs);
-        const split = timer?.step(STEP2);
-        if (split) hud.push(`${split.name}  ${split.time.toFixed(1)}${split.gain === null ? "" : `  ${split.gain < 0 ? "" : "+"}${split.gain.toFixed(1)}`}`, split.gain !== null && split.gain < 0 ? "#58d16a" : "#e8e2d0");
+        w.step(STEP, inputs);
         if (wasCount > 0) {
           const a = Math.ceil(wasCount), b = Math.ceil(w.countdown);
           if (a !== b) hud.flash(b > 0 ? String(b) : "GO!", 0.9, b > 0 ? "#ffd23a" : "#58d16a");
         }
-        acc -= STEP2;
+        acc -= STEP;
       }
       time += dt;
     }
@@ -8433,7 +8115,7 @@ void main() {
     audio.update(w.car(renderer.followId), renderer.excitement);
     const hint = w.mode === "track" ? "R back on track \xB7 T tune \xB7 Z/X zoom \xB7 Esc menu" : w.show ? "R rights it once it stops, or back to the start if stuck \xB7 1 fresh cars \xB7 T tune \xB7 Z/X zoom \xB7 Esc menu" : w.event ? "R rights it once it stops \xB7 T tune \xB7 Z/X zoom \xB7 Esc menu" : w.arena.terrain ? "R flip it upright, or back on course if stuck \xB7 T tune \xB7 Z/X zoom \xB7 Esc menu" : w.arena.parked ? "R repair and reset \xB7 1 fresh cars \xB7 T tune \xB7 Z/X zoom \xB7 Esc menu" : w.mode !== "lcs" ? "T tune \xB7 R repair \xB7 1 wake/park cars \xB7 Z/X zoom \xB7 Esc menu" : player.wrecked ? "You are out. Spectating. Esc for menu" : "Esc menu \xB7 M mute";
     const views = "V camera" + (renderer.chase ? " \xB7 Mouse look, click to hold it" : " \xB7 Q/E turn view") + " \xB7 ";
-    hud.draw(renderer.ctx, renderer.W, renderer.H, w, player, paused ? 0 : dt, time, views + hint, tune.visible ? 300 : 0, timer);
+    hud.draw(renderer.ctx, renderer.W, renderer.H, w, player, paused ? 0 : dt, time, views + hint, tune.visible ? 300 : 0);
     tune.telemetry(player);
     if (w.finished && !paused) {
       if (!ended && w.event instanceof JumpTry) {

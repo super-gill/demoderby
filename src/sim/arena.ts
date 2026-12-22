@@ -3,10 +3,10 @@ import type { Terrain } from './terrain';
 import { Vec } from './vec';
 
 export interface Wall { a: Vec; b: Vec; n: Vec; /** visual */ height: number; color: string; kind: 'barrier' | 'tyres'; /** perimeter fence (grandstands may go behind it) */ outer?: boolean }
-export interface Post { p: Vec; r: number; kind: 'tyres' | 'pillar' | 'rock' }
-export const POST_HEIGHT = { tyres: 1.1, pillar: 2.2, rock: 40 };
+export interface Post { p: Vec; r: number; kind: 'tyres' | 'pillar' }
+export const POST_HEIGHT = { tyres: 1.1, pillar: 2.2 };
 /** a post as something a truck can come down on */
-export const postTop = (q: Post): WallTop => ({ poly: ellipse(q.p.x, q.p.y, q.r, q.r, 12), height: POST_HEIGHT[q.kind], sheer: q.kind === 'rock' });
+const postTop = (q: Post): WallTop => ({ poly: ellipse(q.p.x, q.p.y, q.r, q.r, 12), height: POST_HEIGHT[q.kind] });
 export interface Spawn { p: Vec; angle: number }
 /**
  * A hump of dirt: a run-up face to the crest, an optional flat top, then a landing slope.
@@ -72,8 +72,6 @@ export interface WallTop {
   height: number;
   /** fences: the bank behind the wall runs this far back, level with its top, to a catch fence nothing gets over. Islands are solid all over instead */
   bank?: number;
-  /** too tall for anything to get on top of */
-  sheer?: boolean;
 }
 /** how far below the top of a wall something can be and still come down on it rather than run into its side, m */
 export const WALL_STEP = 0.3;
@@ -95,7 +93,7 @@ export function overTop(w: WallTop, p: Vec): { d: number; n: Vec } | null {
 /** Height of the wall top under a point, 0 if there is none or `z` is too far below it to be on it. */
 export function wallTopAt(a: Arena, p: Vec, z = Infinity): number {
   let h = 0;
-  for (const w of a.tops ?? []) if (!w.sheer && w.height > h && z > w.height - WALL_STEP && pointInPoly(p, w.poly) !== !!w.bank) h = w.height;
+  for (const w of a.tops ?? []) if (w.height > h && z > w.height - WALL_STEP && pointInPoly(p, w.poly) !== !!w.bank) h = w.height;
   return h;
 }
 
@@ -123,10 +121,6 @@ export interface Arena {
   terrain?: Terrain;
   /** open desert: sand, scrub and cliffs all round in place of stands and fences */
   desert?: boolean;
-  /** a course that has to be followed: cutting across to another part of it does not count, progress waits where it was left */
-  course?: boolean;
-  /** named stretches of the course, in order, each from a centre-line index to the start of the next */
-  sections?: { name: string; from: number }[];
   /** course marker flags, there to be seen and not hit */
   flags?: Vec[];
   /** marked circles of open dirt for donuts */

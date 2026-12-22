@@ -6,11 +6,11 @@ import { Vec, clamp, lerp } from './vec';
 export const LOOP = { x: 125, y: 32, width: 16 };
 const HALF_X = 195, HALF_Y = 62, CORNER = 44;
 
-export const ease = (u: number) => { const t = clamp(u, 0, 1); return t * t * (3 - 2 * t); };
+const ease = (u: number) => { const t = clamp(u, 0, 1); return t * t * (3 - 2 * t); };
 /** a smooth hump or hollow `long` metres from foot to foot */
-export const swell = (x: number, mid: number, long: number) => { const u = (x - mid) / long; return Math.abs(u) < 0.5 ? 0.5 + 0.5 * Math.cos(u * Math.PI * 2) : 0; };
+const swell = (x: number, mid: number, long: number) => { const u = (x - mid) / long; return Math.abs(u) < 0.5 ? 0.5 + 0.5 * Math.cos(u * Math.PI * 2) : 0; };
 /** a take-off: a curved run-up ending in a lip at `lip`, then a drop. `way` is the direction it is meant to be driven */
-export const kicker = (x: number, lip: number, way: number, run: number, drop: number, high: number, bend = 1.4) => {
+const kicker = (x: number, lip: number, way: number, run: number, drop: number, high: number, bend = 1.4) => {
   const s = (x - lip) * way;
   return s < -run ? 0 : s <= 0 ? high * Math.pow(1 + s / run, bend) : high * (1 - ease(s / drop));
 };
@@ -33,7 +33,7 @@ function homeward(x: number) {
   return h;
 }
 
-export const hills = (x: number, y: number) => 1.1 + 0.8 * Math.sin(x * 0.13 + 1.1 * Math.sin(y * 0.11)) + 0.7 * Math.sin(y * 0.21 + 0.09 * x + 2) * Math.cos(x * 0.07) + 0.35 * Math.sin(x * 0.31 - y * 0.27);
+const hills = (x: number, y: number) => 1.1 + 0.8 * Math.sin(x * 0.13 + 1.1 * Math.sin(y * 0.11)) + 0.7 * Math.sin(y * 0.21 + 0.09 * x + 2) * Math.cos(x * 0.07) + 0.35 * Math.sin(x * 0.31 - y * 0.27);
 
 function height(x: number, y: number): number {
   // how far in from the fence, which stands on level ground

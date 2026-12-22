@@ -47,8 +47,7 @@ export function paintDesert(g: CanvasRenderingContext2D, a: Arena, x0: number, y
   path.closePath();
   g.lineJoin = 'round';
   // the course: darker, packed down, soft at its edges
-  const worn = a.course ? 1.5 : 1; // a long course has to be told from the desert round it at a glance
-  for (const [extra, alpha] of [[3, 0.2], [1, 0.3], [-1.5, 0.35]]) { g.lineWidth = width + extra; g.strokeStyle = css(mix(sand, [120, 74, 42], 0.55), 1, alpha * worn); g.stroke(path); }
+  for (const [extra, alpha] of [[3, 0.2], [1, 0.3], [-1.5, 0.35]]) { g.lineWidth = width + extra; g.strokeStyle = css(mix(sand, [120, 74, 42], 0.55), 1, alpha); g.stroke(path); }
   for (let k = 0; k < 26; k++) {
     // ruts, thickest where everyone drives
     const d = (rng.next() + rng.next() - 1) * (width / 2 - 0.8), from = rng.int(0, line.length - 1), n = rng.int(30, 160), off = offsetLine(line, d);
@@ -75,8 +74,7 @@ export function buildScenery(t: Tris, a: Arena) {
     t.rod([p.x, p.y, z - 0.2], [p.x, p.y, z + 2], 0.07, pack([232, 228, 218]));
     t.quad([p.x, p.y, z + 2], [p.x - 0.8, p.y + 0.12, z + 1.88], [p.x - 0.8, p.y + 0.12, z + 1.42], [p.x, p.y, z + 1.36], col);
   });
-  if (a.sections) buildGate(t, a);
-  for (let n = 0; n < (b.maxX - b.minX > 420 ? 1100 : 420); n++) {
+  for (let n = 0; n < 420; n++) {
     const p = { x: b.minX + rng.next() * (b.maxX - b.minX), y: b.minY + rng.next() * (b.maxY - b.minY) };
     if (!a.inside(p, 2) || distToLine(a.centerline!, p).d < a.trackWidth! / 2 + 2.5) continue;
     const z = groundAt(a, p), r = 0.3 + rng.next() * 0.55, green: RGB = mix([112, 116, 62], [150, 128, 78], rng.next());
@@ -86,33 +84,6 @@ export function buildScenery(t: Tris, a: Arena) {
       t.tri([p.x - y * w, p.y + x * w, z - 0.05], [p.x + y * w, p.y - x * w, z - 0.05], [p.x + x * l, p.y + y * l, z + r * (0.8 + rng.next() * 0.7)], pack(green, 0.75 + rng.next() * 0.4));
     }
   }
-}
-
-/** the start gate: a chequered banner across the course between two posts */
-function buildGate(t: Tris, a: Arena) {
-  const [p, q] = a.centerline!, l = Math.hypot(q.x - p.x, q.y - p.y), nx = -(q.y - p.y) / l, ny = (q.x - p.x) / l, half = a.trackWidth! / 2 + 2, z = groundAt(a, p) + 5.2, steel = pack([70, 66, 64]);
-  const at = (d: number, h: number): P3 => [p.x + nx * d, p.y + ny * d, h];
-  for (const s of [-1, 1]) t.rod(at(half * s, groundAt(a, { x: p.x + nx * half * s, y: p.y + ny * half * s }) - 0.3), at(half * s, z + 1.7), 0.22, steel);
-  const n = 20, w = (half * 2) / n;
-  for (let k = 0; k < n; k++) for (let r = 0; r < 2; r++) t.quad(at(-half + k * w, z + r * 0.8), at(-half + (k + 1) * w, z + r * 0.8), at(-half + (k + 1) * w, z + (r + 1) * 0.8), at(-half + k * w, z + (r + 1) * 0.8), pack((k + r) % 2 ? [28, 26, 26] : [244, 238, 224]));
-}
-
-/** A stack of red rock standing on its own: bands of different stone, each set back a little and worn out of round */
-export function buildRock(t: Tris, p: Vec, r: number, z: number) {
-  const n = r > 6 ? 18 : 9, tall = r > 6 ? 17 + r * 0.4 : r * (2 + 1.4 * Math.abs(Math.sin(p.x * 3.1 + p.y)));
-  // the lowest band leans in a little from the edge of what is solid, so nothing drives through what it can see
-  const bands: [number, number, RGB][] = [[1, -0.12, [0, 0, 0]], [0.95, 0.14, [150, 84, 52]], [0.86, 0.2, [190, 116, 72]], [0.84, 0.5, [164, 92, 56]], [0.78, 0.55, [204, 132, 84]], [0.8, 0.82, [172, 98, 60]], [0.7, 0.86, [196, 126, 80]], [0.62, 1, [180, 106, 66]]];
-  const ring = (k: number): P3[] => Array.from({ length: n }, (_, i) => {
-    const a = (i / n) * Math.PI * 2, rough = k ? 0.94 + 0.06 * Math.sin(i * 2.4 + p.x + k * 0.7) : 1, q = r * bands[k][0] * rough;
-    return [p.x + Math.cos(a) * q, p.y + Math.sin(a) * q, z + tall * bands[k][1]];
-  });
-  let last = ring(0);
-  for (let k = 1; k < bands.length; k++) {
-    const next = ring(k), under = last;
-    for (let i = 0; i < n; i++) { const j = (i + 1) % n, lit = 0.82 + 0.26 * Math.cos((i / n) * Math.PI * 2 - 2.4); t.quad(under[i], under[j], next[j], next[i], pack(bands[k][2], lit), PLAIN); }
-    last = next;
-  }
-  t.fan(last, pack([206, 142, 96]), PLAIN);
 }
 
 /** Red rock standing behind one length of wall, `deep` metres back. Its shape comes from where it is, so neighbours meet. */

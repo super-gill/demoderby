@@ -14,8 +14,7 @@ interface Axle { o: number[]; L: number[]; U: number[]; F: number[] }
 /** drawn suspension state of a monster truck, eased so wheels swing rather than jump */
 interface Rig { travel: number[]; tilt: number[]; hub: number[]; spin: number[]; rate: number[] }
 
-/** px per metre on the floor texture; a very big place gets fewer, or it would not fit in memory */
-const FLOOR_RES = 12, FLOOR_RES_BIG = 8;
+export const FLOOR_RES = 12; // px per metre on the floor texture
 const MARGIN = 26;
 
 /** how thick the walls are drawn, m */
@@ -42,7 +41,6 @@ export abstract class Scene {
   protected parts: Particle[] = [];
   protected loose: LooseWheel[] = [];
   protected panels: LoosePanel[] = [];
-  protected res = FLOOR_RES;
   protected floor!: HTMLCanvasElement;
   protected fb = { minX: 0, minY: 0 };
   /** each wall and its outline on the ground */
@@ -102,9 +100,8 @@ export abstract class Scene {
 
   protected buildFloor(a: Arena) {
     const b = a.bounds;
-    this.res = b.maxX - b.minX > 420 ? FLOOR_RES_BIG : FLOOR_RES;
     const minX = b.minX - MARGIN, minY = b.minY - MARGIN;
-    const w = (b.maxX - b.minX + MARGIN * 2) * this.res, h = (b.maxY - b.minY + MARGIN * 2) * this.res;
+    const w = (b.maxX - b.minX + MARGIN * 2) * FLOOR_RES, h = (b.maxY - b.minY + MARGIN * 2) * FLOOR_RES;
     this.fb = { minX, minY };
     const c = document.createElement('canvas');
     c.width = w; c.height = h;
@@ -117,8 +114,8 @@ export abstract class Scene {
       g.fillStyle = `rgba(${rng.int(30, 70)},${rng.int(40, 70)},${rng.int(25, 45)},0.35)`;
       g.fillRect(rng.next() * w, rng.next() * h, 6 + rng.next() * 20, 6 + rng.next() * 20);
     }
-    g.setTransform(this.res, 0, 0, this.res, -minX * this.res, -minY * this.res);
-    if (a.desert) return paintDesert(g, a, minX, minY, w / this.res, h / this.res);
+    g.setTransform(FLOOR_RES, 0, 0, FLOOR_RES, -minX * FLOOR_RES, -minY * FLOOR_RES);
+    if (a.desert) return paintDesert(g, a, minX, minY, w / FLOOR_RES, h / FLOOR_RES);
     // concrete apron
     g.beginPath();
     a.floor.forEach((p, i) => {
