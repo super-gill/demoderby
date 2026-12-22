@@ -374,10 +374,10 @@ export class Tumble {
       this.thud = 0.18;
       const loud = t.mon!.thump(hit);
       if (loud) events.push({ t: 'land', car: t.id, x: t.pos.x + hx, y: t.pos.y + hy, s: hit, air: t.air, loud });
-      if (t.mon!.sus.fragile) {
-        // the ground pushes straight up, whichever way up the truck is
-        if (struck && bang >= hardest) t.mon!.knocks.push({ speed: bang, x: struck[0], y: struck[1], n: [F[2], Y[2], Z[2]] });
-        else if (wheelHit >= 0) t.mon!.knocks.push({ speed: hardest / 0.6, wheel: wheelHit, x: 0, y: 0, n: [F[2], Y[2], Z[2]] });
+      // the ground pushes straight up, whichever way up the truck is
+      if (struck && bang >= hardest) t.mon!.knocks.push({ speed: bang, x: struck[0], y: struck[1], n: [F[2], Y[2], Z[2]] });
+      if (t.mon!.sus.fragile === 'all') {
+        if (wheelHit >= 0 && !(struck && bang >= hardest)) t.mon!.knocks.push({ speed: hardest / 0.6, wheel: wheelHit, x: 0, y: 0, n: [F[2], Y[2], Z[2]] });
       } else if (bang > 2.5 && !dead) t.damage.chassis -= (bang - 2.5) * 0.012;
     }
     t.air = touching ? 0 : t.air + dt;

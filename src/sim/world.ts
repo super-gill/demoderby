@@ -317,7 +317,7 @@ export class World {
     if (d.wrecked) this.wreck(c);
   }
 
-  /** a roll or a hard landing: bends the suspension, dents whatever met the ground, folds the roof, shakes panels loose */
+  /** a roll or a hard landing (what it hurts depends on `OffRoad.fragile`): bends the suspension, dents whatever met the ground, folds the roof, shakes panels loose */
   private knocked(c: Car, k: Knock, rnd: () => number) {
     if (c.wrecked || this.invincible.has(c.id)) return;
     const d = c.damage;
@@ -338,7 +338,11 @@ export class World {
     }
     if (k.speed <= KNOCK.body) return;
     const [nx, ny, nz] = k.n, flat = Math.hypot(nx, ny);
-    if (flat > 0.35) {
+    // bodywork that only looks hurt: it never costs the truck power, steering or a run
+    const looks = c.mon!.sus.fragile === 'body';
+    if (flat > 0.35 && looks) {
+      for (const id of d.dentSkin(k.speed * flat, k.x, k.y, nx / flat, ny / flat)) this.events.push({ t: 'panel', car: c.id, panel: id });
+    } else if (flat > 0.35) {
       const a = c.angle, p = c.toWorld(k.x, k.y), x = nx / flat, y = ny / flat;
       this.damageCar(c, p, { x: x * Math.cos(a) - y * Math.sin(a), y: x * Math.sin(a) + y * Math.cos(a) }, k.speed * flat, KNOCK.dent, rnd, null);
     }
@@ -346,11 +350,11 @@ export class World {
     if (down <= 0 || c.wrecked) return;
     const m = c.model, sq = (d.squash ??= new Squash(m.length / 2, m.width / 2)), cab = k.x < m.cabinFront && k.x > m.cabinRear;
     // the roll cage only gives so far
-    const room = Math.max(0, cab ? sq.cabinAt(k.x, k.y) - KNOCK.cage : sq.bodyAt(k.x, k.y) - KNOCK.shell), fold = Math.min(room, down * (cab ? 0.13 : 0.06));
+    const room = Math.max(0, cab ? sq.cabinAt(k.x, k.y) - KNOCK.cage : sq.bodyAt(k.x, k.y) - KNOCK.shell), fold = Math.min(room, down * (cab ? 0.13 : 0.06) * (looks ? 2.5 : 1));
     if (fold > 0) sq.press(k.x, k.y, cab ? fold : 0, cab ? 0 : fold);
-    d.chassis -= down * 0.005;
+    if (!looks) d.chassis -= down * 0.005;
     const id: PanelId = k.x > m.cabinFront ? 'bonnet' : k.x < m.cabinRear ? 'boot' : k.y < 0 ? 'doorL' : 'doorR';
-    this.loosen(c, id, down * 0.1 * (0.6 + rnd() * 0.8));
+    this.loosen(c, id, down * 0.1 * (looks ? 1 : 0.6 + rnd() * 0.8));
     if (d.wrecked) this.wreck(c);
   }
 

@@ -71,7 +71,7 @@ export class Monster {
   /** hardest hit lately, fading, and seconds since one was last reported */
   private din = 0;
   private quiet = 9;
-  /** knocks taken since the world last dealt with them; only kept for a vehicle they can hurt */
+  /** knocks taken since the world last dealt with them */
   knocks: Knock[] = [];
   /** counts down to the next crunch report */
   private crunchT = 0;
@@ -215,7 +215,7 @@ export class Monster {
     const sag = (m * G) / 4 / k;
     const Ip = m * sus.spread[0], Ir = m * sus.spread[1], soak = sus.bounce ?? (arena.bigAir ? SOAK : 1);
     // a bent corner sits lower and has less left to soak up the next landing
-    const weak = (i: number) => (sus.fragile ? 0.55 + 0.45 * t.damage.wheels[i] : 1);
+    const weak = (i: number) => (sus.fragile === 'all' ? 0.55 + 0.45 * t.damage.wheels[i] : 1);
     const f = t.forward, r = t.right;
     const sp = Math.sin(t.pitch), sr = Math.sin(t.roll), cp = Math.cos(t.pitch), cr = Math.cos(t.roll);
     const vF = t.vel.x * f.x + t.vel.y * f.y;
@@ -274,7 +274,7 @@ export class Monster {
         if (sus.bar) N += (k * sus.bar * (comp - Math.max(0, was[i ^ 1]))) / 2;
         if (comp > sus.travel) N += k * 7 * (comp - sus.travel) * (vc < 0 ? soak : 1);
         N = clamp(N, 0, m * G * (who ? 1 : 3));
-        if (sus.fragile && down && comp > sus.travel && this.comp[i] <= sus.travel) this.knocks.push({ speed: vc, wheel: i, x: wl.x, y: wl.y, n: [0, 0, 1] });
+        if (sus.fragile === 'all' && down && comp > sus.travel && this.comp[i] <= sus.travel) this.knocks.push({ speed: vc, wheel: i, x: wl.x, y: wl.y, n: [0, 0, 1] });
         if (down) { touching++; hardest = Math.max(hardest, vc); }
       }
       this.comp[i] = comp;
