@@ -23,6 +23,8 @@ export class Rig implements Solid {
   /** seconds spent over on its side or roof, and lying still like that */
   overFor = 0;
   still = 0;
+  /** seconds spent where a race cannot go on */
+  lost = 0;
   /** touching anything at all */
   touching = false;
   private tuned = '';

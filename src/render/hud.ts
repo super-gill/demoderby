@@ -57,8 +57,8 @@ export class Hud {
     ctx.fillStyle = 'rgba(10,10,12,0.6)';
     // a yard of parked scrap needs a tally, not a leaderboard
     const show = w.show, board = w.event?.board();
-    const scrap = w.arena.parked ? w.cars.filter((c) => c !== me) : null;
-    ctx.fillRect(x - 10, 10, 220, show ? 84 : board ? 56 + board.rows.length * 17 : timer ? 74 + timer.names.length * 18 : scrap ? 56 : 46 + w.cars.length * 18);
+    const scrap = w.arena.parked && !w.raceLaps ? w.cars.filter((c) => c !== me) : null;
+    ctx.fillRect(x - 10, 10, 220, show ? 84 : board ? 56 + board.rows.length * 17 : timer && w.mode === 'sandbox' ? 74 + timer.names.length * 18 : scrap ? 56 : 46 + w.cars.length * 18);
     ctx.fillStyle = '#ffd23a';
     ctx.font = 'bold 18px Impact, sans-serif';
     ctx.textAlign = 'left';

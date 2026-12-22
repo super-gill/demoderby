@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Demo Derby</title>
-<meta name="claude:search" content="A 3D demolition derby driving prototype played with the keyboard. Drive chunky retro cars around a dirt test yard or a walled bowl, smash AI opponents and watch per-system damage to engine, radiator, steering and wheels. Includes a trophy truck with a timed 2.4 km desert course, a monster truck with a timed stadium freestyle event (flips, wheelies, combos) and a live handling tuning panel. A car combat and crash physics game in the style of 1990s console derby games.">
+<title>Ministry of Mud</title>
+<meta name="claude:search" content="Ministry of Mud: a 3D demolition derby and dirt driving prototype played with the keyboard. Drive chunky retro cars around a dirt test yard or a walled bowl, smash AI opponents and watch per-system damage to engine, radiator, steering and wheels. Includes a trophy truck with a timed 2.4 km desert course, a monster truck with a timed stadium freestyle event (flips, wheelies, combos) and a live handling tuning panel. A car combat and crash physics game in the style of 1990s console derby games.">
 <style>
   html, body { margin: 0; height: 100%; background: #111; overflow: hidden; font-family: "Trebuchet MS", sans-serif; color: #e8e2d0; }
   canvas { display: block; position: fixed; left: 0; top: 0; }
@@ -22,6 +22,10 @@
   .swatch.sel { border-color: #fff; }
   button { font-family: Impact, sans-serif; font-size: 22px; letter-spacing: 1px; padding: 12px 22px; background: #b8342a; color: #fff; border: 0; cursor: pointer; border-radius: 3px; }
   #menu h1 { font-size: 54px; }
+  .title { position: relative; padding: 26px 150px 0 0; min-height: 104px; }
+  .stamp { position: absolute; right: 4px; top: 6px; width: 132px; height: 132px; transform: rotate(-13deg); opacity: 0.9; pointer-events: none; }
+  .stamp text { font-family: Impact, "Arial Black", sans-serif; fill: #d8453a; }
+  @media (max-width: 720px) { .stamp { display: none; } .title { padding: 0; min-height: 0; } }
   #menu .sub { margin: 4px 0 14px; }
   #menu .row { margin-bottom: 10px; gap: 10px; }
   #menu button { font-size: 19px; padding: 9px 16px; }
@@ -56,8 +60,24 @@
 
 <div id="menu" class="overlay">
   <div class="menu">
-    <h1>DEMO DERBY</h1>
-    <div class="sub">Prototype build: driving feel and damage. Everything here is placeholder and tunable.</div>
+    <div class="title">
+      <h1>MINISTRY OF MUD</h1>
+      <div class="sub">Dept. of Bent Metal and Unsurfaced Roads. Prototype build, everything is tunable.</div>
+      <svg class="stamp" viewBox="0 0 120 120" aria-hidden="true">
+        <defs>
+          <path id="stampTop" d="M 17 60 A 43 43 0 0 1 103 60" /><path id="stampLow" d="M 10.5 60 A 49.5 49.5 0 0 0 109.5 60" />
+          <filter id="ink"><feTurbulence type="fractalNoise" baseFrequency="0.55" numOctaves="2" seed="4" /><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -9 6.6" /><feComposite in="SourceGraphic" operator="in" /></filter>
+        </defs>
+        <g filter="url(#ink)" fill="none" stroke="#d8453a">
+          <circle cx="60" cy="60" r="56" stroke-width="3.5" /><circle cx="60" cy="60" r="37" stroke-width="1.5" />
+          <g stroke="none" text-anchor="middle">
+            <text font-size="12" textLength="118" lengthAdjust="spacingAndGlyphs"><textPath href="#stampTop" textLength="118" lengthAdjust="spacingAndGlyphs" startOffset="50%">DEPT. OF BENT METAL</textPath></text>
+            <text font-size="10" letter-spacing="1.6"><textPath href="#stampLow" startOffset="50%">FORM M-UD 1</textPath></text>
+            <text x="60" y="49" font-size="10" letter-spacing="1">CERTIFIED</text><text x="60" y="67" font-size="20" letter-spacing="1">UNFIT</text><text x="60" y="80" font-size="9" textLength="52" lengthAdjust="spacingAndGlyphs">FOR ROAD USE</text>
+          </g>
+        </g>
+      </svg>
+    </div>
     <div class="row" id="cars"></div>
     <div class="row" id="paints" style="align-items:center"></div>
     <div class="row">
@@ -73,6 +93,7 @@
     </div>
     <div class="row">
       <button id="playRattlesnake" style="background:#c9881a">TROPHY TRUCK: RATTLESNAKE RUN</button>
+      <button id="raceRattlesnake" style="background:#c9881a">RACE FIVE RIVALS ON IT</button>
       <button id="playDesert" style="background:#2f7d4a">DESERT TEST LOOP</button>
     </div>
     <div class="row">

@@ -16,6 +16,7 @@ import { Controller, Keyboard, PlayerController } from './game/controllers';
 import { MouseLook } from './game/mouse';
 import { AIDriver, AIProfile } from './game/ai/driver';
 import { DerbyProfile } from './game/ai/derby';
+import { RoughProfile } from './game/ai/rough';
 import { RaceProfile, Figure8Profile } from './game/ai/race';
 import { rollPersonality, describe } from './game/ai/personality';
 import { Audio } from './game/audio';
@@ -71,10 +72,10 @@ function buildMenu() {
   }
 }
 
-type Venue = 'yard' | 'pit' | 'circuit' | 'figure8' | 'oval' | 'rallycross' | 'crush' | 'stadium' | 'jump' | 'sprint' | 'desert' | 'rattlesnake';
-const inDesert = (v: Venue) => v === 'desert' || v === 'rattlesnake';
+type Venue = 'yard' | 'pit' | 'circuit' | 'figure8' | 'oval' | 'rallycross' | 'crush' | 'stadium' | 'jump' | 'sprint' | 'desert' | 'rattlesnake' | 'baja';
+const inDesert = (v: Venue) => v === 'desert' || v === 'rattlesnake' || v === 'baja';
 /** race length per track, aiming for two to three minutes */
-const RACE_LAPS: Partial<Record<Venue, number>> = { circuit: 6, figure8: 5, oval: 6, rallycross: 4 };
+const RACE_LAPS: Partial<Record<Venue, number>> = { circuit: 6, figure8: 5, oval: 6, rallycross: 4, baja: 2 };
 let lastVenue: Venue = 'yard';
 /** the monster truck is a test vehicle with its own buttons, not one of the cars on the menu */
 let inTruck = false;
@@ -94,18 +95,20 @@ let jump = { cars: FIRST_CARS, misses: 0, best: 0, far: 0 };
 /** sprint knockout: which round, and how good each round's opponent is */
 const ROUNDS = ['QUARTER FINAL', 'SEMI FINAL', 'FINAL'], RIVAL_SKILL = [0, 0.4, 1];
 let round = 0;
+/** how good each rival in the desert race is, quickest first */
+const RIVALS = [0.95, 0.8, 0.6, 0.4, 0.2];
 /** which AI brain each kind of event uses */
 const profileFor = (arena: Arena, mode: Mode): AIProfile =>
-  mode === 'lcs' || mode === 'sandbox' ? DerbyProfile : arena.crossings?.length ? Figure8Profile : RaceProfile;
+  mode === 'lcs' || mode === 'sandbox' ? DerbyProfile : arena.terrain ? RoughProfile : arena.crossings?.length ? Figure8Profile : RaceProfile;
 
 function start(venue: Venue, nightEvent = false, truck = false, free = false) {
   practice = free;
   inTruck = truck && !nightEvent;
   if (!nightEvent) { night = null; lastVenue = venue; }
   carEntrant.clear();
-  const mode: Mode = venue === 'yard' || venue === 'crush' || inDesert(venue) ? 'sandbox' : venue === 'pit' ? 'lcs' : venue === 'stadium' ? 'freestyle' : venue === 'jump' || venue === 'sprint' ? 'event' : 'track';
+  const mode: Mode = venue === 'yard' || venue === 'crush' || (inDesert(venue) && venue !== 'baja') ? 'sandbox' : venue === 'pit' ? 'lcs' : venue === 'stadium' ? 'freestyle' : venue === 'jump' || venue === 'sprint' ? 'event' : 'track';
   audio.init();
-  const arena: Arena = venue === 'yard' ? testYard(true) : venue === 'crush' ? crushYard() : venue === 'desert' ? desertLoop() : venue === 'rattlesnake' ? rattlesnakeRun() : venue === 'stadium' ? stadium(tune.show.size) : venue === 'jump' ? bigJump(jump.cars, tune.show.size) : venue === 'sprint' ? sprintTrack(tune.show.size) : venue === 'circuit' ? testCircuit() : venue === 'figure8' ? figureEight() : venue === 'oval' ? oval() : venue === 'rallycross' ? rallycross() : bowl();
+  const arena: Arena = venue === 'yard' ? testYard(true) : venue === 'crush' ? crushYard() : venue === 'desert' ? desertLoop() : venue === 'rattlesnake' || venue === 'baja' ? rattlesnakeRun() : venue === 'stadium' ? stadium(tune.show.size) : venue === 'jump' ? bigJump(jump.cars, tune.show.size) : venue === 'sprint' ? sprintTrack(tune.show.size) : venue === 'circuit' ? testCircuit() : venue === 'figure8' ? figureEight() : venue === 'oval' ? oval() : venue === 'rallycross' ? rallycross() : bowl();
   const seed = (Math.random() * 1e9) | 0;
   const w = new World(arena, mode, seed, venue === 'stadium' ? (practice ? Infinity : tune.show.secs) : undefined);
   const rng = new Rng(seed);
@@ -138,7 +141,10 @@ function start(venue: Venue, nightEvent = false, truck = false, free = false) {
     me = player!;
   } else {
   if (model.bus) makeRoom(arena, 0);
-  const sp = arena.spawns[0];
+  // the desert race lines the quickest up at the front, with you in the middle of them
+  const rough = venue === 'baja', mySlot = rough ? RIVALS.length / 2 + 0.5 : 0;
+  if (rough) arena.spawns = grid(arena.centerline!, arena.trackWidth!);
+  const sp = arena.spawns[mySlot];
   me = new Car(model, 'You', paint, 7, sp.p, sp.angle, loadLoadout(), saved ? { ...modelHandling(model), ...saved } : undefined);
   me.isPlayer = true;
   me.mon?.settle(me, arena);
@@ -146,18 +152,18 @@ function start(venue: Venue, nightEvent = false, truck = false, free = false) {
   controllers = [new PlayerController(me.id, kb)];
   const names = [...DRIVER_NAMES].sort(() => rng.next() - 0.5);
   const paints = PAINTS.filter((p) => p !== paint);
-  const n = arena.parked ? 0 : mode === 'sandbox' ? 5 : 7;
+  const n = rough ? RIVALS.length : arena.parked ? 0 : mode === 'sandbox' ? 5 : 7;
   const numbers = Array.from({ length: 89 }, (_, i) => i + 10).filter((x) => x !== 7).sort(() => rng.next() - 0.5);
   for (let i = 0; i < n; i++) {
-    const s = arena.spawns[(i + 1) % arena.spawns.length];
-    const m = rng.pick(CAR_MODELS);
-    const lo: Loadout = {
+    const s = arena.spawns[rough ? i + (i >= mySlot ? 1 : 0) : (i + 1) % arena.spawns.length];
+    const m = rough ? TROPHY_TRUCK : rng.pick(CAR_MODELS);
+    const lo: Loadout = rough ? DEFAULT_LOADOUT : {
       bullBar: rng.next() < 0.3, radiator: rng.pick(['stock', 'stock', 'heavy', 'relocated']), cage: rng.pick(['none', 'half', 'full']),
       tyres: rng.pick(['street', 'dirt', 'reinforced']), engineTune: rng.pick(['stock', 'stock', 'hot']), fuelCell: rng.next() < 0.4,
     };
     const c = new Car(m, names[i], paints[i % paints.length], numbers[i], s.p, s.angle, lo);
     w.cars.push(c);
-    const pers = rollPersonality(rng, mode === 'sandbox' ? { aggression: 0.5 } : {});
+    const pers = rollPersonality(rng, mode === 'sandbox' ? { aggression: 0.5 } : rough ? { skill: RIVALS[i] } : {});
     const ai = new AIDriver(c.id, seed + i * 77, pers, profileFor(arena, mode));
     c.tag = describe(pers);
     if (mode === 'sandbox') ai.passive = true;
@@ -200,7 +206,7 @@ function start(venue: Venue, nightEvent = false, truck = false, free = false) {
   if (w.show) hud.push(practice ? 'PRACTICE: no clock, ride it as long as you like' : `${w.timeLimit} SECONDS. PUT ON A SHOW`, '#ffd23a');
   if (venue === 'jump') hud.push(`${jump.cars} CARS. ${MISSES - jump.misses} ${MISSES - jump.misses === 1 ? 'MISS' : 'MISSES'} LEFT. Land on the far ramp`, '#ffd23a');
   else if (venue === 'sprint') hud.push(`${ROUNDS[round]}: out, right around the tyres, and back over the line`, '#ffd23a');
-  else if (inDesert(venue)) { hud.push(timer ? 'The clock starts at the line. Six sections, each with its own rhythm to find' : 'Follow the flags. Find the speed that floats the whoops, and lift where a jump would throw you too far', '#ffd23a'); hud.push('CHASE CAMERA: move the mouse to look around, V to change', '#58d16a'); }
+  else if (mode === 'sandbox' && inDesert(venue)) { hud.push(timer ? 'The clock starts at the line. Six sections, each with its own rhythm to find' : 'Follow the flags. Find the speed that floats the whoops, and lift where a jump would throw you too far', '#ffd23a'); hud.push('CHASE CAMERA: move the mouse to look around, V to change', '#58d16a'); }
   else if (!w.show && arena.parked) hud.push('Drive over things. 1 brings in fresh cars', '#ffd23a');
   else if (me.rig) { hud.push(TUNED.has(me.model.id) ? 'NEW PHYSICS. The ramp by the top fence rolls it. Press 1 to wake the others' : `The ${me.model.name} is not tuned for the new physics yet, so it will feel off`, '#ffd23a'); hud.push('P swaps old and new while you drive, L changes the diff', '#58d16a'); }
   else if (mode === 'sandbox') hud.push('Test yard: the other cars are parked. Press 1 to wake them', '#ffd23a');
@@ -241,6 +247,7 @@ function showRaceResults(w: World) {
   const status = (c: Car) => {
     if (c.wrecked) return `DNF, wrecked lap ${Math.min(c.laps + 1, w.raceLaps)}`;
     if (c.finished) return c === leader ? fmtLap(c.finishTime) : `+${(c.finishTime - leader.finishTime).toFixed(1)}s`;
+    if (w.arena.course) return 'Still out there';
     const down = Math.max(1, Math.ceil((w.raceLaps * n - w.progress(c)) / n));
     return `+${down} lap${down > 1 ? 's' : ''}`;
   };
@@ -353,6 +360,7 @@ $('truckJump').onclick = newJump;
 $('truckSprint').onclick = () => { round = 0; start('sprint', false, true); };
 $('truckYard').onclick = () => start('crush', false, true);
 $('playRattlesnake').onclick = () => start('rattlesnake');
+$('raceRattlesnake').onclick = () => start('baja');
 $('playDesert').onclick = () => start('desert');
 $('truckPit').onclick = () => start('pit', false, true);
 $('playPit').onclick = () => start('pit');
@@ -459,26 +467,7 @@ function repair(c: Car, fix = true) {
     c.updateExtents();
     c.wreckedAt = -1;
   }
-  c.vel = { x: 0, y: 0 };
-  c.z = 0; c.vz = 0; c.air = 0; c.airPitch = 0;
-  c.mon?.reset();
-  c.angVel = 0;
-  c.roll = c.pitch = c.rollRate = c.pitchRate = 0;
-  const line = world!.arena.centerline;
-  if (line) {
-    // put the car back on the racing line where it is, pointing the right way
-    const idx = world!.arena.course ? c.trackIdx : distToLine(line, c.pos).idx;
-    const a = line[idx], b = line[(idx + 2) % line.length];
-    c.pos = { ...a };
-    c.angle = Math.atan2(b.y - a.y, b.x - a.x);
-  } else {
-    const sp = world!.arena.spawns[0];
-    c.pos = { ...sp.p };
-    c.angle = sp.angle;
-  }
-  c.applyHandling();
-  c.mon?.settle(c, world!.arena);
-  c.rig?.place(0);
+  world!.putBack(c);
 }
 
 /** the same car, in the same place, at the same speed, on the other physics */
@@ -541,7 +530,7 @@ function frame(now: number) {
     w.show.helped();
     hud.push('Back to the start', '#e8e2d0');
   }
-  if (kb.hit('KeyR') && w.mode !== 'lcs' && !w.show && !w.event && (!player.wrecked || w.arena.desert)) {
+  if (kb.hit('KeyR') && w.mode !== 'lcs' && !w.show && !w.event && (!player.wrecked || (w.arena.desert && !w.raceLaps))) {
     // in a race R only puts you back on the track; damage stays
     const racing = w.raceLaps > 0;
     repair(player, !racing);
@@ -593,7 +582,7 @@ function frame(now: number) {
       else if (e.why === 'nohit') hud.push(`${c.name.toUpperCase()} OUT: NO CONTACT`, c.isPlayer ? '#ff4a32' : '#ffd23a');
       else hud.push(`${c.name.toUpperCase()} WRECKED${by ? ' BY ' + by.name.toUpperCase() : ''}`, c.isPlayer ? '#ff4a32' : '#ffd23a');
       if (c.isPlayer) hud.flash(e.why === 'nohit' ? 'OUT: NO CONTACT' : e.why === 'over' ? 'OUT: STUCK ON ITS ROOF' : 'WRECKED', 2, '#ff4a32');
-      if (c.isPlayer && w.arena.desert) hud.push('Press R for a fresh truck', '#e8e2d0');
+      if (c.isPlayer && w.arena.desert && !w.raceLaps) hud.push('Press R for a fresh truck', '#e8e2d0');
     } else if (e.t === 'points' && e.car === player.id) hud.push(`${e.reason} +${e.pts}`);
     else if (e.t === 'righted' && w.show) continue; // scored as a save instead
     else if (e.t === 'over' && e.car === player.id) hud.push('OVER SHE GOES', '#ff6a4a');
@@ -641,6 +630,9 @@ function frame(now: number) {
   if (badge.textContent !== on) { badge.textContent = on; badge.style.background = !player.rig ? '#b8621b' : TUNED.has(player.model.id) ? '#2f7d4a' : '#8a7a1c'; badge.classList.toggle('hidden', !on); }
   tune.telemetry(player);
 
+  // a long course: once you are home there is no waiting for the last of them
+  if (w.raceLaps && w.arena.course && player.finished && w.time - player.finishTime > 5) w.finished = true;
+
   if (w.finished && !paused) {
     if (!ended && w.event instanceof JumpTry) { const r = w.event.result!; hud.flash(r.why, 2.3, r.clear ? '#58d16a' : '#ff4a32'); if (r.dist) hud.push(`${r.dist.toFixed(0)} m, took off at ${Math.round(r.launch * 3.6)} km/h`, '#e8e2d0'); }
     ended += dt;
@@ -654,7 +646,7 @@ function repair2(c: Car) {
   c.wreckedAt = -1;
 }
 if (renderer.works) requestAnimationFrame(frame);
-else $('menu').innerHTML = '<div class="menu"><h1>DEMO DERBY</h1><div class="sub">This browser can\'t draw 3D graphics (WebGL 2). Try an up to date Chrome, Edge or Firefox, with hardware acceleration switched on.</div></div>';
+else $('menu').innerHTML = '<div class="menu"><h1>MINISTRY OF MUD</h1><div class="sub">This browser can\'t draw 3D graphics (WebGL 2). Try an up to date Chrome, Edge or Firefox, with hardware acceleration switched on.</div></div>';
 
 // expose for debugging and automated tests
 (window as unknown as Record<string, unknown>).__derby = { get world() { return world; }, get player() { return player; }, start, renderer, models: PLAYER_MODELS };
