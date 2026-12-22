@@ -1,6 +1,6 @@
-import { bowl, testYard, testCircuit, figureEight, oval, rallycross, distToLine, Arena } from './sim/arena';
+import { bowl, crushYard, testYard, testCircuit, figureEight, oval, rallycross, distToLine, Arena } from './sim/arena';
 import { Car } from './sim/car';
-import { CAR_MODELS, DRIVER_NAMES, PAINTS, modelHandling } from './sim/data';
+import { CAR_MODELS, MONSTER_TRUCK, DRIVER_NAMES, PAINTS, modelHandling } from './sim/data';
 import { Damage, DEFAULT_LOADOUT, Loadout, PANEL_NAMES } from './sim/damage';
 import { ControlInput } from './sim/types';
 import { Rng } from './sim/vec';
@@ -62,24 +62,27 @@ function buildMenu() {
   }
 }
 
-type Venue = 'yard' | 'pit' | 'circuit' | 'figure8' | 'oval' | 'rallycross';
+type Venue = 'yard' | 'pit' | 'circuit' | 'figure8' | 'oval' | 'rallycross' | 'crush';
 /** race length per track, aiming for two to three minutes */
 const RACE_LAPS: Partial<Record<Venue, number>> = { circuit: 6, figure8: 5, oval: 6, rallycross: 4 };
 let lastVenue: Venue = 'yard';
+/** the monster truck is a test vehicle with its own buttons, not one of the cars on the menu */
+let inTruck = false;
 /** which AI brain each kind of event uses */
 const profileFor = (arena: Arena, mode: Mode): AIProfile =>
   mode === 'lcs' || mode === 'sandbox' ? DerbyProfile : arena.crossings?.length ? Figure8Profile : RaceProfile;
 
-function start(venue: Venue, nightEvent = false) {
+function start(venue: Venue, nightEvent = false, truck = false) {
+  inTruck = truck && !nightEvent;
   if (!nightEvent) { night = null; lastVenue = venue; }
   carEntrant.clear();
-  const mode: Mode = venue === 'yard' ? 'sandbox' : venue === 'pit' ? 'lcs' : 'track';
+  const mode: Mode = venue === 'yard' || venue === 'crush' ? 'sandbox' : venue === 'pit' ? 'lcs' : 'track';
   audio.init();
-  const arena: Arena = venue === 'yard' ? testYard() : venue === 'circuit' ? testCircuit() : venue === 'figure8' ? figureEight() : venue === 'oval' ? oval() : venue === 'rallycross' ? rallycross() : bowl();
+  const arena: Arena = venue === 'yard' ? testYard() : venue === 'crush' ? crushYard() : venue === 'circuit' ? testCircuit() : venue === 'figure8' ? figureEight() : venue === 'oval' ? oval() : venue === 'rallycross' ? rallycross() : bowl();
   const seed = (Math.random() * 1e9) | 0;
   const w = new World(arena, mode, seed);
   const rng = new Rng(seed);
-  const model = CAR_MODELS[modelIdx];
+  const model = inTruck ? MONSTER_TRUCK : CAR_MODELS[modelIdx];
   const saved = tune.saved(model.id);
   let me: Car;
   if (night && nightEvent) {
@@ -112,7 +115,7 @@ function start(venue: Venue, nightEvent = false) {
   controllers = [new PlayerController(me.id, kb)];
   const names = [...DRIVER_NAMES].sort(() => rng.next() - 0.5);
   const paints = PAINTS.filter((p) => p !== paint);
-  const n = mode === 'sandbox' ? 5 : 7;
+  const n = arena.parked ? 0 : mode === 'sandbox' ? 5 : 7;
   const numbers = Array.from({ length: 89 }, (_, i) => i + 10).filter((x) => x !== 7).sort(() => rng.next() - 0.5);
   for (let i = 0; i < n; i++) {
     const s = arena.spawns[(i + 1) % arena.spawns.length];
@@ -130,6 +133,7 @@ function start(venue: Venue, nightEvent = false) {
     controllers.push(ai);
   }
   }
+  if (arena.parked) parkCars(w, rng, PAINTS.filter((p) => p !== paint));
   world = w;
   player = me;
   renderer.setArena(arena);
@@ -147,7 +151,17 @@ function start(venue: Venue, nightEvent = false) {
     hud.push(`${arena.name.toUpperCase()}: ${w.raceLaps} LAPS. GO ON GREEN`, '#e8e2d0');
   }
   if (night && nightEvent) hud.push(`BANGER NIGHT ${night.idx + 1}/${NIGHT_EVENTS.length}: ${night.event.title}`, '#ffd23a');
+  else if (arena.parked) hud.push('Drive over things. 1 brings in fresh cars', '#ffd23a');
   else if (mode === 'sandbox') hud.push('Test yard: the other cars are parked. Press 1 to wake them', '#ffd23a');
+}
+
+/** fill the yard with scrap to drive over */
+function parkCars(w: World, rng: Rng, paints: string[]) {
+  w.arena.parked!.forEach((s, i) => {
+    const c = new Car(rng.pick(CAR_MODELS), 'Scrapper', paints[i % paints.length], rng.int(10, 98), s.p, s.angle);
+    c.controls = { throttle: 0, brake: 0, steer: 0, handbrake: true };
+    w.cars.push(c);
+  });
 }
 
 function toMenu() {
@@ -231,6 +245,8 @@ const fmtLap = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padSt
 const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
 $('playYard').onclick = () => start('yard');
+$('truckYard').onclick = () => start('crush', false, true);
+$('truckPit').onclick = () => start('pit', false, true);
 $('playPit').onclick = () => start('pit');
 $('playTrack').onclick = () => start('circuit');
 $('play8').onclick = () => start('figure8');
@@ -239,7 +255,7 @@ $('playRx').onclick = () => start('rallycross');
 $('again').onclick = () => {
   if (night && !night.done) return showPits();
   if (night && night.done) return startNight();
-  start(lastVenue);
+  start(lastVenue, false, inTruck);
 };
 $('playNight').onclick = () => startNight();
 
@@ -299,7 +315,8 @@ function repair(c: Car, fix = true) {
     c.wreckedAt = -1;
   }
   c.vel = { x: 0, y: 0 };
-  c.vz = 0; c.air = 0; c.airPitch = 0;
+  c.z = 0; c.vz = 0; c.air = 0; c.airPitch = 0;
+  c.mon?.reset();
   c.angVel = 0;
   c.roll = c.pitch = c.rollRate = c.pitchRate = 0;
   const line = world!.arena.centerline;
@@ -340,7 +357,14 @@ function frame(now: number) {
     repair(player, !racing);
     hud.push(racing ? 'Back on track' : 'Car repaired', '#58d16a');
   }
-  if (kb.hit('Digit1') && w.mode === 'sandbox') {
+  if (w.arena.parked && kb.hit('Digit1')) {
+    // clear the wreckage and line up a new lot, but never drop one on the truck
+    w.cars = w.cars.filter((c) => c === player);
+    player.mon?.reset();
+    parkCars(w, new Rng((Math.random() * 1e9) | 0), PAINTS.filter((p) => p !== paint));
+    w.cars = w.cars.filter((c) => c === player || Math.hypot(c.pos.x - player!.pos.x, c.pos.y - player!.pos.y) > 6);
+    hud.push('Fresh cars', '#58d16a');
+  } else if (kb.hit('Digit1') && w.mode === 'sandbox') {
     const ais = controllers.filter((c): c is AIDriver => c instanceof AIDriver);
     const wake = ais.some((a) => a.passive);
     ais.forEach((a) => (a.passive = !wake));
@@ -398,6 +422,8 @@ function frame(now: number) {
   audio.update(w.car(renderer.followId), (renderer as unknown as { excitement: number }).excitement);
   const hint = w.mode === 'track'
     ? 'R back on track · T tune · Z/X zoom · Esc menu'
+    : w.arena.parked
+    ? 'R repair and reset · 1 fresh cars · T tune · Z/X zoom · Esc menu'
     : w.mode !== 'lcs'
     ? 'T tune · R repair · 1 wake/park cars · Z/X zoom · Esc menu'
     : player.wrecked ? 'You are out. Spectating. Esc for menu' : 'Esc menu · M mute';

@@ -35,7 +35,9 @@ export class Hud {
     // right side
     const x = W - 220 - rightInset;
     ctx.fillStyle = 'rgba(10,10,12,0.6)';
-    ctx.fillRect(x - 10, 10, 220, 46 + w.cars.length * 18);
+    // a yard of parked scrap needs a tally, not a leaderboard
+    const scrap = w.arena.parked ? w.cars.filter((c) => c !== me) : null;
+    ctx.fillRect(x - 10, 10, 220, scrap ? 56 : 46 + w.cars.length * 18);
     ctx.fillStyle = '#ffd23a';
     ctx.font = 'bold 18px Impact, sans-serif';
     ctx.textAlign = 'left';
@@ -57,9 +59,10 @@ export class Hud {
       ctx.fillStyle = 'rgba(232,226,208,0.6)';
       ctx.fillText(me.bestLap ? `best ${f(me.bestLap)}` : 'no lap yet', x + 200, 44);
       ctx.textAlign = 'left';
-    } else ctx.fillText('TEST YARD', x, 34);
+    } else ctx.fillText(scrap ? `FLATTENED ${scrap.filter((c) => c.damage.squash?.flat).length}/${scrap.length}` : 'TEST YARD', x, 34);
+    if (scrap && me) { ctx.font = '12px "Trebuchet MS", sans-serif'; ctx.fillStyle = '#e8e2d0'; ctx.fillText(`${me.score} points`, x, 54); }
     const racing = w.mode === 'track' && w.raceLaps > 0;
-    const sorted = racing ? w.standings() : [...w.cars].sort((a, b) => b.score - a.score);
+    const sorted = scrap ? [] : racing ? w.standings() : [...w.cars].sort((a, b) => b.score - a.score);
     const leader = sorted[0];
     ctx.font = '12px "Trebuchet MS", sans-serif';
     sorted.forEach((c, i) => {

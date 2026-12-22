@@ -281,7 +281,26 @@ export class Renderer {
           ang: c.angle, spin: (Math.random() - 0.5) * 6, flip: 0, flipRate: (Math.random() - 0.5) * 14, l, w, col, rest: 0 });
         if (this.panels.length > 40) this.panels.shift();
         for (let i = 0; i < 6; i++) this.emit('debris', p.x, p.y, 0.8, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4, 3, 0.7, 0.8, col);
-      } else if (e.t === 'wreck') {
+      } else if (e.t === 'crush') {
+        // metal folding under a wheel: glass, paint flakes, dust squeezed out sideways
+        const c = world.car(e.car);
+        if (!c) continue;
+        for (let i = 0; i < 7; i++) {
+          const a = Math.random() * 6.28, sp = 2 + Math.random() * 4;
+          this.emit(i < 3 ? 'glass' : 'debris', e.x, e.y, 0.8, Math.cos(a) * sp, Math.sin(a) * sp, 1 + Math.random() * 3, 6, 0.12 + Math.random() * 0.2, i < 3 ? [190, 225, 235] : rgb(c.color));
+        }
+        for (let i = 0; i < 3; i++) this.emit('dust', e.x, e.y, 0.2, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, 0.5, 1, 1, [150, 125, 95]);
+        this.excitement = Math.min(1, this.excitement + 0.12);
+        if (e.by === playerId || e.car === playerId) this.shake = Math.max(this.shake, Math.min(9, 2 + e.s));
+      } else if (e.t === 'land') {
+        for (let i = 0; i < 26; i++) {
+          const a = Math.random() * 6.28, sp = 2 + Math.random() * 5;
+          this.emit('dust', e.x + Math.cos(a) * 1.8, e.y + Math.sin(a) * 1.8, 0.2, Math.cos(a) * sp, Math.sin(a) * sp, 0.8, 1.3, 1.5, [150, 120, 90]);
+        }
+        this.excitement = Math.min(1, this.excitement + e.air * 0.6);
+        if (e.car === playerId) this.shake = Math.max(this.shake, Math.min(18, e.s * 2.2));
+      } else if (e.t === 'flat') this.excitement = 1;
+      else if (e.t === 'wreck') {
         const c = world.car(e.car);
         if (!c) continue;
         for (let i = 0; i < 30; i++) this.emit('smoke', c.pos.x, c.pos.y, 1, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3, 1.5, 3, 1.5, [40, 38, 36]);
@@ -302,9 +321,9 @@ export class Renderer {
           const w = c.wheels[i];
           const off = d.wheelOff[i];
           const mark = Math.max(w.slip * 0.6, w.spin);
-          if ((mark > 0.12 || off) && c.speed > 1) {
+          if ((mark > 0.12 || off) && c.speed > 1 && !(c.mon && c.mon.wz[i] > 0.1)) {
             g.strokeStyle = off ? 'rgba(200,190,170,0.35)' : `rgba(35,25,15,${Math.min(0.32, mark * 0.3)})`;
-            g.lineWidth = off ? 0.12 : 0.28;
+            g.lineWidth = off ? 0.12 : c.mon ? 0.8 : 0.28;
             g.beginPath(); g.moveTo(prev[i].x, prev[i].y); g.lineTo(cur[i].x, cur[i].y); g.stroke();
           }
         }
@@ -341,7 +360,7 @@ export class Renderer {
     const ctx = this.ctx, iso = this.iso;
     const follow = world.car(this.followId) ?? world.cars[0];
     // camera
-    const baseZoom = Math.max(14, Math.min(40, Math.min(iso.W, iso.H) / 34)) * this.zoomMul;
+    const baseZoom = Math.max(14, Math.min(40, Math.min(iso.W, iso.H) / 34)) * this.zoomMul * (follow?.mon ? 0.86 : 1);
     iso.zm += (baseZoom - iso.zm) * Math.min(1, dt * 4);
     if (follow) {
       const tx = follow.pos.x + follow.vel.x * 0.35, ty = follow.pos.y + follow.vel.y * 0.35;
@@ -411,7 +430,7 @@ export class Renderer {
       list.push({ key: (w.a.x + w.b.x) / 2 + (w.a.y + w.b.y) / 2 - 0.3, draw: () => this.drawWall(w) });
     }
     for (const p of this.arena.posts) list.push({ key: p.p.x + p.p.y, draw: () => this.drawPost(p.p, p.r, p.kind) });
-    for (const c of world.cars) list.push({ key: c.pos.x + c.pos.y, draw: () => this.drawCar(c, time) });
+    for (const c of world.cars) list.push({ key: c.mon ? this.monsterKey(c, world) : c.pos.x + c.pos.y, draw: () => this.drawCar(c, time) });
     for (const w of this.loose) {
       this.updateLoose(w, dt);
       list.push({ key: w.x + w.y, draw: () => this.drawLooseWheel(w) });
@@ -658,6 +677,82 @@ export class Renderer {
     ctx.fill();
   }
 
+  /** a truck standing on cars is drawn after every one of them, wherever their centres are */
+  private monsterKey(c: Car, world: World) {
+    let k = c.pos.x + c.pos.y;
+    for (const o of world.cars) {
+      if (o === c) continue;
+      const over = c.mon!.on.some((ids) => ids.includes(o.id));
+      const l = c.toLocal(o.pos);
+      const above = c.z > 0.6 && Math.abs(l.x) < c.ext.front + o.halfL && Math.abs(l.y) < c.ext.right + o.halfL;
+      if (over || above) k = Math.max(k, o.pos.x + o.pos.y + 0.01);
+    }
+    return k;
+  }
+
+  private stroke3(pts: number[][], col: RGB, w: number) {
+    const ctx = this.ctx, iso = this.iso;
+    ctx.strokeStyle = css(col);
+    ctx.lineWidth = Math.max(1, iso.zm * w);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    pts.forEach((p, k) => (k ? ctx.lineTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])) : ctx.moveTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2]))));
+    ctx.stroke();
+  }
+
+  /** a monster truck tyre: fat, lugged, and turning */
+  private drawBigWheel(c: Car, i: number) {
+    const m = c.model, mon = c.mon!, R = m.wheelRadius, tw = m.monster!.tyreWidth;
+    const wl = c.wheelLocal(i), side = wl.y > 0 ? 1 : -1;
+    const ang = i < 2 ? c.steerAngle : mon.rearSteer;
+    const ca = Math.cos(ang), sa = Math.sin(ang);
+    const N = 24, turn = mon.spin[i];
+    const ring = (y: number, rad: number, phase = 0) => Array.from({ length: N }, (_, k) => {
+      const t = (k / N) * Math.PI * 2 - turn + phase;
+      const lx = Math.cos(t) * rad;
+      const p = c.toWorld(wl.x + lx * ca - y * sa, wl.y + lx * sa + y * ca);
+      return [p.x, p.y, mon.wz[i] + R + Math.sin(t) * rad];
+    });
+    const h = tw / 2;
+    // rounded shoulders with chevron lugs running into the middle
+    const rings = [ring(-h, R * 0.86, 0.13), ring(-h * 0.72, R, 0.13), ring(0, R, 0), ring(h * 0.72, R, 0.13), ring(h, R * 0.86, 0.13)];
+    const lug: RGB = [58, 56, 54], gap: RGB = [24, 24, 26];
+    const tread = (k: number) => (k % 2 ? lug : gap);
+    const order = (c.right.x + c.right.y) > 0 ? [0, 1, 2, 3] : [3, 2, 1, 0];
+    for (const q of order) this.loft(rings[q], rings[q + 1], tread);
+    const facing = (c.right.x + c.right.y) * side > 0 ? h * side : -h * side;
+    this.polyFill(ring(facing, R * 0.86), [36, 36, 38]);
+    this.polyFill(ring(facing, R * 0.54), c.wrecked ? [60, 55, 50] : [205, 205, 208], 0.95);
+    this.polyFill(ring(facing, R * 0.42), [70, 70, 76]);
+    const rim = ring(facing, R * 0.5), hub = ring(facing, R * 0.12);
+    for (let k = 0; k < N; k += 4) this.stroke3([hub[k], rim[k]], [205, 205, 208], 0.09);
+    this.polyFill(ring(facing, R * 0.16), rgb(c.color));
+  }
+
+  /** ladder frame, axles, links and shocks between the body and the wheels */
+  private drawUndercarriage(c: Car, W: (x: number, y: number, z: number) => number[]) {
+    const m = c.model, R = m.wheelRadius;
+    const hub = (i: number, yk: number) => { const wl = c.wheelLocal(i); const p = c.toWorld(wl.x, wl.y * yk); return [p.x, p.y, c.mon!.wz[i] + R]; };
+    const wx = [c.wheelLocal(0).x, c.wheelLocal(2).x];
+    const tube: RGB = c.wrecked ? [40, 38, 36] : [214, 176, 52];
+    const steel: RGB = [92, 92, 98];
+    for (const a of [1, 0]) this.stroke3([hub(a * 2, 1), hub(a * 2 + 1, 1)], [48, 48, 52], 0.3);
+    for (const a of [1, 0]) { const mid = [0, 1, 2].map((q) => (hub(a * 2, 0)[q] + hub(a * 2 + 1, 0)[q]) / 2); this.stroke3([mid, mid], [70, 70, 76], 0.52); }
+    for (const y of [-0.5, 0.5]) {
+      this.stroke3([W(2.1, y, 1.52), W(-2.2, y, 1.52)], tube, 0.12);
+      this.stroke3([W(1.3, y, 1.05), W(-1.4, y, 1.05)], tube, 0.12);
+      for (const x of [1.3, 0, -1.4]) this.stroke3([W(x, y, 1.05), W(x + (x > 1 ? 0.5 : x < -1 ? -0.5 : 0), y, 1.52)], tube, 0.1);
+    }
+    for (let i = 0; i < 4; i++) {
+      const s = i % 2 ? 1 : -1, h = hub(i, 0.55);
+      this.stroke3([W(i < 2 ? 0.35 : -0.45, s * 0.5, 1.05), h], steel, 0.1);
+      const top = W(wx[i < 2 ? 0 : 1] + (i < 2 ? -0.35 : 0.35), s * 0.72, 1.75);
+      this.stroke3([top, h], [225, 225, 228], 0.08);
+      const at = (t: number) => [0, 1, 2].map((q) => top[q] + (h[q] - top[q]) * t);
+      this.stroke3([at(0.1), at(0.6)], c.wrecked ? [60, 50, 46] : [214, 52, 40], 0.18);
+    }
+  }
+
   /** a tyre as a short cylinder lying on its side */
   private drawWheel(c: Car, i: number) {
     const d = c.damage, m = c.model;
@@ -668,11 +763,13 @@ export class Renderer {
     const ang = (i < 2 ? c.steerAngle : 0) + d.toe[i];
     const ca = Math.cos(ang), sa = Math.sin(ang);
     const N = 12;
+    // a flattened car sits down over its own wheels
+    const flat = d.squash ? d.squash.bodyAt(wl.x, wl.y) : 1;
     const ring = (y: number) => {
       const out: number[][] = [];
       for (let k = 0; k < N; k++) {
         const t = (k / N) * Math.PI * 2;
-        const lx = Math.cos(t) * R, lz = R + Math.sin(t) * R;
+        const lx = Math.cos(t) * R, lz = (R + Math.sin(t) * R) * flat;
         const wx = ox + lx * ca - y * sa;
         const p = c.toWorld(wx, oy + lx * sa + y * ca);
         // in the air the wheels hang a little below the body
@@ -730,7 +827,24 @@ export class Renderer {
     const tilt = (x: number, y: number) => A * x + B * y;
     const cs = Math.cos(c.angle), sn = Math.sin(c.angle);
     const cz = c.z;
-    const W = (x: number, y: number, z: number) => [c.pos.x + x * cs - y * sn, c.pos.y + x * sn + y * cs, z + cz + tilt(x, y)];
+    const sq = d.squash, waist = m.rideHeight + m.bodyHeight;
+    const flat = (x: number, y: number, z: number) => [c.pos.x + x * cs - y * sn, c.pos.y + x * sn + y * cs, (sq ? sq.warp(x, y, z, waist) : z) + cz + tilt(x, y)];
+    // ordinary cars only lean a little, so their tilt is a shear; a monster truck really rotates about its middle
+    const cgH = c.handling.cgHeight, sp = Math.sin(c.pitch), cp = Math.cos(c.pitch), sr = Math.sin(c.roll), cr0 = Math.cos(c.roll);
+    const turned = (x: number, y: number, z: number) => {
+      const dz = z - cgH;
+      const y1 = y * cr0 - dz * sr, z1 = dz * cr0 + y * sr;
+      const x1 = x * cp - z1 * sp;
+      return [c.pos.x + x1 * cs - y1 * sn, c.pos.y + x1 * sn + y1 * cs, cgH + z1 * cp + x * sp + cz];
+    };
+    const W = c.mon ? turned : flat;
+    /** draw flat on the body at height z, over a patch centred on local x */
+    const onBody = (x: number, z: number) => {
+      const o = W(x, 0, z), a = W(x + 0.5, 0, z), b = W(x - 0.5, 0, z), p = W(x, 0.5, z), q = W(x, -0.5, z);
+      const X = [0, 1, 2].map((k) => a[k] - b[k]), Y = [0, 1, 2].map((k) => p[k] - q[k]);
+      const O = [0, 1, 2].map((k) => o[k] - X[k] * x);
+      iso.plane3(ctx, O, [0, 1, 2].map((k) => O[k] + X[k]), [0, 1, 2].map((k) => O[k] + Y[k]));
+    };
     const r = c.right, f = { x: cs, y: sn };
     // how squarely a side faces the camera; near zero it is edge-on and its arches are not drawn
     const sideVisible = (side: number) => (r.x + r.y) * side > 0.25;
@@ -739,7 +853,13 @@ export class Renderer {
     // far-side wheels sit behind the body; near-side ones are drawn later inside their arches
     // every wheel is drawn before the body, so the body always hides what it should; the near-side
     // wheels are then shown again only through their arch openings
-    for (let i = 0; i < 4; i++) if (!d.wheelOff[i]) this.drawWheel(c, i);
+    const nearSide = (i: number) => (r.x + r.y) * (i % 2 ? 1 : -1) > 0.2;
+    if (c.mon) {
+      // its wheels stand clear of the body, so the near pair goes on last, over everything
+      const far = [0, 1, 2, 3].filter((i) => !nearSide(i)).sort((a, b) => c.wheels[a].x + c.wheels[a].y - c.wheels[b].x - c.wheels[b].y);
+      for (const i of far) this.drawBigWheel(c, i);
+      this.drawUndercarriage(c, W);
+    } else for (let i = 0; i < 4; i++) if (!d.wheelOff[i]) this.drawWheel(c, i);
 
     const shape = df.cur;
     const n = shape.length;
@@ -791,7 +911,7 @@ export class Renderer {
     // wheel arches and the near-side wheels
     for (let i = 0; i < 4; i++) {
       const side = i % 2 ? 1 : -1;
-      if (!sideVisible(side)) continue;
+      if (c.mon || !sideVisible(side)) continue;
       const wl = c.wheelLocal(i), wb = c.wheelBase(i);
       let k = 0, bd = 1e9;
       for (let j = 0; j < n; j++) { const q = df.base[j]; const dd = (q.x - wb.x) ** 2 + (q.y - side * hw) ** 2; if (dd < bd) { bd = dd; k = j; } }
@@ -854,7 +974,7 @@ export class Renderer {
     ctx.fillStyle = css(body);
     ctx.fill();
     ctx.clip();
-    iso.tiltPlane(ctx, c.pos.x, c.pos.y, c.angle, zt - 0.03 + cz, A, B);
+    if (sq || c.mon) onBody(0, zt - 0.03); else iso.tiltPlane(ctx, c.pos.x, c.pos.y, c.angle, zt - 0.03 + cz, A, B);
     const bonnetOff = !d.attached('bonnet');
     if (m.bed) {
       // open load bed behind the cab, with its inner walls
@@ -1021,7 +1141,7 @@ export class Renderer {
       ctx.stroke();
     }
     // roof number
-    iso.tiltPlane(ctx, c.pos.x, c.pos.y, c.angle, zr + 0.002 + cz, A, B);
+    if (sq || c.mon) onBody((roofF + roofR) / 2, zr + 0.002); else iso.tiltPlane(ctx, c.pos.x, c.pos.y, c.angle, zr + 0.002 + cz, A, B);
     ctx.save();
     const rcx = (roofF + roofR) / 2;
     ctx.translate(rcx, 0);
@@ -1034,6 +1154,21 @@ export class Renderer {
     ctx.fillText(String(c.number), 0, 0.03);
     ctx.restore();
     iso.screen(ctx);
+
+    if (c.mon) {
+      // roof lamps, exhaust stacks behind the cab, jagged stripe down the side
+      if (!c.wrecked) for (const y of [-0.6, -0.2, 0.2, 0.6]) this.box(W, roofF - 0.22, roofF - 0.05, y - 0.13, y + 0.13, zr, zr + 0.2, [255, 232, 140]);
+      for (const y of [-0.62, 0.62]) this.stroke3([W(cr - 0.2, y, zt - 0.1), W(cr - 0.2, y, zr + 0.25), W(cr - 0.38, y, zr + 0.4)], [190, 190, 196], 0.13);
+      for (const side of [-1, 1]) {
+        if (!sideVisible(side)) continue;
+        const pts: number[][] = [], y = side * (hw + 0.015), teeth = 9, x0 = hl - 0.4, x1 = -hl + 0.3;
+        for (let k = 0; k <= teeth * 2; k++) pts.push(W(x0 + ((x1 - x0) * k) / (teeth * 2), y, zs + (k % 2 ? 0.42 : 0.2)));
+        pts.push(W(x1, y, zs + 0.08), W(x0, y, zs + 0.08));
+        this.polyFill(pts, c.wrecked ? [50, 46, 42] : [245, 236, 214], 0.92);
+      }
+      const near = [0, 1, 2, 3].filter(nearSide).sort((a, b) => c.wheels[a].x + c.wheels[a].y - c.wheels[b].x - c.wheels[b].y);
+      for (const i of near) this.drawBigWheel(c, i);
+    }
 
     if (c.isPlayer && !c.wrecked) {
       const x = iso.px(c.pos.x, c.pos.y), y = iso.py(c.pos.x, c.pos.y, zr + cz + 1.1 + Math.sin(time * 5) * 0.1);

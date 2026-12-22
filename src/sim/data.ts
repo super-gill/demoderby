@@ -1,6 +1,6 @@
 import { DEFAULT_HANDLING, Handling } from './types';
 
-export type CarClass = 'compact' | 'sedan' | 'estate' | 'pickup' | 'suv' | 'van' | 'coupe';
+export type CarClass = 'compact' | 'sedan' | 'estate' | 'pickup' | 'suv' | 'van' | 'coupe' | 'monster';
 
 /**
  * Original car bodies. Dimensions in metres, x forward from the centre.
@@ -39,6 +39,8 @@ export interface CarModel {
   bumper: 'chrome' | 'black' | 'bar';
   wheelRadius: number;
   armor: number; // damage divisor
+  /** wheels big enough to drive over cars: where they sit and how fat they are, and the footprint that meets walls */
+  monster?: { wheelY: number; tyreWidth: number; halfL: number; halfW: number };
   handling: Partial<Handling>;
 }
 
@@ -93,6 +95,20 @@ export const CAR_MODELS: CarModel[] = [
     armor: 0.95, handling: { mass: 1400, wheelbase: 2.75, enginePower: 205, gripFront: 1.02, gripRear: 0.97, slideGrip: 0.8, inertiaScale: 0.95, cgFront: 0.54, cgHeight: 0.48, rollGain: 3.5, rollFreq: 1.9, rollBalance: 0.55 },
   },
 ];
+
+/** Test vehicle, kept out of CAR_MODELS so rivals and banger night never pick it. */
+export const MONSTER_TRUCK: CarModel = {
+  id: 'doris', cls: 'monster', name: 'Big Doris', blurb: 'Monster truck. Climbs over cars and flattens them.',
+  length: 5.0, width: 2.05, rideHeight: 1.62, bodyHeight: 0.62, shoulder: 0.09, noseDrop: 0.08, tailDrop: 0, bed: true,
+  cabinFront: 1.0, cabinRear: -0.6, cabinInset: 0.1, cabinHeight: 0.62, rakeFront: 0.5, rakeRear: 0.08, tumble: 0.1, wheelRadius: 0.88,
+  doorFrom: 0.12, grille: 0.8, bumper: 'bar',
+  armor: 3.2, monster: { wheelY: 1.2, tyreWidth: 0.86, halfL: 2.75, halfW: 1.63 },
+  handling: {
+    mass: 4600, wheelbase: 3.6, enginePower: 620, maxDriveForce: 36000, drag: 20, rolling: 700, brakeForce: 46000, reverseForce: 24000, drive: 'AWD',
+    cgFront: 0.52, cgHeight: 1.15, gripFront: 1.0, gripRear: 0.96, peakSlip: 0.24, slideGrip: 0.86, inertiaScale: 1.0, steerMax: 0.55, steerSpeed: 2.4, steerHighSpeed: 0.6,
+    pitchFreq: 1.15, pitchDamping: 0.24, relaxLength: 1.4, restitution: 0.15,
+  },
+};
 
 export const modelHandling = (m: CarModel): Handling => ({ ...DEFAULT_HANDLING, ...m.handling });
 

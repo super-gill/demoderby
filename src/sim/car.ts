@@ -1,5 +1,6 @@
 import { CarModel, modelHandling } from './data';
 import { Damage, Loadout, DEFAULT_LOADOUT, loadoutMass } from './damage';
+import { Monster } from './monster';
 import { ControlInput, Handling, NO_INPUT } from './types';
 import { Vec, clamp, lerp } from './vec';
 
@@ -40,6 +41,9 @@ export class Car {
   mass = 1;
   invMass = 1;
   invInertia = 1;
+
+  /** set on vehicles that can drive over others */
+  mon?: Monster;
 
   controls: ControlInput = { ...NO_INPUT };
   steerAngle = 0;
@@ -109,6 +113,7 @@ export class Car {
     this.damage = Damage.forModel(loadout, model);
     this.applyHandling();
     this.updateExtents();
+    if (model.monster) this.mon = new Monster(this.mass);
   }
 
   applyHandling() {
@@ -119,7 +124,11 @@ export class Car {
     this.invInertia = 1 / ((this.mass * (L * L + W * W)) / 12 * h.inertiaScale);
   }
 
-  updateExtents() { this.ext = this.damage.deform.extents(); }
+  updateExtents() {
+    // a monster truck meets the world with its wheels, not its bodywork
+    const f = this.model.monster;
+    this.ext = f ? { front: f.halfL, rear: f.halfL, left: f.halfW, right: f.halfW } : this.damage.deform.extents();
+  }
 
   get wrecked() { return this.wreckedAt >= 0; }
   get speed() { return Math.hypot(this.vel.x, this.vel.y); }
@@ -157,7 +166,7 @@ export class Car {
     const a = h.wheelbase * (1 - h.cgFront);
     const b = h.wheelbase * h.cgFront;
     const x = i < 2 ? a : -b;
-    const y = (i % 2 === 0 ? -1 : 1) * (this.halfW - 0.22);
+    const y = (i % 2 === 0 ? -1 : 1) * (this.model.monster?.wheelY ?? this.halfW - 0.22);
     return { x, y };
   }
 
@@ -165,6 +174,7 @@ export class Car {
     this.vel.x += px * this.invMass;
     this.vel.y += py * this.invMass;
     this.angVel += (rx * py - ry * px) * this.invInertia;
+    if (this.mon) return; // its body moves on its own suspension
     // a shove rocks the body on its springs
     const f = this.forward;
     const dvF = (px * f.x + py * f.y) * this.invMass, dvR = (-px * f.y + py * f.x) * this.invMass;
@@ -184,12 +194,15 @@ export class Car {
     const speed = Math.hypot(this.vel.x, this.vel.y);
 
     // --- suspension: body angles chase the measured acceleration through a damped spring ---
+    // (a monster truck works its own out, wheel by wheel, in monster.ts)
     const rg = (h.rollGain * DEG) / G, pg = (h.pitchGain * DEG) / G;
     const wr = 2 * Math.PI * h.rollFreq, wp = 2 * Math.PI * h.pitchFreq;
+    if (!this.mon) {
     this.rollRate += (-wr * wr * (this.roll - this.aLat * rg) - 2 * h.rollDamping * wr * this.rollRate) * dt;
     this.roll = clamp(this.roll + this.rollRate * dt, -0.2, 0.2);
     this.pitchRate += (-wp * wp * (this.pitch - this.aLong * pg) - 2 * h.pitchDamping * wp * this.pitchRate) * dt;
     this.pitch = clamp(this.pitch + this.pitchRate * dt, -0.15, 0.15);
+    }
     // load transfer follows the body, not the instantaneous force: that lag is what lets a car be flicked
     const ayEff = rg > 1e-6 ? this.roll / rg : this.aLat;
     const axEff = pg > 1e-6 ? this.pitch / pg : this.aLong;
@@ -226,7 +239,7 @@ export class Car {
     const staticF = (this.mass * G * h.cgFront) / 2, staticR = (this.mass * G * (1 - h.cgFront)) / 2;
     const longT = (this.mass * axEff * h.cgHeight) / h.wheelbase / 2;
     const latT = (this.mass * ayEff * h.cgHeight) / track;
-    const loads = [
+    const loads = this.mon ? this.mon.load : [
       staticF - longT + latT * h.rollBalance, staticF - longT - latT * h.rollBalance,
       staticR + longT + latT * (1 - h.rollBalance), staticR + longT - latT * (1 - h.rollBalance),
     ].map((n) => (this.grounded ? Math.max(0, n) : 0));
@@ -239,7 +252,7 @@ export class Car {
       const ws = this.wheels[i];
       ws.x = this.pos.x + wrx; ws.y = this.pos.y + wry;
       // wheel heading: steering on the fronts, plus toe from bent suspension
-      const toe = dmg.toe[i] * 0.45; // bent suspension is felt, not crippling
+      const toe = dmg.toe[i] * 0.45 + (this.mon && !front ? this.mon.rearSteer : 0); // bent suspension is felt, not crippling
       let dx: number, dy: number;
       if (front) {
         const c2 = Math.cos(this.steerAngle + toe), s2 = Math.sin(this.steerAngle + toe);

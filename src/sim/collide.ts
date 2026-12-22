@@ -10,7 +10,7 @@ export interface Contact {
   depth: number;
 }
 
-function project(c: Vec[], ax: Vec) {
+export function project(c: Vec[], ax: Vec) {
   let lo = Infinity, hi = -Infinity;
   for (const p of c) { const d = p.x * ax.x + p.y * ax.y; if (d < lo) lo = d; if (d > hi) hi = d; }
   return [lo, hi];
