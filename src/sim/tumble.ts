@@ -76,6 +76,8 @@ export class Tumble {
   /** its outline: corners of the bodywork and round the wheels */
   points: { x: number; y: number; z: number }[] = [];
   private body: V3[];
+  /** the bodywork as two solid boxes, lower body and cab: back, front, half width, bottom, top */
+  private hull: number[][];
   private yaw = 0;
   private thud = 0;
 
@@ -87,6 +89,7 @@ export class Tumble {
     for (const s of [-1, 1]) {
       this.body.push([hl + 0.07, s * hw, sill + 0.02], [-hl - 0.07, s * hw, sill + 0.02], [hl + 0.07, s * hw, sill + 0.26], [-hl - 0.07, s * hw, sill + 0.26], [hl, s * hw, waist - m.noseDrop], [-hl, s * hw, waist], [rf, s * rw, roof], [rr, s * rw, roof], [0, s * hw, waist]);
     }
+    this.hull = [[-hl, hl, hw, sill, waist], [rr, rf, rw, waist, roof]];
     const cp = Math.cos(t.pitch), sp = Math.sin(t.pitch), cr = Math.cos(t.roll), sr = Math.sin(t.roll), c = Math.cos(t.angle), s = Math.sin(t.angle);
     this.F = [c * cp, s * cp, sp];
     this.Y = [-s * cr - c * sp * sr, c * cr - s * sp * sr, cp * sr];
@@ -123,6 +126,12 @@ export class Tumble {
       if (who || groundAt(arena, { x, y }, z) <= 0) return [0, 0];
       const e = 0.15, at = (a: number, b: number) => groundAt(arena, { x: a, y: b }, z);
       return [clamp((at(x + e, y) - at(x - e, y)) / (2 * e), -1.6, 1.6), clamp((at(x, y + e) - at(x, y - e)) / (2 * e), -1.6, 1.6)];
+    };
+    /** the same for a car's own shape: down its windscreen, off the edge of its roof */
+    const lie = (x: number, y: number, c: Car): [number, number] => {
+      const l = c.toLocal({ x, y }), e = 0.12, f = c.forward, r = c.right;
+      const a = clamp((carTop(c, l.x + e, l.y) - carTop(c, l.x - e, l.y)) / (2 * e), -1, 1), b = clamp((carTop(c, l.x, l.y + e) - carTop(c, l.x, l.y - e)) / (2 * e), -1, 1);
+      return [f.x * a + r.x * b, f.y * a + r.y * b];
     };
     /** how far inside a car's sides a point is */
     const inset = (c: Car, x: number, y: number) => Math.min(c.ext.front - x, x + c.ext.rear, c.ext.right - y, y + c.ext.left);
@@ -250,7 +259,7 @@ export class Tumble {
       const stuck = inside(t.pos.x + r[0], t.pos.y + r[1], z);
       if (stuck) bang = Math.max(bang, shove(r, stuck));
       if (pen <= 0) continue;
-      const v = velAt(r), [gx, gy] = slope(t.pos.x + r[0], t.pos.y + r[1], z, who), into = v[2] - gx * v[0] - gy * v[1];
+      const v = velAt(r), [gx, gy] = who ? lie(t.pos.x + r[0], t.pos.y + r[1], who) : slope(t.pos.x + r[0], t.pos.y + r[1], z, who), into = v[2] - gx * v[0] - gy * v[1];
       // set down gently from a wheelie or nose stand it settles; thrown down it hits hard
       const easy = this.stand && into > -2.5;
       const N = clamp(m * (easy ? 260 : 520) * pen - m * (easy ? 24 : 15) * into, 0, m * G * 4);
@@ -260,6 +269,34 @@ export class Tumble {
       const rough = easy ? 0.2 : 0.5;
       apply(r, [-rough * N * rub(v[0]) - gx * N, -rough * N * rub(v[1]) - gy * N, N]);
       if (who) { this.on.push(who.id); lean(who, t.pos.x + r[0], t.pos.y + r[1], N); }
+    }
+    // and the other way about: roofs, bonnets and corners of cars digging into the flat of its sides, roof or belly
+    for (const c of near) {
+      const e = c.ext, digs: { r: V3; n: V3; d: number }[] = [], nx = Math.ceil((e.front + e.rear) / 0.6);
+      for (let i = 0; i <= nx; i++) for (let j = 0; j <= 4; j++) {
+        const lx = -e.rear + 0.1 + ((e.front + e.rear - 0.2) * i) / nx, ly = -e.left + 0.1 + ((e.left + e.right - 0.2) * j) / 4, p = c.toWorld(lx, ly);
+        const r: V3 = [p.x - t.pos.x, p.y - t.pos.y, carTop(c, lx, ly) - cz], x = dot(r, F), y = dot(r, Y), q = dot(r, Z);
+        for (const [back, front, half, low, top] of this.hull) {
+          const out = [front - x, x - back, half - y, half + y, top - q, q - low], d = Math.min(...out);
+          if (d <= 0.02) continue;
+          const k = out.indexOf(d), a = [F, Y, Z][k >> 1], s = k % 2 ? 1 : -1, n: V3 = [a[0] * s, a[1] * s, a[2] * s];
+          // a car never pulls the truck down onto itself
+          if (n[2] > -0.2) digs.push({ r, n, d });
+        }
+      }
+      if (!digs.length) continue;
+      touching++;
+      const share = Math.min(1, 3 / digs.length);
+      for (const { r, n, d } of digs) {
+        const v = velAt(r), into = (v[0] - c.vel.x) * n[0] + (v[1] - c.vel.y) * n[1] + v[2] * n[2];
+        const N = share * clamp(m * 400 * d - m * 14 * into, 0, m * G * 3);
+        if (N <= 0) continue;
+        if (-into > bang) { bang = -into; hx = r[0]; hy = r[1]; }
+        const flat = Math.max(0, n[2]);
+        apply(r, [n[0] * N - 0.4 * flat * N * rub(v[0] - c.vel.x), n[1] * N - 0.4 * flat * N * rub(v[1] - c.vel.y), n[2] * N]);
+        c.vel.x -= (n[0] * N * dt) / c.mass; c.vel.y -= (n[1] * N * dt) / c.mass;
+        if (flat > 0.3) { this.on.push(c.id); lean(c, t.pos.x + r[0], t.pos.y + r[1], N * flat); }
+      }
     }
     this.touching = touching;
     for (const id of this.on) this.over.add(id);
