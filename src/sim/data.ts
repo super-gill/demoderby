@@ -183,7 +183,7 @@ export const DRIVEN_COACH: CarModel = {
     mass: 7500, wheelbase: 5.6, enginePower: 310, maxDriveForce: 20500, drag: 8, rolling: 700, brakeForce: 28000, reverseForce: 20000,
     cgFront: 0.5, cgHeight: 1.1, gripFront: 0.98, gripRear: 0.98, peakSlip: 0.22, slideGrip: 0.84, inertiaScale: 0.8, restitution: 0.12,
     steerMax: 0.68, steerSpeed: 1.7, steerHighSpeed: 0.55, relaxLength: 1.5,
-    rollGain: 11, rollFreq: 0.75, rollDamping: 0.26, rollBalance: 0.6, pitchGain: 4, pitchFreq: 0.9, pitchDamping: 0.3,
+    rollGain: 11, rollFreq: 0.75, rollDamping: 0.26, rollBalance: 0.6, pitchGain: 4, pitchFreq: 0.9, pitchDamping: 0.3, diffRear: 0.1,
   },
 };
 

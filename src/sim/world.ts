@@ -33,7 +33,7 @@ export type SimEvent =
 /** seconds a derby car may go without touching another car before it is ruled out */
 export const NO_HIT_LIMIT = 60;
 
-/** seconds a derby truck may lie on its side or roof before it is ruled out */
+/** seconds a derby car or truck may lie on its side or roof before it is ruled out */
 export const OVER_LIMIT = 10;
 
 /** what a roll or a landing does to a truck that can be hurt by one: speeds below which nothing bends, m/s, and how much is always left */
@@ -121,7 +121,7 @@ export class World {
       c.sinceContact += dt;
       if (c.wrecked) continue;
       if (this.mode === 'lcs' && this.countdown <= 0) {
-        if (c.mon && c.mon.overFor > OVER_LIMIT) { this.wreck(c, 'over'); continue; }
+        if ((c.rig ?? c.mon)?.overFor! > OVER_LIMIT) { this.wreck(c, 'over'); continue; }
         c.sinceCarHit += dt;
         // derby rule: make contact with another car every so often or you're out. stops two lame cars hiding forever
         if (c.sinceCarHit > NO_HIT_LIMIT && this.alive.length > 1) { this.wreck(c, 'nohit'); continue; }

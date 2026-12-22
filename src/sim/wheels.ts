@@ -39,6 +39,8 @@ const REV_FADE = 6;
 const CATCH_UP = 0.35;
 /** how far outside the line it is sprung on the middle of a tyre is, m */
 export const TYRE_OUT = 0.115;
+/** sine of the lean past which weight moves out to the shoulder of the tyre, all of it there at twice that */
+const SHOULDER = 0.14;
 /** steepest that a tyre climbs an edge, rise over run */
 const CLIMB = 1.2;
 
@@ -143,12 +145,14 @@ export class Wheels implements Gear {
       const R = ax.radius - (d.wheelOff[i] ? 0.12 : 0), W = d.wheelOff[i] ? 0.1 : ax.width;
       const st = (this.steered[i] = c.steerAngle * ax.steer + (d.toe[i] ?? 0) * 0.45), cs = Math.cos(st), sn = Math.sin(st);
       const Fw: V3 = [F[0] * cs + Y[0] * sn, F[1] * cs + Y[1] * sn, F[2] * cs + Y[2] * sn], Lw: V3 = [Y[0] * cs - F[0] * sn, Y[1] * cs - F[1] * sn, Y[2] * cs - F[2] * sn];
-      const hub = body.out(ax.x + shove.x, s * ax.y + shove.y, ax.radius - H - droop);
+      // leaning a long way, it stands on the outer shoulder of the tyre
+      const lean = clamp((s * -Y[2] - SHOULDER) / SHOULDER, 0, 1) * (Z[2] > 0 ? 1 : 0);
+      const hub = body.out(ax.x + shove.x, s * (ax.y + lean * (TYRE_OUT + W / 2)) + shove.y, ax.radius - H - droop);
       // the way down, in the plane of the wheel
       const low = unit3([Lw[0] * Lw[2], Lw[1] * Lw[2], Lw[2] * Lw[2] - 1]), fore = cross3(low, Lw);
       let most = 0, best: V3 | null = null, bn: V3 = [0, 0, 1], bo: Solid | null = null;
       // the tyre stands a little outside the line its weight is carried on
-      const out = s * TYRE_OUT;
+      const out = s * TYRE_OUT * (1 - lean);
       const feel = (a: number, y: number) => {
         const k = Math.cos(a) * R, f = Math.sin(a) * R, r: V3 = [hub[0] + low[0] * k + fore[0] * f + Lw[0] * y, hub[1] + low[1] * k + fore[1] * f + Lw[1] * y, hub[2] + low[2] * k + fore[2] * f + Lw[2] * y];
         const z = body.p[2] + r[2], up = under.height(body.p[0] + r[0] + Lw[0] * out, body.p[1] + r[1] + Lw[1] * out, z + droop + bump) - z;
