@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Demo Derby</title>
-<meta name="claude:search" content="An isometric demolition derby driving prototype played with the keyboard. Drive chunky retro cars around a dirt test yard or a walled bowl, smash AI opponents and watch per-system damage to engine, radiator, steering and wheels. Includes a monster truck with a timed stadium freestyle event (flips, wheelies, combos) and a live handling tuning panel. A car combat and crash physics game in the style of 1990s console derby games.">
+<meta name="claude:search" content="A 3D demolition derby driving prototype played with the keyboard. Drive chunky retro cars around a dirt test yard or a walled bowl, smash AI opponents and watch per-system damage to engine, radiator, steering and wheels. Includes a monster truck with a timed stadium freestyle event (flips, wheelies, combos) and a live handling tuning panel. A car combat and crash physics game in the style of 1990s console derby games.">
 <style>
   html, body { margin: 0; height: 100%; background: #111; overflow: hidden; font-family: "Trebuchet MS", sans-serif; color: #e8e2d0; }
-  canvas { display: block; }
+  canvas { display: block; position: fixed; left: 0; top: 0; }
   .overlay { position: fixed; inset: 0; display: flex; align-items: safe center; overflow-y: auto; justify-content: center; background: radial-gradient(ellipse at center, rgba(40,30,20,0.85), rgba(8,8,10,0.96)); }
   .hidden { display: none !important; }
   .menu { width: min(860px, 94vw); }
@@ -49,6 +49,7 @@
 </style>
 </head>
 <body>
+<canvas id="gl"></canvas>
 <canvas id="c"></canvas>
 
 <div id="menu" class="overlay">
@@ -85,7 +86,8 @@
       <div><kbd>T</kbd> handling tuning panel</div>
       <div><kbd>R</kbd> repair and reset car</div>
       <div><kbd>1</kbd> wake / park the yard cars</div>
-      <div><kbd>Z</kbd>/<kbd>X</kbd> zoom, <kbd>M</kbd> mute, <kbd>Esc</kbd> menu</div>
+      <div><kbd>V</kbd> chase camera, moved with the mouse</div>
+      <div><kbd>Q</kbd>/<kbd>E</kbd> turn the view, <kbd>Z</kbd>/<kbd>X</kbd> zoom, <kbd>M</kbd> mute, <kbd>Esc</kbd> menu</div>
     </div>
   </div>
 </div>

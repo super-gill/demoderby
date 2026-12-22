@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Demo Derby</title>
-<meta name="claude:search" content="An isometric demolition derby driving prototype played with the keyboard. Drive chunky retro cars around a dirt test yard or a walled bowl, smash AI opponents and watch per-system damage to engine, radiator, steering and wheels. Includes a monster truck with a timed stadium freestyle event (flips, wheelies, combos) and a live handling tuning panel. A car combat and crash physics game in the style of 1990s console derby games.">
+<meta name="claude:search" content="A 3D demolition derby driving prototype played with the keyboard. Drive chunky retro cars around a dirt test yard or a walled bowl, smash AI opponents and watch per-system damage to engine, radiator, steering and wheels. Includes a monster truck with a timed stadium freestyle event (flips, wheelies, combos) and a live handling tuning panel. A car combat and crash physics game in the style of 1990s console derby games.">
 <style>
   html, body { margin: 0; height: 100%; background: #111; overflow: hidden; font-family: "Trebuchet MS", sans-serif; color: #e8e2d0; }
-  canvas { display: block; }
+  canvas { display: block; position: fixed; left: 0; top: 0; }
   .overlay { position: fixed; inset: 0; display: flex; align-items: safe center; overflow-y: auto; justify-content: center; background: radial-gradient(ellipse at center, rgba(40,30,20,0.85), rgba(8,8,10,0.96)); }
   .hidden { display: none !important; }
   .menu { width: min(860px, 94vw); }
@@ -49,6 +49,7 @@
 </style>
 </head>
 <body>
+<canvas id="gl"></canvas>
 <canvas id="c"></canvas>
 
 <div id="menu" class="overlay">
@@ -85,7 +86,8 @@
       <div><kbd>T</kbd> handling tuning panel</div>
       <div><kbd>R</kbd> repair and reset car</div>
       <div><kbd>1</kbd> wake / park the yard cars</div>
-      <div><kbd>Z</kbd>/<kbd>X</kbd> zoom, <kbd>M</kbd> mute, <kbd>Esc</kbd> menu</div>
+      <div><kbd>V</kbd> chase camera, moved with the mouse</div>
+      <div><kbd>Q</kbd>/<kbd>E</kbd> turn the view, <kbd>Z</kbd>/<kbd>X</kbd> zoom, <kbd>M</kbd> mute, <kbd>Esc</kbd> menu</div>
     </div>
   </div>
 </div>
@@ -354,7 +356,7 @@
   function sprintTrack(size = 1) {
     const { startX, outY, backY, postX, postY } = SPRINT;
     const outer = roundedRect(176, 76, 14, 5);
-    const up = Math.PI / 2, jumps = [], parked = [], posts = [], lines = [];
+    const up = Math.PI / 2, jumps = [], parked = [], posts = [], lines2 = [];
     const island = (x0, x1, y0, y1) => loop([{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }], false, 0.8, ["#26262a", "#36363a"], "tyres");
     for (const s of [-1, 1]) {
       const hump = (x, y, way, up2, flat, down, height) => jumps.push({ p: { x, y: s * y }, dir: { x: way, y: 0 }, width: 8, up: up2, flat, down, height: height * size, side: 1.2 });
@@ -365,7 +367,7 @@
       for (let i = 0; i < 3; i++) parked.push({ p: { x: -6 - i * 2.6, y: s * backY }, angle: i % 2 ? up : -up });
       hump(-44, backY, -1, 7, 6, 9, 1.7);
       posts.push({ p: { x: postX, y: s * postY }, r: 1.6, kind: "tyres" });
-      lines.push({ a: { x: startX + 4, y: s * (outY - 5) }, b: { x: startX + 4, y: s * (outY + 5) } }, { a: { x: startX + 4, y: s * (backY - 5) }, b: { x: startX + 4, y: s * (backY + 5) } });
+      lines2.push({ a: { x: startX + 4, y: s * (outY - 5) }, b: { x: startX + 4, y: s * (outY + 5) } }, { a: { x: startX + 4, y: s * (backY - 5) }, b: { x: startX + 4, y: s * (backY + 5) } });
     }
     return {
       id: "sprint",
@@ -374,7 +376,7 @@
       posts,
       parked,
       jumps,
-      lines,
+      lines: lines2,
       tiers: 6,
       bigAir: true,
       pads: [],
@@ -3479,6 +3481,57 @@
     }
   };
 
+  // src/game/mouse.ts
+  var MouseLook = class {
+    constructor(el, wanted) {
+      this.el = el;
+      this.wanted = wanted;
+      this.dx = 0;
+      this.dy = 0;
+      this.wheel = 0;
+      this.lastX = NaN;
+      this.lastY = NaN;
+      addEventListener("mousemove", (e) => {
+        const held = this.captured;
+        const x = held ? e.movementX : e.clientX - this.lastX, y = held ? e.movementY : e.clientY - this.lastY;
+        this.lastX = held ? NaN : e.clientX;
+        this.lastY = held ? NaN : e.clientY;
+        if (!(x || y) || Number.isNaN(x + y) || !this.wanted() || !held && e.target !== el) return;
+        if (Math.abs(x) > 300 || Math.abs(y) > 300) return;
+        this.dx += x;
+        this.dy += y;
+      });
+      document.documentElement.addEventListener("mouseleave", () => {
+        this.lastX = this.lastY = NaN;
+      });
+      el.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        this.wheel += Math.sign(e.deltaY);
+      }, { passive: false });
+      el.addEventListener("click", () => {
+        if (!this.wanted() || this.captured) return;
+        try {
+          void Promise.resolve(el.requestPointerLock()).catch(() => {
+          });
+        } catch {
+        }
+      });
+    }
+    get captured() {
+      return document.pointerLockElement === this.el;
+    }
+    /** give the pointer back whenever there is something to click on */
+    release() {
+      if (this.captured) document.exitPointerLock();
+    }
+    /** everything since last asked */
+    take() {
+      const m = { x: this.dx, y: this.dy, wheel: this.wheel };
+      this.dx = this.dy = this.wheel = 0;
+      return m;
+    }
+  };
+
   // src/game/ai/driver.ts
   var AIDriver = class {
     constructor(carId, seed, p, profile) {
@@ -4254,109 +4307,613 @@ mass    ${c.mass.toFixed(0)} kg`;
   var css = (c, f = 1, a = 1) => `rgba(${Math.min(255, Math.max(0, c[0] * f)) | 0},${Math.min(255, Math.max(0, c[1] * f)) | 0},${Math.min(255, Math.max(0, c[2] * f)) | 0},${a})`;
   var mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
-  // src/render/iso.ts
-  var K = 0.7071;
-  var HZ = 0.82;
-  var Iso = class {
+  // src/render/gl.ts
+  var PLAIN = -1;
+  var CROWD = -2;
+  var GLOW = -3;
+  var STRIDE = 7;
+  var Tris = class {
     constructor() {
-      this.zm = 26;
-      // px per metre
-      this.ox = 0;
-      this.oy = 0;
-      this.dpr = 1;
-      this.W = 0;
-      this.H = 0;
+      this.f = new Float32Array(STRIDE * 3 * 256);
+      this.u = new Uint32Array(this.f.buffer);
+      /** vertices so far */
+      this.n = 0;
     }
-    setCamera(cx, cy, shakeX = 0, shakeY = 0) {
-      this.ox = this.W / 2 - (cx - cy) * K * this.zm + shakeX;
-      this.oy = this.H / 2 - (cx + cy) * K * 0.5 * this.zm + shakeY;
+    reset() {
+      this.n = 0;
     }
-    px(x, y, z = 0) {
-      return (x - y) * K * this.zm + this.ox;
+    vert(p, col, ax = PLAIN, ay = 0, az = 0) {
+      let o = this.n * STRIDE;
+      if (o + STRIDE > this.f.length) {
+        const f2 = new Float32Array(this.f.length * 2);
+        f2.set(this.f);
+        this.f = f2;
+        this.u = new Uint32Array(f2.buffer);
+      }
+      const f = this.f;
+      f[o++] = p[0];
+      f[o++] = p[1];
+      f[o++] = p[2];
+      this.u[o++] = col;
+      f[o++] = ax;
+      f[o++] = ay;
+      f[o] = az;
+      this.n++;
     }
-    py(x, y, z = 0) {
-      return (x + y) * K * 0.5 * this.zm - z * HZ * this.zm + this.oy;
+    static pack(c, k = 1, a = 1) {
+      const q = (x) => Math.max(0, Math.min(255, x)) | 0;
+      return (q(a * 255) << 24 | q(c[2] * k) << 16 | q(c[1] * k) << 8 | q(c[0] * k)) >>> 0;
     }
-    /** Set ctx so that drawing in world x,y lands on the ground plane at height z. */
-    plane(ctx, z) {
-      const d = this.dpr, k = K * this.zm;
-      ctx.setTransform(d * k, d * 0.5 * k, -d * k, d * 0.5 * k, d * this.ox, d * (this.oy - z * HZ * this.zm));
+    tri(a, b, c, col, kind = PLAIN, extra = 0) {
+      this.vert(a, col, kind, extra);
+      this.vert(b, col, kind, extra);
+      this.vert(c, col, kind, extra);
     }
-    /**
-     * Plane in a car's local frame (x forward, y right) at height z = z0 + A*x + B*y.
-     * A tilted plane still projects affinely, so decals and roof numbers lean with the body.
-     */
-    tiltPlane(ctx, px, py, ang, z0, A, B) {
-      const c = Math.cos(ang), s = Math.sin(ang), k = K * this.zm, hz = HZ * this.zm, d = this.dpr;
-      const e = (px - py) * k + this.ox;
-      const f = (px + py) * 0.5 * k - z0 * hz + this.oy;
-      ctx.setTransform(d * k * (c - s), d * (0.5 * k * (c + s) - hz * A), d * -k * (s + c), d * (0.5 * k * (c - s) - hz * B), d * e, d * f);
+    quad(a, b, c, d, col, kind = PLAIN, extra = 0) {
+      this.tri(a, b, c, col, kind, extra);
+      this.tri(a, c, d, col, kind, extra);
     }
-    /** Plane through three 3D points: the origin, one metre along local x, one metre along local y. */
-    plane3(ctx, o, x, y) {
-      const d = this.dpr;
-      const e = this.px(o[0], o[1]), f = this.py(o[0], o[1], o[2]);
-      ctx.setTransform(d * (this.px(x[0], x[1]) - e), d * (this.py(x[0], x[1], x[2]) - f), d * (this.px(y[0], y[1]) - e), d * (this.py(y[0], y[1], y[2]) - f), d * e, d * f);
+    /** a flat, roughly round outline, filled from its middle */
+    fan(ps, col, kind = PLAIN) {
+      const m = [0, 1, 2].map((k) => ps.reduce((s, p) => s + p[k], 0) / ps.length);
+      ps.forEach((p, i) => this.tri(m, p, ps[(i + 1) % ps.length], col, kind));
     }
-    screen(ctx) {
-      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    /** the band of faces between two outlines with the same number of points */
+    loft(A, B, col, closed = true) {
+      const n = A.length;
+      for (let i = 0; i < (closed ? n : n - 1); i++) {
+        const j = (i + 1) % n;
+        this.quad(A[i], A[j], B[j], B[i], col(i));
+      }
     }
-    /** inverse for the ground plane */
-    toWorld(sx, sy) {
-      const a = (sx - this.ox) / (K * this.zm);
-      const b = (sy - this.oy) / (K * 0.5 * this.zm);
-      return { x: (a + b) / 2, y: (b - a) / 2 };
+    /** upright block over a ground outline */
+    prism(pts, z0, z1, side, top) {
+      const lo = pts.map((p) => [p.x, p.y, z0]), hi = pts.map((p) => [p.x, p.y, z1]);
+      this.loft(lo, hi, () => side);
+      this.fan(hi, top);
+    }
+    /** box in some frame of its own; W turns a local point into where it goes */
+    box(W, x0, x1, y0, y1, z0, z1, col, kind = PLAIN) {
+      const r = (z) => [W(x1, y0, z), W(x1, y1, z), W(x0, y1, z), W(x0, y0, z)];
+      const a = r(z0), b = r(z1);
+      for (let i = 0; i < 4; i++) this.quad(a[i], a[(i + 1) % 4], b[(i + 1) % 4], b[i], col, kind);
+      this.quad(b[0], b[1], b[2], b[3], col, kind);
+      this.quad(a[0], a[1], a[2], a[3], col, kind);
+    }
+    /** a six-sided bar; one with no length is a lump of that width */
+    rod(a, b, width, col) {
+      const r = width / 2;
+      let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+      let l = Math.hypot(d[0], d[1], d[2]);
+      if (l < 0.01) {
+        a = [a[0], a[1], a[2] - r * 0.8];
+        b = [b[0], b[1], b[2] + r * 0.8];
+        d = [0, 0, 1];
+        l = 1;
+      }
+      d = d.map((q) => q / l);
+      const s = Math.abs(d[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+      let u = [d[1] * s[2] - d[2] * s[1], d[2] * s[0] - d[0] * s[2], d[0] * s[1] - d[1] * s[0]];
+      const ul = Math.hypot(u[0], u[1], u[2]);
+      u = u.map((q) => q / ul);
+      const v = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]];
+      const ring = (p) => Array.from({ length: 6 }, (_, k) => {
+        const c = Math.cos(k * 1.0472) * r, q = Math.sin(k * 1.0472) * r;
+        return [0, 1, 2].map((i) => p[i] + u[i] * c + v[i] * q);
+      });
+      const A = ring(a), B = ring(b);
+      this.loft(A, B, () => col);
+      this.fan(A, col);
+      this.fan(B, col);
     }
   };
+  var Mesh = class {
+    constructor(gl) {
+      this.gl = gl;
+      this.n = 0;
+      this.room = 0;
+      this.vao = gl.createVertexArray();
+      this.buf = gl.createBuffer();
+      gl.bindVertexArray(this.vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, STRIDE * 4, 0);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 4, gl.UNSIGNED_BYTE, true, STRIDE * 4, 12);
+      gl.enableVertexAttribArray(2);
+      gl.vertexAttribPointer(2, 3, gl.FLOAT, false, STRIDE * 4, 16);
+      gl.bindVertexArray(null);
+    }
+    set(t) {
+      const gl = this.gl, data = t.f.subarray(0, t.n * STRIDE);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
+      if (data.length > this.room) {
+        this.room = Math.ceil(data.length * 1.3);
+        gl.bufferData(gl.ARRAY_BUFFER, this.room * 4, gl.DYNAMIC_DRAW);
+      }
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, data);
+      this.n = t.n;
+      return this;
+    }
+    draw(from = 0, n = this.n) {
+      if (!n) return;
+      this.gl.bindVertexArray(this.vao);
+      this.gl.drawArrays(this.gl.TRIANGLES, from, n);
+    }
+    free() {
+      this.gl.deleteBuffer(this.buf);
+      this.gl.deleteVertexArray(this.vao);
+    }
+  };
+  var Program = class {
+    constructor(gl, vs, fs) {
+      this.gl = gl;
+      this.u = {};
+      const p = this.p = gl.createProgram();
+      for (const [kind, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+        const s = gl.createShader(kind);
+        gl.shaderSource(s, "#version 300 es\nprecision highp float;\nprecision highp sampler2DShadow;\n" + src);
+        gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(s) ?? "shader");
+        gl.attachShader(p, s);
+      }
+      ["aPos", "aCol", "aAux"].forEach((a, i) => gl.bindAttribLocation(p, i, a));
+      gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(gl.getProgramInfoLog(p) ?? "link");
+      const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) ?? 0;
+      for (let i = 0; i < n; i++) {
+        const { name } = gl.getActiveUniform(p, i);
+        this.u[name] = gl.getUniformLocation(p, name);
+      }
+    }
+    use() {
+      this.gl.useProgram(this.p);
+      return this.u;
+    }
+  };
+  var IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  var frame = (x, y, z, o) => new Float32Array([x[0], x[1], x[2], 0, y[0], y[1], y[2], 0, z[0], z[1], z[2], 0, o[0], o[1], o[2], 1]);
+  var dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  function eyeAt(p, fwd) {
+    const l = Math.hypot(fwd[0], fwd[1], fwd[2]), f = fwd.map((q) => q / l), g = Math.hypot(f[0], f[1]);
+    const right = [-f[1] / g, f[0] / g, 0];
+    return { p, right, up: [-f[2] * f[0] / g, -f[2] * f[1] / g, g], fwd: f };
+  }
+  function ortho(e, hw, hh, near, far) {
+    const m = new Float32Array(16), d = 2 / (far - near);
+    for (let k = 0; k < 3; k++) {
+      m[k * 4] = e.right[k] / hw;
+      m[k * 4 + 1] = e.up[k] / hh;
+      m[k * 4 + 2] = e.fwd[k] * d;
+    }
+    m[12] = -dot3(e.right, e.p) / hw;
+    m[13] = -dot3(e.up, e.p) / hh;
+    m[14] = (-dot3(e.fwd, e.p) - near) * d - 1;
+    m[15] = 1;
+    return m;
+  }
+  function perspective(e, tanX, tanY, near, far) {
+    const m = new Float32Array(16), a = (far + near) / (far - near), b = -2 * far * near / (far - near);
+    for (let k = 0; k < 3; k++) {
+      m[k * 4] = e.right[k] / tanX;
+      m[k * 4 + 1] = e.up[k] / tanY;
+      m[k * 4 + 2] = e.fwd[k] * a;
+      m[k * 4 + 3] = e.fwd[k];
+    }
+    const z = -dot3(e.fwd, e.p);
+    m[12] = -dot3(e.right, e.p) / tanX;
+    m[13] = -dot3(e.up, e.p) / tanY;
+    m[14] = z * a + b;
+    m[15] = z;
+    return m;
+  }
+  function toScreen(m, p) {
+    const q = [0, 1, 3].map((r) => m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r]);
+    return q[2] > 0 ? { x: q[0] / q[2], y: q[1] / q[2] } : null;
+  }
 
-  // src/render/renderer.ts
+  // src/render/carmesh.ts
+  var pack = Tris.pack;
+  function bodyLook(c) {
+    const d = c.damage;
+    let h = 0, k = 1;
+    const add = (v) => {
+      h += v * k;
+      k = k > 1e4 ? 1 : k * 1.37;
+    };
+    for (const p of d.deform.cur) {
+      add(p.x);
+      add(p.y);
+    }
+    for (const s of d.deform.sag) add(s);
+    if (d.squash) {
+      for (const v of d.squash.cabin) add(v);
+      for (const v of d.squash.body) add(v);
+    }
+    for (const v of Object.values(d.panel)) add(v > 0 ? 1 : 7);
+    add(Math.round(clamp(d.chassis, 0, 1) * 40));
+    add(Math.round(clamp(d.engine, 0, 1) * 20));
+    add(Math.round(d.radiator * 10));
+    add(d.fire > 0 ? 3 : 0);
+    add(c.wrecked ? 5 : 0);
+    add(c.controls.brake > 0 ? 9 : 0);
+    return h;
+  }
+  function run(n, f) {
+    let start2 = -1;
+    for (let i = 0; i < n; i++) if (f(i) && !f((i + n - 1) % n)) {
+      start2 = i;
+      break;
+    }
+    const out = [];
+    if (start2 < 0) return out;
+    for (let k = 0; k < n; k++) {
+      const i = (start2 + k) % n;
+      if (!f(i)) break;
+      out.push(i);
+    }
+    return out;
+  }
+  function clipRect(poly, x0, x1, y0, y1) {
+    let out = poly;
+    const cut = (inside, at) => {
+      const src = out;
+      out = [];
+      for (let i = 0; i < src.length; i++) {
+        const a = src[i], b = src[(i + 1) % src.length], ia = inside(a), ib = inside(b);
+        if (ia) out.push(a);
+        if (ia !== ib) out.push(at(a, b));
+      }
+    };
+    const atX = (x) => (a, b) => ({ x, y: a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x) });
+    const atY = (y) => (a, b) => ({ x: a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y), y });
+    cut((p) => p.x >= x0, atX(x0));
+    cut((p) => p.x <= x1, atX(x1));
+    cut((p) => p.y >= y0, atY(y0));
+    cut((p) => p.y <= y1, atY(y1));
+    return out;
+  }
+  function within(p, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const a = poly[i], b = poly[j];
+      if (a.y > p.y !== b.y > p.y && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
+    }
+    return inside;
+  }
+  function lines(at, lo, hi, gap) {
+    const s = [lo, ...at.filter((v) => v > lo + 0.01 && v < hi - 0.01), hi].sort((a, b) => a - b), out = [lo];
+    for (const v of s.slice(1)) {
+      const a = out[out.length - 1], n = Math.ceil((v - a) / gap);
+      if (v - a < 5e-3) continue;
+      for (let i = 1; i <= n; i++) out.push(a + (v - a) * i / n);
+    }
+    return out;
+  }
+  function sheet(T, poly, xs, ys, put, z, col, sink = () => 0, wall = 0) {
+    const nodeIn = xs.map((x) => ys.map((y) => within({ x, y }, poly)));
+    const deep = (i, j) => i < 0 || j < 0 || i > xs.length - 2 || j > ys.length - 2 ? 0 : sink((xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2);
+    const at = (x, y, s) => put(x, y, z(x, y) - s);
+    for (let i = 0; i < xs.length - 1; i++) for (let j = 0; j < ys.length - 1; j++) {
+      const x0 = xs[i], x1 = xs[i + 1], y0 = ys[j], y1 = ys[j + 1];
+      const whole = nodeIn[i][j] && nodeIn[i + 1][j] && nodeIn[i][j + 1] && nodeIn[i + 1][j + 1];
+      const s = deep(i, j), c = col((x0 + x1) / 2, (y0 + y1) / 2);
+      const ps = clipRect(poly, x0, x1, y0, y1);
+      if (ps.length > 2) {
+        const w = ps.map((p) => at(p.x, p.y, s)), q = ps.map((p) => typeof c === "number" ? c : c(p.x, p.y));
+        for (let k = 1; k < w.length - 1; k++) {
+          T.vert(w[0], q[0]);
+          T.vert(w[k], q[k]);
+          T.vert(w[k + 1], q[k + 1]);
+        }
+      }
+      if (!whole) continue;
+      const sx = deep(i + 1, j), sy = deep(i, j + 1);
+      if (sx !== s) T.quad(at(x1, y0, s), at(x1, y1, s), at(x1, y1, sx), at(x1, y0, sx), wall);
+      if (sy !== s) T.quad(at(x0, y1, s), at(x1, y1, s), at(x1, y1, sy), at(x0, y1, sy), wall);
+      if (i && deep(i - 1, j) !== s && !(nodeIn[i - 1][j] && nodeIn[i - 1][j + 1])) T.quad(at(x0, y0, s), at(x0, y1, s), at(x0, y1, 0), at(x0, y0, 0), wall);
+    }
+  }
+  function drum(T, O, F, U, A, R, half, tyre, side, hub, N = 12) {
+    const ring = (y, r) => Array.from({ length: N }, (_, k) => {
+      const t = k / N * Math.PI * 2, c = Math.cos(t) * r, s = Math.sin(t) * r;
+      return [0, 1, 2].map((i) => O[i] + F[i] * c + U[i] * s + A[i] * y);
+    });
+    const a = ring(-half, R), b = ring(half, R);
+    T.loft(a, b, () => tyre);
+    for (const e of [-1, 1]) {
+      T.fan(e < 0 ? a : b, side);
+      T.fan(ring(e * (half + 0.012), R * 0.58), hub);
+    }
+  }
+  function buildWheels(T, c) {
+    const d = c.damage, R = c.model.wheelRadius;
+    for (let i = 0; i < 4; i++) {
+      if (d.wheelOff[i]) continue;
+      const wl = c.wheelLocal(i), side = i % 2 ? 1 : -1, ang = (i < 2 ? c.steerAngle : 0) + d.toe[i];
+      const flat = d.squash ? d.squash.bodyAt(wl.x, wl.y) : 1, ca = Math.cos(ang), sa = Math.sin(ang);
+      drum(T, [wl.x, wl.y + side * 0.115, R * flat], [ca, sa, 0], [0, 0, flat], [-sa, ca, 0], R, 0.135, pack([26, 26, 28]), pack([34, 34, 36]), pack(c.wrecked ? [60, 55, 50] : [150, 150, 155]));
+    }
+  }
+  function buildBigTyre(T, c, smear) {
+    const m = c.model, R = m.wheelRadius, h = m.monster.tyreWidth / 2, N = 24;
+    const mid = [41, 40, 40], lug = pack(mix([58, 56, 54], mid, smear)), gap = pack(mix([24, 24, 26], mid, smear));
+    const ring = (y, r, ph = 0) => Array.from({ length: N }, (_, k) => {
+      const t = k / N * Math.PI * 2 + ph;
+      return [Math.cos(t) * r, y, Math.sin(t) * r];
+    });
+    const prof = [[-h, R * 0.86, 0.13], [-h * 0.72, R, 0.13], [0, R, 0], [h * 0.72, R, 0.13], [h, R * 0.86, 0.13]];
+    const rings = prof.map(([y, r, ph]) => ring(y, r, ph));
+    for (let q = 0; q < 4; q++) {
+      T.loft(rings[q], rings[q + 1], (k) => k % 2 ? lug : gap);
+      if (smear > 0.6) continue;
+      const [ya, ra, pa] = prof[q], [yb, rb, pb] = prof[q + 1], up = 0.05 * (1 - smear);
+      const A = ring(ya, ra + up, pa), B = ring(yb, rb + up, pb);
+      for (let k = 1; k < N; k += 2) {
+        const j = (k + 1) % N;
+        T.quad(A[k], A[j], B[j], B[k], lug);
+        T.quad(rings[q][k], A[k], B[k], rings[q + 1][k], gap);
+        T.quad(rings[q][j], A[j], B[j], rings[q + 1][j], gap);
+        T.quad(rings[q][k], rings[q][j], A[j], A[k], gap);
+        T.quad(rings[q + 1][k], rings[q + 1][j], B[j], B[k], gap);
+      }
+    }
+    const silver = c.wrecked ? [60, 55, 50] : [205, 205, 208], dish = [122, 122, 127];
+    for (const e of [-1, 1]) {
+      const wall = ring(e * h, R * 0.86), lip = ring(e * h, R * 0.54), well = ring(e * (h - 0.16), R * 0.46);
+      T.loft(wall, lip, () => pack([36, 36, 38]));
+      T.loft(lip, well, () => pack(silver, 0.95));
+      T.fan(well, pack(mix([70, 70, 76], dish, smear)));
+      const hub = ring(e * (h - 0.06), R * 0.12), out = ring(e * (h - 0.1), R * 0.47);
+      if (smear < 0.95) for (let k = 0; k < N; k += 4) T.rod(hub[k], out[k], 0.1, pack(mix(silver, dish, smear)));
+      const cap = ring(e * (h - 0.02), R * 0.16);
+      T.loft(cap, ring(e * (h - 0.16), R * 0.16), () => pack(rgb(c.color), 0.8));
+      T.fan(cap, pack(rgb(c.color)));
+    }
+  }
+  function buildBody(T, c) {
+    const d = c.damage, df = d.deform, m = c.model, hl = df.hl, hw = df.hw, sq = d.squash;
+    const wreck = c.wrecked, wear = 1 - Math.min(d.chassis, 1);
+    let body = mix(rgb(c.color), [45, 38, 32], wear * 0.4);
+    if (wreck) body = mix(body, [25, 22, 20], 0.6);
+    const metal = wreck ? [40, 36, 34] : [128, 122, 116], glass = wreck ? [30, 30, 30] : [58, 80, 102];
+    const inner = wreck ? [26, 24, 22] : [62, 58, 54], cabinDark = [24, 23, 24], black = [0, 0, 0];
+    const waist = m.rideHeight + m.bodyHeight;
+    const W = (x, y, z) => [x, y, sq ? sq.warp(x, y, z, waist) : z];
+    const cf = m.cabinFront, cr = m.cabinRear, zs = m.rideHeight, zt = waist;
+    const shape = df.cur, n = shape.length, nrm = df.inward, intr = shape.map((_, i) => df.intrusion(i));
+    const drop = (x) => x > hl * 0.4 ? m.noseDrop * Math.pow((x - hl * 0.4) / (hl * 0.6), 1.4) : x < -hl * 0.5 ? m.tailDrop * Math.pow((-x - hl * 0.5) / (hl * 0.5), 1.4) : 0;
+    const sag = df.sag.map((s, i) => s * (Math.abs(df.base[i].x) > hl * 0.6 ? -1.3 : 1));
+    const inset = (i, a) => ({ x: shape[i].x + nrm[i].x * a, y: shape[i].y + nrm[i].y * a });
+    const nearest = (x, y) => {
+      let k = 0, bd = 1e9;
+      df.base.forEach((q, j) => {
+        const e = (q.x - x) ** 2 + (q.y - y) ** 2;
+        if (e < bd) {
+          bd = e;
+          k = j;
+        }
+      });
+      return k;
+    };
+    const ring0 = shape.map((_, i) => {
+      const p = inset(i, 0.07);
+      return W(p.x, p.y, zs);
+    });
+    const ring1 = shape.map((p) => W(p.x, p.y, zs + 0.1));
+    const ring2 = shape.map((p, i) => W(p.x, p.y, zt - m.shoulder - drop(p.x) - sag[i]));
+    const edge = shape.map((_, i) => inset(i, m.shoulder));
+    const ring3 = edge.map((p, i) => W(p.x, p.y, zt - drop(p.x) - sag[i]));
+    const hatch = !m.bed && cr + hl < 0.6;
+    const panelCol = (i, lower) => {
+      const a = df.base[i], b = df.base[(i + 1) % n], x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
+      const pid = d.panelAt(x, y), e = Math.max(intr[i], intr[(i + 1) % n]);
+      if (pid?.startsWith("door") && !d.attached(pid)) return cabinDark;
+      if (pid?.startsWith("wing") && !d.attached(pid)) return inner;
+      if (hatch && x < -hl * 0.85 && Math.abs(y) < hw * 0.8 && !d.attached("boot")) return cabinDark;
+      if (lower && x > hl * 0.88 && Math.abs(y) < hw * m.grille && e < 0.2) return wreck ? [20, 20, 20] : [36, 36, 38];
+      return e > 0.04 ? mix(body, metal, Math.min(0.75, e * 1.6)) : body;
+    };
+    T.fan(ring0, pack([44, 41, 39]));
+    T.loft(ring0, ring1, () => pack(body, 0.55));
+    T.loft(ring1, ring2, (i) => pack(panelCol(i, true)));
+    T.loft(ring2, ring3, (i) => pack(panelCol(i, false)));
+    const blend = (v) => (x, y) => {
+      let s = 0, w = 0;
+      for (let i = 0; i < n; i++) {
+        const q = 1 / ((edge[i].x - x) ** 2 + (edge[i].y - y) ** 2 + 1e-5) ** 2;
+        s += v[i] * q;
+        w += q;
+      }
+      return s / w;
+    };
+    const hurt = intr.some((v) => v > 0.02), sagAt = hurt ? blend(sag) : () => 0;
+    const dentAt = (x, y) => {
+      let e = 0;
+      if (hurt) {
+        for (let i = 0; i < n; i++) if (intr[i] > 0.03) e = Math.max(e, intr[i] * Math.exp(-((edge[i].x - x) ** 2 + (edge[i].y - y) ** 2) / (0.2 + intr[i] * 0.6)));
+      }
+      return e;
+    };
+    const bonnetOff = !d.attached("bonnet"), bootOff = !d.attached("boot"), bootDeck = !m.bed && !hatch;
+    const bed = (x, y) => !!m.bed && x > -hl + 0.16 && x < cr - 0.1 && Math.abs(y) < hw - 0.18;
+    const bay = (x, y) => bonnetOff && x > cf + 0.12 && x < hl - 0.12 && Math.abs(y) < hw - 0.2;
+    const boot = (x, y) => bootDeck && bootOff && x > -hl + 0.14 && x < cr - 0.12 && Math.abs(y) < hw - 0.22;
+    const sink = (x, y) => bed(x, y) ? 0.36 : bay(x, y) ? 0.42 : boot(x, y) ? 0.34 : 0;
+    const stripeEnd = m.bed ? cr : -hl, stripe = mix(body, wreck ? black : [255, 255, 255], wreck ? 0.25 : 0.75);
+    const xs = lines([-hl + 0.14, -hl + 0.16, cr - 0.12, cr - 0.1, cr - 0.08, cf + 0.08, cf + 0.12, hl - 0.12], -hl - 0.05, hl + 0.05, m.cls === "coach" ? 0.5 : hurt ? 0.15 : 0.32);
+    const ys = lines([-0.22, -0.07, 0.07, 0.22, hw - 0.22, 0.22 - hw, hw - 0.18, 0.18 - hw], -hw - 0.05, hw + 0.05, hurt && m.cls !== "coach" ? 0.2 : 0.4);
+    const key = (x, y) => Math.round(x * 1e3) * 1e5 + Math.round(y * 1e3), node = /* @__PURE__ */ new Set();
+    if (hurt) for (const x of xs) for (const y of ys) node.add(key(x, y));
+    const deckZ = (x, y) => {
+      const z = zt - drop(x) - sagAt(x, y);
+      if (!hurt || !node.has(key(x, y))) return z;
+      const end = Math.abs(x) > hl * 0.45, wave = end ? Math.sin(x * 13 + Math.sin(y * 4) * 0.9) : Math.sin(y * 13 + Math.sin(x * 4) * 0.9);
+      return z + wave * Math.min(0.075, dentAt(x, y) * 0.16);
+    };
+    sheet(T, edge, xs, ys, W, deckZ, (x, y) => {
+      if (bed(x, y)) return pack(body, bootOff && x < -hl + 0.4 ? 0.2 : 0.55);
+      if (bay(x, y) || boot(x, y)) return pack(cabinDark);
+      if (Math.abs(x - cf - 0.1) < 0.02 || bootDeck && Math.abs(x - cr + 0.1) < 0.02) return pack(body, 0.8);
+      const base2 = Math.abs(y) > 0.07 && Math.abs(y) < 0.22 && x > stripeEnd ? stripe : body;
+      return hurt ? (u, v) => pack(mix(base2, metal, Math.min(0.65, Math.max(0, dentAt(u, v) - 0.05) * 1.2))) : pack(base2);
+    }, sink, pack(bonnetOff || bootOff ? mix(body, black, 0.6) : body, m.bed ? 0.7 : 1));
+    if (d.loadout.engineTune === "hot" && !bonnetOff && hl - cf > 0.7) {
+      const x = cf + (hl - cf) * 0.3, z = zt - drop(x);
+      T.box(W, x, x + Math.min(0.7, (hl - cf) * 0.45), -0.28, 0.28, z - 0.05, z + 0.1, pack([28, 28, 30]));
+    }
+    if (boot((cr - hl) / 2, 0)) drum(T, W((cr - hl) / 2, 0, zt - 0.28), [1, 0, 0], [0, 1, 0], [0, 0, 1], Math.max(0.12, Math.min(0.3, (cr + hl) / 2 - 0.2)), 0.07, pack([44, 44, 46]), pack([44, 44, 46]), pack([90, 90, 94]));
+    const bumperCol = wreck ? [30, 30, 30] : m.bumper === "chrome" ? [196, 196, 200] : m.bumper === "bar" ? [72, 72, 76] : [40, 40, 43];
+    for (const end of [1, -1]) {
+      if (!d.attached(end > 0 ? "bumperF" : "bumperR")) continue;
+      const ids = run(n, (i) => df.base[i].x * end > hl * 0.8);
+      if (ids.length < 2) continue;
+      const bar2 = end > 0 && d.loadout.bullBar, out = bar2 ? 0.16 : m.bumper === "bar" ? 0.07 : 0.045;
+      const z0 = zs + 0.02, z1 = zs + (bar2 ? 0.45 : m.bumper === "bar" ? 0.26 : 0.2);
+      const line = (o, z) => ids.map((i) => {
+        const p = inset(i, -o);
+        return W(p.x, p.y, z);
+      });
+      const col = pack(bar2 ? [80, 80, 84] : bumperCol), lo = line(out, z0), hi = line(out, z1);
+      T.loft(lo, hi, () => col, false);
+      T.loft(line(-0.02, z1), hi, () => col, false);
+      T.loft(line(-0.02, z0), lo, () => col, false);
+    }
+    if (!wreck) for (const [x, y] of [[hl, -hw * 0.62], [hl, hw * 0.62], [-hl, -hw * 0.62], [-hl, hw * 0.62]]) {
+      const k = nearest(x, y), p = shape[k], e = Math.sign(x), z = zt - m.shoulder - drop(p.x) - sag[k];
+      if (intr[k] > 0.15) continue;
+      const col = x > 0 ? [255, 246, 200] : c.controls.brake > 0 ? [255, 48, 32] : [150, 28, 20];
+      T.box(W, Math.min(p.x - e * 0.1, p.x + e * 0.025), Math.max(p.x - e * 0.1, p.x + e * 0.025), p.y - 0.16, p.y + 0.16, z - 0.17, z + 0.01, pack(col), x > 0 || c.controls.brake > 0 ? GLOW : void 0);
+    }
+    if (!c.mon) for (let i = 0; i < 4; i++) {
+      const side = i % 2 ? 1 : -1, wl = c.wheelLocal(i), wb = c.wheelBase(i), y = shape[nearest(wb.x, side * hw)].y + side * 0.012;
+      const R = m.wheelRadius + 0.07, top = zt - m.shoulder - 0.06;
+      const arc = Array.from({ length: 13 }, (_, s) => {
+        const t = s / 12 * Math.PI;
+        return W(wl.x + Math.cos(t) * R, y, clamp(m.wheelRadius + Math.sin(t) * R, zs, top));
+      });
+      T.fan(arc, pack([16, 15, 15]));
+      const lip = arc.map((p) => [p[0], p[1] + side * 0.03, p[2]]), up = lip.map((p) => [wl.x + (p[0] - wl.x) * 1.09, p[1], p[2] + 0.035]);
+      T.loft(lip, up, () => pack(mix(body, black, 0.3)), false);
+      T.loft(arc, lip, () => pack(mix(body, black, 0.5)), false);
+    }
+    if (d.loadout.cage !== "none") for (const side of [-1, 1]) {
+      if (d.attached(side < 0 ? "doorL" : "doorR")) continue;
+      const x0 = d.cab.door + 0.1, x1 = cf - 0.05, bar2 = pack([170, 170, 168]);
+      const P = (x, z) => W(x, shape[nearest(x, side * hw)].y + side * 0.03, z);
+      const seg = (xa2, za, xb2, zb) => {
+        for (let s = 0; s < 3; s++) T.rod(P(xa2 + (xb2 - xa2) * s / 3, za + (zb - za) * s / 3), P(xa2 + (xb2 - xa2) * (s + 1) / 3, za + (zb - za) * (s + 1) / 3), 0.07, bar2);
+      };
+      seg(x0, zs + 0.2, x1, zs + 0.2);
+      seg(x0, zt - 0.12, x1, zt - 0.12);
+      if (d.loadout.cage === "full") {
+        seg(x0, zs + 0.2, x1, zt - 0.12);
+        seg(x0, zt - 0.12, x1, zs + 0.2);
+      }
+    }
+    if (bonnetOff) {
+      let nose = hl;
+      for (let i = 0; i < n; i++) if (df.base[i].x > 0 && Math.abs(shape[i].y) < 0.6) nose = Math.min(nose, shape[i].x);
+      const x0 = cf + 0.2, x1 = Math.max(x0 + 0.25, Math.min(hl - 0.3, nose - 0.2)), len = x1 - x0;
+      const L = Math.min(0.85, len * 0.62, len - 0.1), ex = x0 + L / 2 + 0.02;
+      const eng = d.fire > 0 ? [190, 90, 30] : mix([122, 120, 116], [42, 32, 26], 1 - Math.max(0, d.engine));
+      if (d.loadout.radiator !== "relocated" && x1 - ex - L / 2 > 0.1) T.box(W, x1 - 0.08, x1, -hw + 0.32, hw - 0.32, zt - 0.4, zt - 0.08, pack(mix([168, 118, 62], [60, 44, 30], 1 - d.radiator)));
+      T.box(W, ex - L / 2, ex + L / 2, -0.34, 0.34, zt - 0.4, zt - 0.06, pack(eng));
+      T.box(W, ex - L * 0.3, ex + L * 0.3, -0.18, 0.18, zt - 0.06, zt + 0.04, pack(eng, 0.7));
+    }
+    if (m.spare && !bootOff) {
+      const r = m.wheelRadius;
+      drum(T, W(shape[nearest(-hl, 0)].x - 0.12, 0, Math.max(zs + r * 0.8, zs + m.bodyHeight * 0.5)), [0, 1, 0], [0, 0, 1], [1, 0, 0], r, 0.1, pack([26, 26, 28]), pack([30, 30, 32]), pack([120, 120, 124]), 14);
+    }
+    const cwh = hw - m.shoulder - m.cabinInset, roofF = cf - m.rakeFront, roofR = cr + m.rakeRear;
+    const caged = d.loadout.cage === "full" ? 0.85 : d.loadout.cage === "half" ? 0.75 : 0.62;
+    const zr = zt + m.cabinHeight * (caged + (1 - caged) * Math.max(0, d.chassis));
+    const shove = (q) => {
+      let sx = 0, sy = 0, sw = 0;
+      for (let i = 0; i < n; i++) {
+        if (intr[i] < 0.02) continue;
+        const b = df.base[i], w = Math.exp(-((b.x - q.x) ** 2 + (b.y - q.y) ** 2) / 0.7);
+        sx += (shape[i].x - b.x) * w;
+        sy += (shape[i].y - b.y) * w;
+        sw += w;
+      }
+      const k = sw > 0 ? Math.min(1, sw) / sw * 0.75 : 0;
+      return { x: q.x + sx * k, y: q.y + sy * k };
+    };
+    const rad = Math.min(0.3, (cf - cr) / 4), foot = [], steps = Math.max(2, Math.ceil((cf - cr - 2 * rad) / 0.1));
+    [[cf - rad, -cwh + rad, -Math.PI / 2], [cf - rad, cwh - rad, 0], [cr + rad, cwh - rad, Math.PI / 2], [cr + rad, -cwh + rad, Math.PI]].forEach(([x, y, a0], ci) => {
+      for (let k = 0; k <= 3; k++) {
+        const t = a0 + k / 3 * (Math.PI / 2);
+        foot.push({ x: x + Math.cos(t) * rad, y: y + Math.sin(t) * rad });
+      }
+      if (ci % 2) for (let s = 1; s < steps; s++) {
+        const u = (cf - cr - 2 * rad) * s / steps;
+        foot.push(ci === 1 ? { x: cf - rad - u, y: cwh } : { x: cr + rad + u, y: -cwh });
+      }
+    });
+    const base = foot.map(shove), roof = foot.map((p) => shove({ x: roofR + (p.x - cr) / (cf - cr) * (roofF - roofR), y: p.y * (1 - m.tumble / cwh) }));
+    const pillar = 0.09;
+    const glassCol = (i) => {
+      const a = foot[i], b = foot[(i + 1) % foot.length];
+      if (Math.abs(a.y) < cwh - 1e-3 || Math.abs(b.y) < cwh - 1e-3) return bootOff && hatch && a.x < cr + rad && b.x < cr + rad ? cabinDark : glass;
+      const x = (a.x + b.x) / 2, frac = (x - cr) / (cf - cr), near = (p) => Math.abs(frac - p) * (cf - cr) < pillar;
+      if (!d.attached(a.y < 0 ? "doorL" : "doorR") && x > d.cab.door) return cabinDark;
+      if (m.glassFrom !== void 0 && (frac < m.glassFrom || near(m.glassFrom))) return body;
+      return m.pillars?.some(near) ? body : glass;
+    };
+    const g1 = roof.map((p) => W(p.x, p.y, zr - 0.07));
+    T.loft(base.map((p) => W(p.x, p.y, zt - drop(p.x) - 0.06)), g1, (i) => pack(glassCol(i)));
+    T.loft(g1, roof.map((p) => W(p.x, p.y, zr)), () => pack(body));
+    const rw = cwh - m.tumble, rcx = (roofF + roofR) / 2;
+    const span = (k, s) => s * Math.max(...roof.map((p) => p[k] * s));
+    const rx = lines([], span("x", -1), span("x", 1), 0.4), ry = lines([], span("y", -1), span("y", 1), 0.45);
+    sheet(T, roof, rx, ry, W, () => zr, () => pack(mix(body, [255, 255, 255], 0.06)));
+    const disc = Math.max(0.2, Math.min(0.62, rw - 0.08, (roofF - roofR) / 2 - 0.05));
+    sheet(T, Array.from({ length: 16 }, (_, k) => ({ x: rcx + Math.cos(k * 0.3927) * disc, y: Math.sin(k * 0.3927) * disc })), rx, ry, W, () => zr + (sq ? 0.03 : 0.012), () => pack(wreck ? [68, 68, 68] : [244, 240, 230]));
+    const digits = String(c.number), dw = disc * (digits.length > 1 ? 0.76 : 0.95), dh = dw * 1.5;
+    [...digits].forEach((g, i) => {
+      const y0 = (i - digits.length / 2) * dw, u = +g / 10, z = zr + (sq ? 0.05 : 0.02), ink = pack([17, 17, 17]);
+      const p = [W(rcx + dh / 2, y0, z), W(rcx + dh / 2, y0 + dw, z), W(rcx - dh / 2, y0 + dw, z), W(rcx - dh / 2, y0, z)], uv = [[u, 0], [u + 0.1, 0], [u + 0.1, 1], [u, 1]];
+      for (const k of [0, 1, 2, 0, 2, 3]) T.vert(p[k], ink, uv[k][0], uv[k][1], wreck ? 0.27 : 0.95);
+    });
+    if (m.roofRails) for (const side of [-1, 1]) T.rod(W(roofR + 0.15, side * (rw - 0.1), zr + 0.07), W(roofF - 0.15, side * (rw - 0.1), zr + 0.07), 0.07, pack(wreck ? [30, 30, 30] : [44, 44, 46]));
+    if (!c.mon) return;
+    if (!wreck) for (const y of [-0.6, -0.2, 0.2, 0.6]) T.box(W, roofF - 0.22, roofF - 0.05, y - 0.13, y + 0.13, zr, zr + 0.2, pack([255, 232, 140]), GLOW);
+    for (const y of [-0.62, 0.62]) {
+      T.rod(W(cr - 0.2, y, zt - 0.1), W(cr - 0.2, y, zr + 0.25), 0.13, pack([190, 190, 196]));
+      T.rod(W(cr - 0.2, y, zr + 0.25), W(cr - 0.38, y, zr + 0.4), 0.13, pack([190, 190, 196]));
+    }
+    const paint2 = pack(wreck ? [50, 46, 42] : [245, 236, 214]), teeth = 18, xa = hl - 0.4, xb = -hl + 0.3;
+    for (const side of [-1, 1]) {
+      const P = (k, z) => {
+        const x = xa + (xb - xa) * k / teeth;
+        return W(x, blendY(x, side) + side * 0.015, zs + z);
+      };
+      for (let k = 0; k < teeth; k++) T.quad(P(k, 0.11), P(k + 1, 0.11), P(k + 1, (k + 1) % 2 ? 0.42 : 0.2), P(k, k % 2 ? 0.42 : 0.2), paint2);
+    }
+    function blendY(x, side) {
+      for (let i = 0; i < n; i++) {
+        const a = shape[i], b = shape[(i + 1) % n];
+        if (df.base[i].y * side < hw * 0.7 || df.base[(i + 1) % n].y * side < hw * 0.7) continue;
+        if ((a.x - x) * (b.x - x) <= 0 && a.x !== b.x) return a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x);
+      }
+      return shape[nearest(x, side * hw)].y;
+    }
+  }
+
+  // src/render/scene.ts
   var FLOOR_RES = 12;
   var MARGIN = 26;
-  function hull(pts) {
-    const ps = [...pts].sort((a, b) => a.x - b.x || a.y - b.y), out = [];
-    for (const line of [ps, [...ps].reverse()]) {
-      const from = out.length;
-      for (const p of line) {
-        while (out.length > from + 1) {
-          const a = out[out.length - 2], b = out[out.length - 1];
-          if ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) > 0) break;
-          out.pop();
-        }
-        out.push(p);
-      }
-      out.pop();
-    }
-    return out;
-  }
-  function sortHumps(js) {
-    const foot = (j) => {
-      const e = j.width / 2 + (j.side ? j.height / j.side : 0), far = (j.flat ?? 0) + j.down;
-      return [[-j.up, -e], [-j.up, e], [far, e], [far, -e]].map(([s, t]) => ({ x: j.p.x + j.dir.x * s - j.dir.y * t, y: j.p.y + j.dir.y * s + j.dir.x * t }));
-    };
-    const feet = js.map(foot);
-    const span = (ps, x, y) => {
-      const d = ps.map((p) => p.x * x + p.y * y);
-      return [Math.min(...d), Math.max(...d)];
-    };
-    const before = (a, b) => [...js[a] === js[b] ? [] : [js[a].dir, js[b].dir]].some((d) => [[d.x, d.y], [-d.y, d.x]].some(([x, y]) => {
-      if (x + y < 0) {
-        x = -x;
-        y = -y;
-      }
-      return x + y > 0.05 && span(feet[a], x, y)[1] <= span(feet[b], x, y)[0] + 0.01;
-    }));
-    const left = js.map((_, i) => i).sort((a, b) => js[a].p.x + js[a].p.y - js[b].p.x - js[b].p.y), out = [];
-    while (left.length) {
-      const k = Math.max(0, left.findIndex((a) => !left.some((b) => b !== a && before(b, a) && !before(a, b))));
-      out.push(js[left.splice(k, 1)[0]]);
-    }
-    return out;
-  }
   var WALL_DEEP = 0.7;
-  var _Renderer = class _Renderer {
+  var Scene = class {
     constructor(canvas2) {
       this.canvas = canvas2;
-      this.iso = new Iso();
+      /** size of the view in CSS pixels, and device pixels to each */
+      this.W = 0;
+      this.H = 0;
+      this.dpr = 1;
+      /** pixels per metre in the fixed view */
+      this.zm = 26;
       this.cam = { x: 0, y: 0 };
       this.followId = -1;
       this.shake = 0;
@@ -4365,27 +4922,22 @@ mass    ${c.mass.toFixed(0)} kg`;
       this.loose = [];
       this.panels = [];
       this.fb = { minX: 0, minY: 0 };
-      this.wallChunks = [];
+      /** each wall and its outline on the ground */
+      this.walls = [];
       this.prevWheels = /* @__PURE__ */ new Map();
-      this.crowd = [];
-      this.stands = [];
+      /** 0..1, how worked up the crowd is */
       this.excitement = 0;
       this.rigs = /* @__PURE__ */ new Map();
       this.frameDt = 0;
-      /** drawing something that may be lying at any angle, so faces are hidden by the camera's exact direction */
-      this.anyWayUp = false;
-      /** humps in drawing order, far to near, and the faces of each that can be seen */
-      this.humps = [];
-      this.faces = /* @__PURE__ */ new WeakMap();
       this.ctx = canvas2.getContext("2d");
       this.resize();
       addEventListener("resize", () => this.resize());
     }
     resize() {
       const d = Math.min(devicePixelRatio || 1, 2);
-      this.iso.dpr = d;
-      this.iso.W = innerWidth;
-      this.iso.H = innerHeight;
+      this.dpr = d;
+      this.W = innerWidth;
+      this.H = innerHeight;
       this.canvas.width = innerWidth * d;
       this.canvas.height = innerHeight * d;
       this.canvas.style.width = innerWidth + "px";
@@ -4398,61 +4950,16 @@ mass    ${c.mass.toFixed(0)} kg`;
       this.panels = [];
       this.prevWheels.clear();
       this.rigs.clear();
-      this.humps = sortHumps(arena.jumps ?? []);
       this.buildFloor(arena);
-      this.wallChunks = [];
       const same = (p, q) => Math.hypot(p.x - q.x, p.y - q.y) < 0.01;
       const back = (w, o, p) => {
         const k = o ? WALL_DEEP / Math.max(0.3, 1 + w.n.x * o.n.x + w.n.y * o.n.y) : WALL_DEEP;
         return { x: p.x - (w.n.x + (o ? o.n.x : 0)) * k, y: p.y - (w.n.y + (o ? o.n.y : 0)) * k };
       };
-      const lerp2 = (p, q, t) => ({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t });
-      for (const w of arena.walls) {
-        const l = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y);
+      this.walls = arena.walls.map((w) => {
         const before = arena.walls.find((o) => o !== w && same(o.b, w.a)), after = arena.walls.find((o) => o !== w && same(o.a, w.b));
-        const ba = back(w, before, w.a), bb = back(w, after, w.b);
-        const n = Math.max(1, Math.ceil(l / 3.5));
-        for (let i = 0; i < n; i++) {
-          const t0 = i / n, t1 = (i + 1) / n;
-          const a = lerp2(w.a, w.b, t0), b = lerp2(w.a, w.b, t1);
-          this.wallChunks.push({
-            ...w,
-            a,
-            b,
-            pts: [a, b, lerp2(ba, bb, t1), lerp2(ba, bb, t0)],
-            // ends that butt up against the next block are never seen
-            open: [true, i === n - 1 && !after, true, i === 0 && !before]
-          });
-        }
-      }
-      this.wallChunks.sort((p, q) => p.a.x + p.b.x + p.a.y + p.b.y - (q.a.x + q.b.x + q.a.y + q.b.y));
-      this.stands = [];
-      this.crowd = [];
-      const rng = new Rng(99);
-      const shirts = ["#d8d2c4", "#c33", "#36c", "#ec3", "#3a3", "#222", "#f80", "#a4c", "#eee"];
-      for (const w of arena.walls) {
-        if (!w.outer || w.n.x + w.n.y < 0.25) continue;
-        for (let tier = 0; tier < (arena.tiers ?? 4); tier++) {
-          const d0 = 2.2 + tier * 2.4, d1 = d0 + 2.4;
-          const pts = [
-            { x: w.a.x - w.n.x * d0, y: w.a.y - w.n.y * d0 },
-            { x: w.b.x - w.n.x * d0, y: w.b.y - w.n.y * d0 },
-            { x: w.b.x - w.n.x * d1, y: w.b.y - w.n.y * d1 },
-            { x: w.a.x - w.n.x * d1, y: w.a.y - w.n.y * d1 }
-          ];
-          const z1 = 0.9 + tier * 0.9;
-          this.stands.push({ pts, z0: 0, z1, tier, key: (pts[0].x + pts[1].x + pts[0].y + pts[1].y) / 2 });
-          const len = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y);
-          const count = Math.floor(len * 1.3);
-          for (let i = 0; i < count; i++) {
-            if (rng.next() < 0.25) continue;
-            const t = rng.next(), dd = d0 + 0.5 + rng.next() * 1.4;
-            this.crowd.push({ x: w.a.x + (w.b.x - w.a.x) * t - w.n.x * dd, y: w.a.y + (w.b.y - w.a.y) * t - w.n.y * dd, z: z1, c: rng.pick(shirts), ph: rng.next() * 6.28 });
-          }
-        }
-      }
-      this.stands.sort((a, b) => b.tier - a.tier || a.key - b.key);
-      this.crowd.sort((a, b) => b.z - a.z || a.x + a.y - (b.x + b.y));
+        return { wall: w, pts: [w.a, w.b, back(w, after, w.b), back(w, before, w.a)] };
+      });
     }
     buildFloor(a) {
       const b = a.bounds;
@@ -4464,7 +4971,6 @@ mass    ${c.mass.toFixed(0)} kg`;
       c.height = h;
       const g = c.getContext("2d");
       this.floor = c;
-      this.fctx = g;
       const rng = new Rng(7);
       g.fillStyle = "#2f3428";
       g.fillRect(0, 0, w, h);
@@ -4598,12 +5104,6 @@ mass    ${c.mass.toFixed(0)} kg`;
       g.fillText(a.id === "yard" ? "TEST" : "DERBY", 0, 0.2);
       g.restore();
     }
-    /** stamp something onto the permanent floor layer (skids, oil, debris) */
-    stamp(fn) {
-      const g = this.fctx;
-      g.setTransform(FLOOR_RES, 0, 0, FLOOR_RES, -this.fb.minX * FLOOR_RES, -this.fb.minY * FLOOR_RES);
-      fn(g);
-    }
     emit(k, x, y, z, vx, vy, vz, life, size, c) {
       if (this.parts.length > 1800) this.parts.shift();
       this.parts.push({ k, x, y, z, vx, vy, vz, life, max: life, size, c });
@@ -4718,22 +5218,14 @@ mass    ${c.mass.toFixed(0)} kg`;
       const cur = c.wheels.map((w) => ({ x: w.x, y: w.y }));
       const d = c.damage;
       if (prev) {
-        this.stamp((g) => {
-          g.lineCap = "round";
-          for (let i = 0; i < 4; i++) {
-            const w = c.wheels[i];
-            const off = d.wheelOff[i];
-            const mark = Math.max(w.slip * 0.6, w.spin);
-            if ((mark > 0.12 || off) && c.speed > 1 && !(c.mon && c.mon.wz[i] > 0.1)) {
-              g.strokeStyle = off ? "rgba(200,190,170,0.35)" : `rgba(35,25,15,${Math.min(0.32, mark * 0.3)})`;
-              g.lineWidth = off ? 0.12 : c.mon ? 0.8 : 0.28;
-              g.beginPath();
-              g.moveTo(prev[i].x, prev[i].y);
-              g.lineTo(cur[i].x, cur[i].y);
-              g.stroke();
-            }
-          }
-        });
+        for (let i = 0; i < 4; i++) {
+          const w = c.wheels[i];
+          const off = d.wheelOff[i];
+          const mark = Math.max(w.slip * 0.6, w.spin);
+          const up = c.mon ? c.mon.wz[i] : 0;
+          if ((mark > 0.12 || off) && c.speed > 1 && !(up > 0.1 && up - groundAt(this.arena, w) > 0.1))
+            this.skid(prev[i], cur[i], off ? 0.12 : c.mon ? 0.8 : 0.28, off ? [200, 190, 170] : [35, 25, 15], off ? 0.35 : Math.min(0.32, mark * 0.3));
+        }
         for (let i = 0; i < 4; i++) {
           const w = c.wheels[i];
           if ((w.slip > 0.4 || w.spin > 0.3) && Math.random() < 0.35 * Math.min(1.5, w.slip + w.spin) && c.speed > 3)
@@ -4758,19 +5250,14 @@ mass    ${c.mass.toFixed(0)} kg`;
         if (Math.random() < dt * 15) this.emit("smoke", rear.x, rear.y, 1.4, 0, 0, 1.8, 3, 1, [25, 25, 25]);
       }
       if (d.radiator < 0.75 && d.coolant > 0.02 && Math.random() < dt * 4)
-        this.stamp((g) => {
-          g.fillStyle = "rgba(40,70,40,0.25)";
-          g.beginPath();
-          g.arc(front.x, front.y, 0.25 + Math.random() * 0.3, 0, 6.29);
-          g.fill();
-        });
+        this.blot(front, 0.25 + Math.random() * 0.3, [40, 70, 40], 0.25);
     }
-    render(world2, dt, time2) {
-      const ctx = this.ctx, iso = this.iso;
+    /** move the camera on and let every car leave its marks, smoke and dust */
+    advance(world2, dt) {
       this.frameDt = dt;
       const follow = world2.car(this.followId) ?? world2.cars[0];
-      const baseZoom = Math.max(14, Math.min(40, Math.min(iso.W, iso.H) / 34)) * this.zoomMul * (follow?.mon ? 0.86 : 1);
-      iso.zm += (baseZoom - iso.zm) * Math.min(1, dt * 4);
+      const baseZoom = Math.max(14, Math.min(40, Math.min(this.W, this.H) / 34)) * this.zoomMul * (follow?.mon ? 0.86 : 1);
+      this.zm += (baseZoom - this.zm) * Math.min(1, dt * 4);
       if (follow) {
         const tx = follow.pos.x + follow.vel.x * 0.35, ty = follow.pos.y + follow.vel.y * 0.35;
         const k = Math.min(1, dt * 4);
@@ -4778,129 +5265,8 @@ mass    ${c.mass.toFixed(0)} kg`;
         this.cam.y += (ty - this.cam.y) * k;
       }
       this.shake = Math.max(0, this.shake - dt * 40);
-      const sx = (Math.random() - 0.5) * this.shake, sy = (Math.random() - 0.5) * this.shake;
-      iso.setCamera(this.cam.x, this.cam.y, sx, sy);
       this.excitement = Math.max(0, this.excitement - dt * 0.4);
       for (const c of world2.cars) this.carEffects(c, dt);
-      iso.screen(ctx);
-      ctx.fillStyle = "#1c201a";
-      ctx.fillRect(0, 0, iso.W, iso.H);
-      iso.plane(ctx, 0);
-      ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(this.floor, this.fb.minX, this.fb.minY, this.floor.width / FLOOR_RES, this.floor.height / FLOOR_RES);
-      for (const p of this.parts) if ((p.k === "debris" || p.k === "glass") && p.z <= 0.02) {
-        ctx.fillStyle = css(p.c, 0.8);
-        ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size * 0.7);
-      }
-      this.carShadows(world2.cars);
-      iso.screen(ctx);
-      let ci = 0;
-      for (let i = 0; i < this.stands.length; i++) {
-        const s = this.stands[i];
-        if (this.crosses(s.pts, s.z1)) this.prism(s.pts, s.z0, s.z1, rgb("#5d5f66"), rgb("#74767d"));
-        const next = this.stands[i + 1];
-        if (next && next.tier === s.tier) continue;
-        for (; ci < this.crowd.length && this.crowd[ci].z >= s.z1 - 0.01; ci++) {
-          const p = this.crowd[ci];
-          const bob = this.excitement > 0.1 ? Math.max(0, Math.sin(time2 * 14 + p.ph)) * this.excitement * 0.35 : 0;
-          const x = iso.px(p.x, p.y), y = iso.py(p.x, p.y, p.z + bob);
-          if (x < -20 || x > iso.W + 20 || y < -20 || y > iso.H + 40) continue;
-          const s2 = iso.zm * 0.32;
-          ctx.fillStyle = p.c;
-          ctx.fillRect(x - s2 / 2, y - s2 * 1.6, s2, s2 * 1.3);
-          ctx.fillStyle = "#d9b38c";
-          ctx.fillRect(x - s2 / 3, y - s2 * 2.3, s2 * 0.66, s2 * 0.66);
-        }
-      }
-      const ringed = !this.arena.centerline;
-      const far = (w) => ringed && w.outer && w.n.x + w.n.y > 0;
-      for (const w of this.wallChunks) if (far(w)) this.drawWall(w);
-      for (const j of this.humps) {
-        this.drawJump(j);
-        this.rampShadows(j, world2);
-      }
-      iso.screen(ctx);
-      const list = [];
-      for (const w of this.wallChunks) {
-        if (far(w)) continue;
-        list.push({ key: (w.a.x + w.b.x) / 2 + (w.a.y + w.b.y) / 2 - 0.3, draw: () => this.drawWall(w) });
-      }
-      for (const p of this.arena.posts) list.push({ key: p.p.x + p.p.y, draw: () => this.drawPost(p.p, p.r, p.kind) });
-      for (const c of world2.cars) if (this.near(c.pos.x, c.pos.y, 9 + c.z)) list.push({ key: c.mon ? this.monsterKey(c, world2) : c.pos.x + c.pos.y, draw: () => this.behindRamps(c.corners(), c.z + 4.5, () => this.drawCar(c, time2)) });
-      for (const w of this.loose) {
-        this.updateLoose(w, dt);
-        list.push({ key: w.x + w.y, draw: () => this.drawLooseWheel(w) });
-      }
-      for (const p of this.panels) {
-        this.updatePanel(p, dt);
-        list.push({ key: p.x + p.y - 0.2, draw: () => this.drawPanel(p) });
-      }
-      list.sort((a, b) => a.key - b.key);
-      for (const d of list) d.draw();
-      this.updateParticles(dt);
-      this.drawParticles();
-    }
-    /** Extruded convex-ish polygon. pts in world coords. `open` marks which sides can be seen at all. */
-    prism(pts, z0, z1, side, top, alpha = 1, open) {
-      const ctx = this.ctx, iso = this.iso;
-      let cx = 0, cy = 0;
-      for (const p of pts) {
-        cx += p.x;
-        cy += p.y;
-      }
-      cx /= pts.length;
-      cy /= pts.length;
-      const faces = [];
-      for (let i = 0; i < pts.length; i++) {
-        if (open && !open[i]) continue;
-        const a = pts[i], b = pts[(i + 1) % pts.length];
-        let nx = b.y - a.y, ny = -(b.x - a.x);
-        const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-        if (nx * (mx - cx) + ny * (my - cy) < 0) {
-          nx = -nx;
-          ny = -ny;
-        }
-        const l = Math.hypot(nx, ny) || 1;
-        nx /= l;
-        ny /= l;
-        if (nx + ny > 0) faces.push({ k: mx + my, i, s: 0.66 + 0.22 * (nx - ny) / 1.414 });
-      }
-      faces.sort((a, b) => a.k - b.k);
-      for (const f of faces) {
-        const a = pts[f.i], b = pts[(f.i + 1) % pts.length];
-        ctx.fillStyle = css(side, f.s, alpha);
-        ctx.beginPath();
-        ctx.moveTo(iso.px(a.x, a.y), iso.py(a.x, a.y, z0));
-        ctx.lineTo(iso.px(b.x, b.y), iso.py(b.x, b.y, z0));
-        ctx.lineTo(iso.px(b.x, b.y), iso.py(b.x, b.y, z1));
-        ctx.lineTo(iso.px(a.x, a.y), iso.py(a.x, a.y, z1));
-        ctx.closePath();
-        ctx.fill();
-      }
-      ctx.fillStyle = css(top, 1, alpha);
-      ctx.beginPath();
-      pts.forEach((p, i) => i ? ctx.lineTo(iso.px(p.x, p.y), iso.py(p.x, p.y, z1)) : ctx.moveTo(iso.px(p.x, p.y), iso.py(p.x, p.y, z1)));
-      ctx.closePath();
-      ctx.fill();
-    }
-    drawWall(w) {
-      const near = w.n.x + w.n.y < -0.3;
-      const c = rgb(w.color);
-      this.prism(w.pts, 0, w.height, c, mix(c, [255, 255, 255], 0.15), near ? 0.85 : 1, w.open);
-    }
-    drawPost(p, r, kind) {
-      const oct = (rad) => Array.from({ length: 8 }, (_, i) => ({ x: p.x + Math.cos(i / 8 * 6.283) * rad, y: p.y + Math.sin(i / 8 * 6.283) * rad }));
-      if (kind === "tyres") {
-        for (let i = 0; i < 4; i++) this.prism(oct(r), i * 0.28, i * 0.28 + 0.26, [28, 28, 30], [45, 45, 48]);
-        const ctx = this.ctx, iso = this.iso;
-        ctx.fillStyle = "#111";
-        ctx.beginPath();
-        ctx.ellipse(iso.px(p.x, p.y), iso.py(p.x, p.y, 1.1), r * 0.5 * iso.zm * 0.7, r * 0.25 * iso.zm * 0.7, 0, 0, 6.29);
-        ctx.fill();
-      } else {
-        this.prism(oct(r), 0, 2.2, [170, 165, 155], [200, 195, 185]);
-        this.prism(oct(r * 1.01), 1.2, 1.6, [200, 160, 20], [220, 180, 30]);
-      }
     }
     updateLoose(w, dt) {
       w.vz -= 18 * dt;
@@ -4925,212 +5291,6 @@ mass    ${c.mass.toFixed(0)} kg`;
     /** a point on or above a hump, from its own along/across/up */
     static onHump(j, s, t, z) {
       return [j.p.x + j.dir.x * s - j.dir.y * t, j.p.y + j.dir.y * s + j.dir.x * t, z];
-    }
-    /**
-     * The faces of a hump turned towards the camera, far ones first. `q` runs along/across/up.
-     * A sloped side is one more face per band; a sheer side is an upright wall.
-     */
-    humpFaces(j) {
-      let out = this.faces.get(j);
-      if (out) return out;
-      const pr = profileOf(j), hw = j.width / 2, k = j.side, cam = 0.862;
-      const along = j.dir.x + j.dir.y, across = j.dir.x - j.dir.y;
-      const bands = [];
-      out = [];
-      for (let i = 0; i < pr.length - 1; i++) {
-        const [s0, z0] = pr[i], [s1, z1] = pr[i + 1], rise = (z1 - z0) / (s1 - s0);
-        const add = (q, gs, gt, kind) => {
-          if (cam - gs * along - gt * across <= 0) return;
-          const gx = gs * j.dir.x - gt * j.dir.y, gy = gs * j.dir.y + gt * j.dir.x, l = Math.hypot(gx, gy, 1);
-          bands.push({ i, q, g: [gx, gy], kind, f: _Renderer.shadeN(-gx / l, -gy / l, 1 / l) });
-        };
-        add([[s0, -hw, z0], [s1, -hw, z1], [s1, hw, z1], [s0, hw, z0]], rise, 0, "top");
-        for (const e of [-1, 1]) {
-          if (k) add([[s0, e * hw, z0], [s1, e * hw, z1], [s1, e * (hw + z1 / k), 0], [s0, e * (hw + z0 / k), 0]], rise, -e * k, "side");
-          else if (across * e > 0) bands.push({ i, q: [[s0, e * hw, 0], [s0, e * hw, z0], [s1, e * hw, z1], [s1, e * hw, 0]], g: [0, 0], kind: "wall", f: 0.6 });
-        }
-      }
-      const depth = (b) => b.q.reduce((n, p) => n + p[0] * along + p[1] * across, 0);
-      bands.sort((p, q) => depth(p) - depth(q));
-      for (const b of bands) out.push({ ...b, w: b.q.map(([s, t, z]) => _Renderer.onHump(j, s, t, z)) });
-      this.faces.set(j, out);
-      return out;
-    }
-    /** a dirt hump: run-up, crest, landing slope, and banked or sheer sides */
-    drawJump(j) {
-      const iso = this.iso, ctx = this.ctx;
-      if (!this.onScreen(j)) return;
-      const dirt = rgb(this.arena.floorColor), hw = j.width / 2, two = (j.flat ?? 0) > 0 && j.down > j.up * 0.6;
-      for (const b of this.humpFaces(j)) {
-        const col = b.kind === "wall" ? mix(dirt, [0, 0, 0], 0.1) : b.kind === "side" ? mix(dirt, [40, 26, 14], 0.16) : mix(dirt, [255, 236, 200], j.side ? 0.12 : 0.26);
-        ctx.strokeStyle = css(col, b.f);
-        ctx.lineWidth = 0.8;
-        this.polyFill(b.w, col, b.f);
-        ctx.stroke();
-        if (b.kind !== "top") continue;
-        const at = (u, t) => {
-          const [p, q] = [b.q[0], b.q[1]];
-          return _Renderer.onHump(j, p[0] + (q[0] - p[0]) * u, t, p[2] + (q[2] - p[2]) * u);
-        };
-        for (const t of [-1.2, 1.2]) this.polyFill([at(0, t - 0.5), at(1, t - 0.5), at(1, t + 0.5), at(0, t + 0.5)], mix(col, [50, 34, 20], 0.22), b.f);
-        const lips = [];
-        if (b.q[1][0] === 0) lips.push([1 - Math.min(0.9, 0.9 / (b.q[1][0] - b.q[0][0])), 1]);
-        if (two && b.q[0][0] === j.flat) lips.push([0, 0.9 / j.down]);
-        for (const [u0, u1] of lips) for (let k = 0; k < 10; k++) {
-          const t0 = -hw + k / 10 * j.width, t1 = t0 + j.width / 10;
-          this.polyFill([at(u0, t0), at(u0, t1), at(u1, t1), at(u1, t0)], k % 2 ? [30, 28, 26] : [235, 190, 40]);
-        }
-      }
-      if (this.humpFaces(j).some((b) => b.kind === "top")) {
-        const a = _Renderer.onHump(j, 0, -hw, j.height), b = _Renderer.onHump(j, 0, hw, j.height);
-        ctx.strokeStyle = "rgba(240,235,220,0.6)";
-        ctx.lineWidth = Math.max(1, iso.zm * 0.12);
-        ctx.beginPath();
-        ctx.moveTo(iso.px(a[0], a[1]), iso.py(a[0], a[1], a[2]));
-        ctx.lineTo(iso.px(b[0], b[1]), iso.py(b[0], b[1], b[2]));
-        ctx.stroke();
-      }
-    }
-    /** whether any of a long thing's outline could be in view; its corners may all be off screen */
-    crosses(pts, top) {
-      const iso = this.iso, xs = pts.map((p) => iso.px(p.x, p.y)), ys = pts.map((p) => iso.py(p.x, p.y));
-      return Math.max(...xs) > 0 && Math.min(...xs) < iso.W && Math.max(...ys) > 0 && Math.min(...ys) - top * iso.zm < iso.H;
-    }
-    /** whether something within `r` metres of a point could be in view */
-    near(x, y, r) {
-      const iso = this.iso, m = r * iso.zm, sx = iso.px(x, y), sy = iso.py(x, y);
-      return sx > -m && sx < iso.W + m && sy > -m && sy < iso.H + m;
-    }
-    onScreen(j) {
-      const iso = this.iso, r = (Math.max(j.up, (j.flat ?? 0) + j.down) + j.width / 2 + j.height * 2) * iso.zm;
-      const x = iso.px(j.p.x, j.p.y), y = iso.py(j.p.x, j.p.y);
-      return x > -r && x < iso.W + r && y > -r && y < iso.H + r;
-    }
-    /**
-     * Draw something with whatever a hump hides of it cut away. The part of a hump on the camera's side of the
-     * thing's whole footprint is in front of it however high either of them is, so that part's outline is taken out.
-     */
-    behindRamps(pts, lift, draw) {
-      const ctx = this.ctx, iso = this.iso;
-      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-      for (const p of pts) {
-        const x = iso.px(p.x, p.y), y = iso.py(p.x, p.y);
-        x0 = Math.min(x0, x);
-        x1 = Math.max(x1, x);
-        y0 = Math.min(y0, y);
-        y1 = Math.max(y1, y);
-      }
-      const room = iso.zm * 1.2;
-      x0 -= room;
-      x1 += room;
-      y1 += room;
-      y0 -= lift * iso.zm;
-      const cuts = [];
-      for (const j of this.arena.jumps ?? []) {
-        const r = (Math.max(j.up, (j.flat ?? 0) + j.down) + j.width / 2 + j.height * 2) * iso.zm;
-        const jx = iso.px(j.p.x, j.p.y), jy = iso.py(j.p.x, j.p.y);
-        if (jx + r < x0 || jx - r > x1 || jy + r < y0 || jy - r > y1) continue;
-        let sLo = Infinity, sHi = -Infinity, tLo = Infinity, tHi = -Infinity;
-        for (const p of pts) {
-          const dx = p.x - j.p.x, dy = p.y - j.p.y, s = dx * j.dir.x + dy * j.dir.y, t = -dx * j.dir.y + dy * j.dir.x;
-          sLo = Math.min(sLo, s);
-          sHi = Math.max(sHi, s);
-          tLo = Math.min(tLo, t);
-          tHi = Math.max(tHi, t);
-        }
-        const along = j.dir.x + j.dir.y, across = j.dir.x - j.dir.y, pr = profileOf(j), hw = j.width / 2, k = j.side ?? Infinity;
-        const windows = [];
-        if (across > 0.05) windows.push([-Infinity, Infinity, tHi, Infinity]);
-        if (across < -0.05) windows.push([-Infinity, Infinity, -Infinity, tLo]);
-        if (along > 0.05) windows.push([sHi, Infinity, -Infinity, Infinity]);
-        if (along < -0.05) windows.push([-Infinity, sLo, -Infinity, Infinity]);
-        for (const [s0, s1, t0, t1] of windows) for (let i = 0; i < pr.length - 1; i++) {
-          const a = Math.max(s0, pr[i][0]), b = Math.min(s1, pr[i + 1][0]);
-          if (a >= b) continue;
-          const out = [];
-          for (const s of [a, b]) {
-            const z = pr[i][1] + (pr[i + 1][1] - pr[i][1]) * (s - pr[i][0]) / (pr[i + 1][0] - pr[i][0]);
-            const foot = hw + z / k, lo = Math.max(t0, -foot), hi = Math.min(t1, foot);
-            if (lo >= hi) continue;
-            for (const t of [lo, Math.min(hi, Math.max(lo, -hw)), Math.max(lo, Math.min(hi, hw)), hi]) {
-              const over2 = Math.abs(t) - hw, h = over2 > 1e-6 ? z - over2 * k : z, q = _Renderer.onHump(j, s, t, 0);
-              out.push({ x: iso.px(q[0], q[1]), y: iso.py(q[0], q[1], Math.max(0, h)) }, { x: iso.px(q[0], q[1]), y: iso.py(q[0], q[1], 0) });
-            }
-          }
-          const over = (f, lo, hi) => out.some((p) => f(p) > lo) && out.some((p) => f(p) < hi);
-          if (out.length > 2 && over((p) => p.x, x0, x1) && over((p) => p.y, y0, y1)) cuts.push(hull(out));
-        }
-      }
-      if (!cuts.length) return draw();
-      ctx.save();
-      iso.screen(ctx);
-      for (const f of cuts) {
-        if (f.length < 3) continue;
-        ctx.beginPath();
-        ctx.rect(-50, -50, iso.W + 100, iso.H + 100);
-        f.forEach((q, n) => n ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y));
-        ctx.closePath();
-        ctx.clip("evenodd");
-      }
-      draw();
-      ctx.restore();
-    }
-    carShadows(cars) {
-      const ctx = this.ctx;
-      ctx.fillStyle = "rgba(0,0,0,0.32)";
-      for (const c of cars) {
-        const tb = c.mon?.tumble;
-        if (tb) {
-          const hl = c.model.length / 2, hw = c.model.width / 2, top = c.model.rideHeight + c.model.bodyHeight - c.handling.cgHeight;
-          const pts = [];
-          const add = (x, y, z) => pts.push({
-            x: c.pos.x + 0.25 + tb.F[0] * x + tb.Y[0] * y + tb.Z[0] * z,
-            y: c.pos.y + 0.15 + tb.F[1] * x + tb.Y[1] * y + tb.Z[1] * z
-          });
-          for (const x of [-hl, hl]) for (const y of [-hw, hw]) for (const z of [top - 0.6, top]) add(x, y, z);
-          for (const x of [-0.9, 0.5]) for (const y of [-0.6, 0.6]) add(x, y, top + c.model.cabinHeight);
-          const R = c.model.wheelRadius, lift = R - c.handling.cgHeight;
-          for (let i = 0; i < 4; i++) {
-            const b = c.wheelBase(i), y = b.y + Math.sign(b.y) * c.model.monster.tyreWidth / 2;
-            for (let k = 0; k < 8; k++) add(b.x + Math.cos(k * Math.PI / 4) * R, y, lift + Math.sin(k * Math.PI / 4) * R);
-          }
-          ctx.beginPath();
-          hull(pts).forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
-          ctx.closePath();
-          ctx.fill();
-          continue;
-        }
-        ctx.save();
-        ctx.translate(c.pos.x + 0.25, c.pos.y + 0.15);
-        ctx.rotate(c.angle);
-        ctx.beginPath();
-        ctx.roundRect(-c.ext.rear - 0.15, -c.ext.left - 0.1, c.ext.rear + c.ext.front + 0.3, c.ext.left + c.ext.right + 0.2, 0.5);
-        ctx.fill();
-        ctx.restore();
-      }
-    }
-    /** the same shadows again, lying on the two slopes of a ramp and cut off at its edges */
-    rampShadows(j, world2) {
-      const reach = Math.max(j.up, (j.flat ?? 0) + j.down) + j.width / 2 + j.height + 3;
-      const near = world2.cars.filter((c) => Math.hypot(c.pos.x - j.p.x, c.pos.y - j.p.y) < reach + c.halfL);
-      if (!near.length || !this.onScreen(j)) return;
-      const ctx = this.ctx;
-      for (const b of this.humpFaces(j)) {
-        if (b.kind === "wall") continue;
-        const xs = b.w.map((p) => p[0]), ys = b.w.map((p) => p[1]);
-        const x0 = Math.min(...xs) - 1, x1 = Math.max(...xs) + 1, y0 = Math.min(...ys) - 1, y1 = Math.max(...ys) + 1;
-        const on = near.filter((c) => c.pos.x > x0 - c.halfL && c.pos.x < x1 + c.halfL && c.pos.y > y0 - c.halfL && c.pos.y < y1 + c.halfL);
-        if (!on.length) continue;
-        const o = b.w[0], z = (x, y) => o[2] + (x - o[0]) * b.g[0] + (y - o[1]) * b.g[1];
-        ctx.save();
-        this.iso.plane3(ctx, [0, 0, z(0, 0)], [1, 0, z(1, 0)], [0, 1, z(0, 1)]);
-        ctx.beginPath();
-        b.w.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
-        ctx.closePath();
-        ctx.clip();
-        this.carShadows(on);
-        ctx.restore();
-      }
     }
     updatePanel(p, dt) {
       if (p.rest > 0.5) return;
@@ -5162,164 +5322,6 @@ mass    ${c.mass.toFixed(0)} kg`;
       }
       p.ang += p.spin * dt;
     }
-    drawPanel(p) {
-      const c = Math.cos(p.ang), s = Math.sin(p.ang), fl = Math.sin(p.flip), fc = Math.cos(p.flip);
-      const pts = [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([a, b]) => {
-        const lx = a * p.l / 2 * fc, ly = b * p.w / 2, lz = Math.abs(a * p.l / 2 * fl);
-        return [p.x + lx * c - ly * s, p.y + lx * s + ly * c, p.z + lz];
-      });
-      this.polyFill(pts, p.col, fc > 0 ? 0.95 : 0.55);
-      const ctx = this.ctx, iso = this.iso;
-      ctx.strokeStyle = "rgba(0,0,0,0.35)";
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      pts.forEach((q, k) => k ? ctx.lineTo(iso.px(q[0], q[1]), iso.py(q[0], q[1], q[2])) : ctx.moveTo(iso.px(q[0], q[1]), iso.py(q[0], q[1], q[2])));
-      ctx.closePath();
-      ctx.stroke();
-    }
-    drawLooseWheel(w) {
-      const c = Math.cos(w.ang), s = Math.sin(w.ang);
-      const pts = [[0.36, 0.14], [0.36, -0.14], [-0.36, -0.14], [-0.36, 0.14]].map(([x, y]) => ({ x: w.x + x * c - y * s, y: w.y + x * s + y * c }));
-      this.prism(pts, w.z, w.z + 0.7, [25, 25, 27], [60, 60, 62]);
-    }
-    /** Extruded polygon with per-vertex heights and per-edge side colours (for leaning, dented bodies). */
-    prismZ(pts, z0, z1, sides, top) {
-      const ctx = this.ctx, iso = this.iso;
-      let cx = 0, cy = 0;
-      for (const p of pts) {
-        cx += p.x;
-        cy += p.y;
-      }
-      cx /= pts.length;
-      cy /= pts.length;
-      const n = pts.length;
-      const faces = [];
-      for (let i = 0; i < n; i++) {
-        const a = pts[i], b = pts[(i + 1) % n];
-        let nx = b.y - a.y, ny = -(b.x - a.x);
-        const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-        if (nx * (mx - cx) + ny * (my - cy) < 0) {
-          nx = -nx;
-          ny = -ny;
-        }
-        const l = Math.hypot(nx, ny) || 1;
-        nx /= l;
-        ny /= l;
-        if (nx + ny > -0.05) faces.push({ k: mx + my, i, s: 0.66 + 0.22 * (nx - ny) / 1.414 });
-      }
-      faces.sort((a, b) => a.k - b.k);
-      for (const f of faces) {
-        const i = f.i, j = (i + 1) % n, a = pts[i], b = pts[j];
-        ctx.fillStyle = css(sides[i], f.s);
-        ctx.beginPath();
-        ctx.moveTo(iso.px(a.x, a.y), iso.py(a.x, a.y, z0[i]));
-        ctx.lineTo(iso.px(b.x, b.y), iso.py(b.x, b.y, z0[j]));
-        ctx.lineTo(iso.px(b.x, b.y), iso.py(b.x, b.y, z1[j]));
-        ctx.lineTo(iso.px(a.x, a.y), iso.py(a.x, a.y, z1[i]));
-        ctx.closePath();
-        ctx.fill();
-        ctx.strokeStyle = css(sides[i], f.s);
-        ctx.lineWidth = 0.6;
-        ctx.stroke();
-      }
-      if (top) {
-        ctx.fillStyle = css(top);
-        ctx.beginPath();
-        pts.forEach((p, i) => i ? ctx.lineTo(iso.px(p.x, p.y), iso.py(p.x, p.y, z1[i])) : ctx.moveTo(iso.px(p.x, p.y), iso.py(p.x, p.y, z1[i])));
-        ctx.closePath();
-        ctx.fill();
-      }
-    }
-    /** shade for a face with unit normal (nx, ny, nz): top faces full, camera-facing sides lit like before */
-    static shadeN(nx, ny, nz) {
-      return 0.66 + 0.22 * (nx - ny) / 1.414 * (1 - Math.abs(nz)) + 0.34 * nz;
-    }
-    /**
-     * Draw the band of quads between two rings of 3D points (same vertex count). Used for sloped,
-     * rounded surfaces: shoulders, windscreens, tyre treads.
-     */
-    loft(A, B, col, closed = true) {
-      const ctx = this.ctx, iso = this.iso;
-      const n = A.length;
-      let cx = 0, cy = 0, cz = 0;
-      for (const p of A) {
-        cx += p[0];
-        cy += p[1];
-        cz += p[2];
-      }
-      for (const p of B) {
-        cx += p[0];
-        cy += p[1];
-        cz += p[2];
-      }
-      cx /= 2 * n;
-      cy /= 2 * n;
-      cz /= 2 * n;
-      const quads = [];
-      const m = closed ? n : n - 1;
-      for (let i = 0; i < m; i++) {
-        const j = (i + 1) % n;
-        const a = A[i], b = A[j], d = B[i];
-        const ex = b[0] - a[0], ey = b[1] - a[1], ez = b[2] - a[2];
-        const ux = d[0] - a[0], uy = d[1] - a[1], uz = d[2] - a[2];
-        let nx = ey * uz - ez * uy, ny = ez * ux - ex * uz, nz = ex * uy - ey * ux;
-        const mx = (a[0] + b[0] + d[0] + B[j][0]) / 4, my = (a[1] + b[1] + d[1] + B[j][1]) / 4, mz = (a[2] + b[2] + d[2] + B[j][2]) / 4;
-        if (nx * (mx - cx) + ny * (my - cy) + nz * (mz - cz) < 0) {
-          nx = -nx;
-          ny = -ny;
-          nz = -nz;
-        }
-        const l = Math.hypot(nx, ny, nz) || 1;
-        nx /= l;
-        ny /= l;
-        nz /= l;
-        if (this.anyWayUp ? nx + ny + nz * 0.862 < 0 : (nx + ny) * 0.55 + nz * 0.85 < -0.08) continue;
-        quads.push({ k: mx + my + mz * 0.5, i, f: _Renderer.shadeN(nx, ny, nz) });
-      }
-      quads.sort((p, q) => p.k - q.k);
-      for (const q of quads) {
-        const i = q.i, j = (i + 1) % n;
-        const P = [A[i], A[j], B[j], B[i]];
-        const c = css(col(i), q.f);
-        ctx.fillStyle = c;
-        ctx.strokeStyle = c;
-        ctx.lineWidth = 0.7;
-        ctx.beginPath();
-        P.forEach((p, k) => k ? ctx.lineTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])) : ctx.moveTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])));
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      }
-    }
-    polyFill(R, col, f = 1) {
-      const ctx = this.ctx, iso = this.iso;
-      ctx.fillStyle = css(col, f);
-      ctx.beginPath();
-      R.forEach((p, k) => k ? ctx.lineTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])) : ctx.moveTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])));
-      ctx.closePath();
-      ctx.fill();
-    }
-    /** a truck standing on cars is drawn after every one of them, wherever their centres are */
-    monsterKey(c, world2) {
-      let k = c.pos.x + c.pos.y;
-      for (const o of world2.cars) {
-        if (o === c) continue;
-        const over = c.mon.on.some((ids) => ids.includes(o.id));
-        const l = c.toLocal(o.pos);
-        const above = c.z > 0.6 && Math.abs(l.x) < c.ext.front + o.halfL && Math.abs(l.y) < c.ext.right + o.halfL;
-        if (over || above) k = Math.max(k, o.pos.x + o.pos.y + 0.01);
-      }
-      return k;
-    }
-    stroke3(pts, col, w) {
-      const ctx = this.ctx, iso = this.iso;
-      ctx.strokeStyle = css(col);
-      ctx.lineWidth = Math.max(1, iso.zm * w);
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      pts.forEach((p, k) => k ? ctx.lineTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])) : ctx.moveTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])));
-      ctx.stroke();
-    }
     /**
      * Where each solid axle sits. The simulation gives every wheel its own height; here the pair on an axle is
      * tied together: the axle slides up and down with the suspension and tips from side to side, but it always
@@ -5350,607 +5352,28 @@ mass    ${c.mass.toFixed(0)} kg`;
         return { o: base.map((q, k) => q + Z[k] * rig.travel[a]), L: Y.map((q, k) => q * ca + Z[k] * sa), U: Z.map((q, k) => q * ca - Y[k] * sa), F };
       });
     }
-    /** how much a direction points at the camera */
-    static toCamera(n) {
-      return n[0] + n[1] + n[2] * 0.862;
-    }
-    /**
-     * A monster truck tyre: fat, lugged, and turning. With `outer`, only the part that sticks out past the
-     * bodywork, which is redrawn over the body on the near side.
-     */
-    drawBigWheel(c, i, ax, outer = false) {
-      const m = c.model, mon = c.mon, R = m.wheelRadius, tw = m.monster.tyreWidth, wy = m.monster.wheelY;
-      const side = i % 2 ? 1 : -1;
-      const ang = i < 2 ? c.steerAngle : mon.rearSteer;
-      const ca = Math.cos(ang), sa = Math.sin(ang);
-      const F = ax.F.map((q, k) => q * ca + ax.L[k] * sa), L = ax.L.map((q, k) => q * ca - ax.F[k] * sa);
-      const O = ax.o.map((q, k) => q + ax.L[k] * wy * side);
-      const N = 24, turn = mon.spin[i], rate = this.rigs.get(c.id).rate[i];
-      const ring = (y, rad, phase = 0) => Array.from({ length: N }, (_, k) => {
-        const t = k / N * Math.PI * 2 - turn + phase, f = Math.cos(t) * rad, u = Math.sin(t) * rad;
-        return O.map((q, j) => q + F[j] * f + ax.U[j] * u + L[j] * y * side);
-      });
-      const h = tw / 2;
-      const prof = [[-h, R * 0.86, 0.13], [-h * 0.72, R, 0.13], [0, R, 0], [h * 0.72, R, 0.13], [h, R * 0.86, 0.13]];
-      if (outer) prof.splice(0, 2, [m.width / 2 - wy, R, 0.07]);
-      const rings = prof.map(([y, rad, ph]) => ring(y, rad, ph));
-      const smear = Math.max(0, Math.min(1, (rate - 6) / 6)), spokeSmear = Math.max(0, Math.min(1, (rate - 11) / 8));
-      const mid = [41, 40, 40];
-      const lug = mix([58, 56, 54], mid, smear), gap = mix([24, 24, 26], mid, smear);
-      const outFacing = _Renderer.toCamera(L) * side > 0;
-      const order = rings.slice(1).map((_, k) => k);
-      if (!outFacing) order.reverse();
-      for (const q of order) this.loft(rings[q], rings[q + 1], (k) => k % 2 ? lug : gap);
-      if (outer && !outFacing) return;
-      const face = outFacing ? h : -h;
-      const silver = c.wrecked ? [60, 55, 50] : [205, 205, 208];
-      this.polyFill(ring(face, R * 0.86), [36, 36, 38]);
-      this.polyFill(ring(face, R * 0.54), silver, 0.95);
-      this.polyFill(ring(face, R * 0.42), mix([70, 70, 76], [122, 122, 127], spokeSmear));
-      if (spokeSmear < 1) {
-        const rim = ring(face, R * 0.45), hub = ring(face, R * 0.12), col = mix(silver, [122, 122, 127], spokeSmear);
-        for (let k = 0; k < N; k += 4) this.stroke3([hub[k], rim[k]], col, 0.09);
-      }
-      this.polyFill(ring(face, R * 0.16), rgb(c.color));
-    }
-    /** the ground a big tyre covers, so a ramp can hide just what is behind it */
-    tyrePrint(c, ax, y) {
-      const R = c.model.wheelRadius * 0.75, h = c.model.monster.tyreWidth / 2;
-      const out = [];
-      for (const a of [-R, R]) for (const b of [-h, h]) out.push({ x: ax.o[0] + ax.L[0] * (y + b) + ax.F[0] * a, y: ax.o[1] + ax.L[1] * (y + b) + ax.F[1] * a });
-      return out;
-    }
     /** ladder frame, axles, links and shocks between the body and the wheels */
-    drawUndercarriage(c, W, axles) {
+    undercarriage(c, W, axles) {
       const wy = c.model.monster.wheelY;
       const on = (a, y) => axles[a].o.map((q, k) => q + axles[a].L[k] * y);
       const tube = c.wrecked ? [40, 38, 36] : [214, 176, 52];
       const steel = [92, 92, 98];
       for (const a of [1, 0]) {
-        this.stroke3([on(a, -wy), on(a, wy)], [48, 48, 52], 0.3);
-        this.stroke3([on(a, 0), on(a, 0)], [70, 70, 76], 0.52);
+        this.bar(on(a, -wy), on(a, wy), [48, 48, 52], 0.3);
+        this.bar(on(a, 0), on(a, 0), [70, 70, 76], 0.52);
       }
       for (const y of [-0.5, 0.5]) {
-        this.stroke3([W(2.1, y, 1.52), W(-2.2, y, 1.52)], tube, 0.12);
-        this.stroke3([W(1.3, y, 1.05), W(-1.4, y, 1.05)], tube, 0.12);
-        for (const x of [1.3, 0, -1.4]) this.stroke3([W(x, y, 1.05), W(x + (x > 1 ? 0.5 : x < -1 ? -0.5 : 0), y, 1.52)], tube, 0.1);
+        this.bar(W(2.1, y, 1.52), W(-2.2, y, 1.52), tube, 0.12);
+        this.bar(W(1.3, y, 1.05), W(-1.4, y, 1.05), tube, 0.12);
+        for (const x of [1.3, 0, -1.4]) this.bar(W(x, y, 1.05), W(x + (x > 1 ? 0.5 : x < -1 ? -0.5 : 0), y, 1.52), tube, 0.1);
       }
       for (let i = 0; i < 4; i++) {
         const s = i % 2 ? 1 : -1, a = i < 2 ? 0 : 1, h = on(a, s * wy * 0.55);
-        this.stroke3([W(a ? -0.45 : 0.35, s * 0.5, 1.05), h], steel, 0.1);
+        this.bar(W(a ? -0.45 : 0.35, s * 0.5, 1.05), h, steel, 0.1);
         const top = W(c.wheelBase(i).x + (a ? 0.35 : -0.35), s * 0.72, 1.75);
-        this.stroke3([top, h], [225, 225, 228], 0.08);
+        this.bar(top, h, [225, 225, 228], 0.08);
         const at = (t) => [0, 1, 2].map((q) => top[q] + (h[q] - top[q]) * t);
-        this.stroke3([at(0.1), at(0.6)], c.wrecked ? [60, 50, 46] : [214, 52, 40], 0.18);
-      }
-    }
-    /** a tyre as a short cylinder lying on its side */
-    drawWheel(c, i) {
-      const d = c.damage, m = c.model;
-      const wl = c.wheelLocal(i);
-      const R = m.wheelRadius, W = 0.27;
-      const side = wl.y > 0 ? 1 : -1;
-      const ox = wl.x, oy = wl.y + side * 0.06;
-      const ang = (i < 2 ? c.steerAngle : 0) + d.toe[i];
-      const ca = Math.cos(ang), sa = Math.sin(ang);
-      const N = 12;
-      const flat = d.squash ? d.squash.bodyAt(wl.x, wl.y) : 1;
-      const ring = (y) => {
-        const out = [];
-        for (let k = 0; k < N; k++) {
-          const t = k / N * Math.PI * 2;
-          const lx = Math.cos(t) * R, lz = (R + Math.sin(t) * R) * flat;
-          const wx = ox + lx * ca - y * sa;
-          const p = c.toWorld(wx, oy + lx * sa + y * ca);
-          out.push([p.x, p.y, lz + c.z + c.airPitch * wx - (c.grounded ? 0 : 0.06)]);
-        }
-        return out;
-      };
-      const inner = ring(-side * W / 2), outer = ring(side * W / 2);
-      const tyre = [26, 26, 28];
-      this.loft(inner, outer, () => tyre);
-      const r = c.right;
-      const facing = (r.x + r.y) * side > 0 ? outer : inner;
-      this.polyFill(facing, [34, 34, 36]);
-      const hub = facing.map((p, k) => {
-        const q = facing[(k + N / 2) % N];
-        const mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2, mz = (p[2] + q[2]) / 2;
-        return [mx + (p[0] - mx) * 0.58, my + (p[1] - my) * 0.58, mz + (p[2] - mz) * 0.58];
-      });
-      this.polyFill(hub, c.wrecked ? [60, 55, 50] : [150, 150, 155], 0.9);
-    }
-    /** contiguous run of outline vertex indices matching a filter, in ring order (handles wrap-around) */
-    static run(n, f) {
-      let start2 = -1;
-      for (let i = 0; i < n; i++) if (f(i) && !f((i + n - 1) % n)) {
-        start2 = i;
-        break;
-      }
-      const out = [];
-      if (start2 < 0) return out;
-      for (let k = 0; k < n; k++) {
-        const i = (start2 + k) % n;
-        if (!f(i)) break;
-        out.push(i);
-      }
-      return out;
-    }
-    /** axis-aligned box in car-local coordinates, leaning with the body */
-    box(W, x0, x1, y0, y1, z0, z1, col) {
-      const rect = (z) => [W(x1, y0, z), W(x1, y1, z), W(x0, y1, z), W(x0, y0, z)];
-      const top = rect(z1);
-      this.loft(rect(z0), top, () => col);
-      this.polyFill(top, col, 1.05);
-    }
-    drawCar(c, time2) {
-      const ctx = this.ctx, iso = this.iso;
-      const d = c.damage;
-      const df = d.deform;
-      const m = c.model;
-      const hl = df.hl, hw = df.hw;
-      const wear = 1 - Math.min(d.chassis, 1);
-      let body = mix(rgb(c.color), [45, 38, 32], wear * 0.4);
-      if (c.wrecked) body = mix(body, [25, 22, 20], 0.6);
-      const metal = c.wrecked ? [40, 36, 34] : [128, 122, 116];
-      const glass = c.wrecked ? [30, 30, 30] : [58, 80, 102];
-      const inner = c.wrecked ? [26, 24, 22] : [62, 58, 54];
-      const cabinDark = [24, 23, 24];
-      const A = c.pitch * _Renderer.ROLL_VIS + c.airPitch, B = c.roll * _Renderer.ROLL_VIS;
-      const tilt = (x, y) => A * x + B * y;
-      const cs = Math.cos(c.angle), sn = Math.sin(c.angle);
-      const cz = c.z;
-      const sq = d.squash, waist = m.rideHeight + m.bodyHeight;
-      const flat = (x, y, z) => [c.pos.x + x * cs - y * sn, c.pos.y + x * sn + y * cs, (sq ? sq.warp(x, y, z, waist) : z) + cz + tilt(x, y)];
-      const cgH = c.handling.cgHeight, sp = Math.sin(c.pitch), cp = Math.cos(c.pitch), sr = Math.sin(c.roll), cr0 = Math.cos(c.roll);
-      const tb = c.mon?.tumble;
-      const turned = tb ? (x, y, z) => {
-        const dz = z - cgH, p = [0, 1, 2].map((k) => tb.F[k] * x + tb.Y[k] * y + tb.Z[k] * dz);
-        return [c.pos.x + p[0], c.pos.y + p[1], cgH + p[2] + cz];
-      } : (x, y, z) => {
-        const dz = z - cgH;
-        const y1 = y * cr0 - dz * sr, z1 = dz * cr0 + y * sr;
-        const x1 = x * cp - z1 * sp;
-        return [c.pos.x + x1 * cs - y1 * sn, c.pos.y + x1 * sn + y1 * cs, cgH + z1 * cp + x * sp + cz];
-      };
-      const W = c.mon ? turned : flat;
-      const o0 = W(0, 0, 0), showing = (x, y, z) => _Renderer.toCamera(W(x, y, z).map((q, k) => q - o0[k]));
-      const under = !!c.mon && showing(0, 0, 1) < 0;
-      this.anyWayUp = !!c.mon;
-      const onBody = (x, z) => {
-        const o = W(x, 0, z), a = W(x + 0.5, 0, z), b = W(x - 0.5, 0, z), p = W(x, 0.5, z), q = W(x, -0.5, z);
-        const X = [0, 1, 2].map((k) => a[k] - b[k]), Y = [0, 1, 2].map((k) => p[k] - q[k]);
-        const O = [0, 1, 2].map((k) => o[k] - X[k] * x);
-        iso.plane3(ctx, O, [0, 1, 2].map((k) => O[k] + X[k]), [0, 1, 2].map((k) => O[k] + Y[k]));
-      };
-      const r = c.right, f = { x: cs, y: sn };
-      const sideVisible = (side) => c.mon ? showing(0, side, 0) > 0.05 : (r.x + r.y) * side > 0.25;
-      const cf = m.cabinFront, cr = m.cabinRear;
-      let bigWheels = null;
-      if (c.mon) {
-        const axles = this.axles(c, W);
-        const nearIs = showing(0, 1, 0) > 0 ? 1 : 0;
-        const pair = (odd) => [odd, odd + 2].sort((a, b) => _Renderer.toCamera(axles[a >> 1].o) - _Renderer.toCamera(axles[b >> 1].o));
-        const wheel = (i, outer = false) => {
-          const ax = axles[i >> 1], s = (i % 2 ? 1 : -1) * m.monster.wheelY;
-          this.behindRamps(this.tyrePrint(c, ax, s), ax.o[2] + 1.5, () => this.drawBigWheel(c, i, ax, outer));
-        };
-        const below = () => {
-          for (const i of pair(1 - nearIs)) wheel(i);
-          this.drawUndercarriage(c, W, axles);
-          for (const i of pair(nearIs)) wheel(i);
-        };
-        if (under) bigWheels = below;
-        else {
-          below();
-          bigWheels = () => {
-            for (const i of pair(nearIs)) wheel(i, true);
-          };
-        }
-      } else for (let i = 0; i < 4; i++) if (!d.wheelOff[i]) this.drawWheel(c, i);
-      const shape = df.cur;
-      const n = shape.length;
-      const intr = shape.map((_, i) => df.intrusion(i));
-      const nrm = df.inward;
-      const drop = (x) => x > hl * 0.4 ? m.noseDrop * Math.pow((x - hl * 0.4) / (hl * 0.6), 1.4) : x < -hl * 0.5 ? m.tailDrop * Math.pow((-x - hl * 0.5) / (hl * 0.5), 1.4) : 0;
-      const fold = df.base.map((b0) => Math.abs(b0.x) > hl * 0.6 ? -1.3 : 1);
-      const zs = m.rideHeight, zt = m.rideHeight + m.bodyHeight;
-      const inset = (i, amt) => ({ x: shape[i].x + nrm[i].x * amt, y: shape[i].y + nrm[i].y * amt });
-      const ring0 = shape.map((_, i) => {
-        const p = inset(i, 0.07);
-        return W(p.x, p.y, zs);
-      });
-      const ring1 = shape.map((p) => W(p.x, p.y, zs + 0.1));
-      const ring2 = shape.map((p, i) => W(p.x, p.y, zt - m.shoulder - drop(p.x) - df.sag[i] * fold[i]));
-      const topPts = shape.map((_, i) => inset(i, m.shoulder));
-      const ring3 = topPts.map((p, i) => W(p.x, p.y, zt - drop(p.x) - df.sag[i] * fold[i]));
-      const hatch = !m.bed && cr - -hl < 0.6;
-      const quadMid = (i) => {
-        const a = df.base[i], b = df.base[(i + 1) % n];
-        return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-      };
-      const panelCol = (i, lower) => {
-        const q = quadMid(i);
-        const pid = d.panelAt(q.x, q.y);
-        if (pid && pid.startsWith("door") && !d.attached(pid)) return cabinDark;
-        if (pid && pid.startsWith("wing") && !d.attached(pid)) return inner;
-        if (hatch && q.x < -hl * 0.85 && Math.abs(q.y) < hw * 0.8 && !d.attached("boot")) return cabinDark;
-        const e = Math.max(intr[i], intr[(i + 1) % n]);
-        if (lower && q.x > hl * 0.88 && Math.abs(q.y) < hw * m.grille && e < 0.2) return c.wrecked ? [20, 20, 20] : [36, 36, 38];
-        return e > 0.04 ? mix(body, metal, Math.min(0.75, e * 1.6)) : body;
-      };
-      const dark = mix(body, [0, 0, 0], 0.45);
-      const cwh = hw - m.shoulder - m.cabinInset;
-      const roofF = cf - m.rakeFront, roofR = cr + m.rakeRear;
-      const caged = d.loadout.cage === "full" ? 0.85 : d.loadout.cage === "half" ? 0.75 : 0.62;
-      const ch = m.cabinHeight * (caged + (1 - caged) * Math.max(0, d.chassis));
-      const zr = zt + ch;
-      const drawCab = () => {
-        const shove = (q) => {
-          let sx = 0, sy = 0, sw = 0;
-          for (let i = 0; i < n; i++) {
-            if (intr[i] < 0.02) continue;
-            const b0 = df.base[i];
-            const dist = Math.hypot(b0.x - q.x, b0.y - q.y);
-            const w = Math.exp(-(dist * dist) / 0.7);
-            sx += (shape[i].x - b0.x) * w;
-            sy += (shape[i].y - b0.y) * w;
-            sw += w;
-          }
-          const k = sw > 0 ? Math.min(1, sw) / sw * 0.75 : 0;
-          return { x: q.x + sx * k, y: q.y + sy * k };
-        };
-        const rad = Math.min(0.3, (cf - cr) / 4);
-        const foot = [];
-        const corners = [[cf - rad, -cwh + rad, -Math.PI / 2], [cf - rad, cwh - rad, 0], [cr + rad, cwh - rad, Math.PI / 2], [cr + rad, -cwh + rad, Math.PI]];
-        const steps = Math.max(2, Math.ceil((cf - cr - 2 * rad) / 0.1));
-        corners.forEach(([qx, qy, a0], ci) => {
-          for (let k = 0; k <= 3; k++) {
-            const t = a0 + k / 3 * (Math.PI / 2);
-            foot.push({ x: qx + Math.cos(t) * rad, y: qy + Math.sin(t) * rad });
-          }
-          if (ci === 1) for (let s = 1; s < steps; s++) foot.push({ x: cf - rad - (cf - cr - 2 * rad) * s / steps, y: cwh });
-          if (ci === 3) for (let s = 1; s < steps; s++) foot.push({ x: cr + rad + (cf - cr - 2 * rad) * s / steps, y: -cwh });
-        });
-        const roofPt = (p) => ({ x: roofR + (p.x - cr) / (cf - cr) * (roofF - roofR), y: p.y * (1 - m.tumble / cwh) });
-        const zb = (x) => zt - drop(x) - 0.02;
-        const cabBase = foot.map(shove);
-        const cabRoof = foot.map((p) => shove(roofPt(p)));
-        const g0 = cabBase.map((p) => W(p.x, p.y, zb(p.x)));
-        const g1 = cabRoof.map((p) => W(p.x, p.y, zr - 0.07));
-        const g2 = cabRoof.map((p) => W(p.x, p.y, zr));
-        const fn = foot.length;
-        const pillarW = 0.09;
-        const glassCol = (i) => {
-          const a = foot[i], b = foot[(i + 1) % fn];
-          const onSide = Math.abs(a.y) > cwh - 1e-3 && Math.abs(b.y) > cwh - 1e-3;
-          if (!onSide) return !d.attached("boot") && hatch && a.x < cr + rad && b.x < cr + rad ? cabinDark : glass;
-          const mx = (a.x + b.x) / 2, frac = (mx - cr) / (cf - cr);
-          const side = a.y < 0 ? "doorL" : "doorR";
-          if (!d.attached(side) && mx > d.cab.door) return cabinDark;
-          if (m.glassFrom !== void 0 && frac < m.glassFrom) return body;
-          if (m.glassFrom !== void 0 && Math.abs(frac - m.glassFrom) * (cf - cr) < pillarW) return body;
-          for (const p of m.pillars ?? []) if (Math.abs(frac - p) * (cf - cr) < pillarW) return body;
-          return glass;
-        };
-        this.loft(g0, g1, glassCol);
-        this.loft(g1, g2, () => body);
-        if (!under) this.polyFill(g2, mix(body, [255, 255, 255], 0.06));
-      };
-      if (under) drawCab();
-      this.loft(ring0, ring1, () => dark);
-      this.loft(ring1, ring2, (i) => panelCol(i, true));
-      this.loft(ring2, ring3, (i) => panelCol(i, false));
-      if (under) this.polyFill(ring0, [44, 41, 39]);
-      const bumperCol = c.wrecked ? [30, 30, 30] : m.bumper === "chrome" ? [196, 196, 200] : m.bumper === "bar" ? [72, 72, 76] : [40, 40, 43];
-      for (const end of [1, -1]) {
-        if (!d.attached(end > 0 ? "bumperF" : "bumperR")) continue;
-        const ids = _Renderer.run(n, (i) => df.base[i].x * end > hl * 0.8);
-        if (ids.length < 2) continue;
-        const bar2 = end > 0 && d.loadout.bullBar;
-        const out = bar2 ? 0.16 : m.bumper === "bar" ? 0.07 : 0.045;
-        const z0 = zs + 0.02, z1 = zs + (bar2 ? 0.45 : m.bumper === "bar" ? 0.26 : 0.2);
-        const pt = (i, o, z) => {
-          const p = inset(i, -o);
-          return W(p.x, p.y, z);
-        };
-        const lo = ids.map((i) => pt(i, out, z0)), hi = ids.map((i) => pt(i, out, z1)), back = ids.map((i) => pt(i, 0, z1));
-        const col = bar2 ? [80, 80, 84] : bumperCol;
-        this.loft(lo, hi, () => col, false);
-        this.loft(back, hi, () => col, false);
-      }
-      for (let i = 0; i < 4; i++) {
-        const side = i % 2 ? 1 : -1;
-        if (c.mon || !sideVisible(side)) continue;
-        const wl = c.wheelLocal(i), wb = c.wheelBase(i);
-        let k = 0, bd = 1e9;
-        for (let j = 0; j < n; j++) {
-          const q = df.base[j];
-          const dd = (q.x - wb.x) ** 2 + (q.y - side * hw) ** 2;
-          if (dd < bd) {
-            bd = dd;
-            k = j;
-          }
-        }
-        const sy = shape[k].y + side * 0.012;
-        const R = m.wheelRadius + 0.07;
-        const zTop = zt - m.shoulder - 0.06;
-        const arc = [];
-        for (let s = 0; s <= 12; s++) {
-          const t = s / 12 * Math.PI;
-          const z = Math.min(zTop, Math.max(zs, m.wheelRadius + Math.sin(t) * R));
-          arc.push(W(wl.x + Math.cos(t) * R, sy, z));
-        }
-        this.polyFill(arc, [16, 15, 15]);
-        if (!d.wheelOff[i]) {
-          ctx.save();
-          ctx.beginPath();
-          arc.forEach((p, s2) => s2 ? ctx.lineTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])) : ctx.moveTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])));
-          ctx.closePath();
-          ctx.clip();
-          this.drawWheel(c, i);
-          ctx.restore();
-        }
-        ctx.strokeStyle = css(mix(body, [0, 0, 0], 0.3));
-        ctx.lineWidth = Math.max(1, iso.zm * 0.05);
-        ctx.beginPath();
-        arc.forEach((p, s) => s ? ctx.lineTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])) : ctx.moveTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])));
-        ctx.stroke();
-      }
-      if (d.loadout.cage !== "none") {
-        for (const side of [-1, 1]) {
-          if (!sideVisible(side) || d.attached(side < 0 ? "doorL" : "doorR")) continue;
-          const sideY = (x) => {
-            let k = 0, bd = 1e9;
-            for (let j = 0; j < n; j++) {
-              const q = df.base[j];
-              if (q.y * side < hw * 0.7) continue;
-              const dd = Math.abs(q.x - x);
-              if (dd < bd) {
-                bd = dd;
-                k = j;
-              }
-            }
-            return shape[k].y - side * 0.1;
-          };
-          const P = (x, z) => {
-            const p = W(x, sideY(x), z);
-            return [iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])];
-          };
-          ctx.strokeStyle = css([170, 170, 168]);
-          ctx.lineWidth = Math.max(1.5, iso.zm * 0.07);
-          ctx.beginPath();
-          const x0 = d.cab.door + 0.1, x1 = cf - 0.05;
-          const seg = (xa, za, xb, zb2) => {
-            for (let s = 0; s <= 6; s++) {
-              const t = s / 6;
-              const q = P(xa + (xb - xa) * t, za + (zb2 - za) * t);
-              if (s) ctx.lineTo(q[0], q[1]);
-              else ctx.moveTo(q[0], q[1]);
-            }
-          };
-          seg(x0, zs + 0.2, x1, zs + 0.2);
-          seg(x0, zt - 0.12, x1, zt - 0.12);
-          if (d.loadout.cage === "full") {
-            seg(x0, zs + 0.2, x1, zt - 0.12);
-            seg(x0, zt - 0.12, x1, zs + 0.2);
-          }
-          ctx.stroke();
-        }
-      }
-      const bonnetOff = !d.attached("bonnet");
-      if (!under) {
-        ctx.save();
-        ctx.beginPath();
-        ring3.forEach((p, k) => k ? ctx.lineTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])) : ctx.moveTo(iso.px(p[0], p[1]), iso.py(p[0], p[1], p[2])));
-        ctx.closePath();
-        ctx.fillStyle = css(body);
-        ctx.fill();
-        ctx.clip();
-        if (sq || c.mon) onBody(0, zt - 0.03);
-        else iso.tiltPlane(ctx, c.pos.x, c.pos.y, c.angle, zt - 0.03 + cz, A, B);
-        if (m.bed) {
-          ctx.fillStyle = css(body, 0.42);
-          ctx.fillRect(-hl + 0.16, -hw + 0.18, cr - 0.1 + hl - 0.16, hw * 2 - 0.36);
-          ctx.fillStyle = css(body, 0.62);
-          ctx.fillRect(-hl + 0.16, -hw + 0.18, cr - 0.1 + hl - 0.16, 0.1);
-          ctx.fillRect(cr - 0.2, -hw + 0.18, 0.1, hw * 2 - 0.36);
-          ctx.strokeStyle = "rgba(0,0,0,0.3)";
-          ctx.lineWidth = 0.05;
-          for (let x = -hl + 0.5; x < cr - 0.3; x += 0.36) {
-            ctx.beginPath();
-            ctx.moveTo(x, -hw + 0.3);
-            ctx.lineTo(x, hw - 0.3);
-            ctx.stroke();
-          }
-          if (!d.attached("boot")) {
-            ctx.fillStyle = css(cabinDark);
-            ctx.fillRect(-hl - 0.05, -hw + 0.18, 0.22, hw * 2 - 0.36);
-          }
-        }
-        ctx.fillStyle = c.wrecked ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.75)";
-        const stripeEnd = m.bed ? cr : -hl;
-        const stripeStart = bonnetOff ? cf + 0.1 : hl;
-        if (stripeStart > stripeEnd) {
-          ctx.fillRect(stripeEnd, -0.22, stripeStart - stripeEnd, 0.15);
-          ctx.fillRect(stripeEnd, 0.07, stripeStart - stripeEnd, 0.15);
-        }
-        ctx.strokeStyle = "rgba(0,0,0,0.2)";
-        ctx.lineWidth = 0.035;
-        ctx.beginPath();
-        ctx.moveTo(cf + 0.1, -hw + 0.3);
-        ctx.lineTo(cf + 0.1, hw - 0.3);
-        ctx.stroke();
-        const bootDeck = !m.bed && !hatch;
-        if (bootDeck) {
-          ctx.beginPath();
-          ctx.moveTo(cr - 0.1, -hw + 0.3);
-          ctx.lineTo(cr - 0.1, hw - 0.3);
-          ctx.stroke();
-        }
-        if (d.loadout.engineTune === "hot" && !bonnetOff && hl - cf > 0.7) {
-          const sx = cf + (hl - cf) * 0.3, sl = Math.min(0.7, (hl - cf) * 0.45);
-          ctx.fillStyle = "#1c1c1e";
-          ctx.fillRect(sx, -0.28, sl, 0.56);
-          ctx.fillStyle = css(body, 0.8);
-          ctx.fillRect(sx, -0.28, 0.08, 0.56);
-        }
-        if (bonnetOff) {
-          ctx.fillStyle = css(cabinDark);
-          ctx.fillRect(cf + 0.12, -hw + 0.2, hl - cf - 0.24, hw * 2 - 0.4);
-        }
-        if (bootDeck && !d.attached("boot")) {
-          ctx.fillStyle = css(cabinDark);
-          ctx.fillRect(-hl + 0.14, -hw + 0.22, cr - 0.12 + hl - 0.14, hw * 2 - 0.44);
-          ctx.strokeStyle = "#2c2c2e";
-          ctx.lineWidth = 0.14;
-          ctx.beginPath();
-          ctx.arc((cr - hl) / 2, 0, Math.min(0.3, (cr + hl) / 2 - 0.25), 0, 6.29);
-          ctx.stroke();
-        }
-        for (let band = 0; band < 3; band++) {
-          let open = false;
-          ctx.beginPath();
-          for (let k = 0; k <= n; k++) {
-            const i = k % n;
-            if (intr[i] < 0.05) {
-              open = false;
-              continue;
-            }
-            const p = topPts[i];
-            const depth = Math.min(intr[i], 0.9) * (0.25 + band * 0.3);
-            const zig = ((k + band) % 2 ? 1 : -1) * Math.min(0.12, intr[i] * 0.3);
-            const x = p.x + nrm[i].x * (depth + zig), y = p.y + nrm[i].y * (depth + zig);
-            if (!open) {
-              ctx.moveTo(x, y);
-              open = true;
-            } else ctx.lineTo(x, y);
-          }
-          ctx.lineWidth = 0.07;
-          ctx.strokeStyle = band === 1 ? "rgba(255,255,255,0.22)" : "rgba(15,12,10,0.5)";
-          ctx.stroke();
-        }
-        for (let i = 0; i < n; i++) {
-          if (intr[i] < 0.12) continue;
-          ctx.fillStyle = css(metal, 1, Math.min(0.5, intr[i] * 0.6));
-          ctx.beginPath();
-          ctx.arc(topPts[i].x, topPts[i].y, Math.min(0.35, intr[i] * 0.5), 0, 6.29);
-          ctx.fill();
-        }
-        if (!c.wrecked) {
-          const lamp = (bx, by, col) => {
-            let best = 0, bd = 1e9;
-            for (let i = 0; i < n; i++) {
-              const q = df.base[i];
-              const dd = (q.x - bx) ** 2 + (q.y - by) ** 2;
-              if (dd < bd) {
-                bd = dd;
-                best = i;
-              }
-            }
-            if (intr[best] > 0.15) return;
-            const p = topPts[best];
-            ctx.fillStyle = col;
-            ctx.beginPath();
-            ctx.ellipse(p.x - Math.sign(bx) * 0.1, p.y, 0.1, 0.17, 0, 0, 6.29);
-            ctx.fill();
-          };
-          lamp(hl, -hw * 0.62, "#fff6c8");
-          lamp(hl, hw * 0.62, "#fff6c8");
-          const tail = c.controls.brake > 0 ? "#ff3020" : "#8a1a12";
-          lamp(-hl, -hw * 0.62, tail);
-          lamp(-hl, hw * 0.62, tail);
-        }
-        ctx.restore();
-        iso.screen(ctx);
-      }
-      if (bonnetOff && !under) {
-        let nose = hl;
-        for (let i = 0; i < n; i++) if (df.base[i].x > 0 && Math.abs(shape[i].y) < 0.6) nose = Math.min(nose, shape[i].x);
-        const x0 = cf + 0.2, x1 = Math.max(x0 + 0.25, Math.min(hl - 0.3, nose - 0.2));
-        const len = x1 - x0;
-        const blockL = Math.min(0.85, len * 0.62, len - 0.1);
-        const ex = x0 + blockL / 2 + 0.02;
-        const burnt = 1 - Math.max(0, d.engine);
-        const eng = d.fire > 0 ? [190, 90, 30] : mix([122, 120, 116], [42, 32, 26], burnt);
-        if (d.loadout.radiator !== "relocated" && x1 - (ex + blockL / 2) > 0.1) {
-          const rc = mix([168, 118, 62], [60, 44, 30], 1 - d.radiator);
-          this.box(W, x1 - 0.08, x1, -hw + 0.32, hw - 0.32, zt - 0.38, zt - 0.06, rc);
-        }
-        this.box(W, ex - blockL / 2, ex + blockL / 2, -0.34, 0.34, zt - 0.34, zt - 0.02, eng);
-        this.box(W, ex - blockL * 0.3, ex + blockL * 0.3, -0.18, 0.18, zt - 0.02, zt + 0.06, mix(eng, [0, 0, 0], 0.3));
-      }
-      if (m.spare && d.attached("boot") && -f.x - f.y > 0.25) {
-        let k = 0, bd = 1e9;
-        for (let j = 0; j < n; j++) {
-          const q = df.base[j];
-          const dd = (q.x + hl) ** 2 + q.y ** 2;
-          if (dd < bd) {
-            bd = dd;
-            k = j;
-          }
-        }
-        const rr = m.wheelRadius, bx = shape[k].x - 0.14, zc = Math.max(zs + rr * 0.8, zs + m.bodyHeight * 0.5);
-        const disc = (rad) => Array.from({ length: 14 }, (_, s) => {
-          const t = s / 14 * Math.PI * 2;
-          return W(bx, Math.cos(t) * rad, zc + Math.sin(t) * rad);
-        });
-        this.polyFill(disc(rr), [26, 26, 28]);
-        this.polyFill(disc(rr * 0.55), [120, 120, 124]);
-      }
-      if (!under) drawCab();
-      const rw = cwh - m.tumble;
-      if (m.roofRails) {
-        ctx.strokeStyle = css(c.wrecked ? [30, 30, 30] : [44, 44, 46]);
-        ctx.lineWidth = Math.max(1.2, iso.zm * 0.06);
-        ctx.beginPath();
-        for (const side of [-1, 1]) {
-          const a = W(roofR + 0.15, side * (rw - 0.1), zr + 0.07), b = W(roofF - 0.15, side * (rw - 0.1), zr + 0.07);
-          ctx.moveTo(iso.px(a[0], a[1]), iso.py(a[0], a[1], a[2]));
-          ctx.lineTo(iso.px(b[0], b[1]), iso.py(b[0], b[1], b[2]));
-        }
-        ctx.stroke();
-      }
-      if (!under) {
-        if (sq || c.mon) onBody((roofF + roofR) / 2, zr + 2e-3);
-        else iso.tiltPlane(ctx, c.pos.x, c.pos.y, c.angle, zr + 2e-3 + cz, A, B);
-        ctx.save();
-        const rcx = (roofF + roofR) / 2;
-        ctx.translate(rcx, 0);
-        ctx.fillStyle = c.wrecked ? "#444" : "#f4f0e6";
-        ctx.beginPath();
-        ctx.arc(0, 0, Math.max(0.2, Math.min(0.5, rw - 0.15, (roofF - roofR) / 2 - 0.05)), 0, 6.29);
-        ctx.fill();
-        ctx.rotate(Math.PI / 2);
-        ctx.fillStyle = "#111";
-        ctx.font = "bold 0.62px Impact, Arial Black, sans-serif";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(String(c.number), 0, 0.03);
-        ctx.restore();
-        iso.screen(ctx);
-      }
-      if (c.mon) {
-        if (!c.wrecked && !under) for (const y of [-0.6, -0.2, 0.2, 0.6]) this.box(W, roofF - 0.22, roofF - 0.05, y - 0.13, y + 0.13, zr, zr + 0.2, [255, 232, 140]);
-        if (!under) for (const y of [-0.62, 0.62]) this.stroke3([W(cr - 0.2, y, zt - 0.1), W(cr - 0.2, y, zr + 0.25), W(cr - 0.38, y, zr + 0.4)], [190, 190, 196], 0.13);
-        for (const side of [-1, 1]) {
-          if (!sideVisible(side)) continue;
-          const pts = [], y = side * (hw + 0.015), teeth = 9, x0 = hl - 0.4, x1 = -hl + 0.3;
-          for (let k = 0; k <= teeth * 2; k++) pts.push(W(x0 + (x1 - x0) * k / (teeth * 2), y, zs + (k % 2 ? 0.42 : 0.2)));
-          pts.push(W(x1, y, zs + 0.08), W(x0, y, zs + 0.08));
-          this.polyFill(pts, c.wrecked ? [50, 46, 42] : [245, 236, 214], 0.92);
-        }
-        bigWheels();
-      }
-      this.anyWayUp = false;
-      if (c.isPlayer && !c.wrecked) {
-        const x = iso.px(c.pos.x, c.pos.y), y = iso.py(c.pos.x, c.pos.y, (tb ? cgH + 2.3 : zr + 1.1) + cz + Math.sin(time2 * 5) * 0.1);
-        ctx.fillStyle = "#ffd23a";
-        ctx.beginPath();
-        ctx.moveTo(x - 7, y - 9);
-        ctx.lineTo(x + 7, y - 9);
-        ctx.lineTo(x, y);
-        ctx.closePath();
-        ctx.fill();
+        this.bar(at(0.1), at(0.6), c.wrecked ? [60, 50, 46] : [214, 52, 40], 0.18);
       }
     }
     updateParticles(dt) {
@@ -5960,10 +5383,7 @@ mass    ${c.mass.toFixed(0)} kg`;
         const settled = (p.k === "debris" || p.k === "glass") && p.z <= 0.02;
         if (settled) {
           if (p.life > -14) keep.push(p);
-          else this.stamp((g) => {
-            g.fillStyle = css(p.c, 0.7, 0.8);
-            g.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size * 0.7);
-          });
+          else this.chip(p, p.size, p.c);
           continue;
         }
         if (p.life <= 0 && !(p.k === "debris" || p.k === "glass")) continue;
@@ -6011,54 +5431,614 @@ mass    ${c.mass.toFixed(0)} kg`;
       }
       this.parts = keep;
     }
-    drawParticles() {
-      const ctx = this.ctx, iso = this.iso;
-      for (const p of this.parts) {
-        const t = Math.max(0, p.life / p.max);
-        const x = iso.px(p.x, p.y), y = iso.py(p.x, p.y, p.z);
-        switch (p.k) {
-          case "spark": {
-            ctx.strokeStyle = `rgba(255,${180 + 70 * t | 0},${60 + 120 * t | 0},${t})`;
-            ctx.lineWidth = 1.6;
-            const x2 = iso.px(p.x - p.vx * 0.03, p.y - p.vy * 0.03), y2 = iso.py(p.x - p.vx * 0.03, p.y - p.vy * 0.03, p.z - p.vz * 0.03);
-            ctx.beginPath();
-            ctx.moveTo(x, y);
-            ctx.lineTo(x2, y2);
-            ctx.stroke();
-            break;
-          }
-          case "smoke":
-          case "steam":
-          case "dust": {
-            const a = p.k === "steam" ? 0.45 * t : p.k === "dust" ? 0.3 * t : 0.55 * t;
-            ctx.fillStyle = css(p.c, 1, a);
-            ctx.beginPath();
-            ctx.arc(x, y, p.size * iso.zm * 0.5, 0, 6.29);
-            ctx.fill();
-            break;
-          }
-          case "fire": {
-            ctx.fillStyle = `rgba(255,${120 + 120 * t | 0},30,${0.85 * t})`;
-            ctx.beginPath();
-            ctx.arc(x, y, p.size * iso.zm * 0.5, 0, 6.29);
-            ctx.fill();
-            break;
-          }
-          case "debris":
-          case "glass": {
-            if (p.z <= 0.02) break;
-            ctx.fillStyle = css(p.c);
-            const s = p.size * iso.zm;
-            ctx.fillRect(x - s / 2, y - s / 2, s, s * 0.6);
-            break;
-          }
-        }
+  };
+  /** visual exaggeration of suspension movement so it reads from a distance */
+  Scene.ROLL_VIS = 1.8;
+
+  // src/render/renderer.ts
+  var pack2 = Tris.pack;
+  var DIRT = -4;
+  var FLOOR = -5;
+  var SUN = [0.26, -0.2, 0.945];
+  var SHADOW_RES = 2048;
+  var SKY = [28, 32, 26];
+  var SOLID_VS = `
+in vec3 aPos; in vec4 aCol; in vec3 aAux;
+uniform mat4 uVP, uM; uniform float uTime, uCheer;
+out vec3 vPos; out vec4 vCol; out vec3 vAux;
+void main() {
+  vec4 w = uM * vec4(aPos, 1.0);
+  if (aAux.x == ${CROWD}.0) w.z += max(0.0, sin(uTime * 14.0 + aAux.y)) * uCheer * 0.35;
+  vPos = w.xyz; vCol = aCol; vAux = aAux;
+  gl_Position = uVP * w;
+}`;
+  var SOLID_FS = `
+in vec3 vPos; in vec4 vCol; in vec3 vAux;
+uniform sampler2D uFloor, uMarks, uDigits; uniform sampler2DShadow uShadow;
+uniform mat4 uSunVP; uniform vec3 uSun, uEye, uFwd; uniform vec4 uArea; uniform float uPersp, uSoft;
+out vec4 o;
+void main() {
+  // each face is lit from its own slope, turned to face the viewer
+  vec3 n = normalize(cross(dFdx(vPos), dFdy(vPos)));
+  if (dot(n, mix(-uFwd, uEye - vPos, uPersp)) < 0.0) n = -n;
+  vec3 c = vCol.rgb;
+  float k = floor(vAux.x + 0.5);
+  vec2 g = (vPos.xy - uArea.xy) / uArea.zw;
+  if (vAux.x >= 0.0) {
+    float ink = smoothstep(0.08, 0.5, texture(uDigits, vAux.xy, -0.8).r);
+    if (ink < 0.05) discard;
+    c = mix(vec3(vAux.z), c, ink); // over the disc behind it, so edges stay smooth
+  }
+  else {
+    if (k == ${FLOOR}.0) c = texture(uFloor, g).rgb;
+    if (k <= ${DIRT}.0) { vec4 m = texture(uMarks, g); c = c * (1.0 - m.a) + m.rgb; }
+    if (k == ${GLOW}.0) { o = vec4(c, 1.0); return; }
+  }
+  float light = 0.66 + 0.1556 * (n.x - n.y) * (1.0 - abs(n.z)) + 0.34 * n.z;
+  float facing = smoothstep(0.12, 0.4, dot(n, uSun));
+  if (facing > 0.0) {
+    vec3 s = (uSunVP * vec4(vPos + n * 0.05 + uSun * 0.05, 1.0)).xyz * 0.5 + 0.5;
+    if (all(greaterThan(s, vec3(0.0))) && all(lessThan(s, vec3(1.0)))) {
+      float lit = 0.0;
+      for (int i = 0; i < 4; i++) lit += texture(uShadow, s + vec3(vec2(i & 1, i >> 1) * 2.0 - 1.0, 0.0) * uSoft) * 0.25;
+      light *= 1.0 - 0.34 * (1.0 - lit) * facing;
+    }
+  }
+  o = vec4(c * light, 1.0);
+}`;
+  var DEPTH_FS = "void main() {}";
+  var PUFF_VS = `
+in vec3 aPos; in vec4 aCol; in vec3 aAux; uniform mat4 uVP;
+out vec4 vCol; out vec3 vAux; out float vZ;
+void main() { vCol = aCol; vAux = aAux; vZ = aPos.z; gl_Position = uVP * vec4(aPos, 1.0); }`;
+  var PUFF_FS = `
+in vec4 vCol; in vec3 vAux; in float vZ; out vec4 o;
+void main() {
+  float a = vCol.a * (1.0 - smoothstep(0.72, 1.0, length(vAux.xy))) * smoothstep(0.0, 0.3, vZ - vAux.z);
+  o = vec4(vCol.rgb * a, a);
+}`;
+  var Renderer = class extends Scene {
+    constructor(hud2, glCanvas) {
+      super(hud2);
+      this.glCanvas = glCanvas;
+      /** ride along behind the truck instead of looking down from the corner */
+      this.chase = false;
+      /** how far the view has been turned from its usual place, and the chase camera tilted, rad */
+      this.turn = 0;
+      this.tilt = 0;
+      /** chase camera distance, as a multiple of the usual */
+      this.far = 1;
+      /** seconds since the driver last moved the camera themselves */
+      this.leftAlone = 9;
+      this.tris = new Tris();
+      this.seatRuns = [];
+      this.models = /* @__PURE__ */ new Map();
+      this.tyres = /* @__PURE__ */ new Map();
+      this.marks = [];
+      this.area = [0, 0, 1, 1];
+      this.rods = new Tris();
+      this.heading = 0;
+      /** the point the chase camera swings round, trailing the truck slightly */
+      this.pivot = null;
+      /** turn and tilt as drawn, a touch behind the hand so it glides */
+      this.swing = [0, 0];
+      this.roll = 0;
+      this.floorZ = 1;
+      this.view = IDENTITY;
+      this.init();
+      glCanvas.addEventListener("webglcontextlost", (e) => {
+        e.preventDefault();
+        this.gl = void 0;
+      });
+      glCanvas.addEventListener("webglcontextrestored", () => {
+        this.init();
+        if (this.arena) this.load();
+      });
+      this.resize();
+    }
+    init() {
+      const gl = this.glCanvas.getContext("webgl2", { antialias: true, alpha: false, powerPreference: "high-performance" });
+      if (!gl) return;
+      this.gl = gl;
+      this.models.clear();
+      this.tyres.clear();
+      this.solid = new Program(gl, SOLID_VS, SOLID_FS);
+      this.depth = new Program(gl, SOLID_VS, DEPTH_FS);
+      this.puffs = new Program(gl, PUFF_VS, PUFF_FS);
+      [this.live, this.air, this.world3, this.groundMesh, this.seats] = Array.from({ length: 5 }, () => new Mesh(gl));
+      this.floorTex = gl.createTexture();
+      this.marksTex = gl.createTexture();
+      this.digits = gl.createTexture();
+      this.marksFbo = gl.createFramebuffer();
+      this.sunTex = gl.createTexture();
+      this.sunFbo = gl.createFramebuffer();
+      gl.bindTexture(gl.TEXTURE_2D, this.sunTex);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SHADOW_RES, SHADOW_RES);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+      this.clampTex(gl.LINEAR);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.sunFbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this.sunTex, 0);
+      gl.drawBuffers([gl.NONE]);
+      gl.readBuffer(gl.NONE);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      this.buildDigits();
+    }
+    /** false when the browser has no WebGL2, so nothing can be drawn */
+    get works() {
+      return !!this.gl;
+    }
+    resize() {
+      super.resize();
+      if (!this.glCanvas) return;
+      const c = this.canvas, g = this.glCanvas;
+      g.width = c.width;
+      g.height = c.height;
+      g.style.width = c.style.width;
+      g.style.height = c.style.height;
+    }
+    clampTex(min) {
+      const gl = this.gl;
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, min);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    }
+    buildDigits() {
+      const c = document.createElement("canvas"), gl = this.gl;
+      c.width = 512;
+      c.height = 80;
+      const g = c.getContext("2d");
+      g.fillStyle = "#000";
+      g.fillRect(0, 0, 512, 80);
+      g.fillStyle = "#fff";
+      g.font = 'bold 76px Impact, "Arial Black", sans-serif';
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      for (let i = 0; i < 10; i++) g.fillText(String(i), (i + 0.5) * 51.2, 43, 46);
+      gl.bindTexture(gl.TEXTURE_2D, this.digits);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      this.clampTex(gl.LINEAR_MIPMAP_LINEAR);
+    }
+    setArena(arena) {
+      super.setArena(arena);
+      for (const m of this.models.values()) {
+        m.body.free();
+        m.wheels?.free();
+      }
+      this.models.clear();
+      this.marks = [];
+      this.resetView();
+      if (this.gl) this.load();
+    }
+    /** put the arena on the graphics card */
+    load() {
+      const gl = this.gl, arena = this.arena;
+      const w = this.floor.width, h = this.floor.height;
+      this.area = [this.fb.minX, this.fb.minY, w / FLOOR_RES, h / FLOOR_RES];
+      gl.bindTexture(gl.TEXTURE_2D, this.floorTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.floor);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      this.clampTex(gl.LINEAR_MIPMAP_LINEAR);
+      const aniso = gl.getExtension("EXT_texture_filter_anisotropic");
+      if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+      gl.bindTexture(gl.TEXTURE_2D, this.marksTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      this.clampTex(gl.LINEAR);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.marksFbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.marksTex, 0);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      const t = this.tris, [x, y, aw, ah] = this.area;
+      t.reset();
+      t.quad([x, y, 0], [x + aw, y, 0], [x + aw, y + ah, 0], [x, y + ah, 0], pack2([255, 255, 255]), FLOOR);
+      this.groundMesh.set(t);
+      t.reset();
+      for (const { wall, pts } of this.walls) {
+        const c = rgb(wall.color);
+        t.prism(pts, 0, wall.height, pack2(c), pack2(mix(c, [255, 255, 255], 0.15)));
+      }
+      for (const p of arena.posts) this.buildPost(t, p.p, p.r, p.kind);
+      for (const j of arena.jumps ?? []) this.buildHump(t, j);
+      this.world3.set(t);
+      this.buildSeats(t);
+      this.seats.set(t);
+    }
+    buildPost(t, p, r, kind) {
+      const oct = (rad) => Array.from({ length: 8 }, (_, i) => ({ x: p.x + Math.cos(i / 8 * 6.283) * rad, y: p.y + Math.sin(i / 8 * 6.283) * rad }));
+      if (kind === "tyres") {
+        for (let i = 0; i < 4; i++) t.prism(oct(r), i * 0.28, i * 0.28 + 0.26, pack2([28, 28, 30]), pack2([45, 45, 48]));
+        t.fan(oct(r * 0.5).map((q) => [q.x, q.y, 1.11]), pack2([17, 17, 17]));
+      } else {
+        t.prism(oct(r), 0, 2.2, pack2([170, 165, 155]), pack2([200, 195, 185]));
+        t.prism(oct(r * 1.02), 1.2, 1.6, pack2([200, 160, 20]), pack2([220, 180, 30]));
       }
     }
+    /** a dirt hump with every side on it: run-up, crest, landing slope, and banked or sheer flanks */
+    buildHump(t, j) {
+      const pr = profileOf(j), hw = j.width / 2, k = j.side, dirt = rgb(this.arena.floorColor);
+      const at = (s, u, z) => Scene.onHump(j, s, u, z);
+      const topCol = mix(dirt, [255, 236, 200], k ? 0.12 : 0.26), top = pack2(topCol), side = pack2(mix(dirt, [40, 26, 14], 0.16)), wall = pack2(mix(dirt, [0, 0, 0], 0.1));
+      const track = pack2(mix(topCol, [50, 34, 20], 0.22)), two = (j.flat ?? 0) > 0 && j.down > j.up * 0.6;
+      for (let i = 0; i < pr.length - 1; i++) {
+        const [s0, z0] = pr[i], [s1, z1] = pr[i + 1], up = 0.012;
+        t.quad(at(s0, -hw, z0), at(s1, -hw, z1), at(s1, hw, z1), at(s0, hw, z0), top, DIRT);
+        for (const e of [-1, 1]) {
+          if (k) t.quad(at(s0, e * hw, z0), at(s1, e * hw, z1), at(s1, e * (hw + z1 / k), 0), at(s0, e * (hw + z0 / k), 0), side, DIRT);
+          else t.quad(at(s0, e * hw, 0), at(s0, e * hw, z0), at(s1, e * hw, z1), at(s1, e * hw, 0), wall);
+        }
+        const strip = (u0, u1, a, b, lift, col, kind = DIRT) => {
+          const z = (u) => z0 + (z1 - z0) * u + lift, s = (u) => s0 + (s1 - s0) * u;
+          t.quad(at(s(u0), a, z(u0)), at(s(u1), a, z(u1)), at(s(u1), b, z(u1)), at(s(u0), b, z(u0)), col, kind);
+        };
+        for (const u of [-1.2, 1.2]) strip(0, 1, u - 0.5, u + 0.5, up, track);
+        const lips = [];
+        if (s1 === 0) lips.push([1 - Math.min(0.9, 0.9 / (s1 - s0)), 1]);
+        if (two && s0 === j.flat) lips.push([0, 0.9 / j.down]);
+        for (const [u0, u1] of lips) for (let q = 0; q < 10; q++) strip(u0, u1, -hw + q / 10 * j.width, -hw + (q + 1) / 10 * j.width, up * 2, pack2(q % 2 ? [30, 28, 26] : [235, 190, 40]));
+      }
+    }
+    /** seating all the way round; whichever stands are between the camera and the action are left out as it moves */
+    buildSeats(t) {
+      t.reset();
+      this.seatRuns = [];
+      const walls = this.arena.walls.filter((w) => w.outer), rng = new Rng(99);
+      const same = (p, q) => Math.hypot(p.x - q.x, p.y - q.y) < 0.01;
+      const shirts = ["#d8d2c4", "#c33333", "#3366cc", "#eecc33", "#33aa33", "#222222", "#ff8800", "#aa44cc", "#eeeeee"].map((s) => rgb(s));
+      const side = pack2(rgb("#5d5f66")), top = pack2(rgb("#74767d")), skin = pack2([217, 179, 140]);
+      for (const w of walls) {
+        const from = t.n, before = walls.find((o) => o !== w && same(o.b, w.a)), after = walls.find((o) => o !== w && same(o.a, w.b));
+        const back = (p, o, d) => {
+          const k = o ? d / Math.max(0.3, 1 + w.n.x * o.n.x + w.n.y * o.n.y) : d;
+          return { x: p.x - (w.n.x + (o ? o.n.x : 0)) * k, y: p.y - (w.n.y + (o ? o.n.y : 0)) * k };
+        };
+        for (let tier = 0; tier < (this.arena.tiers ?? 4); tier++) {
+          const d = 2.2 + tier * 2.4, z = 0.9 + tier * 0.9;
+          const pts = [back(w.a, before, d), back(w.b, after, d), back(w.b, after, d + 2.4), back(w.a, before, d + 2.4)];
+          t.prism(pts, 0, z, side, top);
+          const count = Math.floor(Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) * 1.3);
+          for (let i = 0; i < count; i++) {
+            if (rng.next() < 0.25) continue;
+            const u = rng.next(), dd = d + 0.5 + rng.next() * 1.4, a = back(w.a, before, dd), b = back(w.b, after, dd);
+            const x = a.x + (b.x - a.x) * u, y = a.y + (b.y - a.y) * u, ph = rng.next() * 6.28;
+            const lump = (r, z0, z1, col) => {
+              const p = [[-r, -r], [r, -r], [r, r], [-r, r]], lo = p.map((q) => [x + q[0], y + q[1], z + z0]), hi = p.map((q) => [x + q[0], y + q[1], z + z1]);
+              for (let q = 0; q < 4; q++) t.quad(lo[q], lo[(q + 1) % 4], hi[(q + 1) % 4], hi[q], col, CROWD, ph);
+              t.quad(hi[0], hi[1], hi[2], hi[3], col, CROWD, ph);
+            };
+            lump(0.18, 0, 0.55, pack2(rng.pick(shirts)));
+            lump(0.12, 0.55, 0.82, skin);
+          }
+        }
+        this.seatRuns.push({ from, n: t.n - from, a: w.a, dir: w.n });
+      }
+    }
+    // --- marks on the ground: gathered up here, then laid in one go on a layer that covers floor and ramps alike ---
+    skid(a, b, width, c, alpha) {
+      this.marks.push({ a, b, w: width, c, alpha, round: false, cap: true });
+    }
+    blot(p, r, c, alpha) {
+      this.marks.push({ a: { ...p }, b: { ...p }, w: r * 2, c, alpha, round: true });
+    }
+    chip(p, size, c) {
+      this.marks.push({ a: { x: p.x - size / 2, y: p.y }, b: { x: p.x + size / 2, y: p.y }, w: size * 0.7, c: mix(c, [0, 0, 0], 0.3), alpha: 0.8, round: false });
+    }
+    layMarks() {
+      if (!this.marks.length) return;
+      const gl = this.gl, t = this.tris, [x, y, w, h] = this.area;
+      t.reset();
+      for (const m of this.marks) {
+        const l = Math.hypot(m.b.x - m.a.x, m.b.y - m.a.y), r = m.w / 2 * (m.cap ? 1.16 : 1), col = pack2(m.c, 1, m.alpha);
+        const ux = l > 1e-4 ? (m.b.x - m.a.x) / l * r : r, uy = l > 1e-4 ? (m.b.y - m.a.y) / l * r : 0, e = m.round || m.cap ? 1 : 0, disc = m.round ? 1 : 0;
+        const p = [[m.a.x - ux * e - uy, m.a.y - uy * e + ux], [m.b.x + ux * e - uy, m.b.y + uy * e + ux], [m.b.x + ux * e + uy, m.b.y + uy * e - ux], [m.a.x - ux * e + uy, m.a.y - uy * e - ux]];
+        const c = [[-1, 1], [1, 1], [1, -1], [-1, -1]];
+        for (const k of [0, 1, 2, 0, 2, 3]) t.vert([p[k][0], p[k][1], 0], col, c[k][0] * disc, c[k][1] * e, -99);
+      }
+      this.marks = [];
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.marksFbo);
+      gl.viewport(0, 0, this.floor.width, this.floor.height);
+      gl.disable(gl.DEPTH_TEST);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.uniformMatrix4fv(this.puffs.use().uVP, false, new Float32Array([2 / w, 0, 0, 0, 0, 2 / h, 0, 0, 0, 0, 0, 0, -1 - 2 * x / w, -1 - 2 * y / h, 0, 1]));
+      this.air.set(t).draw();
+      gl.disable(gl.BLEND);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+    bar(a, b, c, width) {
+      this.rods.rod(a, b, width, pack2(c));
+    }
+    /** where the car's own axes point: x forward, y right, z up from the ground it stands on */
+    place(c) {
+      const cs = Math.cos(c.angle), sn = Math.sin(c.angle), z = c.z;
+      if (!c.mon) {
+        const a = c.pitch * Scene.ROLL_VIS + c.airPitch, b = c.roll * Scene.ROLL_VIS;
+        return frame([cs, sn, a], [-sn, cs, b], [0, 0, 1], [c.pos.x, c.pos.y, z]);
+      }
+      const H = c.handling.cgHeight, tb = c.mon.tumble;
+      let F, Y, Z;
+      if (tb) {
+        F = tb.F;
+        Y = tb.Y;
+        Z = tb.Z;
+      } else {
+        const sp = Math.sin(c.pitch), cp = Math.cos(c.pitch), sr = Math.sin(c.roll), cr = Math.cos(c.roll);
+        F = [cp * cs, cp * sn, sp];
+        Y = [-sr * sp * cs - cr * sn, -sr * sp * sn + cr * cs, sr * cp];
+        Z = [-cr * sp * cs + sr * sn, -cr * sp * sn - sr * cs, cr * cp];
+      }
+      return frame(F, Y, Z, [c.pos.x - Z[0] * H, c.pos.y - Z[1] * H, H + z - Z[2] * H]);
+    }
+    modelOf(c) {
+      let m = this.models.get(c.id);
+      if (!m) this.models.set(c.id, m = { body: new Mesh(this.gl), look: NaN, wheels: c.mon ? null : new Mesh(this.gl), stance: NaN });
+      const look = bodyLook(c), t = this.tris;
+      if (look !== m.look) {
+        m.look = look;
+        t.reset();
+        buildBody(t, c);
+        m.body.set(t);
+      }
+      if (m.wheels) {
+        const d = c.damage;
+        let s = Math.round(c.steerAngle * 50) + look * 1e3;
+        for (let i = 0; i < 4; i++) s += (d.wheelOff[i] ? 17 : 0) * (i + 1) + d.toe[i] * (i + 3) + d.wheelShift[i].x * (i + 5) + d.wheelShift[i].y * (i + 11);
+        if (s !== m.stance) {
+          m.stance = s;
+          t.reset();
+          buildWheels(t, c);
+          m.wheels.set(t);
+        }
+      }
+      return m;
+    }
+    tyre(c, smear) {
+      const s = Math.round(smear * 6) / 6, key = `${c.color}|${c.wrecked}|${s}|${c.model.id}`;
+      let m = this.tyres.get(key);
+      if (!m) {
+        this.tris.reset();
+        buildBigTyre(this.tris, c, s);
+        this.tyres.set(key, m = new Mesh(this.gl).set(this.tris));
+      }
+      return m;
+    }
+    /** everything solid that moves on its own, as model and place pairs; loose bits go straight into `live` */
+    collect(world2, dt) {
+      const out = [], bits = this.rods;
+      bits.reset();
+      const seen = /* @__PURE__ */ new Set();
+      for (const c of world2.cars) {
+        seen.add(c.id);
+        const m = this.modelOf(c), at = this.place(c);
+        out.push({ m: m.body, at });
+        if (m.wheels) {
+          const cs = Math.cos(c.angle), sn = Math.sin(c.angle);
+          out.push({ m: m.wheels, at: frame([cs, sn, c.airPitch], [-sn, cs, 0], [0, 0, 1], [c.pos.x, c.pos.y, c.z - (c.grounded ? 0 : 0.06)]) });
+        }
+        if (!c.mon) continue;
+        const W = (x, y, z) => [0, 1, 2].map((k) => at[k] * x + at[4 + k] * y + at[8 + k] * z + at[12 + k]);
+        const axles = this.axles(c, W);
+        this.undercarriage(c, W, axles);
+        const rate = this.rigs.get(c.id).rate;
+        for (let i = 0; i < 4; i++) {
+          const ax = axles[i >> 1], a = i < 2 ? c.steerAngle : c.mon.rearSteer, ca = Math.cos(a), sa = Math.sin(a), wy = c.model.monster.wheelY * (i % 2 ? 1 : -1);
+          const F = ax.F.map((q, k) => q * ca + ax.L[k] * sa), L = ax.L.map((q, k) => q * ca - ax.F[k] * sa);
+          const sc = Math.cos(c.mon.spin[i]), ss = Math.sin(c.mon.spin[i]);
+          out.push({ m: this.tyre(c, Math.max(0, Math.min(1, (rate[i] - 6) / 6))), at: frame(F.map((q, k) => q * sc - ax.U[k] * ss), L, F.map((q, k) => q * ss + ax.U[k] * sc), ax.o.map((q, k) => q + ax.L[k] * wy)) });
+        }
+      }
+      for (const [id, m] of this.models) if (!seen.has(id)) {
+        m.body.free();
+        m.wheels?.free();
+        this.models.delete(id);
+      }
+      const lift = (p) => groundAt(this.arena, p);
+      for (const w of this.loose) {
+        this.updateLoose(w, dt);
+        const c = Math.cos(w.ang), s = Math.sin(w.ang), O = [w.x, w.y, w.z + 0.35 + lift(w)];
+        const ring = (y, r) => Array.from({ length: 12 }, (_, k) => {
+          const a = k * 0.5236;
+          return [O[0] + c * Math.cos(a) * r - s * y, O[1] + s * Math.cos(a) * r + c * y, O[2] + Math.sin(a) * r];
+        });
+        bits.loft(ring(-0.14, 0.35), ring(0.14, 0.35), () => pack2([26, 26, 28]));
+        for (const e of [-1, 1]) {
+          bits.fan(ring(e * 0.14, 0.35), pack2([36, 36, 38]));
+          bits.fan(ring(e * 0.15, 0.2), pack2([150, 150, 155]));
+        }
+      }
+      for (const p of this.panels) {
+        this.updatePanel(p, dt);
+        const c = Math.cos(p.ang), s = Math.sin(p.ang), fc = Math.cos(p.flip), fl = Math.sin(p.flip), g = lift(p) + p.z + Math.abs(p.l / 2 * fl);
+        bits.box((x, y, z) => {
+          const a = x * fc - z * fl;
+          return [p.x + a * c - y * s, p.y + a * s + y * c, g + x * fl + z * fc];
+        }, -p.l / 2, p.l / 2, -p.w / 2, p.w / 2, 0, 0.05, pack2(p.col));
+      }
+      for (const p of this.parts) if (p.k === "debris" || p.k === "glass") {
+        const s = p.size / 2, z = p.z + 0.015 + lift(p), a = p.vx * 7 + p.vy * 3, q = p.z > 0.02 ? Math.sin(a + p.z * 6) * s : 0;
+        bits.quad([p.x - s, p.y - s * 0.7, z + s + q], [p.x + s, p.y - s * 0.7, z + s - q], [p.x + s, p.y + s * 0.7, z + s - q], [p.x - s, p.y + s * 0.7, z + s + q], pack2(p.c));
+        if (p.z <= 0.02) for (let k = 1; k <= 6; k++) bits.f[(bits.n - k) * 7 + 2] = z;
+      }
+      if (bits.n) out.push({ m: this.live.set(bits), at: IDENTITY });
+      return out;
+    }
+    drawPuffs(eye) {
+      const t = this.tris;
+      t.reset();
+      const R = eye.right, U = eye.up;
+      for (const p of this.parts) {
+        const k = Math.max(0, p.life / p.max);
+        if (p.k === "debris" || p.k === "glass") continue;
+        const g = groundAt(this.arena, p), at = [p.x, p.y, Math.max(p.z, g)];
+        if (p.k === "spark") {
+          const v = [p.vx * 0.03, p.vy * 0.03, p.vz * 0.03], a = v[0] * R[0] + v[1] * R[1] + v[2] * R[2], b = v[0] * U[0] + v[1] * U[1] + v[2] * U[2], l = Math.hypot(a, b) || 1;
+          const side = [0, 1, 2].map((q) => (U[q] * a - R[q] * b) / l * 0.035), end = at.map((q, i) => q - v[i]), col2 = pack2([255, 180 + 70 * k, 60 + 120 * k], 1, k);
+          const c2 = [at.map((q, i) => q + side[i]), at.map((q, i) => q - side[i]), end.map((q, i) => q - side[i]), end.map((q, i) => q + side[i])];
+          for (const i of [0, 1, 2, 0, 2, 3]) t.vert(c2[i], col2, 0, 0, -99);
+          continue;
+        }
+        const alpha = p.k === "steam" ? 0.45 * k : p.k === "dust" ? 0.3 * k : p.k === "fire" ? 0.85 * k : 0.55 * k;
+        const col = pack2(p.k === "fire" ? [255, 120 + 120 * k, 30] : p.c, 1, alpha), r = p.size * 0.55;
+        const c = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+        for (const i of [0, 1, 2, 0, 2, 3]) t.vert(at.map((q, a) => q + (R[a] * c[i][0] + U[a] * c[i][1]) * r), col, c[i][0], c[i][1], g);
+      }
+      if (!t.n) return;
+      const gl = this.gl;
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      gl.uniformMatrix4fv(this.puffs.use().uVP, false, this.view);
+      this.air.set(t).draw();
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+    }
+    resetView() {
+      this.pivot = null;
+      this.turn = this.tilt = 0;
+      this.swing = [0, 0];
+      this.leftAlone = 9;
+    }
+    /** the driver moving the camera: rad round, rad up */
+    steerView(round2, up) {
+      if (!round2 && !up) return;
+      this.turn += round2;
+      if (this.chase) this.tilt = Math.max(-0.28, Math.min(0.95, this.tilt + up));
+      this.leftAlone = 0;
+    }
+    /** more than 1 is further away */
+    zoomView(k) {
+      if (this.chase) this.far = Math.max(0.65, Math.min(2.6, this.far * k));
+      else this.zoomMul = Math.max(0.45, Math.min(2.2, this.zoomMul / k));
+    }
+    /** put the camera in place; returns it, and the patch of ground it is mostly looking at */
+    look(c, cars, dt) {
+      const { W, H, zm } = this, jolt = () => (Math.random() - 0.5) * this.shake / zm;
+      if (!this.chase) {
+        const a2 = Math.PI / 4 + this.turn, h = Math.cos(Math.PI / 6), f = [-Math.cos(a2) * h, -Math.sin(a2) * h, -0.5];
+        const eye2 = eyeAt([0, 0, 0], f), sx2 = jolt(), sy2 = jolt();
+        eye2.p = [0, 1, 2].map((k) => [this.cam.x, this.cam.y, 0][k] - eye2.fwd[k] * 200 + eye2.right[k] * sx2 + eye2.up[k] * sy2);
+        const hw = W / 2 / zm, hh = H / 2 / zm;
+        this.view = ortho(eye2, hw, hh, 1, 420);
+        return { eye: eye2, mid: [this.cam.x, this.cam.y, 0], reach: Math.hypot(hw, hh * 2) + 3 };
+      }
+      const v = c.vel, over = !!c.mon?.tumble, going = Math.atan2(v.y, v.x);
+      const near = (x) => Math.atan2(Math.sin(x), Math.cos(x));
+      if (!this.pivot) {
+        this.pivot = [c.pos.x, c.pos.y, c.z];
+        this.heading = c.angle;
+      }
+      const want = !over ? c.angle : c.speed > 5 && Math.abs(near(going - this.heading)) < 1.9 ? going : this.heading;
+      this.heading += near(want - this.heading) * (1 - Math.exp(-dt * (over ? 1.2 : 3)));
+      this.leftAlone += dt;
+      if (this.leftAlone > 1.6 && c.speed > 3) {
+        const k = Math.exp(-dt * 1.8 * Math.min(1, this.leftAlone - 1.6));
+        this.turn = near(this.turn) * k;
+        this.tilt *= k;
+      }
+      const glide = 1 - Math.exp(-dt * 20);
+      this.swing[0] += near(this.turn - this.swing[0]) * glide;
+      this.swing[1] += (this.tilt - this.swing[1]) * glide;
+      [c.pos.x, c.pos.y, c.z].forEach((q, k) => {
+        this.pivot[k] += (q - this.pivot[k]) * (1 - Math.exp(-dt * (k < 2 ? 9 : 5)));
+      });
+      this.roll += ((over ? 1 : 0) - this.roll) * (1 - Math.exp(-dt * 2));
+      const a = this.heading + this.swing[0], el = 0.4 + this.swing[1], back = 14 * Math.max(this.far, 0.65 + 0.4 * this.roll), P = this.pivot;
+      const p = [P[0] - Math.cos(a) * Math.cos(el) * back, P[1] - Math.sin(a) * Math.cos(el) * back, P[2] + 1.6 + Math.sin(el) * back];
+      let low = groundAt(this.arena, { x: p[0], y: p[1] }) + 1;
+      for (const o of cars) if (o !== c && Math.hypot(o.pos.x - p[0], o.pos.y - p[1]) < o.halfL + 1.5) low = Math.max(low, o.z + o.model.rideHeight + o.model.bodyHeight + o.model.cabinHeight + 0.7);
+      this.floorZ += (low - this.floorZ) * (1 - Math.exp(-dt * (low > this.floorZ ? 14 : 4)));
+      p[2] = Math.max(p[2], this.floorZ);
+      const ahead2 = 3 * Math.cos(this.swing[1]), eye = eyeAt(p, [P[0] + Math.cos(a) * ahead2 - p[0], P[1] + Math.sin(a) * ahead2 - p[1], P[2] + 1.8 - p[2]]);
+      const sx = jolt() * 0.5, sy = jolt() * 0.5;
+      eye.p = eye.p.map((q, k) => q + eye.right[k] * sx + eye.up[k] * sy);
+      const tan = 0.55;
+      this.view = perspective(eye, tan * W / H, tan, 0.5, 500);
+      return { eye, mid: [c.pos.x + Math.cos(a) * 22, c.pos.y + Math.sin(a) * 22, 0], reach: 42 };
+    }
+    render(world2, dt, time2) {
+      if (!this.gl) return;
+      const gl = this.gl, follow = world2.car(this.followId) ?? world2.cars[0];
+      this.advance(world2, dt);
+      const { eye, mid, reach } = this.look(follow, world2.cars, dt);
+      const things = this.collect(world2, dt);
+      this.updateParticles(dt);
+      this.layMarks();
+      const sun = eyeAt([0, 0, 0], SUN.map((q2) => -q2)), step = 2 * reach / SHADOW_RES;
+      const snap = (d2) => Math.round((mid[0] * d2[0] + mid[1] * d2[1] + mid[2] * d2[2]) / step) * step;
+      const r = snap(sun.right), u = snap(sun.up), f = mid[0] * sun.fwd[0] + mid[1] * sun.fwd[1];
+      sun.p = [0, 1, 2].map((k) => sun.right[k] * r + sun.up[k] * u + sun.fwd[k] * (f - 80));
+      const sunVP = ortho(sun, reach, reach, 1, 160);
+      gl.enable(gl.DEPTH_TEST);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.sunFbo);
+      gl.viewport(0, 0, SHADOW_RES, SHADOW_RES);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      const d = this.depth.use();
+      gl.uniformMatrix4fv(d.uVP, false, sunVP);
+      gl.uniformMatrix4fv(d.uM, false, IDENTITY);
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(1.5, 2);
+      this.world3.draw();
+      for (const t of things) {
+        gl.uniformMatrix4fv(d.uM, false, t.at);
+        t.m.draw();
+      }
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, this.glCanvas.width, this.glCanvas.height);
+      gl.clearColor(SKY[0] / 255, SKY[1] / 255, SKY[2] / 255, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      const s = this.solid.use();
+      [this.floorTex, this.marksTex, this.digits, this.sunTex].forEach((t, i) => {
+        gl.activeTexture(gl.TEXTURE0 + i);
+        gl.bindTexture(gl.TEXTURE_2D, t);
+      });
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform1i(s.uFloor, 0);
+      gl.uniform1i(s.uMarks, 1);
+      gl.uniform1i(s.uDigits, 2);
+      gl.uniform1i(s.uShadow, 3);
+      gl.uniformMatrix4fv(s.uVP, false, this.view);
+      gl.uniformMatrix4fv(s.uSunVP, false, sunVP);
+      gl.uniformMatrix4fv(s.uM, false, IDENTITY);
+      gl.uniform3fv(s.uSun, SUN);
+      gl.uniform3fv(s.uEye, eye.p);
+      gl.uniform3fv(s.uFwd, eye.fwd);
+      gl.uniform4fv(s.uArea, this.area);
+      gl.uniform1f(s.uPersp, this.chase ? 1 : 0);
+      gl.uniform1f(s.uSoft, 0.7 / SHADOW_RES);
+      gl.uniform1f(s.uTime, time2);
+      gl.uniform1f(s.uCheer, this.excitement > 0.1 ? this.excitement : 0);
+      this.world3.draw();
+      for (const t of things) {
+        gl.uniformMatrix4fv(s.uM, false, t.at);
+        t.m.draw();
+      }
+      gl.uniformMatrix4fv(s.uM, false, IDENTITY);
+      for (const q2 of this.seatRuns) {
+        const inFront = this.chase ? (eye.p[0] - q2.a.x) * q2.dir.x + (eye.p[1] - q2.a.y) * q2.dir.y > -1.5 : -(q2.dir.x * eye.fwd[0] + q2.dir.y * eye.fwd[1]) > 0.15;
+        if (inFront) this.seats.draw(q2.from, q2.n);
+      }
+      this.groundMesh.draw();
+      this.drawPuffs(eye);
+      const ctx = this.ctx;
+      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      ctx.clearRect(0, 0, this.W, this.H);
+      const me = world2.cars.find((c) => c.isPlayer);
+      if (!me || me.wrecked || this.chase && me === follow) return;
+      const m = me.model, top = me.mon?.tumble ? me.handling.cgHeight + 2.3 : m.rideHeight + m.bodyHeight + m.cabinHeight + 1.1;
+      const q = toScreen(this.view, [me.pos.x, me.pos.y, top + me.z + Math.sin(time2 * 5) * 0.1]);
+      if (!q) return;
+      const x = (q.x + 1) / 2 * this.W, y = (1 - q.y) / 2 * this.H;
+      ctx.fillStyle = "#ffd23a";
+      ctx.beginPath();
+      ctx.moveTo(x - 7, y - 9);
+      ctx.lineTo(x + 7, y - 9);
+      ctx.lineTo(x, y);
+      ctx.closePath();
+      ctx.fill();
+    }
   };
-  /** visual exaggeration of suspension movement so it reads at iso distance */
-  _Renderer.ROLL_VIS = 1.8;
-  var Renderer = _Renderer;
 
   // src/render/hud.ts
   var bar = (ctx, x, y, w, v, label, warn = 0.35) => {
@@ -6598,11 +6578,12 @@ mass    ${c.mass.toFixed(0)} kg`;
 
   // src/main.ts
   var canvas = document.getElementById("c");
-  var renderer = new Renderer(canvas);
+  var renderer = new Renderer(canvas, document.getElementById("gl"));
   var hud = new Hud();
   var kb = new Keyboard();
   var audio = new Audio();
   var tune = new TunePanel();
+  var mouse = new MouseLook(canvas, () => !paused && !tune.visible && renderer.chase);
   var $ = (id) => document.getElementById(id);
   var store = {
     get(k) {
@@ -6791,6 +6772,7 @@ mass    ${c.mass.toFixed(0)} kg`;
     });
   }
   function toMenu() {
+    mouse.release();
     paused = true;
     world = null;
     night = null;
@@ -7042,8 +7024,8 @@ mass    ${c.mass.toFixed(0)} kg`;
   var last = performance.now();
   var time = 0;
   var ended = 0;
-  function frame(now) {
-    requestAnimationFrame(frame);
+  function frame2(now) {
+    requestAnimationFrame(frame2);
     const dt = Math.min(0.1, (now - last) / 1e3);
     last = now;
     if (!world || !player) return;
@@ -7055,8 +7037,17 @@ mass    ${c.mass.toFixed(0)} kg`;
     }
     if (kb.hit("KeyT")) tune.toggle();
     if (kb.hit("KeyM")) audio.toggleMute();
-    if (kb.hit("KeyZ")) renderer.zoomMul = Math.min(2.2, renderer.zoomMul * 1.2);
-    if (kb.hit("KeyX")) renderer.zoomMul = Math.max(0.45, renderer.zoomMul / 1.2);
+    if (kb.hit("KeyZ")) renderer.zoomView(1 / 1.2);
+    if (kb.hit("KeyX")) renderer.zoomView(1.2);
+    if (kb.hit("KeyV")) {
+      renderer.chase = !renderer.chase;
+      renderer.resetView();
+      hud.push(renderer.chase ? "CHASE CAMERA: move the mouse to look around, wheel to zoom" : "FIXED CAMERA", "#58d16a");
+    }
+    const m = mouse.take();
+    renderer.steerView(((kb.has("KeyE") ? 1 : 0) - (kb.has("KeyQ") ? 1 : 0)) * dt * 1.5 + m.x * 45e-4, m.y * 35e-4);
+    if (m.wheel) renderer.zoomView(Math.pow(1.12, m.wheel));
+    if (paused || tune.visible || !renderer.chase) mouse.release();
     if (player.mon?.tumble && !player.wrecked && (w.mode === "sandbox" || player.mon.tumble.settled) && kb.hit("KeyR")) {
       player.mon.flip(player);
       w.show?.helped();
@@ -7144,8 +7135,8 @@ mass    ${c.mass.toFixed(0)} kg`;
     renderer.render(w, paused ? 0 : dt, time);
     audio.update(w.car(renderer.followId), renderer.excitement);
     const hint = w.mode === "track" ? "R back on track \xB7 T tune \xB7 Z/X zoom \xB7 Esc menu" : w.show ? "R rights it once it stops, or back to the start if stuck \xB7 1 fresh cars \xB7 T tune \xB7 Z/X zoom \xB7 Esc menu" : w.event ? "R rights it once it stops \xB7 T tune \xB7 Z/X zoom \xB7 Esc menu" : w.arena.parked ? "R repair and reset \xB7 1 fresh cars \xB7 T tune \xB7 Z/X zoom \xB7 Esc menu" : w.mode !== "lcs" ? "T tune \xB7 R repair \xB7 1 wake/park cars \xB7 Z/X zoom \xB7 Esc menu" : player.wrecked ? "You are out. Spectating. Esc for menu" : "Esc menu \xB7 M mute";
-    renderer.iso.screen(renderer.ctx);
-    hud.draw(renderer.ctx, renderer.iso.W, renderer.iso.H, w, player, paused ? 0 : dt, time, hint, tune.visible ? 300 : 0);
+    const views = "V camera" + (renderer.chase ? " \xB7 Mouse look, click to hold it" : " \xB7 Q/E turn view") + " \xB7 ";
+    hud.draw(renderer.ctx, renderer.W, renderer.H, w, player, paused ? 0 : dt, time, views + hint, tune.visible ? 300 : 0);
     tune.telemetry(player);
     if (w.finished && !paused) {
       if (!ended && w.event instanceof JumpTry) {
@@ -7166,7 +7157,8 @@ mass    ${c.mass.toFixed(0)} kg`;
     c.updateExtents();
     c.wreckedAt = -1;
   }
-  requestAnimationFrame(frame);
+  if (renderer.works) requestAnimationFrame(frame2);
+  else $("menu").innerHTML = `<div class="menu"><h1>DEMO DERBY</h1><div class="sub">This browser can't draw 3D graphics (WebGL 2). Try an up to date Chrome, Edge or Firefox, with hardware acceleration switched on.</div></div>`;
   window.__derby = { get world() {
     return world;
   }, get player() {
