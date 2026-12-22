@@ -4200,6 +4200,7 @@ mass    ${c.mass.toFixed(0)} kg`;
     }
     return out;
   }
+  var WALL_DEEP = 0.7;
   var _Renderer = class _Renderer {
     constructor(canvas2) {
       this.canvas = canvas2;
@@ -4248,14 +4249,31 @@ mass    ${c.mass.toFixed(0)} kg`;
       this.humps = sortHumps(arena.jumps ?? []);
       this.buildFloor(arena);
       this.wallChunks = [];
+      const same = (p, q) => Math.hypot(p.x - q.x, p.y - q.y) < 0.01;
+      const back = (w, o, p) => {
+        const k = o ? WALL_DEEP / Math.max(0.3, 1 + w.n.x * o.n.x + w.n.y * o.n.y) : WALL_DEEP;
+        return { x: p.x - (w.n.x + (o ? o.n.x : 0)) * k, y: p.y - (w.n.y + (o ? o.n.y : 0)) * k };
+      };
+      const lerp2 = (p, q, t) => ({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t });
       for (const w of arena.walls) {
         const l = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y);
+        const before = arena.walls.find((o) => o !== w && same(o.b, w.a)), after = arena.walls.find((o) => o !== w && same(o.a, w.b));
+        const ba = back(w, before, w.a), bb = back(w, after, w.b);
         const n = Math.max(1, Math.ceil(l / 3.5));
         for (let i = 0; i < n; i++) {
           const t0 = i / n, t1 = (i + 1) / n;
-          this.wallChunks.push({ ...w, a: { x: w.a.x + (w.b.x - w.a.x) * t0, y: w.a.y + (w.b.y - w.a.y) * t0 }, b: { x: w.a.x + (w.b.x - w.a.x) * t1, y: w.a.y + (w.b.y - w.a.y) * t1 } });
+          const a = lerp2(w.a, w.b, t0), b = lerp2(w.a, w.b, t1);
+          this.wallChunks.push({
+            ...w,
+            a,
+            b,
+            pts: [a, b, lerp2(ba, bb, t1), lerp2(ba, bb, t0)],
+            // ends that butt up against the next block are never seen
+            open: [true, i === n - 1 && !after, true, i === 0 && !before]
+          });
         }
       }
+      this.wallChunks.sort((p, q) => p.a.x + p.b.x + p.a.y + p.b.y - (q.a.x + q.b.x + q.a.y + q.b.y));
       this.stands = [];
       this.crowd = [];
       const rng = new Rng(99);
@@ -4670,8 +4688,8 @@ mass    ${c.mass.toFixed(0)} kg`;
       this.updateParticles(dt);
       this.drawParticles();
     }
-    /** Extruded convex-ish polygon. pts in world coords. */
-    prism(pts, z0, z1, side, top, alpha = 1) {
+    /** Extruded convex-ish polygon. pts in world coords. `open` marks which sides can be seen at all. */
+    prism(pts, z0, z1, side, top, alpha = 1, open) {
       const ctx = this.ctx, iso = this.iso;
       let cx = 0, cy = 0;
       for (const p of pts) {
@@ -4682,6 +4700,7 @@ mass    ${c.mass.toFixed(0)} kg`;
       cy /= pts.length;
       const faces = [];
       for (let i = 0; i < pts.length; i++) {
+        if (open && !open[i]) continue;
         const a = pts[i], b = pts[(i + 1) % pts.length];
         let nx = b.y - a.y, ny = -(b.x - a.x);
         const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
@@ -4713,11 +4732,9 @@ mass    ${c.mass.toFixed(0)} kg`;
       ctx.fill();
     }
     drawWall(w) {
-      const t = 0.7;
-      const pts = [w.a, w.b, { x: w.b.x - w.n.x * t, y: w.b.y - w.n.y * t }, { x: w.a.x - w.n.x * t, y: w.a.y - w.n.y * t }];
       const near = w.n.x + w.n.y < -0.3;
       const c = rgb(w.color);
-      this.prism(pts, 0, w.height, c, mix(c, [255, 255, 255], 0.15), near ? 0.85 : 1);
+      this.prism(w.pts, 0, w.height, c, mix(c, [255, 255, 255], 0.15), near ? 0.85 : 1, w.open);
     }
     drawPost(p, r, kind) {
       const oct = (rad) => Array.from({ length: 8 }, (_, i) => ({ x: p.x + Math.cos(i / 8 * 6.283) * rad, y: p.y + Math.sin(i / 8 * 6.283) * rad }));
