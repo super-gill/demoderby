@@ -46,6 +46,10 @@ export class Tumble {
   stand = 0;
   /** wheels with their tread on something */
   private treads = 0;
+  /** it has come to rest, so it can be flipped back over in a round */
+  settled = false;
+  private calm = 0;
+  private downFor = 0;
   private body: V3[];
   private yaw = 0;
   private thud = 0;
@@ -141,7 +145,7 @@ export class Tumble {
           hardest = Math.max(hardest, -v[2] * 0.6);
           hx = r[0]; hy = r[1];
           // it still rolls along its tread, but drags on its sidewall
-          const st = i < 2 && !stand ? t.steerAngle : 0, cs = Math.cos(st), ss = Math.sin(st);
+          const st = i < 2 && !stand ? t.steerAngle * 0.4 : 0, cs = Math.cos(st), ss = Math.sin(st);
           // a wheel pushes square to its axle whichever way the truck is pointing, straight up included
           const ax = Y[0] * cs - F[0] * ss, ay = Y[1] * cs - F[1] * ss, dl = Math.hypot(ax, ay);
           const dx = dl > 0.2 ? ay / dl : 1, dy = dl > 0.2 ? -ax / dl : 0;
@@ -182,7 +186,12 @@ export class Tumble {
     this.stand = !dead && flat && loaded.length && Math.abs(end) > 0.3 && Math.abs(end) < 1.9
       ? (end > 0 && loaded.every((i) => i > 1) ? 1 : end < 0 && loaded.every((i) => i < 2) ? -1 : 0) : 0;
 
-    // --- driver: rock it on the ground, trim it in the air ---
+    // --- driver: balance it on one axle, trim it in the air. Lying down, the controls only turn the wheels ---
+    // lain still a moment. Rivals can keep nudging it, so after a few seconds nearly still will do.
+    const pace = Math.hypot(t.vel.x, t.vel.y, t.vz), turning = Math.hypot(w[0], w[1], w[2]);
+    this.downFor = this.stand ? 0 : this.downFor + dt;
+    this.calm = touching && !this.stand && pace < 1 && turning < 0.7 ? this.calm + dt : 0;
+    this.settled = this.calm > 0.4 || (this.downFor > 3 && pace < 3 && turning < 2);
     if (this.stand) {
       // up on one axle: throttle holds a wheelie, brake and reverse hold a nose stand, steering turns it
       const nose = stand && hold ? holdUp(tilt, rising) * hold * stand * m : 0;
@@ -190,10 +199,6 @@ export class Tumble {
       const yaw = steer * Math.min(1, 6 / Math.max(1, Math.abs(along))) * clamp(along / 3, -1, 1);
       for (let k = 0; k < 3; k++) tq[k] += F[k] * roll - Y[k] * nose;
       tq[2] += clamp((yaw - w[2]) * 12, -9, 9) * m;
-    } else if (touching && Z[2] < 0.8) {
-      // steering throws weight across the truck, throttle and brake throw it end to end
-      const roll = -steer * m * G * 1.12, nose = (thr - brk) * m * G * 0.55;
-      for (let k = 0; k < 3; k++) tq[k] += F[k] * roll - Y[k] * nose;
     } else if (!touching && Z[2] > 0.2) {
       const nose = (thr * 0.9 - brk * 1.3) * m * 1.6, level = cross(Z, [0, 0, 1]);
       for (let k = 0; k < 3; k++) tq[k] += -Y[k] * nose + level[k] * m * 1.6 - w[k] * m * 0.8;

@@ -21,7 +21,7 @@ Run `npm run build` and commit `index.html` along with source changes so the liv
 
 ## Monster truck (experiment)
 
-Has its own menu buttons and is kept out of `CAR_MODELS`, so rivals and banger night never use it. `src/sim/monster.ts` gives it four independently sprung wheels that roll over whatever is under them; `src/sim/squash.ts` holds how far each car has been flattened, which both the wheels and the renderer read. Past the point of tipping, `src/sim/tumble.ts` takes over: a full 3D rigid body with contact points all over it, until it is level again. In The Pit, 10 seconds without getting back on its wheels is out (`OVER_LIMIT`).
+Has its own menu buttons and is kept out of `CAR_MODELS`, so rivals and banger night never use it. `src/sim/monster.ts` gives it four independently sprung wheels that roll over whatever is under them; `src/sim/squash.ts` holds how far each car has been flattened, which both the wheels and the renderer read. Past the point of tipping, `src/sim/tumble.ts` takes over: a full 3D rigid body with contact points all over it, until it is level again. In The Pit, 10 seconds without getting back on its wheels is out (`OVER_LIMIT`). R rights it: any time in Crush Yard, only once it has come to rest in The Pit.
 
 ## Controls
 

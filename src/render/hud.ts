@@ -113,12 +113,12 @@ export class Hud {
       ctx.fillStyle = Math.floor(me.sinceCarHit * 3) % 2 ? '#ff4a32' : '#ffd23a';
       ctx.fillText(`HIT SOMEONE OR YOU'RE OUT  ${left}`, W / 2, 96);
     }
-    // truck on its side or roof: how to get out of it, and how long is left where that matters
-    if (me?.mon && !me.wrecked && me.mon.overFor > 0.8) {
+    // truck on its side or roof: R rights it, in a round only once it has stopped and before time runs out
+    if (me?.mon?.tumble && !me.wrecked && me.mon.overFor > 0.8) {
       ctx.font = 'bold 26px Impact, sans-serif';
       ctx.fillStyle = Math.floor(time * 3) % 2 ? '#ff4a32' : '#ffd23a';
       const left = Math.max(0, Math.ceil(OVER_LIMIT - me.mon.overFor));
-      const say = w.mode === 'lcs' ? `HOLD LEFT OR RIGHT TO ROCK IT OVER  ${left}` : 'HOLD LEFT OR RIGHT TO ROCK IT OVER, OR PRESS R';
+      const say = w.mode !== 'lcs' ? 'PRESS R TO FLIP IT UPRIGHT' : me.mon.tumble.settled ? `PRESS R TO FLIP IT UPRIGHT  ${left}` : `STILL MOVING  ${left}`;
       const tw = ctx.measureText(say).width, ink = ctx.fillStyle;
       ctx.fillStyle = 'rgba(0,0,0,0.6)';
       ctx.fillRect(W / 2 - tw / 2 - 14, 70, tw + 28, 36);

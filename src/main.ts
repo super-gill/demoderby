@@ -390,7 +390,7 @@ function frame(now: number) {
   if (kb.hit('KeyM')) audio.toggleMute();
   if (kb.hit('KeyZ')) renderer.zoomMul = Math.min(2.2, renderer.zoomMul * 1.2);
   if (kb.hit('KeyX')) renderer.zoomMul = Math.max(0.45, renderer.zoomMul / 1.2);
-  if (player.mon?.tumble && w.mode !== 'lcs' && kb.hit('KeyR')) {
+  if (player.mon?.tumble && !player.wrecked && (w.mode !== 'lcs' || player.mon.tumble.settled) && kb.hit('KeyR')) {
     player.mon.flip(player);
     hud.push('Back on its wheels', '#58d16a');
   }
