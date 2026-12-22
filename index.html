@@ -1736,6 +1736,10 @@
       this.touching = 0;
       /** cars something other than a side-on shove is resting on */
       this.on = [];
+      /** cars it came down on or flew into above bumper height: it is pushed off these bit by bit, not shoved clear like a side-on hit */
+      this.over = /* @__PURE__ */ new Set();
+      /** some of it is inside one of those and still being pushed out */
+      this.wedged = false;
       /** balanced on one axle: 1 the rear (wheelie), -1 the front (nose stand), 0 neither */
       this.stand = 0;
       /** up on one axle and resting on the bodywork at that end as well */
@@ -1782,17 +1786,33 @@
       const force = [0, 0, -m * G], tq = [0, 0, 0];
       let touching = 0, hardest = 0, hx = 0, hy = 0;
       this.on = [];
+      this.wedged = false;
       const near = cars.filter((c) => c !== t && Math.hypot(c.pos.x - t.pos.x, c.pos.y - t.pos.y) < 4.5 + c.halfL);
       const slope = (x, y, z, who) => {
         if (who || groundAt(arena, { x, y }, z) <= 0) return [0, 0];
         const e = 0.15, at = (a, b) => groundAt(arena, { x: a, y: b }, z);
         return [clamp((at(x + e, y) - at(x - e, y)) / (2 * e), -1.6, 1.6), clamp((at(x, y + e) - at(x, y - e)) / (2 * e), -1.6, 1.6)];
       };
+      const inset = (c, x, y) => Math.min(c.ext.front - x, x + c.ext.rear, c.ext.right - y, y + c.ext.left);
+      const inside = (x, y, z) => {
+        for (const c of near) {
+          const l = c.toLocal({ x, y }), d2 = inset(c, l.x, l.y);
+          if (d2 <= 0) continue;
+          const under = carTop(c, l.x, l.y) - z;
+          if (under < 0.45) continue;
+          if (this.low > 0.9) this.over.add(c.id);
+          if (!this.over.has(c.id) || under < d2) continue;
+          const e = c.ext, f = c.forward, r = c.right;
+          const n = d2 === e.front - l.x ? f : d2 === l.x + e.rear ? { x: -f.x, y: -f.y } : d2 === e.right - l.y ? r : { x: -r.x, y: -r.y };
+          return { c, d: d2, n };
+        }
+        return null;
+      };
       const floor = (x, y, z) => {
         let g = groundAt(arena, { x, y }, z), who = null;
         for (const c of near) {
           const l = c.toLocal({ x, y }), top = carTop(c, l.x, l.y);
-          if (top > g && z > top - 0.45) {
+          if (top > g && (z > top - 0.45 || this.over.has(c.id) && top - z < inset(c, l.x, l.y))) {
             g = top;
             who = c;
           }
@@ -1809,6 +1829,15 @@
         return [t.vel.x + q[0], t.vel.y + q[1], t.vz + q[2]];
       };
       const world2 = (b) => [0, 1, 2].map((k) => F[k] * b[0] + Y[k] * b[1] + Z[k] * b[2]);
+      const shove = (r, hit2) => {
+        const { c, d: d2, n } = hit2, v = velAt(r), out = (v[0] - c.vel.x) * n.x + (v[1] - c.vel.y) * n.y;
+        this.wedged = true;
+        const N = clamp(m * 60 * Math.min(d2, 0.4) - m * 8 * out, 0, m * G * 2);
+        apply(r, [n.x * N, n.y * N, 0]);
+        c.vel.x -= n.x * N * dt / c.mass;
+        c.vel.y -= n.y * N * dt / c.mass;
+        return -out;
+      };
       const rub = (v) => clamp(v / 0.5, -1, 1);
       const w0 = 2 * Math.PI * h.pitchFreq, kSpring = m * w0 * w0 / 4, sag = m * G / 4 / kSpring;
       const treadsWere = Math.max(1, this.treads), stand = this.stand;
@@ -1826,9 +1855,15 @@
         const hub = [wb2.x, wb2.y, R - H - sag];
         let deep = 0, sum = 0, who = null;
         const at = [0, 0, 0];
+        let stuck = null, stuckAt = at;
         for (const [c, s] of RIM) for (const e of [-1, 1]) {
           const r = world2([hub[0] + c * R, hub[1] + e * mt.tyreWidth * 0.45, hub[2] + s * R]);
           const z = cz + r[2], [g, u] = floor(t.pos.x + r[0], t.pos.y + r[1], z), pen = g - z;
+          const q = inside(t.pos.x + r[0], t.pos.y + r[1], z);
+          if (q && q.d > (stuck?.d ?? 0)) {
+            stuck = q;
+            stuckAt = r;
+          }
           if (pen <= 0) continue;
           if (pen > deep) {
             deep = pen;
@@ -1837,6 +1872,7 @@
           sum += pen;
           for (let k = 0; k < 3; k++) at[k] += r[k] * pen;
         }
+        if (stuck) hardest = Math.max(hardest, shove(stuckAt, stuck) * 0.6);
         let N = 0;
         if (sum > 0) {
           const r = at.map((q) => q / sum), v = velAt(r);
@@ -1883,6 +1919,8 @@
       let bang = 0;
       for (const b of this.body) {
         const r = world2(b), z = cz + r[2], [g, who] = floor(t.pos.x + r[0], t.pos.y + r[1], z), pen = g - z;
+        const stuck = inside(t.pos.x + r[0], t.pos.y + r[1], z);
+        if (stuck) bang = Math.max(bang, shove(r, stuck));
         if (pen <= 0) continue;
         const v = velAt(r), [gx, gy2] = slope(t.pos.x + r[0], t.pos.y + r[1], z, who), into = v[2] - gx * v[0] - gy2 * v[1];
         const easy = this.stand && into > -2.5;
@@ -1902,6 +1940,7 @@
         }
       }
       this.touching = touching;
+      for (const id of this.on) this.over.add(id);
       if (!touching && t.air === 0) t.mon.leave(t, arena, F[2]);
       const end = Math.atan2(F[2], Z[2]), way = Math.sign(end), scraping = touching > loaded.length;
       const leant = !dead && Math.abs(Y[2]) < 0.45 && Math.abs(end) > (scraping ? 1.2 : 0.3) && Math.abs(end) < (scraping ? 2.3 : 1.9);
@@ -1966,7 +2005,7 @@
         if (bang > 2.5 && !dead) t.damage.chassis -= (bang - 2.5) * 0.012;
       }
       t.air = touching ? 0 : t.air + dt;
-      return touching >= 2 && Math.abs(t.roll) < LEVEL && Math.abs(t.pitch) < LEVEL && Math.abs(wb[0]) < 2.5 && Math.abs(wb[1]) < 2.5;
+      return touching >= 2 && !this.wedged && Math.abs(t.roll) < LEVEL && Math.abs(t.pitch) < LEVEL && Math.abs(wb[0]) < 2.5 && Math.abs(wb[1]) < 2.5;
     }
     /** the box other cars and the walls meet: whatever of the truck is low enough to be in their way */
     footprint(t) {
@@ -2071,8 +2110,10 @@
     flip(t) {
       t.pitch = t.roll = t.pitchRate = t.rollRate = t.angVel = t.vz = 0;
       t.vel = { x: 0, y: 0 };
+      const under = [...this.tumble?.over ?? []], low = this.tumble?.low ?? 0;
       this.reset();
-      t.z = 0.6;
+      this.on = this.on.map(() => [...under]);
+      t.z = Math.max(0.6, under.length ? low + 0.3 : 0);
       t.updateExtents();
     }
     /**
@@ -2081,9 +2122,10 @@
      */
     contacts(t, o, out) {
       if (this.tumble) {
-        if (this.tumble.low > 0.9 || this.tumble.on.includes(o.id)) return;
         const ct = carVsCar(t, o);
-        if (ct) out.push(ct);
+        if (!ct) this.tumble.over.delete(o.id);
+        else if (this.tumble.low > 0.9 || ct.depth > 0.15) this.tumble.over.add(o.id);
+        else if (!this.tumble.over.has(o.id)) out.push(ct);
         return;
       }
       const dx = t.pos.x - o.pos.x, dy = t.pos.y - o.pos.y;
@@ -2252,6 +2294,7 @@
       for (let i = 0; i < 4; i++) {
         const wl = t.wheelLocal(i), hang = t.z + wl.x * Math.sin(t.pitch) + wl.y * Math.sin(t.roll);
         this.surf[i] = this.wz[i] = Math.max(0, hang - DROOP);
+        this.on[i] = [...this.tumble.over];
       }
       this.tumble = null;
       this.overFor = 0;

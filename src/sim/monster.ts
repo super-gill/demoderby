@@ -101,8 +101,11 @@ export class Monster {
   flip(t: Car) {
     t.pitch = t.roll = t.pitchRate = t.rollRate = t.angVel = t.vz = 0;
     t.vel = { x: 0, y: 0 };
+    // lying on top of a car it comes up on its wheels up there
+    const under = [...(this.tumble?.over ?? [])], low = this.tumble?.low ?? 0;
     this.reset();
-    t.z = 0.6;
+    this.on = this.on.map(() => [...under]);
+    t.z = Math.max(0.6, under.length ? low + 0.3 : 0);
     t.updateExtents();
   }
 
@@ -113,9 +116,11 @@ export class Monster {
   contacts(t: Car, o: Car, out: Contact[]) {
     if (this.tumble) {
       // lying there it is an obstacle like any other, unless it is on top of them or passing overhead
-      if (this.tumble.low > 0.9 || this.tumble.on.includes(o.id)) return;
       const ct = carVsCar(t, o);
-      if (ct) out.push(ct);
+      if (!ct) this.tumble.over.delete(o.id);
+      // a real side-on hit is caught within a few centimetres. Any deeper and it came from above, or rolled over into them
+      else if (this.tumble.low > 0.9 || ct.depth > 0.15) this.tumble.over.add(o.id);
+      else if (!this.tumble.over.has(o.id)) out.push(ct);
       return;
     }
     const dx = t.pos.x - o.pos.x, dy = t.pos.y - o.pos.y;
@@ -280,6 +285,8 @@ export class Monster {
     for (let i = 0; i < 4; i++) {
       const wl = t.wheelLocal(i), hang = t.z + wl.x * Math.sin(t.pitch) + wl.y * Math.sin(t.roll);
       this.surf[i] = this.wz[i] = Math.max(0, hang - DROOP);
+      // still standing on whatever it came down on
+      this.on[i] = [...this.tumble!.over];
     }
     this.tumble = null;
     this.overFor = 0;
