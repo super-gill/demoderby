@@ -631,7 +631,7 @@ function frame(now: number) {
     : w.arena.parked
     ? 'R repair and reset · 1 fresh cars · T tune · Z/X zoom · Esc menu'
     : trial
-    ? `P swaps old and new physics${player.rig ? ' · L back diff' : ''} · R repair or flip · 1 wake/park cars · T tune · Esc menu`
+    ? `P swaps old and new physics${player.rig ? ' · L diff' : ''} · R repair or flip · 1 wake/park cars · T tune · Esc menu`
     : w.mode !== 'lcs'
     ? 'T tune · R repair · 1 wake/park cars · Z/X zoom · Esc menu'
     : player.wrecked ? 'You are out. Spectating. Esc for menu' : 'Esc menu · M mute';
