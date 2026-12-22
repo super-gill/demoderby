@@ -129,7 +129,7 @@ export class World {
         const prevBest = c.bestLap;
         // search near the last known index so a figure 8 crossover cannot teleport progress to the other branch
         const near = distToLineNear(line, c.pos, c.trackIdx);
-        const idx = near.d < (this.arena.trackWidth ?? 15) ? near.idx : distToLine(line, c.pos).idx;
+        const idx = this.arena.course ? (near.d < this.arena.trackWidth! * 1.4 ? near.idx : c.trackIdx) : near.d < (this.arena.trackWidth ?? 15) ? near.idx : distToLine(line, c.pos).idx;
         const keepBest = c.finished ? c.bestLap : -1;
         const lapped = c.trackProgress(idx, line.length, this.time);
         if (keepBest >= 0) c.bestLap = keepBest; // laps after the flag are a cool-down, not race laps
