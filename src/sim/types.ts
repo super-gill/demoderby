@@ -47,6 +47,7 @@ export interface Handling {
   diffFront: number;
   diffRear: number;
   diffCentre: number; // between the axles of a four-wheel drive
+  revs: number; // how much faster than the road the driven wheels can spin before the engine is out of revs, m/s
 }
 
 export const DEFAULT_HANDLING: Handling = {
@@ -84,4 +85,5 @@ export const DEFAULT_HANDLING: Handling = {
   diffFront: 0.3,
   diffRear: 0.3,
   diffCentre: 0.4,
+  revs: 9,
 };

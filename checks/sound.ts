@@ -33,7 +33,8 @@ for (const m of all) for (const [name, roll] of [['side', Math.PI / 2], ['roof',
 for (const m of CAR_MODELS) {
   const w = world(), a = put(w, m), b = put(w, CAR_MODELS[1]); w.useRigs();
   a.rig!.body.p[2] = 3; a.rig!.body.p[0] = 0.4;
-  go(w, 6);
+  // handbrake on, or a roof that slopes lets it roll off, as it should
+  go(w, 6, undefined, { throttle: 0, brake: 0, steer: 0, handbrake: true });
   check(`${m.name} dropped onto a Longhorn`, Math.hypot(...a.rig!.body.v) < 0.1 && a.rig!.body.p[2] > 0.9, `rests ${a.z.toFixed(2)} up, ${deg(a.roll).toFixed(0)} over, moving ${Math.hypot(...a.rig!.body.v).toFixed(3)}`);
 } });
 part('steer', () => {

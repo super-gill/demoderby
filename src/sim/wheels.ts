@@ -33,8 +33,8 @@ export interface Chassis { axles: Axle[]; centre: number; invI: V3; droop: numbe
 
 /** A wheel weighs this share of the vehicle, as felt by the engine and brakes spinning it up and down */
 export const WHEEL_MASS = 0.008;
-/** how much faster than the road the driven wheels can go before the engine is out of revs, m/s, and over what range it runs out */
-const REVS = 9, REV_FADE = 6;
+/** over what range the engine runs out of revs, m/s of wheelspin past `revs` */
+const REV_FADE = 6;
 /** most of a tyre's grip that goes into bringing it back to road speed, over and above what the engine and brakes are asking of it */
 const CATCH_UP = 0.35;
 /** how far outside the line it is sprung on the middle of a tyre is, m */
@@ -192,7 +192,7 @@ export class Wheels implements Gear {
     // the engine turns the average of the wheels it drives. Spun up far enough it is out of revs
     let mean = 0;
     axles.forEach((ax, k) => { mean += (ax.drive * (this.tread[k * 2] + this.tread[k * 2 + 1])) / 2; });
-    want *= clamp(1 - (Math.sign(want) * (mean - vF) - REVS) / REV_FADE, 0, 1);
+    want *= clamp(1 - (Math.sign(want) * (mean - vF) - h.revs) / REV_FADE, 0, 1);
 
     // --- diffs: a shaft between two ends that winds up as one gets ahead of the other, and slips past what it can hold ---
     const Mw = m * WHEEL_MASS, stiff = Mw * 1800, ease = Mw * 42;

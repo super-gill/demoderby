@@ -46,9 +46,10 @@ const GROUPS: [string, Range[]][] = [
     ['counterSteer', 'Countersteer assist', 0, 1, 0.01, 'Catches slides for you'],
   ]],
   ['Diffs (new physics)', [
-    ['diffFront', 'Front diff', 0, 1, 0.05, '0 open: a wheel in the air takes all the drive. 1 locked: both turn together, better drive but it pushes wide'],
+    ['diffFront', 'Front diff', 0, 1, 0.05, '0 open: each wheel turns as it likes. 1 locked: both turn together, better drive but it pushes wide'],
     ['diffRear', 'Rear diff', 0, 1, 0.05, '0 open, 1 locked (welded). In between is limited slip'],
     ['diffCentre', 'Centre diff', 0, 1, 0.05, 'Between the front and back wheels of a four-wheel drive'],
+    ['revs', 'Wheelspin limit (m/s)', 3, 90, 1, 'How far the wheels can spin past road speed before the engine runs out of revs. Low = bogs down once they spin'],
   ]],
   ['Crashes', [
     ['restitution', 'Bounciness', 0, 0.8, 0.01, ''],

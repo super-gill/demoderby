@@ -78,11 +78,10 @@ const RACE_LAPS: Partial<Record<Venue, number>> = { circuit: 6, figure8: 5, oval
 let lastVenue: Venue = 'yard';
 /** the monster truck is a test vehicle with its own buttons, not one of the cars on the menu */
 let inTruck = false;
-/** the test yard on the one physics engine every vehicle is moving to. P switches between it and the old one */
 /** the Test Yard is where the new physics is on trial. P swaps it for the old */
 let newPhysics = true;
-/** the only car so far whose feel on it has been matched to the old one */
-const TRIAL_CAR = 'longhorn';
+/** the cars whose feel on it has been matched to the old one */
+const TUNED = new Set(CAR_MODELS.map((m) => m.id));
 /** freestyle with no clock */
 let practice = false;
 /** the desert is too fast to drive from above, so it switches to the chase camera; the next venue switches back unless the driver has chosen for themselves */
@@ -203,7 +202,7 @@ function start(venue: Venue, nightEvent = false, truck = false, free = false) {
   else if (venue === 'sprint') hud.push(`${ROUNDS[round]}: out, right around the tyres, and back over the line`, '#ffd23a');
   else if (inDesert(venue)) { hud.push(timer ? 'The clock starts at the line. Six sections, each with its own rhythm to find' : 'Follow the flags. Find the speed that floats the whoops, and lift where a jump would throw you too far', '#ffd23a'); hud.push('CHASE CAMERA: move the mouse to look around, V to change', '#58d16a'); }
   else if (!w.show && arena.parked) hud.push('Drive over things. 1 brings in fresh cars', '#ffd23a');
-  else if (me.rig) { hud.push(me.model.id === TRIAL_CAR ? 'NEW PHYSICS. The ramp by the top fence rolls it. Press 1 to wake the others' : `Only the Longhorn is tuned for the new physics so far. The ${me.model.name} will feel off`, '#ffd23a'); hud.push('P swaps old and new while you drive, L changes the back diff', '#58d16a'); }
+  else if (me.rig) { hud.push(TUNED.has(me.model.id) ? 'NEW PHYSICS. The ramp by the top fence rolls it. Press 1 to wake the others' : `The ${me.model.name} is not tuned for the new physics yet, so it will feel off`, '#ffd23a'); hud.push('P swaps old and new while you drive, L changes the diff', '#58d16a'); }
   else if (mode === 'sandbox') hud.push('Test yard: the other cars are parked. Press 1 to wake them', '#ffd23a');
 }
 
@@ -494,12 +493,13 @@ function swapPhysics(w: World) {
   hud.push('OLD PHYSICS. It cannot take the ramps: they throw it in the air', '#ffb24a');
 }
 
-const DIFFS: [string, number | null][] = [['OPEN: a lifted wheel takes all the drive', 0], ['WELDED: both wheels always turn together', 1], ['LIMITED SLIP, as standard', null]];
+const DIFFS: [string, number | null][] = [['OPEN: each wheel turns as it likes', 0], ['WELDED: both wheels always turn together', 1], ['AS STANDARD', null]];
 let diff = 2;
 function nextDiff(c: Car) {
   diff = (diff + 1) % DIFFS.length;
-  c.handling.diffRear = DIFFS[diff][1] ?? modelHandling(c.model).diffRear;
-  hud.push(`BACK DIFF ${DIFFS[diff][0]}`, '#58d16a');
+  const end = c.handling.drive === 'FWD' ? 'diffFront' : 'diffRear';
+  c.handling[end] = DIFFS[diff][1] ?? modelHandling(c.model)[end];
+  hud.push(`${end === 'diffFront' ? 'FRONT' : 'BACK'} DIFF ${DIFFS[diff][0]}`, '#58d16a');
 }
 
 const STEP = 1 / 60;
@@ -637,8 +637,8 @@ function frame(now: number) {
     : player.wrecked ? 'You are out. Spectating. Esc for menu' : 'Esc menu · M mute';
   const views = 'V camera' + (renderer.chase ? ' · Mouse look, click to hold it' : ' · Q/E turn view') + ' · ';
   hud.draw(renderer.ctx, renderer.W, renderer.H, w, player, paused ? 0 : dt, time, views + hint, tune.visible ? 300 : 0, timer);
-  const badge = $('engine'), on = !trial ? '' : !player.rig ? 'OLD PHYSICS' : player.model.id === TRIAL_CAR ? 'NEW PHYSICS' : `NEW PHYSICS: ${player.model.name.toUpperCase()} NOT TUNED`;
-  if (badge.textContent !== on) { badge.textContent = on; badge.style.background = !player.rig ? '#b8621b' : player.model.id === TRIAL_CAR ? '#2f7d4a' : '#8a7a1c'; badge.classList.toggle('hidden', !on); }
+  const badge = $('engine'), on = !trial ? '' : !player.rig ? 'OLD PHYSICS' : TUNED.has(player.model.id) ? 'NEW PHYSICS' : `NEW PHYSICS: ${player.model.name.toUpperCase()} NOT TUNED`;
+  if (badge.textContent !== on) { badge.textContent = on; badge.style.background = !player.rig ? '#b8621b' : TUNED.has(player.model.id) ? '#2f7d4a' : '#8a7a1c'; badge.classList.toggle('hidden', !on); }
   tune.telemetry(player);
 
   if (w.finished && !paused) {
