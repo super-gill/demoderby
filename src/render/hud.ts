@@ -118,7 +118,7 @@ export class Hud {
       ctx.font = 'bold 26px Impact, sans-serif';
       ctx.fillStyle = Math.floor(time * 3) % 2 ? '#ff4a32' : '#ffd23a';
       const left = Math.max(0, Math.ceil(OVER_LIMIT - me.mon.overFor));
-const say = w.mode === 'lcs' ? `HOLD LEFT OR RIGHT TO ROCK IT OVER  ${left}` : 'HOLD LEFT OR RIGHT TO ROCK IT OVER, OR PRESS R';
+      const say = w.mode === 'lcs' ? `HOLD LEFT OR RIGHT TO ROCK IT OVER  ${left}` : 'HOLD LEFT OR RIGHT TO ROCK IT OVER, OR PRESS R';
       const tw = ctx.measureText(say).width, ink = ctx.fillStyle;
       ctx.fillStyle = 'rgba(0,0,0,0.6)';
       ctx.fillRect(W / 2 - tw / 2 - 14, 70, tw + 28, 36);
