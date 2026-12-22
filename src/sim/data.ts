@@ -1,6 +1,6 @@
 import { DEFAULT_HANDLING, Handling } from './types';
 
-export type CarClass = 'compact' | 'sedan' | 'estate' | 'pickup' | 'suv' | 'van' | 'coupe' | 'monster';
+export type CarClass = 'compact' | 'sedan' | 'estate' | 'pickup' | 'suv' | 'van' | 'coupe' | 'monster' | 'coach';
 
 /**
  * Original car bodies. Dimensions in metres, x forward from the centre.
@@ -108,6 +108,15 @@ export const MONSTER_TRUCK: CarModel = {
     cgFront: 0.52, cgHeight: 1.15, gripFront: 1.0, gripRear: 0.96, peakSlip: 0.24, slideGrip: 0.86, inertiaScale: 1.0, steerMax: 0.55, steerSpeed: 2.4, steerHighSpeed: 0.6,
     pitchFreq: 1.15, pitchDamping: 0.24, relaxLength: 1.4, restitution: 0.15,
   },
+};
+
+/** Old coach, only ever scenery to land on. */
+export const COACH: CarModel = {
+  id: 'coach', cls: 'coach', name: 'Coach', blurb: 'Retired. Waiting for something heavy.',
+  length: 9.4, width: 2.45, rideHeight: 0.42, bodyHeight: 0.95, shoulder: 0.06, noseDrop: 0, tailDrop: 0,
+  cabinFront: 4.6, cabinRear: -4.6, cabinInset: 0.03, cabinHeight: 1.15, rakeFront: 0.25, rakeRear: 0.05, tumble: 0.06, wheelRadius: 0.48,
+  pillars: [0.14, 0.28, 0.42, 0.56, 0.7, 0.84], doorFrom: 0.86, grille: 0.5, bumper: 'chrome',
+  armor: 1.5, handling: { mass: 7500, wheelbase: 5.6, enginePower: 150, cgHeight: 1.1 },
 };
 
 export const modelHandling = (m: CarModel): Handling => ({ ...DEFAULT_HANDLING, ...m.handling });

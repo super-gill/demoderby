@@ -1,4 +1,5 @@
 import { Car } from '../sim/car';
+import { TRICKS } from '../sim/freestyle';
 import { World, NO_HIT_LIMIT, OVER_LIMIT } from '../sim/world';
 
 interface Feed { text: string; t: number; color: string }
@@ -36,12 +37,14 @@ export class Hud {
     const x = W - 220 - rightInset;
     ctx.fillStyle = 'rgba(10,10,12,0.6)';
     // a yard of parked scrap needs a tally, not a leaderboard
+    const show = w.show;
     const scrap = w.arena.parked ? w.cars.filter((c) => c !== me) : null;
-    ctx.fillRect(x - 10, 10, 220, scrap ? 56 : 46 + w.cars.length * 18);
+    ctx.fillRect(x - 10, 10, 220, show ? 84 : scrap ? 56 : 46 + w.cars.length * 18);
     ctx.fillStyle = '#ffd23a';
     ctx.font = 'bold 18px Impact, sans-serif';
     ctx.textAlign = 'left';
-    if (w.mode === 'lcs') {
+    if (show) this.drawShow(ctx, W, w, x, time);
+    else if (w.mode === 'lcs') {
       const left = Math.max(0, w.timeLimit - w.time);
       ctx.fillText(`${w.alive.length}/${w.cars.length} LEFT   ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`, x, 34);
     } else if (w.mode === 'track' && me) {
@@ -60,7 +63,7 @@ export class Hud {
       ctx.fillText(me.bestLap ? `best ${f(me.bestLap)}` : 'no lap yet', x + 200, 44);
       ctx.textAlign = 'left';
     } else ctx.fillText(scrap ? `FLATTENED ${scrap.filter((c) => c.damage.squash?.flat).length}/${scrap.length}` : 'TEST YARD', x, 34);
-    if (scrap && me) { ctx.font = '12px "Trebuchet MS", sans-serif'; ctx.fillStyle = '#e8e2d0'; ctx.fillText(`${me.score} points`, x, 54); }
+    if (scrap && me && !show) { ctx.font = '12px "Trebuchet MS", sans-serif'; ctx.fillStyle = '#e8e2d0'; ctx.fillText(`${me.score} points`, x, 54); }
     const racing = w.mode === 'track' && w.raceLaps > 0;
     const sorted = scrap ? [] : racing ? w.standings() : [...w.cars].sort((a, b) => b.score - a.score);
     const leader = sorted[0];
@@ -118,7 +121,7 @@ export class Hud {
       ctx.font = 'bold 26px Impact, sans-serif';
       ctx.fillStyle = Math.floor(time * 3) % 2 ? '#ff4a32' : '#ffd23a';
       const left = Math.max(0, Math.ceil(OVER_LIMIT - me.mon.overFor));
-      const say = w.mode !== 'lcs' ? 'PRESS R TO FLIP IT UPRIGHT' : me.mon.tumble.settled ? `PRESS R TO FLIP IT UPRIGHT  ${left}` : `STILL MOVING  ${left}`;
+      const say = w.mode === 'sandbox' ? 'PRESS R TO FLIP IT UPRIGHT' : show ? (me.mon.tumble.settled ? 'PRESS R TO FLIP IT UPRIGHT' : 'STILL MOVING') : me.mon.tumble.settled ? `PRESS R TO FLIP IT UPRIGHT  ${left}` : `STILL MOVING  ${left}`;
       const tw = ctx.measureText(say).width, ink = ctx.fillStyle;
       ctx.fillStyle = 'rgba(0,0,0,0.6)';
       ctx.fillRect(W / 2 - tw / 2 - 14, 70, tw + 28, 36);
@@ -140,6 +143,43 @@ export class Hud {
       ctx.fillText(extra, W / 2, H - 18);
     }
     ctx.restore();
+  }
+
+  /** freestyle: clock and score on the right, the trick in progress and the combo at the top */
+  private drawShow(ctx: CanvasRenderingContext2D, W: number, w: World, x: number, time: number) {
+    const s = w.show!, left = Math.max(0, w.timeLimit - w.time), free = !isFinite(left);
+    const clock = free ? 'PRACTICE' : `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
+    ctx.font = 'bold 30px Impact, sans-serif';
+    ctx.fillStyle = '#e8e2d0';
+    ctx.fillText(s.score.toLocaleString('en-GB'), x, 42);
+    ctx.textAlign = 'right';
+    ctx.font = `bold ${free ? 16 : 24}px Impact, sans-serif`;
+    ctx.fillStyle = left < 10 && Math.floor(time * 4) % 2 ? '#ff4a32' : '#ffd23a';
+    ctx.fillText(clock, x + 200, 40);
+    ctx.textAlign = 'left';
+    ctx.font = '12px "Trebuchet MS", sans-serif';
+    ctx.fillStyle = '#e8e2d0';
+    ctx.fillText(`Obstacles used ${s.seen.size}/${s.names.length}`, x, 64);
+    s.names.forEach((n, i) => { ctx.fillStyle = s.seen.has(n) ? '#58d16a' : 'rgba(255,255,255,0.18)'; ctx.fillRect(x + i * (200 / s.names.length), 74, 200 / s.names.length - 4, 6); });
+    ctx.textAlign = 'center';
+    ctx.lineJoin = 'round';
+    if (s.live) {
+      ctx.font = 'bold 30px Impact, sans-serif';
+      ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+      const say = `${s.live.name}   +${Math.round(s.live.pts / 10) * 10}`;
+      ctx.strokeText(say, W / 2, 46);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(say, W / 2, 46);
+    }
+    if (s.chain.size > 1) {
+      ctx.font = 'bold 22px Impact, sans-serif';
+      ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+      ctx.strokeText(`COMBO x${s.mult}`, W / 2, 128);
+      ctx.fillStyle = '#ffd23a';
+      ctx.fillText(`COMBO x${s.mult}`, W / 2, 128);
+      ctx.fillRect(W / 2 - 60, 136, 120 * Math.max(0, Math.min(1, s.chainT / TRICKS.comboWindow)), 5);
+    }
+    ctx.textAlign = 'left';
   }
 
   private drawCarPanel(ctx: CanvasRenderingContext2D, c: Car, time: number) {

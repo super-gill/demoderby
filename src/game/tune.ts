@@ -59,6 +59,10 @@ export class TunePanel {
   others: Car[] = [];
   invincible = false;
 
+  /** freestyle set-up: how long a run is and how big the dirt is */
+  show = { secs: 120, size: 1, ...(() => { try { return JSON.parse(localStorage.getItem('demoderby.show.v1') || '{}'); } catch { return {}; } })() };
+  inShow = false;
+
   get visible() { return !this.el.classList.contains('hidden'); }
   toggle() { this.el.classList.toggle('hidden'); if (this.visible) this.build(); }
 
@@ -88,6 +92,11 @@ export class TunePanel {
     let html = `<h3>HANDLING: ${c.model.name.toUpperCase()}</h3><div class="hint">Changes apply live and are saved per car.</div>`;
     html += `<label>Preset<select id="tPreset" style="grid-column: span 2">${Object.keys(HANDLING_PRESETS).map((p) => `<option>${p}</option>`).join('')}</select></label>`;
     html += `<label>Drive<select id="tDrive" style="grid-column: span 2">${['RWD', 'FWD', 'AWD'].map((d) => `<option ${h.drive === d ? 'selected' : ''}>${d}</option>`).join('')}</select></label>`;
+    if (this.inShow) {
+      html += `<h3>Freestyle</h3><div class="hint">Takes effect on the next run.</div>`;
+      for (const [k, label, lo, hi, step] of [['secs', 'Run length (s)', 45, 240, 5], ['size', 'Ramp height', 0.6, 1.4, 0.05]] as const)
+        html += `<label>${label}<input type="range" data-show="${k}" min="${lo}" max="${hi}" step="${step}" value="${this.show[k]}"><span class="v">${this.show[k]}</span></label>`;
+    }
     for (const [g, ranges] of GROUPS) {
       html += `<h3>${g}</h3>`;
       for (const [k, label, lo, hi, step, hint] of ranges) {
@@ -110,7 +119,14 @@ export class TunePanel {
     html += `<div id="telemetry"></div>`;
     this.el.innerHTML = html;
 
-    this.el.querySelectorAll<HTMLInputElement>('input[type=range]').forEach((inp) => {
+    this.el.querySelectorAll<HTMLInputElement>('input[data-show]').forEach((inp) => {
+      inp.oninput = () => {
+        this.show[inp.dataset.show as 'secs' | 'size'] = parseFloat(inp.value);
+        inp.nextElementSibling!.textContent = inp.value;
+        try { localStorage.setItem('demoderby.show.v1', JSON.stringify(this.show)); } catch { /* ignore */ }
+      };
+    });
+    this.el.querySelectorAll<HTMLInputElement>('input[data-k]').forEach((inp) => {
       inp.oninput = () => {
         const k = inp.dataset.k as keyof Handling;
         const val = parseFloat(inp.value);

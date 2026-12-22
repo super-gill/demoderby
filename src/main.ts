@@ -1,6 +1,6 @@
-import { bowl, crushYard, testYard, testCircuit, figureEight, oval, rallycross, distToLine, Arena } from './sim/arena';
+import { bowl, crushYard, stadium, testYard, testCircuit, figureEight, oval, rallycross, distToLine, Arena } from './sim/arena';
 import { Car } from './sim/car';
-import { CAR_MODELS, MONSTER_TRUCK, DRIVER_NAMES, PAINTS, modelHandling } from './sim/data';
+import { CAR_MODELS, COACH, MONSTER_TRUCK, DRIVER_NAMES, PAINTS, modelHandling } from './sim/data';
 import { Damage, DEFAULT_LOADOUT, Loadout, PANEL_NAMES } from './sim/damage';
 import { PREP_BUDGET, PREP_SLOTS, prepCost, prepSummary, setPrep } from './game/prep';
 import { ControlInput } from './sim/types';
@@ -63,25 +63,28 @@ function buildMenu() {
   }
 }
 
-type Venue = 'yard' | 'pit' | 'circuit' | 'figure8' | 'oval' | 'rallycross' | 'crush';
+type Venue = 'yard' | 'pit' | 'circuit' | 'figure8' | 'oval' | 'rallycross' | 'crush' | 'stadium';
 /** race length per track, aiming for two to three minutes */
 const RACE_LAPS: Partial<Record<Venue, number>> = { circuit: 6, figure8: 5, oval: 6, rallycross: 4 };
 let lastVenue: Venue = 'yard';
 /** the monster truck is a test vehicle with its own buttons, not one of the cars on the menu */
 let inTruck = false;
+/** freestyle with no clock */
+let practice = false;
 /** which AI brain each kind of event uses */
 const profileFor = (arena: Arena, mode: Mode): AIProfile =>
   mode === 'lcs' || mode === 'sandbox' ? DerbyProfile : arena.crossings?.length ? Figure8Profile : RaceProfile;
 
-function start(venue: Venue, nightEvent = false, truck = false) {
+function start(venue: Venue, nightEvent = false, truck = false, free = false) {
+  practice = free;
   inTruck = truck && !nightEvent;
   if (!nightEvent) { night = null; lastVenue = venue; }
   carEntrant.clear();
-  const mode: Mode = venue === 'yard' || venue === 'crush' ? 'sandbox' : venue === 'pit' ? 'lcs' : 'track';
+  const mode: Mode = venue === 'yard' || venue === 'crush' ? 'sandbox' : venue === 'pit' ? 'lcs' : venue === 'stadium' ? 'freestyle' : 'track';
   audio.init();
-  const arena: Arena = venue === 'yard' ? testYard() : venue === 'crush' ? crushYard() : venue === 'circuit' ? testCircuit() : venue === 'figure8' ? figureEight() : venue === 'oval' ? oval() : venue === 'rallycross' ? rallycross() : bowl();
+  const arena: Arena = venue === 'yard' ? testYard() : venue === 'crush' ? crushYard() : venue === 'stadium' ? stadium(tune.show.size) : venue === 'circuit' ? testCircuit() : venue === 'figure8' ? figureEight() : venue === 'oval' ? oval() : venue === 'rallycross' ? rallycross() : bowl();
   const seed = (Math.random() * 1e9) | 0;
-  const w = new World(arena, mode, seed);
+  const w = new World(arena, mode, seed, venue === 'stadium' ? (practice ? Infinity : tune.show.secs) : undefined);
   const rng = new Rng(seed);
   const model = inTruck ? MONSTER_TRUCK : CAR_MODELS[modelIdx];
   const saved = tune.saved(model.id);
@@ -135,11 +138,13 @@ function start(venue: Venue, nightEvent = false, truck = false) {
   }
   }
   if (arena.parked) parkCars(w, rng, PAINTS.filter((p) => p !== paint));
+  if (mode === 'freestyle') w.startShow();
   world = w;
   player = me;
   renderer.setArena(arena);
   renderer.followId = me.id;
   renderer.cam = { ...me.pos };
+  tune.inShow = !!w.show;
   tune.attach(me, w.cars.filter((c) => c !== me));
   if (tune.invincible) w.invincible.add(me.id);
   $('menu').classList.add('hidden');
@@ -153,14 +158,17 @@ function start(venue: Venue, nightEvent = false, truck = false) {
     hud.push(`${arena.name.toUpperCase()}: ${w.raceLaps} LAPS. GO ON GREEN`, '#e8e2d0');
   }
   if (night && nightEvent) hud.push(`BANGER NIGHT ${night.idx + 1}/${NIGHT_EVENTS.length}: ${night.event.title}`, '#ffd23a');
-  else if (arena.parked) hud.push('Drive over things. 1 brings in fresh cars', '#ffd23a');
+  else if (w.show) hud.push('Off the flip ramp: hold accelerate to backflip, brake to front flip, let go to land', '#e8e2d0');
+  if (w.show) hud.push(practice ? 'PRACTICE: no clock, ride it as long as you like' : `${w.timeLimit} SECONDS. PUT ON A SHOW`, '#ffd23a');
+  if (!w.show && arena.parked) hud.push('Drive over things. 1 brings in fresh cars', '#ffd23a');
   else if (mode === 'sandbox') hud.push('Test yard: the other cars are parked. Press 1 to wake them', '#ffd23a');
 }
 
 /** fill the yard with scrap to drive over */
 function parkCars(w: World, rng: Rng, paints: string[]) {
   w.arena.parked!.forEach((s, i) => {
-    const c = new Car(rng.pick(CAR_MODELS), 'Scrapper', paints[i % paints.length], rng.int(10, 98), s.p, s.angle);
+    const body = s.kind === 'coach' ? COACH : CAR_MODELS.find((m) => m.cls === s.kind) ?? rng.pick(CAR_MODELS);
+    const c = new Car(body, 'Scrapper', paints[i % paints.length], rng.int(10, 98), s.p, s.angle);
     c.controls = { throttle: 0, brake: 0, steer: 0, handbrake: true };
     w.cars.push(c);
   });
@@ -192,6 +200,22 @@ function showRaceResults(w: World) {
   $('resTitle').textContent = me === 1 ? 'YOU WIN!' : player?.wrecked ? 'WRECKED OUT' : `YOU FINISHED P${me}`;
   $('resTable').innerHTML = '<tr><th>Pos</th><th>Driver</th><th>Car</th><th>Time</th><th>Best lap</th></tr>' + order.map((c, i) =>
     `<tr style="${c.isPlayer ? 'color:#ffd23a' : c.wrecked ? 'opacity:.6' : ''}"><td>${c.wrecked ? '-' : i + 1}</td><td>${c.name}${c.tag ? ` <small style="opacity:.6">${c.tag}</small>` : ''}</td><td>${c.model.name}</td><td>${status(c)}</td><td>${c.bestLap ? fmtLap(c.bestLap) : '-'}</td></tr>`).join('');
+  $('results').classList.remove('hidden');
+}
+
+/** the judges' card: score, how it was made up, and whether it beats the best so far */
+function showFreestyleResults(w: World) {
+  const s = w.show!, key = 'demoderby.freestyle.best', best = +(store.get(key) ?? 0) || 0;
+  const record = s.score > best && !practice;
+  if (record) store.set(key, String(s.score));
+  $('resTitle').textContent = player?.wrecked ? 'BROKE THE TRUCK' : record ? 'NEW BEST RUN' : 'RUN OVER';
+  const top = [...s.log].sort((a, b) => b.pts - a.pts).slice(0, 7);
+  $('resTable').innerHTML = `<tr style="color:#ffd23a"><th style="font-size:30px">${s.score.toLocaleString('en-GB')} points</th><th style="font-size:30px">${s.rating.toFixed(1)} / 10</th></tr>`
+    + `<tr><td>Best run</td><td>${Math.max(best, practice ? 0 : s.score).toLocaleString('en-GB')}</td></tr>`
+    + `<tr><td>Obstacles used</td><td>${s.seen.size} of ${s.names.length}</td></tr>`
+    + `<tr><td>Longest air · highest</td><td>${s.bestAir.toFixed(1)}s · ${s.bestDrop.toFixed(1)}m</td></tr>`
+    + `<tr><td>Flips landed · cars flattened</td><td>${s.flips} · ${s.crushed}</td></tr>`
+    + (top.length ? '<tr><th>Best moments</th><th></th></tr>' : '') + top.map((t) => `<tr><td>${t.name}${t.mult > 1 ? ` <small style="opacity:.6">x${t.mult} combo</small>` : ''}</td><td>+${t.pts.toLocaleString('en-GB')}</td></tr>`).join('');
   $('results').classList.remove('hidden');
 }
 
@@ -235,6 +259,7 @@ function showResults(w: World) {
   $('again').textContent = 'RUN IT BACK';
   $('toMenu').textContent = 'MENU';
   if (night) return showNightResults(w);
+  if (w.show) return showFreestyleResults(w);
   if (w.raceLaps) return showRaceResults(w);
   const ranked = rankLcs(w);
   const winner = ranked[0];
@@ -248,6 +273,8 @@ const fmtLap = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padSt
 const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
 $('playYard').onclick = () => start('yard');
+$('truckShow').onclick = () => start('stadium', false, true);
+$('truckPractice').onclick = () => start('stadium', false, true, true);
 $('truckYard').onclick = () => start('crush', false, true);
 $('truckPit').onclick = () => start('pit', false, true);
 $('playPit').onclick = () => start('pit');
@@ -258,7 +285,7 @@ $('playRx').onclick = () => start('rallycross');
 $('again').onclick = () => {
   if (night && !night.done) return showPits();
   if (night && night.done) return startNight();
-  start(lastVenue, false, inTruck);
+  start(lastVenue, false, inTruck, practice);
 };
 $('playNight').onclick = () => startNight();
 
@@ -390,11 +417,18 @@ function frame(now: number) {
   if (kb.hit('KeyM')) audio.toggleMute();
   if (kb.hit('KeyZ')) renderer.zoomMul = Math.min(2.2, renderer.zoomMul * 1.2);
   if (kb.hit('KeyX')) renderer.zoomMul = Math.max(0.45, renderer.zoomMul / 1.2);
-  if (player.mon?.tumble && !player.wrecked && (w.mode !== 'lcs' || player.mon.tumble.settled) && kb.hit('KeyR')) {
+  if (player.mon?.tumble && !player.wrecked && (w.mode === 'sandbox' || player.mon.tumble.settled) && kb.hit('KeyR')) {
     player.mon.flip(player);
+    w.show?.helped();
     hud.push('Back on its wheels', '#58d16a');
   }
-  if (kb.hit('KeyR') && w.mode !== 'lcs' && !player.wrecked) {
+  if (w.show && !w.finished && !player.wrecked && !player.mon?.tumble && player.speed < 3 && kb.hit('KeyR')) {
+    // stuck on something: back to the gate, damage and clock carry on
+    repair(player, false);
+    w.show.helped();
+    hud.push('Back to the start', '#e8e2d0');
+  }
+  if (kb.hit('KeyR') && w.mode !== 'lcs' && !w.show && !player.wrecked) {
     // in a race R only puts you back on the track; damage stays
     const racing = w.raceLaps > 0;
     repair(player, !racing);
@@ -444,6 +478,7 @@ function frame(now: number) {
       else hud.push(`${c.name.toUpperCase()} WRECKED${by ? ' BY ' + by.name.toUpperCase() : ''}`, c.isPlayer ? '#ff4a32' : '#ffd23a');
       if (c.isPlayer) hud.flash(e.why === 'nohit' ? 'OUT: NO CONTACT' : e.why === 'over' ? 'OUT: STUCK ON ITS ROOF' : 'WRECKED', 2, '#ff4a32');
     } else if (e.t === 'points' && e.car === player.id) hud.push(`${e.reason} +${e.pts}`);
+    else if (e.t === 'righted' && w.show) continue; // scored as a save instead
     else if (e.t === 'over' && e.car === player.id) hud.push('OVER SHE GOES', '#ff6a4a');
     else if (e.t === 'righted' && e.car === player.id) hud.push('BACK ON ITS WHEELS', '#58d16a');
     else if (e.t === 'wheeloff' && e.car === player.id) hud.push('LOST A WHEEL', '#ff6a4a');
@@ -460,7 +495,7 @@ function frame(now: number) {
     else if (e.t === 'fire' && e.car === player.id) hud.push('FUEL FIRE!', '#ff8a1a');
   }
   // spectate when wrecked
-  if (player.wrecked && w.mode !== 'sandbox') {
+  if (player.wrecked && w.mode !== 'sandbox' && !w.show) {
     const f = w.car(renderer.followId);
     if (!f || f.wrecked) { const next = w.alive[0]; if (next) renderer.followId = next.id; }
   }
@@ -468,6 +503,8 @@ function frame(now: number) {
   audio.update(w.car(renderer.followId), (renderer as unknown as { excitement: number }).excitement);
   const hint = w.mode === 'track'
     ? 'R back on track · T tune · Z/X zoom · Esc menu'
+    : w.show
+    ? 'R rights it once it stops, or back to the start if stuck · 1 fresh cars · T tune · Z/X zoom · Esc menu'
     : w.arena.parked
     ? 'R repair and reset · 1 fresh cars · T tune · Z/X zoom · Esc menu'
     : w.mode !== 'lcs'
