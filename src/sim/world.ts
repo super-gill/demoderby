@@ -236,7 +236,7 @@ export class World {
     const E = c.ext;
     const lp = { x: clamp(l.x, -E.rear, E.front), y: clamp(l.y, -E.left, E.right) };
     const wheels = [0, 1, 2, 3].map((i) => c.wheelBase(i));
-    const res = c.damage.applyImpact(speed, massFactor, lp.x, lp.y, dl.x, dl.y, wheels, rnd, c.model.wheelRadius);
+    const res = c.damage.applyImpact(speed, massFactor, lp.x, lp.y, dl.x, dl.y, wheels, rnd, c.model.wheelRadius, this.mode === 'lcs' ? 1.75 : 1);
     c.updateExtents();
     for (const e of res.ev) {
       if (e.startsWith('wheeloff')) this.events.push({ t: 'wheeloff', car: c.id, i: +e.split(':')[1] });

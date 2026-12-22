@@ -31,6 +31,15 @@ export const DerbyProfile: AIProfile = {
     if (d.stuckCheck(me, dt, 1.3)) { m.unstick = 0.8 + d.rng.next() * 0.6; m.unstickSteer = d.rng.next() < 0.5 ? -1 : 1; }
 
     const dist = Math.hypot(target.pos.x - me.pos.x, target.pos.y - me.pos.y);
+    // don't just shove: when locked against someone, back off and take a run-up
+    if ((m.backoff ?? 0) > 0) {
+      m.backoff -= dt;
+      const room = w.arena.inside({ x: me.pos.x - f.x * 5, y: me.pos.y - f.y * 5 }, 2);
+      if (room) return frontHurt ? { throttle: 1, brake: 0, steer: 0, handbrake: false } : { throttle: 0, brake: 1, steer: 0, handbrake: false };
+      m.backoff = 0;
+    }
+    m.shove = dist < 6.5 && speed < 4.5 ? (m.shove ?? 0) + dt : 0;
+    if (m.shove > 0.5 - p.aggression * 0.2) { m.shove = 0; m.backoff = 0.9 + d.rng.next() * 0.6; d.mem.stuck = 0; }
     const lead = clamp(dist / Math.max(speed + 6, 8), 0, 1.4) * (0.5 + p.skill * 0.5);
     const tx = target.pos.x + target.vel.x * lead, ty = target.pos.y + target.vel.y * lead;
     const want = Math.atan2(ty - me.pos.y, tx - me.pos.x);

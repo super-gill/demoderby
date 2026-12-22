@@ -88,19 +88,20 @@ export class Damage {
   get condition() { return clamp(Math.min(this.engine, this.chassis), 0, 1); }
 
   wheelGrip(i: number) {
-    if (this.wheelOff[i]) return 0.25;
-    return 0.55 + 0.45 * this.wheels[i];
+    // a battered car should stay drivable: damage takes the edge off, it does not take the car away
+    if (this.wheelOff[i]) return 0.45;
+    return 0.8 + 0.2 * this.wheels[i];
   }
 
   /** Engine power multiplier from health and heat. */
   powerFactor() {
-    let p = 0.25 + 0.75 * clamp(this.engine, 0, 1);
-    if (this.temp > 125) p *= 0.6;
-    if (this.sputter > 0) p *= 0.15;
+    let p = 0.62 + 0.38 * clamp(this.engine, 0, 1);
+    if (this.temp > 130) p *= 0.82;
+    if (this.sputter > 0) p *= 0.45;
     return p;
   }
 
-  steerLockFactor() { return 0.4 + 0.6 * this.steering; }
+  steerLockFactor() { return 0.75 + 0.25 * this.steering; }
 
   coolingCapacity() {
     const base = this.loadout.radiator === 'heavy' ? 1.4 : this.loadout.radiator === 'relocated' ? 1.1 : 1.2;
@@ -114,8 +115,8 @@ export class Damage {
     const heat = 3 + 19 * throttle * heatGen + (1 - this.engine) * 5 + (this.fire > 0 ? 25 : 0);
     const cool = this.coolingCapacity() * (0.3 + 0.012 * speed) * (this.temp - 40);
     this.temp = clamp(this.temp + (heat - cool) * dt, 20, 200);
-    if (this.radiator < 0.75) this.coolant = Math.max(0, this.coolant - (0.75 - this.radiator) * 0.015 * dt);
-    if (this.temp > 115) this.engine -= Math.min(this.temp - 115, 40) * 0.0004 * dt;
+    if (this.radiator < 0.75) this.coolant = Math.max(0, this.coolant - (0.75 - this.radiator) * 0.008 * dt);
+    if (this.temp > 120) this.engine -= Math.min(this.temp - 120, 40) * 0.00015 * dt;
     if (this.fire > 0) {
       this.fire -= dt;
       this.chassis -= 0.01 * dt;
@@ -123,7 +124,7 @@ export class Damage {
       if (this.fire <= 0) ev.push('fireout');
     }
     if (this.sputter > 0) this.sputter -= dt;
-    else if (this.engine < 0.4 && throttle > 0.3 && rnd() < (0.4 - this.engine) * 1.2 * dt) {
+    else if (this.engine < 0.3 && throttle > 0.3 && rnd() < (0.3 - this.engine) * 0.8 * dt) {
       this.sputter = 0.15 + rnd() * 0.4;
       ev.push('misfire');
     }
@@ -147,21 +148,24 @@ export class Damage {
    * The dent forms exactly where the hit lands; components are damaged by how close the
    * deformed metal gets to them, so crumple zones soak up the first hits.
    */
-  applyImpact(impactSpeed: number, massFactor: number, lx: number, ly: number, dx: number, dy: number, wheelPos: { x: number; y: number }[], rnd: () => number, wheelR = 0.35) {
+  /** scale: arena derbies hit harder than races, so a last-car-standing final can actually end */
+  applyImpact(impactSpeed: number, massFactor: number, lx: number, ly: number, dx: number, dy: number, wheelPos: { x: number; y: number }[], rnd: () => number, wheelR = 0.35, scale = 1) {
     const ev: string[] = [];
     const over = impactSpeed - 1.8;
     if (over <= 0) return { dmg: 0, zone: 'front' as Zone, ev };
     const df = this.deform;
     const zone: Zone = Math.abs(lx) / df.hl >= Math.abs(ly) / df.hw ? (lx > 0 ? 'front' : 'rear') : ly > 0 ? 'right' : 'left';
     const L = this.loadout;
-    let d = (0.85 * Math.pow(over, 1.3) * clamp(massFactor, 0.55, 1.7)) / this.armor;
+    let d = (0.85 * scale * Math.pow(over, 1.3) * clamp(massFactor, 0.55, 1.7)) / this.armor;
     if (zone === 'front' && L.bullBar) d *= 0.6;
     // a missing bumper leaves nothing to soak up the first few centimetres
     if ((zone === 'front' && !this.attached('bumperF')) || (zone === 'rear' && !this.attached('bumperR'))) d *= 1.15;
     const amount = d * 0.03;
     const added = df.dent({ x: lx, y: ly }, { x: dx, y: dy }, amount, 0.55 + Math.min(0.9, d * 0.025));
     const cage = L.cage === 'full' ? 0.6 : L.cage === 'half' ? 0.8 : 1;
-    this.chassis -= (d / 100) * 0.3 * cage;
+    this.chassis -= (d / 100) * 0.5 * cage;
+    // once a zone is folded up to the frame, the energy goes into the frame instead of the crumple zone
+    this.chassis -= Math.min(0.2, df.blocked * 0.12 * cage);
 
     // a component takes damage from new intrusion weighted by how close the bent metal now is to it
     const reach = (c: { x: number; y: number }, r = 0.75) => {
@@ -185,7 +189,7 @@ export class Damage {
     // side hits behind the front wheels fold the doors into the driver: extra chassis damage
     if (zone === 'left' || zone === 'right') {
       const door = this.attached(zone === 'left' ? 'doorL' : 'doorR') ? 1 : 1.5;
-      this.chassis -= (d / 100) * 0.08 * cage * door;
+      this.chassis -= (d / 100) * 0.12 * cage * door;
     }
 
     // panels: each one soaks the crush that lands on it until its bolts or hinges give

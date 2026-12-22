@@ -200,7 +200,7 @@ export class Car {
       target += clamp(beta * h.counterSteer * 1.6, -lock, lock);
     }
     target = clamp(target, -h.steerMax, h.steerMax);
-    target += (1 - dmg.steering) * dmg.steerPull * 0.16;
+    target += (1 - dmg.steering) * dmg.steerPull * 0.07;
     const ds = h.steerSpeed * dt;
     this.steerAngle += clamp(target - this.steerAngle, -ds, ds);
 
@@ -237,7 +237,7 @@ export class Car {
       const ws = this.wheels[i];
       ws.x = this.pos.x + wrx; ws.y = this.pos.y + wry;
       // wheel heading: steering on the fronts, plus toe from bent suspension
-      const toe = dmg.toe[i];
+      const toe = dmg.toe[i] * 0.45; // bent suspension is felt, not crippling
       let dx: number, dy: number;
       if (front) {
         const c2 = Math.cos(this.steerAngle + toe), s2 = Math.sin(this.steerAngle + toe);

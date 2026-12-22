@@ -804,6 +804,12 @@
       this.sag = [];
       /** unit normal pointing into the car at each base vertex */
       this.inward = [];
+      /**
+       * Push the body in around `p` along `dir` (unit, pointing into the car) by `amount` metres.
+       * Returns per-vertex added intrusion for component damage.
+       */
+      /** crush that could not go into the skin because it had already folded up to the hard structure (m, last dent) */
+      this.blocked = 0;
       const r = Math.min(0.35, hw * 0.35);
       const path = [];
       const seg = 6;
@@ -844,12 +850,9 @@
     intrusion(i) {
       return Math.hypot(this.cur[i].x - this.base[i].x, this.cur[i].y - this.base[i].y);
     }
-    /**
-     * Push the body in around `p` along `dir` (unit, pointing into the car) by `amount` metres.
-     * Returns per-vertex added intrusion for component damage.
-     */
     dent(p, dir, amount, radius) {
       const added = new Array(this.cur.length).fill(0);
+      this.blocked = 0;
       for (let i = 0; i < this.cur.length; i++) {
         const v = this.cur[i];
         const d = Math.hypot(v.x - p.x, v.y - p.y);
@@ -864,6 +867,7 @@
         const before = this.intrusion(i);
         const room = Math.max(0, this.limit[i] - before);
         const move = amount * w * (room / this.limit[i]);
+        this.blocked += amount * w - move;
         v.x += mx * move;
         v.y += my * move;
         v.y = this.base[i].y > 0 ? Math.max(v.y, 0.15) : Math.min(v.y, -0.15);
@@ -1007,18 +1011,18 @@
       return clamp(Math.min(this.engine, this.chassis), 0, 1);
     }
     wheelGrip(i) {
-      if (this.wheelOff[i]) return 0.25;
-      return 0.55 + 0.45 * this.wheels[i];
+      if (this.wheelOff[i]) return 0.45;
+      return 0.8 + 0.2 * this.wheels[i];
     }
     /** Engine power multiplier from health and heat. */
     powerFactor() {
-      let p = 0.25 + 0.75 * clamp(this.engine, 0, 1);
-      if (this.temp > 125) p *= 0.6;
-      if (this.sputter > 0) p *= 0.15;
+      let p = 0.62 + 0.38 * clamp(this.engine, 0, 1);
+      if (this.temp > 130) p *= 0.82;
+      if (this.sputter > 0) p *= 0.45;
       return p;
     }
     steerLockFactor() {
-      return 0.4 + 0.6 * this.steering;
+      return 0.75 + 0.25 * this.steering;
     }
     coolingCapacity() {
       const base = this.loadout.radiator === "heavy" ? 1.4 : this.loadout.radiator === "relocated" ? 1.1 : 1.2;
@@ -1031,8 +1035,8 @@
       const heat = 3 + 19 * throttle * heatGen + (1 - this.engine) * 5 + (this.fire > 0 ? 25 : 0);
       const cool = this.coolingCapacity() * (0.3 + 0.012 * speed) * (this.temp - 40);
       this.temp = clamp(this.temp + (heat - cool) * dt, 20, 200);
-      if (this.radiator < 0.75) this.coolant = Math.max(0, this.coolant - (0.75 - this.radiator) * 0.015 * dt);
-      if (this.temp > 115) this.engine -= Math.min(this.temp - 115, 40) * 4e-4 * dt;
+      if (this.radiator < 0.75) this.coolant = Math.max(0, this.coolant - (0.75 - this.radiator) * 8e-3 * dt);
+      if (this.temp > 120) this.engine -= Math.min(this.temp - 120, 40) * 15e-5 * dt;
       if (this.fire > 0) {
         this.fire -= dt;
         this.chassis -= 0.01 * dt;
@@ -1040,7 +1044,7 @@
         if (this.fire <= 0) ev.push("fireout");
       }
       if (this.sputter > 0) this.sputter -= dt;
-      else if (this.engine < 0.4 && throttle > 0.3 && rnd() < (0.4 - this.engine) * 1.2 * dt) {
+      else if (this.engine < 0.3 && throttle > 0.3 && rnd() < (0.3 - this.engine) * 0.8 * dt) {
         this.sputter = 0.15 + rnd() * 0.4;
         ev.push("misfire");
       }
@@ -1062,20 +1066,22 @@
      * The dent forms exactly where the hit lands; components are damaged by how close the
      * deformed metal gets to them, so crumple zones soak up the first hits.
      */
-    applyImpact(impactSpeed, massFactor, lx, ly, dx, dy, wheelPos, rnd, wheelR = 0.35) {
+    /** scale: arena derbies hit harder than races, so a last-car-standing final can actually end */
+    applyImpact(impactSpeed, massFactor, lx, ly, dx, dy, wheelPos, rnd, wheelR = 0.35, scale = 1) {
       const ev = [];
       const over = impactSpeed - 1.8;
       if (over <= 0) return { dmg: 0, zone: "front", ev };
       const df = this.deform;
       const zone = Math.abs(lx) / df.hl >= Math.abs(ly) / df.hw ? lx > 0 ? "front" : "rear" : ly > 0 ? "right" : "left";
       const L = this.loadout;
-      let d = 0.85 * Math.pow(over, 1.3) * clamp(massFactor, 0.55, 1.7) / this.armor;
+      let d = 0.85 * scale * Math.pow(over, 1.3) * clamp(massFactor, 0.55, 1.7) / this.armor;
       if (zone === "front" && L.bullBar) d *= 0.6;
       if (zone === "front" && !this.attached("bumperF") || zone === "rear" && !this.attached("bumperR")) d *= 1.15;
       const amount = d * 0.03;
       const added = df.dent({ x: lx, y: ly }, { x: dx, y: dy }, amount, 0.55 + Math.min(0.9, d * 0.025));
       const cage = L.cage === "full" ? 0.6 : L.cage === "half" ? 0.8 : 1;
-      this.chassis -= d / 100 * 0.3 * cage;
+      this.chassis -= d / 100 * 0.5 * cage;
+      this.chassis -= Math.min(0.2, df.blocked * 0.12 * cage);
       const reach = (c, r = 0.75) => {
         let s = 0;
         for (let i = 0; i < added.length; i++) {
@@ -1095,7 +1101,7 @@
       this.fuelTank -= reach(comp.fuel, 0.7) * (L.fuelCell ? 0.12 : 0.3);
       if (zone === "left" || zone === "right") {
         const door = this.attached(zone === "left" ? "doorL" : "doorR") ? 1 : 1.5;
-        this.chassis -= d / 100 * 0.08 * cage * door;
+        this.chassis -= d / 100 * 0.12 * cage * door;
       }
       const hit = {};
       for (let i = 0; i < added.length; i++) {
@@ -1355,7 +1361,7 @@
         target += clamp(beta * h.counterSteer * 1.6, -lock, lock);
       }
       target = clamp(target, -h.steerMax, h.steerMax);
-      target += (1 - dmg.steering) * dmg.steerPull * 0.16;
+      target += (1 - dmg.steering) * dmg.steerPull * 0.07;
       const ds = h.steerSpeed * dt;
       this.steerAngle += clamp(target - this.steerAngle, -ds, ds);
       const power = h.enginePower * 1e3 * dmg.powerFactor() * (dmg.loadout.engineTune === "hot" ? 1.15 : 1);
@@ -1389,7 +1395,7 @@
         const ws = this.wheels[i];
         ws.x = this.pos.x + wrx;
         ws.y = this.pos.y + wry;
-        const toe = dmg.toe[i];
+        const toe = dmg.toe[i] * 0.45;
         let dx, dy;
         if (front) {
           const c2 = Math.cos(this.steerAngle + toe), s2 = Math.sin(this.steerAngle + toe);
@@ -1849,7 +1855,7 @@
       const E = c.ext;
       const lp = { x: clamp(l.x, -E.rear, E.front), y: clamp(l.y, -E.left, E.right) };
       const wheels = [0, 1, 2, 3].map((i) => c.wheelBase(i));
-      const res = c.damage.applyImpact(speed, massFactor, lp.x, lp.y, dl.x, dl.y, wheels, rnd, c.model.wheelRadius);
+      const res = c.damage.applyImpact(speed, massFactor, lp.x, lp.y, dl.x, dl.y, wheels, rnd, c.model.wheelRadius, this.mode === "lcs" ? 1.75 : 1);
       c.updateExtents();
       for (const e of res.ev) {
         if (e.startsWith("wheeloff")) this.events.push({ t: "wheeloff", car: c.id, i: +e.split(":")[1] });
@@ -1977,6 +1983,18 @@
         m.unstickSteer = d.rng.next() < 0.5 ? -1 : 1;
       }
       const dist = Math.hypot(target.pos.x - me.pos.x, target.pos.y - me.pos.y);
+      if ((m.backoff ?? 0) > 0) {
+        m.backoff -= dt;
+        const room = w.arena.inside({ x: me.pos.x - f.x * 5, y: me.pos.y - f.y * 5 }, 2);
+        if (room) return frontHurt ? { throttle: 1, brake: 0, steer: 0, handbrake: false } : { throttle: 0, brake: 1, steer: 0, handbrake: false };
+        m.backoff = 0;
+      }
+      m.shove = dist < 6.5 && speed < 4.5 ? (m.shove ?? 0) + dt : 0;
+      if (m.shove > 0.5 - p.aggression * 0.2) {
+        m.shove = 0;
+        m.backoff = 0.9 + d.rng.next() * 0.6;
+        d.mem.stuck = 0;
+      }
       const lead = clamp(dist / Math.max(speed + 6, 8), 0, 1.4) * (0.5 + p.skill * 0.5);
       const tx = target.pos.x + target.vel.x * lead, ty = target.pos.y + target.vel.y * lead;
       const want = Math.atan2(ty - me.pos.y, tx - me.pos.x);

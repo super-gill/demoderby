@@ -55,8 +55,12 @@ export class Deform {
    * Push the body in around `p` along `dir` (unit, pointing into the car) by `amount` metres.
    * Returns per-vertex added intrusion for component damage.
    */
+  /** crush that could not go into the skin because it had already folded up to the hard structure (m, last dent) */
+  blocked = 0;
+
   dent(p: Vec, dir: Vec, amount: number, radius: number): number[] {
     const added: number[] = new Array(this.cur.length).fill(0);
+    this.blocked = 0;
     for (let i = 0; i < this.cur.length; i++) {
       const v = this.cur[i];
       const d = Math.hypot(v.x - p.x, v.y - p.y);
@@ -72,6 +76,7 @@ export class Deform {
       // already crushed metal is stiffer: diminishing returns as it approaches the limit
       const room = Math.max(0, this.limit[i] - before);
       const move = amount * w * (room / this.limit[i]);
+      this.blocked += amount * w - move;
       v.x += mx * move; v.y += my * move;
       // never cross the centre line
       v.y = this.base[i].y > 0 ? Math.max(v.y, 0.15) : Math.min(v.y, -0.15);
