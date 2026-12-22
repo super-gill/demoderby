@@ -3,6 +3,7 @@ import { Car } from '../sim/car';
 import { Rng, Vec } from '../sim/vec';
 import { SimEvent, World } from '../sim/world';
 import { css, rgb, RGB } from './color';
+import { paintDesert } from './desert';
 
 type PKind = 'spark' | 'smoke' | 'steam' | 'fire' | 'dust' | 'debris' | 'glass';
 interface Particle { k: PKind; x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; size: number; c: RGB }
@@ -11,7 +12,7 @@ interface LooseWheel { x: number; y: number; vx: number; vy: number; z: number; 
 /** an axle as drawn: hub centre, which way it runs across the truck, which way is up from it, and the truck's own forward */
 interface Axle { o: number[]; L: number[]; U: number[]; F: number[] }
 /** drawn suspension state of a monster truck, eased so wheels swing rather than jump */
-interface Rig { travel: number[]; tilt: number[]; spin: number[]; rate: number[] }
+interface Rig { travel: number[]; tilt: number[]; hub: number[]; spin: number[]; rate: number[] }
 
 export const FLOOR_RES = 12; // px per metre on the floor texture
 const MARGIN = 26;
@@ -33,7 +34,7 @@ export abstract class Scene {
   dpr = 1;
   /** pixels per metre in the fixed view */
   zm = 26;
-  cam = { x: 0, y: 0 };
+  cam = { x: 0, y: 0, z: 0 };
   followId = -1;
   shake = 0;
   zoomMul = 1;
@@ -114,6 +115,7 @@ export abstract class Scene {
       g.fillRect(rng.next() * w, rng.next() * h, 6 + rng.next() * 20, 6 + rng.next() * 20);
     }
     g.setTransform(FLOOR_RES, 0, 0, FLOOR_RES, -minX * FLOOR_RES, -minY * FLOOR_RES);
+    if (a.desert) return paintDesert(g, a, minX, minY, w / FLOOR_RES, h / FLOOR_RES);
     // concrete apron
     g.beginPath();
     a.floor.forEach((p, i) => {
@@ -227,6 +229,11 @@ export abstract class Scene {
     g.restore();
   }
 
+  /** the sand, for dust thrown off it */
+  private get dirt(): RGB { return this.arena.desert ? [206, 164, 116] : [150, 120, 90]; }
+  /** height of rolling ground, for effects that are placed so far above the floor */
+  private under(p: Vec) { return this.arena.terrain ? groundAt(this.arena, p) : 0; }
+
   protected emit(k: PKind, x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, c: RGB) {
     if (this.parts.length > 1800) this.parts.shift();
     this.parts.push({ k, x, y, z, vx, vy, vz, life, max: life, size, c });
@@ -235,12 +242,13 @@ export abstract class Scene {
   handleEvents(world: World, events: SimEvent[], playerId: number) {
     const me = world.car(playerId);
     for (const e of events) {
+      const g = 'x' in e ? this.under(e) : 0;
       if (e.t === 'impact') {
         const s = e.s * e.loud;
         const n = Math.min(40, Math.floor(s * 2));
         for (let i = 0; i < n; i++) {
           const a = Math.random() * 6.28, sp = 3 + Math.random() * s * 0.9;
-          this.emit('spark', e.x, e.y, 0.5 + Math.random() * 0.4, Math.cos(a) * sp, Math.sin(a) * sp, 1 + Math.random() * 4, 0.25 + Math.random() * 0.3, 1, [255, 210, 90]);
+          this.emit('spark', e.x, e.y, g + 0.5 + Math.random() * 0.4, Math.cos(a) * sp, Math.sin(a) * sp, 1 + Math.random() * 4, 0.25 + Math.random() * 0.3, 1, [255, 210, 90]);
         }
         if (s > 6) {
           const cars = [world.car(e.a), e.b >= 0 ? world.car(e.b) : undefined].filter(Boolean) as Car[];
@@ -250,7 +258,7 @@ export abstract class Scene {
               const a = Math.random() * 6.28, sp = 1 + Math.random() * 5;
               this.emit(Math.random() < 0.4 ? 'glass' : 'debris', e.x, e.y, 0.7, Math.cos(a) * sp + c.vel.x * 0.4, Math.sin(a) * sp + c.vel.y * 0.4, 2 + Math.random() * 4, 6, 0.15 + Math.random() * 0.25, Math.random() < 0.4 ? [190, 225, 235] : rgb(c.color));
             }
-            for (let i = 0; i < 4; i++) this.emit('dust', e.x, e.y, 0.3, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3, 0.6, 1.2, 1.2, [150, 125, 95]);
+            for (let i = 0; i < 4; i++) this.emit('dust', e.x, e.y, g + 0.3, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3, 0.6, 1.2, 1.2, [150, 125, 95]);
           }
           this.excitement = Math.min(1, this.excitement + s / 30);
         }
@@ -262,7 +270,7 @@ export abstract class Scene {
       } else if (e.t === 'scrape') {
         for (let i = 0; i < 3; i++) {
           const a = Math.random() * 6.28;
-          this.emit('spark', e.x, e.y, 0.4, Math.cos(a) * 4, Math.sin(a) * 4, 2, 0.2, 1, [255, 200, 80]);
+          this.emit('spark', e.x, e.y, g + 0.4, Math.cos(a) * 4, Math.sin(a) * 4, 2, 0.2, 1, [255, 200, 80]);
         }
       } else if (e.t === 'wheeloff') {
         const c = world.car(e.car);
@@ -310,7 +318,7 @@ export abstract class Scene {
       } else if (e.t === 'land') {
         for (let i = 0; i < 26 * e.loud * e.loud; i++) {
           const a = Math.random() * 6.28, sp = (2 + Math.random() * 5) * (0.4 + 0.6 * e.loud);
-          this.emit('dust', e.x + Math.cos(a) * 1.8, e.y + Math.sin(a) * 1.8, 0.2 + groundAt(this.arena, e), Math.cos(a) * sp, Math.sin(a) * sp, 0.8, 1.3, 1.5, [150, 120, 90]);
+          this.emit('dust', e.x + Math.cos(a) * 1.8, e.y + Math.sin(a) * 1.8, 0.2 + groundAt(this.arena, e), Math.cos(a) * sp, Math.sin(a) * sp, 0.8, 1.3, 1.5, this.dirt);
         }
         this.excitement = Math.min(1, this.excitement + e.air * 0.6);
         if (e.car === playerId) this.shake = Math.max(this.shake, Math.min(18, e.s * 2.2) * e.loud);
@@ -336,12 +344,21 @@ export abstract class Scene {
         const mark = Math.max(w.slip * 0.6, w.spin);
         const up = c.mon ? c.mon.wz[i] : 0;
         if ((mark > 0.12 || off) && c.speed > 1 && !(up > 0.1 && up - Math.max(groundAt(this.arena, w), wallTopAt(this.arena, w)) > 0.1))
-          this.skid(prev[i], cur[i], off ? 0.12 : c.mon ? 0.8 : 0.28, off ? [200, 190, 170] : [35, 25, 15], off ? 0.35 : Math.min(0.32, mark * 0.3));
+          this.skid(prev[i], cur[i], off ? 0.12 : c.mon ? c.model.monster!.tyreWidth * 0.93 : 0.28, off ? [200, 190, 170] : [35, 25, 15], off ? 0.35 : Math.min(0.32, mark * 0.3));
+      }
+      if (this.arena.desert && c.mon && !c.mon.tumble) for (let i = 0; i < 4; i++) {
+        // sand takes a track from every tyre that is on it, and the back wheels throw it up behind
+        const w = c.wheels[i];
+        if (c.speed < 1 || c.mon.wz[i] - groundAt(this.arena, w) > 0.1) continue;
+        this.skid(prev[i], cur[i], c.model.monster!.tyreWidth * 0.9, [96, 62, 36], 0.13);
+        const side = i % 2 ? 1 : -1, r = c.right;
+        if (i > 1 && Math.random() < dt * Math.min(45, c.speed * 1.6))
+          this.emit('dust', w.x, w.y, 0.2 + c.mon.wz[i], c.vel.x * 0.12 + r.x * side + (Math.random() - 0.5) * 2, c.vel.y * 0.12 + r.y * side + (Math.random() - 0.5) * 2, 1 + Math.random() * 1.2, 0.9 + Math.random() * 1.3, 0.8 + c.speed * 0.02, this.dirt);
       }
       for (let i = 0; i < 4; i++) {
         const w = c.wheels[i];
         if ((w.slip > 0.4 || w.spin > 0.3) && Math.random() < 0.35 * Math.min(1.5, w.slip + w.spin) && c.speed > 3)
-          this.emit('dust', w.x, w.y, 0.2 + (c.mon ? c.mon.wz[i] : c.z), -c.vel.x * 0.1 + (Math.random() - 0.5), -c.vel.y * 0.1 + (Math.random() - 0.5), 0.8, 1 + Math.random(), 0.7, [150, 120, 90]);
+          this.emit('dust', w.x, w.y, 0.2 + (c.mon ? c.mon.wz[i] : c.z), -c.vel.x * 0.1 + (Math.random() - 0.5), -c.vel.y * 0.1 + (Math.random() - 0.5), 0.8, 1 + Math.random(), 0.7, this.dirt);
         if (d.wheelOff[i] && c.speed > 3 && Math.random() < 0.6)
           this.emit('spark', w.x, w.y, 0.05, -c.vel.x * 0.3 + (Math.random() - 0.5) * 3, -c.vel.y * 0.3 + (Math.random() - 0.5) * 3, 1.5, 0.2, 1, [255, 210, 120]);
       }
@@ -349,18 +366,18 @@ export abstract class Scene {
     this.prevWheels.set(c.id, cur);
 
     const front = c.toWorld(c.halfL * (c.model.bus ? -0.85 : 0.65), 0); // where the engine is
-    const rear = c.toWorld(-c.halfL * 0.7, 0);
+    const rear = c.toWorld(-c.halfL * 0.7, 0), up = this.under(c.pos) && c.z;
     if (c.wrecked) {
-      if (Math.random() < dt * 12) this.emit('smoke', front.x, front.y, 1, (Math.random() - 0.5), (Math.random() - 0.5), 1.8, 3.5, 1.2, [35, 33, 32]);
+      if (Math.random() < dt * 12) this.emit('smoke', front.x, front.y, up + 1, (Math.random() - 0.5), (Math.random() - 0.5), 1.8, 3.5, 1.2, [35, 33, 32]);
       return;
     }
     if (d.engine < 0.6 && Math.random() < dt * (0.6 - d.engine) * 25)
-      this.emit('smoke', front.x, front.y, 0.9, (Math.random() - 0.5), (Math.random() - 0.5), 1.4, 2.5, 0.7, d.engine < 0.3 ? [30, 30, 30] : [80, 80, 80]);
+      this.emit('smoke', front.x, front.y, up + 0.9, (Math.random() - 0.5), (Math.random() - 0.5), 1.4, 2.5, 0.7, d.engine < 0.3 ? [30, 30, 30] : [80, 80, 80]);
     if ((d.temp > 114 || d.radiator < 0.55) && Math.random() < dt * (d.temp > 114 ? 30 : 10))
-      this.emit('steam', front.x, front.y, 1.0, (Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 1.5, 2.2, 1.2, 0.5, [235, 240, 245]);
+      this.emit('steam', front.x, front.y, up + 1.0, (Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 1.5, 2.2, 1.2, 0.5, [235, 240, 245]);
     if (d.fire > 0) {
-      for (let i = 0; i < 2; i++) this.emit('fire', rear.x + (Math.random() - 0.5), rear.y + (Math.random() - 0.5), 0.9, (Math.random() - 0.5), (Math.random() - 0.5), 2.5, 0.5, 0.6, [255, 140, 30]);
-      if (Math.random() < dt * 15) this.emit('smoke', rear.x, rear.y, 1.4, 0, 0, 1.8, 3, 1, [25, 25, 25]);
+      for (let i = 0; i < 2; i++) this.emit('fire', rear.x + (Math.random() - 0.5), rear.y + (Math.random() - 0.5), up + 0.9, (Math.random() - 0.5), (Math.random() - 0.5), 2.5, 0.5, 0.6, [255, 140, 30]);
+      if (Math.random() < dt * 15) this.emit('smoke', rear.x, rear.y, up + 1.4, 0, 0, 1.8, 3, 1, [25, 25, 25]);
     }
     if (d.radiator < 0.75 && d.coolant > 0.02 && Math.random() < dt * 4)
       this.blot(front, 0.25 + Math.random() * 0.3, [40, 70, 40], 0.25);
@@ -378,6 +395,7 @@ export abstract class Scene {
       const k = Math.min(1, dt * 4);
       this.cam.x += (tx - this.cam.x) * k;
       this.cam.y += (ty - this.cam.y) * k;
+      this.cam.z += ((this.arena.terrain ? groundAt(this.arena, follow.pos) : 0) - this.cam.z) * Math.min(1, dt * 2.5);
     }
     this.shake = Math.max(0, this.shake - dt * 40);
     this.excitement = Math.max(0, this.excitement - dt * 0.4);
@@ -429,7 +447,7 @@ export abstract class Scene {
     const mon = c.mon!, R = c.model.wheelRadius, wy = c.model.monster!.wheelY;
     let rig = this.rigs.get(c.id);
     const fresh = !rig;
-    if (!rig) this.rigs.set(c.id, rig = { travel: [R, R], tilt: [0, 0], spin: [...mon.spin], rate: [0, 0, 0, 0] });
+    if (!rig) this.rigs.set(c.id, rig = { travel: [R, R], tilt: [0, 0], hub: [R, R, R, R], spin: [...mon.spin], rate: [0, 0, 0, 0] });
     const dt = this.frameDt, ease = fresh ? 1 : 1 - Math.exp(-dt * 22);
     if (dt > 0) for (let i = 0; i < 4; i++) {
       rig.rate[i] += (Math.abs(mon.spin[i] - rig.spin[i]) / dt - rig.rate[i]) * Math.min(1, dt * 10);
@@ -452,8 +470,52 @@ export abstract class Scene {
     });
   }
 
+  /**
+   * The same for a trophy truck, one entry per wheel: each front wheel rides up and down on its own arms, the back pair
+   * share a solid axle.
+   */
+  protected hubs(c: Car, W: (x: number, y: number, z: number) => number[]): Axle[] {
+    const mon = c.mon!, R = c.model.wheelRadius, wy = c.model.monster!.wheelY, tb = mon.tumble, { droop, travel } = mon.sus;
+    this.axles(c, W); // keeps the wheels' spin rate
+    const rig = this.rigs.get(c.id)!, o = W(0, 0, 0), dir = (p: number[]) => p.map((q, k) => q - o[k]);
+    const F = dir(W(1, 0, 0)), Y = dir(W(0, 1, 0)), Z = dir(W(0, 0, 1)), ease = 1 - Math.exp(-this.frameDt * 40);
+    for (let i = 0; i < 4; i++) {
+      const s = i % 2 ? 1 : -1, foot = W(c.wheelBase(i).x, s * wy, 0);
+      const up = tb ? R - droop + tb.comp[i] : (mon.wz[i] + R - foot[2]) / Math.max(0.3, Z[2]);
+      rig.hub[i] += (Math.max(R - droop, Math.min(R + travel - droop, up)) - rig.hub[i]) * ease;
+    }
+    return [0, 1, 2, 3].map((i) => {
+      const base = W(c.wheelBase(i).x, 0, 0), h = i < 2 ? rig.hub[i] : (rig.hub[2] + rig.hub[3]) / 2;
+      const t = i < 2 ? 0 : Math.asin(Math.max(-0.5, Math.min(0.5, (rig.hub[3] - rig.hub[2]) / (2 * wy)))), ca = Math.cos(t), sa = Math.sin(t);
+      return { o: base.map((q, k) => q + Z[k] * h), L: Y.map((q, k) => q * ca + Z[k] * sa), U: Z.map((q, k) => q * ca - Y[k] * sa), F };
+    });
+  }
+
+  /** a trophy truck's arms, back axle and long shocks */
+  private linkage(c: Car, W: (x: number, y: number, z: number) => number[], hubs: Axle[]) {
+    const wy = c.model.monster!.wheelY, z0 = c.model.rideHeight, x = c.wheelBase(0).x, xr = c.wheelBase(2).x;
+    const steel: RGB = [98, 98, 104], shock: RGB = [235, 235, 238], coil: RGB = c.wrecked ? [60, 50, 46] : [250, 196, 40];
+    const at = (i: number, y: number) => hubs[i].o.map((q, k) => q + hubs[i].L[k] * y);
+    const spring = (top: number[], low: number[]) => {
+      const p = (t: number) => top.map((q, k) => q + (low[k] - q) * t);
+      this.bar(top, low, shock, 0.07); this.bar(p(0.08), p(0.62), coil, 0.16);
+    };
+    this.bar(at(2, -wy), at(2, wy), [52, 52, 56], 0.2); this.bar(at(2, 0), at(2, 0), [74, 74, 80], 0.42);
+    for (let i = 0; i < 4; i++) {
+      const s = i % 2 ? 1 : -1, hub = at(i, s * (wy - 0.2));
+      if (i < 2) {
+        for (const d of [-0.35, 0.35]) this.bar(W(x + d, s * 0.28, z0 - 0.02), hub, steel, 0.08);
+        spring(W(x - 0.25, s * 0.55, z0 + 0.62), at(i, s * (wy - 0.38)));
+      } else {
+        this.bar(W(xr + 1.35, s * 0.5, z0 + 0.02), at(i, s * 0.62), steel, 0.1);
+        spring(W(xr + 0.35, s * 0.62, z0 + 0.78), at(i, s * 0.66));
+      }
+    }
+  }
+
   /** ladder frame, axles, links and shocks between the body and the wheels */
   protected undercarriage(c: Car, W: (x: number, y: number, z: number) => number[], axles: Axle[]) {
+    if (c.model.monster!.light) return this.linkage(c, W, axles);
     const wy = c.model.monster!.wheelY;
     const on = (a: number, y: number) => axles[a].o.map((q, k) => q + axles[a].L[k] * y);
     const tube: RGB = c.wrecked ? [40, 38, 36] : [214, 176, 52];
@@ -483,7 +545,7 @@ export abstract class Scene {
       if (p.life <= 0 && !(p.k === 'debris' || p.k === 'glass')) continue;
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
       switch (p.k) {
-        case 'spark': p.vz -= 14 * dt; if (p.z < 0) { p.z = 0; p.vz *= -0.3; } break;
+        case 'spark': p.vz -= 14 * dt; if (p.z < this.under(p)) { p.z = this.under(p); p.vz *= -0.3; } break;
         case 'debris': case 'glass':
           p.vz -= 16 * dt; if (p.z <= 0) { p.z = 0; p.vx *= 0.3; p.vy *= 0.3; p.vz = Math.abs(p.vz) > 1.5 ? -p.vz * 0.25 : 0; if (p.vz === 0) { p.vx = p.vy = 0; p.life = 0; } } break;
         case 'smoke': case 'steam': p.vx *= 0.98; p.vy *= 0.98; p.size += dt * (p.k === 'smoke' ? 1.2 : 0.8); break;

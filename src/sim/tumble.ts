@@ -1,6 +1,6 @@
 import { Arena, WALL_STEP, groundAt, overTop } from './arena';
 import type { Car } from './car';
-import { SOAK, type CrushFn } from './monster';
+import { type CrushFn, SOAK } from './monster';
 import { carTop } from './squash';
 import { clamp } from './vec';
 import type { SimEvent } from './world';
@@ -49,6 +49,8 @@ export class Tumble {
   w: V3 = [0, 0, 0];
   /** how far each hub is pushed up from full droop, m */
   comp = [0, 0, 0, 0];
+  /** how much of that was there already when it went over: long-travel wheels ease back out instead of springing out against the ground */
+  private tuck = [0, 0, 0, 0];
   /** parts of the truck resting on something */
   touching = 0;
   /** cars something other than a side-on shove is resting on */
@@ -81,7 +83,8 @@ export class Tumble {
   private yaw = 0;
   private thud = 0;
 
-  constructor(t: Car) {
+  constructor(t: Car, private base = 0, tucked = [0, 0, 0, 0]) {
+    this.tuck = tucked.map((q) => Math.max(0, q));
     const m = t.model, H = t.handling.cgHeight, hl = m.length / 2 - 0.01, hw = m.width / 2 - 0.05;
     const roof = m.rideHeight + m.bodyHeight + m.cabinHeight - H, waist = m.rideHeight + m.bodyHeight - H, sill = m.rideHeight - H;
     const rf = m.cabinFront - m.rakeFront, rr = m.cabinRear + m.rakeRear, rw = hw - 0.27;
@@ -116,6 +119,8 @@ export class Tumble {
     const thr = dead ? 0 : ctl.throttle, brk = dead ? 0 : ctl.brake, steer = dead ? 0 : ctl.steer;
     const force: V3 = [0, 0, -m * G], tq: V3 = [0, 0, 0];
     let touching = 0, hardest = 0, hx = 0, hy = 0;
+    const { travel, spread } = t.mon!.sus, soak = t.mon!.sus.bounce ?? (arena.bigAir ? SOAK : 1);
+    this.base = t.mon!.floor;
     this.on = [];
     if ((this.bankFor -= dt) < 0) this.bank = 0;
     this.wedged = false;
@@ -123,7 +128,7 @@ export class Tumble {
 
     /** which way a slope pushes: nothing on the flat or on a car */
     const slope = (x: number, y: number, z: number, who: Car | null): [number, number] => {
-      if (who || groundAt(arena, { x, y }, z) <= 0) return [0, 0];
+      if (who || (!arena.terrain && groundAt(arena, { x, y }, z) <= 0)) return [0, 0];
       const e = 0.15, at = (a: number, b: number) => groundAt(arena, { x: a, y: b }, z);
       return [clamp((at(x + e, y) - at(x - e, y)) / (2 * e), -1.6, 1.6), clamp((at(x, y + e) - at(x, y - e)) / (2 * e), -1.6, 1.6)];
     };
@@ -142,7 +147,7 @@ export class Tumble {
         if (d <= 0) continue;
         const under = carTop(c, l.x, l.y) - z;
         if (under < 0.45) continue;
-        if (this.low > 0.9) this.over.add(c.id);
+        if (this.low - this.base > 0.9) this.over.add(c.id);
         if (!this.over.has(c.id) || under < d) continue;
         const e = c.ext, f = c.forward, r = c.right;
         const n = d === e.front - l.x ? f : d === l.x + e.rear ? { x: -f.x, y: -f.y } : d === e.right - l.y ? r : { x: -r.x, y: -r.y };
@@ -198,7 +203,7 @@ export class Tumble {
     const up = Math.max(0, Z[2]), soft = up * up, kRub = m * 90;
     for (let i = 0; i < 4; i++) {
       const wb = t.wheelBase(i), side = i % 2 ? 1 : -1;
-      const hub: V3 = [wb.x, wb.y, R - H - sag];
+      const tuck = (this.tuck[i] = Math.max(0, this.tuck[i] - dt * 0.9)), hub: V3 = [wb.x, wb.y, R - H - sag + tuck];
       let deep = 0, sum = 0, who: Car | null = null;
       const at: V3 = [0, 0, 0];
       let stuck: ReturnType<typeof inside> = null, stuckAt = at;
@@ -218,8 +223,8 @@ export class Tumble {
         const r = at.map((q) => q / sum) as V3, v = velAt(r);
         const k = kSpring * soft + kRub * (1 - soft);
         const [gx, gy] = slope(t.pos.x + r[0], t.pos.y + r[1], cz + r[2], who);
-        N = k * deep - (0.3 * soft + 0.55 * (1 - soft)) * Math.sqrt(k * m) * (v[2] - gx * v[0] - gy * v[1]);
-        if (soft > 0.3 && deep > 0.62) N += kSpring * 7 * (deep - 0.62) * (arena.bigAir && v[2] - gx * v[0] - gy * v[1] > 0 ? SOAK : 1);
+        N = k * deep + kSpring * soft * tuck - (0.3 * soft + 0.55 * (1 - soft)) * Math.sqrt(k * m) * (v[2] - gx * v[0] - gy * v[1]);
+        if (soft > 0.3 && deep > travel) N += kSpring * 7 * (deep - travel) * (v[2] - gx * v[0] - gy * v[1] > 0 ? soak : 1);
         N = clamp(N, 0, m * G * 3);
         if (N > 0) {
           touching++;
@@ -245,7 +250,7 @@ export class Tumble {
           if (who) { this.on.push(who.id); lean(who, t.pos.x + r[0], t.pos.y + r[1], N); }
         }
       }
-      this.comp[i] = clamp(N > 0 ? deep * up : 0, 0, 0.8);
+      this.comp[i] = clamp(tuck + (N > 0 ? deep * up : 0), 0, Math.max(0.8, travel));
       const free = (thr * 22 - brk * 8) / R;
       t.mon!.spin[i] += (N > 0 && up > 0.5 ? (t.vel.x * F[0] + t.vel.y * F[1]) / R : free) * dt;
       const p = world([hub[0], hub[1], hub[2]]);
@@ -345,7 +350,7 @@ export class Tumble {
     // --- one rigid body ---
     t.vel.x += (force[0] / m) * dt; t.vel.y += (force[1] / m) * dt; t.vz += (force[2] / m) * dt;
     t.pos.x += t.vel.x * dt; t.pos.y += t.vel.y * dt; t.z += t.vz * dt;
-    const I: V3 = [m * 1.25, m * 2.9, 1 / t.invInertia];
+    const I: V3 = [m * spread[1], m * spread[0], 1 / t.invInertia];
     const wb: V3 = [dot(w, F), dot(w, Y), dot(w, Z)], tb: V3 = [dot(tq, F), dot(tq, Y), dot(tq, Z)];
     const gy = cross(wb, [wb[0] * I[0], wb[1] * I[1], wb[2] * I[2]]);
     for (let k = 0; k < 3; k++) wb[k] = clamp(wb[k] + ((tb[k] - gy[k]) / I[k]) * dt, -6, 6) * (touching ? 1 - 0.5 * dt : 1);
@@ -372,7 +377,8 @@ export class Tumble {
       if (bang > 2.5 && !dead) t.damage.chassis -= (bang - 2.5) * 0.012;
     }
     t.air = touching ? 0 : t.air + dt;
-    return touching >= 2 && !this.wedged && Math.abs(t.roll) < LEVEL && Math.abs(t.pitch) < LEVEL && Math.abs(wb[0]) < 2.5 && Math.abs(wb[1]) < 2.5;
+    const under = arena.terrain ? t.mon!.lie(t, arena.terrain) : { pitch: 0, roll: 0 };
+    return touching >= 2 && !this.wedged && Math.abs(t.roll - under.roll) < LEVEL && Math.abs(t.pitch - under.pitch) < LEVEL && Math.abs(wb[0]) < 2.5 && Math.abs(wb[1]) < 2.5;
   }
 
   /**
@@ -381,7 +387,7 @@ export class Tumble {
    */
   trip(t: Car, dv: { x: number; y: number }, z: number) {
     const r: V3 = [0, 0, z - t.z - t.handling.cgHeight], q = cross(r, [dv.x, dv.y, 0]);
-    const a = dot(q, this.F) / 1.25, b = dot(q, this.Y) / 2.9;
+    const [pitch, roll] = t.mon!.sus.spread, a = dot(q, this.F) / roll, b = dot(q, this.Y) / pitch;
     const spun = cross(this.F.map((f, k) => f * a + this.Y[k] * b) as V3, r), v2 = dv.x * dv.x + dv.y * dv.y;
     const share = v2 > 0 ? 1 / (1 + Math.max(0, spun[0] * dv.x + spun[1] * dv.y) / v2) : 1;
     for (let k = 0; k < 3; k++) this.w[k] += (this.F[k] * a + this.Y[k] * b) * share;
@@ -397,7 +403,7 @@ export class Tumble {
       const p = [0, 1, 2].map((k) => this.F[k] * b[0] + this.Y[k] * b[1] + this.Z[k] * b[2]);
       low = Math.min(low, cz + p[2]);
       this.points.push({ x: t.pos.x + p[0], y: t.pos.y + p[1], z: cz + p[2] });
-      if (cz + p[2] > 1.7) return;
+      if (cz + p[2] - this.base > 1.7) return;
       const x = p[0] * f.x + p[1] * f.y, y = p[0] * r.x + p[1] * r.y;
       e.front = Math.max(e.front, x); e.rear = Math.max(e.rear, -x); e.right = Math.max(e.right, y); e.left = Math.max(e.left, -y);
     };

@@ -73,8 +73,13 @@ export class Hud {
       ctx.fillStyle = 'rgba(232,226,208,0.6)';
       ctx.fillText(me.bestLap ? `best ${f(me.bestLap)}` : 'no lap yet', x + 200, 44);
       ctx.textAlign = 'left';
+    } else if (w.mode === 'sandbox' && w.arena.centerline && me) {
+      const f = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+      ctx.fillText(`LAP ${me.laps + 1}  ${f(w.time - me.lapStart)}`, x, 34);
+      ctx.font = '12px "Trebuchet MS", sans-serif'; ctx.fillStyle = '#e8e2d0';
+      ctx.fillText(me.bestLap ? `best ${f(me.bestLap)}   last ${f(me.lastLap)}` : 'no lap yet', x, 54);
     } else ctx.fillText(scrap ? `FLATTENED ${scrap.filter((c) => c.damage.squash?.flat).length}/${scrap.length}` : 'TEST YARD', x, 34);
-    if (scrap && me && !show && !board) { ctx.font = '12px "Trebuchet MS", sans-serif'; ctx.fillStyle = '#e8e2d0'; ctx.fillText(`${me.score} points`, x, 54); }
+    if (scrap && me && !show && !board && !w.arena.centerline) { ctx.font = '12px "Trebuchet MS", sans-serif'; ctx.fillStyle = '#e8e2d0'; ctx.fillText(`${me.score} points`, x, 54); }
     const racing = w.mode === 'track' && w.raceLaps > 0;
     const sorted = scrap ? [] : racing ? w.standings() : [...w.cars].sort((a, b) => b.score - a.score);
     const leader = sorted[0];

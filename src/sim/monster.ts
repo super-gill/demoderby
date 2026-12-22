@@ -1,21 +1,22 @@
 import { Arena, groundAt, wallTopAt } from './arena';
 import type { Car } from './car';
+import { OFF_ROAD, OffRoad } from './data';
 import { Contact, carVsCar, project } from './collide';
 import { Squash, cabinShare, carTop } from './squash';
+import type { Terrain } from './terrain';
 import { TIP_PITCH, TIP_ROLL, Tumble, holdUp } from './tumble';
 import { Vec, clamp } from './vec';
 import type { SimEvent } from './world';
 
 const G = 9.81;
-/** how far a wheel hangs below its resting place with no weight on it, m */
-const DROOP = 0.38;
-/** suspension travel before the bump stops, m past the unloaded position */
-const TRAVEL = 0.62;
-
 /** share of a bottomed-out landing the bump stops give back in a freestyle arena */
 export const SOAK = 0.3;
 /** how fast the driver can turn it over off a steep ramp, rad/s */
 const FLIP_RATE = 2.9;
+
+/** how far a tyre bulges down to stay on ground falling away from it, m */
+const SQUISH = 0.05;
+const LEVEL_GROUND = { pitch: 0, roll: 0 };
 
 export type CrushFn = (victim: Car, lost: { cabin: number; body: number }, lx: number, ly: number) => void;
 
@@ -24,15 +25,25 @@ const ARC = Array.from({ length: 17 }, (_, i) => ((i - 8) / 8) * 0.97);
 const ACROSS = [-0.38, 0, 0.38];
 
 /**
- * Extra state for a vehicle whose wheels are big enough to drive over things.
- * Ordinary cars are flat boxes that shove each other. This one stands on four sprung wheels, each
- * with its own height, and each wheel rolls over whatever is beneath it: dirt, ramps or other cars.
+ * Extra state for a vehicle that stands on four sprung wheels: the monster truck and the trophy truck.
+ * Ordinary cars are flat boxes that shove each other. Here each wheel has its own height and rolls over
+ * whatever is beneath it: dirt, ramps, rough ground or, if it is heavy enough, other cars.
  * Climbing, rearing up, see-sawing over a roof and bouncing on landing all come out of that.
+ * `CarModel.monster` says how a particular vehicle is sprung.
  */
 export class Monster {
   /** height of the bottom of each tyre */
   wz = [0, 0, 0, 0];
   private surf = [0, 0, 0, 0];
+  /** how fast each wheel is moving up or down, where wheels have weight of their own, and how far each is pushed up from hanging free */
+  private wv = [0, 0, 0, 0];
+  private comp = [0, 0, 0, 0];
+  private spring = [0, 0, 0, 0];
+  /** wheels with nothing under them */
+  private free = [false, false, false, false];
+  /** height of the ground under its middle: 0 except on rolling terrain */
+  floor = 0;
+  readonly sus;
   /** wheels up on a wall, and wheels following them up it: with one axle on top, the other climbs after it */
   atop = [false, false, false, false];
   follow = [false, false, false, false];
@@ -60,12 +71,23 @@ export class Monster {
   /** counts down to the next crunch report */
   private crunchT = 0;
 
-  constructor(mass: number) { this.load = [0, 1, 2, 3].map(() => (mass * G) / 4); }
+  constructor(mass: number, spec: OffRoad) {
+    this.sus = { ...OFF_ROAD, ...spec };
+    this.load = [0, 1, 2, 3].map(() => (mass * G) / 4);
+  }
+
+  /** stand it on the ground where it is */
+  settle(t: Car, arena: Arena) {
+    this.floor = arena.terrain ? groundAt(arena, t.pos) : 0;
+    t.z = this.floor;
+    this.reset();
+  }
 
   get riding() { return this.on.some((o) => o.length > 0); }
 
   reset() {
-    this.wz.fill(0); this.surf.fill(0);
+    this.wz.fill(this.floor); this.surf.fill(this.floor);
+    this.wv.fill(0); this.comp.fill(0); this.spring.fill(0);
     this.on = [[], [], [], []];
     this.atop.fill(false); this.follow.fill(false);
     this.tumble = null;
@@ -109,7 +131,7 @@ export class Monster {
     const under = [...(this.tumble?.over ?? [])], low = this.tumble?.low ?? 0, bank = this.tumble?.bank ?? 0;
     this.reset();
     this.on = this.on.map(() => [...under]);
-    t.z = Math.max(0.6, under.length ? low + 0.3 : 0, bank && bank + 0.6);
+    t.z = Math.max(this.floor + 0.6, under.length ? low + 0.3 : 0, bank && bank + 0.6);
     if (bank) this.wz.fill(bank);
     t.updateExtents();
   }
@@ -124,7 +146,7 @@ export class Monster {
       const ct = carVsCar(t, o);
       if (!ct) this.tumble.over.delete(o.id);
       // a real side-on hit is caught within a few centimetres. Any deeper and it came from above, or rolled over into them
-      else if (this.tumble.low > 0.9 || ct.depth > 0.15) this.tumble.over.add(o.id);
+      else if (this.tumble.low - this.floor > 0.9 || ct.depth > 0.15) this.tumble.over.add(o.id);
       else if (!this.tumble.over.has(o.id)) {
         // a car catches it at door height, well below its middle if it is up on its side
         ct.z = Math.max(this.tumble.low, o.z + (o.model.rideHeight + o.model.bodyHeight) * 0.6);
@@ -157,7 +179,7 @@ export class Monster {
       const headOn = Math.abs(n.x * f.x + n.y * f.y) > 0.6;
       // flying into the side of something tall is a hit, not a landing: it has to be near the top to end up on it
       const l = o.toLocal(c), e = o.ext, top = carTop(o, clamp(l.x, 0.4 - e.rear, e.front - 0.4), clamp(l.y, 0.4 - e.left, e.right - 0.4));
-      if (headOn || (this.wz[i] > 0.3 && top - this.wz[i] < 1.2)) this.on[i].push(o.id);
+      if ((headOn && !this.sus.light) || (this.wz[i] - this.floor > 0.3 && top - this.wz[i] < 1.2)) this.on[i].push(o.id);
       else out.push({ a: t, b: o, p: { x: c.x - n.x * hw, y: c.y - n.y * hw }, n, depth: best });
     }
   }
@@ -166,6 +188,7 @@ export class Monster {
   step(t: Car, dt: number, arena: Arena, cars: Car[], events: SimEvent[], rnd: () => number, crush: CrushFn) {
     this.din *= Math.exp(-dt / 3);
     this.quiet += dt;
+    if (arena.terrain) this.floor = arena.terrain.at(t.pos.x, t.pos.y);
     if (this.tumble) {
       const upright = this.tumble.step(t, dt, arena, cars, events, rnd, crush, (u, x, y, N) => this.lean(t, u, { x, y }, N, 0, t.forward, dt, crush));
       // propped up against something counts as well, or it could sit there for good
@@ -176,15 +199,15 @@ export class Monster {
         if (this.overFor === 0) events.push({ t: 'over', car: t.id });
         this.overFor += dt;
       }
-      if (upright) this.recover(t, events);
+      if (upright) this.recover(t, arena, events);
       return;
     }
-    const h = t.handling, R = t.model.wheelRadius;
+    const h = t.handling, R = t.model.wheelRadius, sus = this.sus, land = arena.terrain;
     const m = t.mass, H = h.cgHeight;
     const w0 = 2 * Math.PI * h.pitchFreq;
     const k = (m * w0 * w0) / 4, cd = (2 * h.pitchDamping * m * w0) / 4;
     const sag = (m * G) / 4 / k;
-    const Ip = m * 2.9, Ir = m * 1.25;
+    const Ip = m * sus.spread[0], Ir = m * sus.spread[1], soak = sus.bounce ?? (arena.bigAir ? SOAK : 1);
     const f = t.forward, r = t.right;
     const sp = Math.sin(t.pitch), sr = Math.sin(t.roll), cp = Math.cos(t.pitch), cr = Math.cos(t.roll);
     const vF = t.vel.x * f.x + t.vel.y * f.y;
@@ -195,7 +218,8 @@ export class Monster {
       for (let i = 0; i < 4; i++) this.follow[i] = a[i ^ 2] && (a[i ^ 3] || a[i ^ 1]);
     }
     let Fz = 0, Tp = 0, Tr = 0, touching = 0, hardest = 0;
-    let push = 0, turn = 0;
+    let push = 0, turn = 0, slide = 0;
+    const was = sus.bar ? [...this.comp] : this.comp;
     for (let i = 0; i < 4; i++) {
       const wl = t.wheelLocal(i);
       const under = this.on[i].map((id) => cars.find((c) => c.id === id)).filter((c): c is Car => !!c);
@@ -216,27 +240,50 @@ export class Monster {
           if (s > top + 1e-6) { top = s; at = a; who = c; wp = p; }
         }
       }
-      const rate = clamp((top - this.surf[i]) / dt, -5, who ? 3 : arena.bigAir ? 12 : 5); // a soft, fat tyre swallows the sharp edges
+      // on rolling ground the lie of the land under the tyre says which way it pushes, uphill, downhill or across
+      const lie = land && !who ? land.slope(wp.x, wp.y) : null, rx = f.x * wl.x + r.x * wl.y, ry = f.y * wl.x + r.y * wl.y;
+      const rate = lie ? clamp((t.vel.x - t.angVel * ry) * lie.x + (t.vel.y + t.angVel * rx) * lie.y, -15, 15)
+        : clamp((top - this.surf[i]) / dt, -5, who ? 3 : arena.bigAir ? 12 : 5); // a soft, fat tyre swallows the sharp edges
       this.surf[i] = top;
       const hang = t.z + wl.x * sp + wl.y * sr;
       const vHang = t.vz + wl.x * cp * t.pitchRate + wl.y * cr * t.rollRate;
-      const comp = top - hang + sag;
+      let foot = top, vFoot = rate, down = true;
+      if (sus.unsprung) {
+        // the wheel has weight: its spring throws it down after the ground, and it only gets there so fast
+        this.wv[i] -= (G + this.spring[i] / sus.unsprung) * dt;
+        foot = this.wz[i] + this.wv[i] * dt;
+        const lowest = hang - sag;
+        if (foot < lowest) { foot = lowest; this.wv[i] = vHang; }
+        down = foot <= top + SQUISH;
+        if (down) { foot = top; this.wv[i] = rate; }
+        vFoot = this.wv[i];
+      }
+      const comp = foot - hang + sag;
       let N = 0;
       if (comp > 0) {
-        const vc = rate - vHang;
-        N = k * comp + cd * (vc > 0 ? 0.8 : 1.3) * vc;
-        if (comp > TRAVEL) N += k * 7 * (comp - TRAVEL) * (arena.bigAir && vc < 0 ? SOAK : 1);
+        const vc = vFoot - vHang, vd = sus.blowOff ? vc / (1 + Math.abs(vc) / sus.blowOff) : vc;
+        N = k * comp + cd * (vc > 0 ? 0.8 : 1.3) * vd;
+        if (sus.bar) N += (k * sus.bar * (comp - Math.max(0, was[i ^ 1]))) / 2;
+        if (comp > sus.travel) N += k * 7 * (comp - sus.travel) * (vc < 0 ? soak : 1);
         N = clamp(N, 0, m * G * (who ? 1 : 3));
-        touching++;
-        hardest = Math.max(hardest, vc);
+        if (down) { touching++; hardest = Math.max(hardest, vc); }
       }
-      this.load[i] = N;
-      this.wz[i] = Math.max(top, hang - DROOP);
+      this.comp[i] = comp;
+      this.load[i] = this.spring[i] = N;
+      this.free[i] = !down;
+      this.wz[i] = sus.unsprung ? foot : Math.max(top, hang - sus.droop);
       this.spin[i] += ((N > 0 ? vF : vF * 0.5 + t.controls.throttle * 22 - t.controls.brake * 8) / R) * dt;
       if (N <= 0) continue;
       Fz += N;
       Tp += N * (wl.x * cp + H * sp);
       Tr += N * (wl.y * cr + H * sr);
+      if (!down) continue;
+      if (lie) {
+        const px = -lie.x * N, py = -lie.y * N;
+        push += px * f.x + py * f.y; slide += px * r.x + py * r.y;
+        turn += rx * py - ry * px;
+        continue;
+      }
       // resting on the front of the tyre: the same push that lifts the wheel also holds the truck back
       const steep = clamp(at / Math.sqrt(1 - at * at), who ? -0.8 : -1.3, who ? 0.8 : 1.3);
       push -= N * steep;
@@ -247,19 +294,23 @@ export class Monster {
     t.vz += (Fz / m - G) * dt;
     t.z += t.vz * dt;
     t.vel.x += (f.x * push / m) * dt; t.vel.y += (f.y * push / m) * dt;
+    if (slide) { t.vel.x += (r.x * slide / m) * dt; t.vel.y += (r.y * slide / m) * dt; }
     t.angVel += turn * t.invInertia * dt;
 
     // tyre forces act down at the ground, well below the middle of a very tall truck
-    Tp += m * t.aLong * H + push * H * 0.6;
+    Tp += m * t.aLong * H * sus.squat + push * H * (land ? 1 : 0.6);
     Tr += m * t.aLat * H;
-    const [fl, fr, rl, rr] = this.load, high = clamp((Math.abs(t.pitch) - 0.32) / 0.15, 0, 1);
-    this.stand = t.wrecked ? 0 : t.pitch > 0 && fl + fr === 0 && rl + rr > 0 ? high : t.pitch < 0 && rl + rr === 0 && fl + fr > 0 ? -high : 0;
+    if (slide) Tr += slide * H;
+    // how far over it is compared with the ground it stands on
+    const lean = land && touching ? this.lie(t, land) : LEVEL_GROUND, nose = t.pitch - lean.pitch;
+    const [fl, fr, rl, rr] = this.load, high = clamp((Math.abs(nose) - 0.32) / 0.15, 0, 1);
+    this.stand = t.wrecked ? 0 : nose > 0 && fl + fr === 0 && rl + rr > 0 ? high : nose < 0 && rl + rr === 0 && fl + fr > 0 ? -high : 0;
     this.standT = this.stand ? this.standT + dt : 0;
     if (this.stand) {
       const s = Math.sign(this.stand), hold = s > 0 ? t.controls.throttle : t.controls.brake;
       // the higher that end goes, the taller the truck and the more its drive lifts it
       Tp += m * t.aLong * Math.abs(sp) * h.wheelbase / 2 * high;
-      if (hold) Tp += s * m * high * holdUp(s * t.pitch, s * t.pitchRate, hold, this.standT);
+      if (hold) Tp += s * m * high * holdUp(s * nose, s * t.pitchRate, hold, this.standT);
     }
     if (!touching) {
       if (t.air === 0) this.leave(t, arena, Math.sin(t.pitch));
@@ -267,8 +318,8 @@ export class Monster {
       // wheels spinning up or braking in the air swing the nose the other way
       const trim = arena.bigAir && this.flipT < 0 ? 2 : 1;
       if (trim > 1) Tp -= t.pitchRate * m * 2;
-      Tp += (t.controls.throttle * 0.9 - t.controls.brake * 1.3) * m * 1.6 * trim - t.pitch * m * 1.2 - t.pitchRate * m * 0.9;
-      Tr -= t.roll * m * 2 + t.rollRate * m * 0.8;
+      Tp += (t.controls.throttle * 0.9 - t.controls.brake * 1.3) * m * sus.trim * trim - t.pitch * m * 1.2 * sus.steady - t.pitchRate * m * 0.9 * sus.steady;
+      Tr -= (t.roll * m * 2 + t.rollRate * m * 0.8) * sus.steady;
     }
     t.pitchRate = clamp(t.pitchRate + (Tp / Ip) * dt, -5, 5);
     t.rollRate = clamp(t.rollRate + (Tr / Ir) * dt, -5, 5);
@@ -285,16 +336,18 @@ export class Monster {
       }
       t.air = 0;
     } else t.air += dt;
-    if (Math.abs(t.roll) > TIP_ROLL || Math.abs(t.pitch) > TIP_PITCH) {
+    // tyres in the air do not grip, however hard the springs are still pushing on them
+    if (sus.unsprung) for (let i = 0; i < 4; i++) if (this.free[i]) this.load[i] = 0;
+    if (Math.abs(t.roll - lean.roll) > TIP_ROLL || Math.abs(t.pitch - lean.pitch) > TIP_PITCH) {
       this.on = [[], [], [], []];
-      this.tumble = new Tumble(t);
+      this.tumble = new Tumble(t, this.floor, sus.unsprung ? this.comp : undefined);
       this.tipT = 0;
     }
-    this.rearSteer = -t.steerAngle * 0.55 * clamp(1 - Math.abs(vF) / 22, 0, 1);
+    this.rearSteer = -t.steerAngle * sus.rearSteer * clamp(1 - Math.abs(vF) / 22, 0, 1);
   }
 
   /** back on its wheels: hand the lean, spin and suspension over to the driving model */
-  private recover(t: Car, events: SimEvent[]) {
+  private recover(t: Car, arena: Arena, events: SimEvent[]) {
     const w = this.tumble!.w, f = t.forward;
     t.rollRate = w[0] * f.x + w[1] * f.y;
     t.pitchRate = w[0] * f.y - w[1] * f.x;
@@ -302,13 +355,20 @@ export class Monster {
     for (let i = 0; i < 4; i++) {
       const wl = t.wheelLocal(i), hang = t.z + wl.x * Math.sin(t.pitch) + wl.y * Math.sin(t.roll);
       const bank = this.tumble!.bank;
-      this.surf[i] = this.wz[i] = Math.max(0, hang - DROOP, hang > bank - 0.45 ? bank : 0);
+      this.surf[i] = this.wz[i] = Math.max(arena.terrain ? groundAt(arena, t.toWorld(wl.x, wl.y)) : 0, hang - this.sus.droop, hang > bank - 0.45 ? bank : 0);
+      this.wv[i] = t.vz; this.comp[i] = 0;
       // still standing on whatever it came down on
       this.on[i] = [...this.tumble!.over];
     }
     this.tumble = null;
     this.overFor = 0;
     t.updateExtents();
+  }
+
+  /** the tilt of the ground between its wheels, as pitch and roll */
+  lie(t: Car, land: Terrain) {
+    const h = t.wheels.map((w) => land.at(w.x, w.y)), wb = t.handling.wheelbase, w = this.sus.wheelY * 2;
+    return { pitch: Math.atan((h[0] + h[1] - h[2] - h[3]) / 2 / wb), roll: Math.atan((h[1] + h[3] - h[0] - h[2]) / 2 / w) };
   }
 
   /** a loaded wheel standing on a car: flatten it, shove it, pin it */

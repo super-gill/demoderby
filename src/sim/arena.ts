@@ -1,4 +1,5 @@
 import type { CarClass } from './data';
+import type { Terrain } from './terrain';
 import { Vec } from './vec';
 
 export interface Wall { a: Vec; b: Vec; n: Vec; /** visual */ height: number; color: string; kind: 'barrier' | 'tyres'; /** perimeter fence (grandstands may go behind it) */ outer?: boolean }
@@ -55,9 +56,9 @@ export function humpAt(j: Jump, p: Vec): number {
   return over > 0 ? Math.max(0, h - over * j.side!) : h;
 }
 
-/** Height of the ground at a point (0 everywhere except on jumps). From below a sheer side it is the floor beside it. */
+/** Height of the ground at a point: rolling terrain if the arena has it, else level, with any jumps on top. From below a sheer side it is the floor beside it. */
 export function groundAt(a: Arena, p: Vec, z = Infinity): number {
-  let h = 0;
+  let h = a.terrain ? a.terrain.at(p.x, p.y) : 0;
   for (const j of a.jumps ?? []) {
     const g = humpAt(j, p);
     if (g > h && (j.side || z >= g - 0.7)) h = g;
@@ -75,7 +76,7 @@ export interface WallTop {
 /** how far below the top of a wall something can be and still come down on it rather than run into its side, m */
 export const WALL_STEP = 0.3;
 /** depth of the bank behind an arena wall, m */
-const BANK = 5;
+export const BANK = 5;
 
 /** where a point is over a wall: how far in from its face, and the way back out. Null if it is not over it */
 export function overTop(w: WallTop, p: Vec): { d: number; n: Vec } | null {
@@ -116,6 +117,12 @@ export interface Arena {
   /** centre-line index pairs where the track crosses itself */
   crossings?: { a: number; b: number; p: Vec }[];
   jumps?: Jump[];
+  /** rolling ground, never below 0 and level at 0 along the walls. Only vehicles with their own suspension (`CarModel.monster`) can drive on it */
+  terrain?: Terrain;
+  /** open desert: sand, scrub and cliffs all round in place of stands and fences */
+  desert?: boolean;
+  /** course marker flags, there to be seen and not hit */
+  flags?: Vec[];
   /** marked circles of open dirt for donuts */
   pads?: { p: Vec; r: number }[];
   /** built for big air: the truck can be trimmed firmly in flight, and the bump stops soak up a huge landing */
@@ -135,7 +142,7 @@ export interface Arena {
 }
 
 /** Build closed wall loop. If `facingIn`, normals point into the polygon (outer fence); else outward (island). */
-function loop(pts: Vec[], facingIn: boolean, height: number, colors: string[], kind: Wall['kind'] = 'barrier'): Wall[] {
+export function loop(pts: Vec[], facingIn: boolean, height: number, colors: string[], kind: Wall['kind'] = 'barrier'): Wall[] {
   let area = 0;
   for (let i = 0; i < pts.length; i++) {
     const a = pts[i], b = pts[(i + 1) % pts.length];
@@ -164,7 +171,7 @@ function ellipse(cx: number, cy: number, rx: number, ry: number, n: number): Vec
   return pts;
 }
 
-function roundedRect(w: number, h: number, r: number, seg = 4): Vec[] {
+export function roundedRect(w: number, h: number, r: number, seg = 4): Vec[] {
   const pts: Vec[] = [];
   const cs = [[w / 2 - r, h / 2 - r, 0], [-w / 2 + r, h / 2 - r, 1], [-w / 2 + r, -h / 2 + r, 2], [w / 2 - r, -h / 2 + r, 3]];
   for (const [cx, cy, q] of cs) {
@@ -176,7 +183,7 @@ function roundedRect(w: number, h: number, r: number, seg = 4): Vec[] {
   return pts;
 }
 
-function pointInPoly(p: Vec, poly: Vec[]) {
+export function pointInPoly(p: Vec, poly: Vec[]) {
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const a = poly[i], b = poly[j];
@@ -185,7 +192,7 @@ function pointInPoly(p: Vec, poly: Vec[]) {
   return inside;
 }
 
-function boundsOf(pts: Vec[]) {
+export function boundsOf(pts: Vec[]) {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const p of pts) { minX = Math.min(minX, p.x); minY = Math.min(minY, p.y); maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y); }
   return { minX, minY, maxX, maxY };
@@ -412,7 +419,7 @@ export function distToLineNear(line: Vec[], p: Vec, idx: number, win = 14) {
 }
 
 /** Resample a closed polyline to points `step` metres apart. */
-function resample(pts: Vec[], step: number): Vec[] {
+export function resample(pts: Vec[], step: number): Vec[] {
   const out: Vec[] = [pts[0]];
   let carry = 0;
   for (let i = 0; i < pts.length; i++) {

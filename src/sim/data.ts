@@ -1,6 +1,35 @@
 import { DEFAULT_HANDLING, Handling } from './types';
 
-export type CarClass = 'compact' | 'sedan' | 'estate' | 'pickup' | 'suv' | 'van' | 'coupe' | 'monster' | 'coach';
+export type CarClass = 'compact' | 'sedan' | 'estate' | 'pickup' | 'suv' | 'van' | 'coupe' | 'monster' | 'coach' | 'trophy';
+
+/** Four separately sprung wheels: where they sit, and how the suspension behaves. Anything left out is as on the monster truck (`OFF_ROAD`). */
+export interface OffRoad {
+  /** how far out the wheels are, how fat, and the footprint that meets walls */
+  wheelY: number; tyreWidth: number; halfL: number; halfW: number;
+  /** how far a wheel hangs below its resting place in the air, m */
+  droop?: number;
+  /** wheel travel from hanging free to the bump stops, m */
+  travel?: number;
+  /** how hard it is to pitch and to roll, m2 (per kg) */
+  spread?: [number, number];
+  /** share of the front wheels' steering the rear wheels do the other way */
+  rearSteer?: number;
+  /** kg. Given, a wheel takes time to drop: at speed it skims from crest to crest and cannot reach the bottom of every hole */
+  unsprung?: number;
+  /** m/s of wheel movement the dampers start giving way at, so sharp bumps are not passed on. Left out, they never do */
+  blowOff?: number;
+  /** anti-roll bars, as a share of the springs */
+  bar?: number;
+  /** how much more than its weight says it squats under power and dives under braking */
+  squat?: number;
+  /** share of a bottomed-out landing the bump stops give back */
+  bounce?: number;
+  /** how firmly it levels itself in the air, and how hard throttle and brake swing the nose there */
+  steady?: number; trim?: number;
+  /** too light to climb over cars: it runs into them like anything else */
+  light?: boolean;
+}
+export const OFF_ROAD = { droop: 0.38, travel: 0.62, spread: [2.9, 1.25] as [number, number], rearSteer: 0.55, bar: 0, squat: 1, steady: 1, trim: 1.6, light: false };
 
 /**
  * Original car bodies. Dimensions in metres, x forward from the centre.
@@ -39,8 +68,8 @@ export interface CarModel {
   bumper: 'chrome' | 'black' | 'bar';
   wheelRadius: number;
   armor: number; // damage divisor
-  /** wheels big enough to drive over cars: where they sit and how fat they are, and the footprint that meets walls */
-  monster?: { wheelY: number; tyreWidth: number; halfL: number; halfW: number };
+  /** stands on four separately sprung wheels and can roll over (monster.ts, tumble.ts) */
+  monster?: OffRoad;
   /** a coach somebody drives: engine and radiator in the tail, and long enough that walls and ramps are felt along its length */
   bus?: boolean;
   handling: Partial<Handling>;
@@ -109,6 +138,25 @@ export const MONSTER_TRUCK: CarModel = {
     mass: 4600, wheelbase: 3.6, enginePower: 620, maxDriveForce: 36000, drag: 20, rolling: 700, brakeForce: 46000, reverseForce: 24000, drive: 'AWD',
     cgFront: 0.52, cgHeight: 1.15, gripFront: 1.0, gripRear: 0.96, peakSlip: 0.24, slideGrip: 0.86, inertiaScale: 1.0, steerMax: 0.55, steerSpeed: 2.4, steerHighSpeed: 0.6,
     pitchFreq: 1.15, pitchDamping: 0.24, relaxLength: 1.4, restitution: 0.15,
+  },
+};
+
+/** Desert racer. Like the monster truck it has its own menu button and is kept out of CAR_MODELS. */
+export const TROPHY_TRUCK: CarModel = {
+  id: 'dustdevil', cls: 'trophy', name: 'Dust Devil', blurb: 'Trophy truck. Light, very fast, and floats over ground that would break anything else.',
+  length: 5.1, width: 1.6, rideHeight: 0.72, bodyHeight: 0.52, shoulder: 0.1, noseDrop: 0.2, tailDrop: 0, bed: true,
+  cabinFront: 0.85, cabinRear: -0.75, cabinInset: 0.05, cabinHeight: 0.6, rakeFront: 0.62, rakeRear: 0.14, tumble: 0.1, wheelRadius: 0.5,
+  doorFrom: 0.1, grille: 0.7, bumper: 'bar',
+  armor: 2.2,
+  monster: {
+    wheelY: 1.0, tyreWidth: 0.36, halfL: 2.5, halfW: 1.16,
+    droop: 0.3, travel: 1.05, spread: [2.3, 0.75], rearSteer: 0, unsprung: 130, blowOff: 4, bar: 0.2, squat: 1.8, bounce: 0.15, steady: 0.7, trim: 2.4, light: true,
+  },
+  handling: {
+    mass: 2500, wheelbase: 3.3, enginePower: 520, maxDriveForce: 17500, drag: 3.6, rolling: 350, brakeForce: 30000, reverseForce: 9000, drive: 'AWD',
+    cgFront: 0.5, cgHeight: 0.85, gripFront: 1.12, gripRear: 1.26, peakSlip: 0.24, slideGrip: 0.92, handbrakeGrip: 0.35, inertiaScale: 1.2,
+    steerMax: 0.62, steerSpeed: 3, steerHighSpeed: 0.42, counterSteer: 0.65,
+    pitchFreq: 0.95, pitchDamping: 0.78, relaxLength: 1.0, loadSensitivity: 0.12, restitution: 0.18,
   },
 };
 
