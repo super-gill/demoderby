@@ -32,19 +32,30 @@ export class Hud {
 
   draw(ctx: CanvasRenderingContext2D, W: number, H: number, w: World, me: Car | undefined, dt: number, time: number, extra: string, rightInset = 0) {
     ctx.save();
+    ctx.lineJoin = 'round';
     if (me) this.drawCarPanel(ctx, me, time);
     // right side
     const x = W - 220 - rightInset;
     ctx.fillStyle = 'rgba(10,10,12,0.6)';
     // a yard of parked scrap needs a tally, not a leaderboard
-    const show = w.show;
+    const show = w.show, board = w.event?.board();
     const scrap = w.arena.parked ? w.cars.filter((c) => c !== me) : null;
-    ctx.fillRect(x - 10, 10, 220, show ? 84 : scrap ? 56 : 46 + w.cars.length * 18);
+    ctx.fillRect(x - 10, 10, 220, show ? 84 : board ? 56 + board.rows.length * 17 : scrap ? 56 : 46 + w.cars.length * 18);
     ctx.fillStyle = '#ffd23a';
     ctx.font = 'bold 18px Impact, sans-serif';
     ctx.textAlign = 'left';
     if (show) this.drawShow(ctx, W, w, x, time);
-    else if (w.mode === 'lcs') {
+    else if (board) {
+      ctx.font = 'bold 28px Impact, sans-serif';
+      ctx.fillText(board.title, x, 42);
+      ctx.textAlign = 'right';
+      ctx.font = 'bold 20px Impact, sans-serif';
+      ctx.fillText(board.right, x + 200, 40);
+      ctx.textAlign = 'left';
+      ctx.font = '12px "Trebuchet MS", sans-serif';
+      ctx.fillStyle = '#e8e2d0';
+      board.rows.forEach((r, i) => ctx.fillText(r, x, 64 + i * 17));
+    } else if (w.mode === 'lcs') {
       const left = Math.max(0, w.timeLimit - w.time);
       ctx.fillText(`${w.alive.length}/${w.cars.length} LEFT   ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`, x, 34);
     } else if (w.mode === 'track' && me) {
@@ -63,7 +74,7 @@ export class Hud {
       ctx.fillText(me.bestLap ? `best ${f(me.bestLap)}` : 'no lap yet', x + 200, 44);
       ctx.textAlign = 'left';
     } else ctx.fillText(scrap ? `FLATTENED ${scrap.filter((c) => c.damage.squash?.flat).length}/${scrap.length}` : 'TEST YARD', x, 34);
-    if (scrap && me && !show) { ctx.font = '12px "Trebuchet MS", sans-serif'; ctx.fillStyle = '#e8e2d0'; ctx.fillText(`${me.score} points`, x, 54); }
+    if (scrap && me && !show && !board) { ctx.font = '12px "Trebuchet MS", sans-serif'; ctx.fillStyle = '#e8e2d0'; ctx.fillText(`${me.score} points`, x, 54); }
     const racing = w.mode === 'track' && w.raceLaps > 0;
     const sorted = scrap ? [] : racing ? w.standings() : [...w.cars].sort((a, b) => b.score - a.score);
     const leader = sorted[0];
@@ -121,7 +132,7 @@ export class Hud {
       ctx.font = 'bold 26px Impact, sans-serif';
       ctx.fillStyle = Math.floor(time * 3) % 2 ? '#ff4a32' : '#ffd23a';
       const left = Math.max(0, Math.ceil(OVER_LIMIT - me.mon.overFor));
-      const say = w.mode === 'sandbox' ? 'PRESS R TO FLIP IT UPRIGHT' : show ? (me.mon.tumble.settled ? 'PRESS R TO FLIP IT UPRIGHT' : 'STILL MOVING') : me.mon.tumble.settled ? `PRESS R TO FLIP IT UPRIGHT  ${left}` : `STILL MOVING  ${left}`;
+      const say = w.mode === 'sandbox' ? 'PRESS R TO FLIP IT UPRIGHT' : show || board ? (me.mon.tumble.settled ? 'PRESS R TO FLIP IT UPRIGHT' : 'STILL MOVING') : me.mon.tumble.settled ? `PRESS R TO FLIP IT UPRIGHT  ${left}` : `STILL MOVING  ${left}`;
       const tw = ctx.measureText(say).width, ink = ctx.fillStyle;
       ctx.fillStyle = 'rgba(0,0,0,0.6)';
       ctx.fillRect(W / 2 - tw / 2 - 14, 70, tw + 28, 36);
@@ -162,7 +173,6 @@ export class Hud {
     ctx.fillText(`Obstacles used ${s.seen.size}/${s.names.length}`, x, 64);
     s.names.forEach((n, i) => { ctx.fillStyle = s.seen.has(n) ? '#58d16a' : 'rgba(255,255,255,0.18)'; ctx.fillRect(x + i * (200 / s.names.length), 74, 200 / s.names.length - 4, 6); });
     ctx.textAlign = 'center';
-    ctx.lineJoin = 'round';
     if (s.live) {
       ctx.font = 'bold 30px Impact, sans-serif';
       ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,0.7)';

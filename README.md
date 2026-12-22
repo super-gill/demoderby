@@ -27,6 +27,10 @@ Has its own menu buttons and is kept out of `CAR_MODELS`, so rivals and banger n
 
 `stadium()` in `src/sim/arena.ts` lays out the dirt and scrap: humps can have flat tops, sloped sides and curved run-ups. `src/sim/freestyle.ts` watches the truck and scores the run; every value is in `TRICKS`. An arena with `flips` set lets the driver turn the truck over off a steep ramp, gives firmer trim in the air and softens the rebound of very big landings. Other arenas are untouched by that. Run length and ramp height are in the tuning panel (T).
 
+## Big jump and sprint
+
+`src/sim/events.ts` holds both. Big jump: clear the row of cars and touch down between the painted lines on the landing ramp, more cars after each clean one, three misses and it is over. Sprint: mirrored lanes out, round the tyres and back, a three round knockout against `src/game/ai/truck.ts`, whose `skill` sets how brave it is. Centre walls need to be at least 5 m thick (`carVsWorld` tests 2.5 m behind each face, so a truck jams in anything thinner).
+
 ## Controls
 
 Arrows or WASD to drive, Space handbrake, T tuning panel, R repair (test modes), 1 wake/park the other cars, Z/X zoom, M mute, Esc menu.

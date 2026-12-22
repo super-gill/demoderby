@@ -87,6 +87,8 @@ export interface Arena {
    * firmly in the air, and the bump stops soak up a huge landing rather than throwing it all back
    */
   flips?: boolean;
+  /** chequered lines painted on the floor */
+  lines?: { a: Vec; b: Vec }[];
   /** rows of seating */
   tiers?: number;
   /** centre-line index ranges laid with tarmac (the rest is dirt) */
@@ -239,6 +241,62 @@ export function stadium(size = 1): Arena {
     spawns: [{ p: { x: -66, y: 0 }, angle: 0 }],
     floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.88, floorColor: '#86613f',
     inside: (p, m) => pointInPoly(p, outer) && Math.abs(p.x) < 78 - m && Math.abs(p.y) < 50 - m,
+  };
+}
+
+/** where the big jump ends, and how far on the landing ramp's crest is for a number of cars */
+export const JUMP_LIP = 0;
+const CAR_GAP = 2.6;
+/** length of landing ramp that counts, past its crest */
+export const JUMP_ZONE = 13;
+export const jumpSafe = (cars: number) => JUMP_LIP + 5 + cars * CAR_GAP + 2;
+
+/** One ramp, a long run at it, a row of cars and a landing ramp on the far side of them. More cars push it further away. */
+export function bigJump(cars: number, size = 1): Arena {
+  const outer = roundedRect(266, 46, 12, 5).map((p) => ({ x: p.x - 3, y: p.y }));
+  const up = Math.PI / 2, crest = jumpSafe(cars);
+  const parked = Array.from({ length: cars }, (_, i) => ({ p: { x: JUMP_LIP + 5.5 + i * CAR_GAP, y: 0 }, angle: i % 2 ? up : -up }));
+  return {
+    id: 'jump', name: 'Big Jump', walls: loop(outer, true, 1.1, BARRIER), posts: [], parked, tiers: 6, flips: true, pads: [],
+    lines: [0, JUMP_ZONE].map((d) => ({ a: { x: crest + d, y: -11 }, b: { x: crest + d, y: 11 } })),
+    jumps: [
+      { name: 'LAUNCH', p: { x: JUMP_LIP, y: 0 }, dir: { x: 1, y: 0 }, width: 10, up: 11, down: 3, height: 3.2 * size, side: 1, bend: 1.15 },
+      { name: 'LANDING', p: { x: crest, y: 0 }, dir: { x: -1, y: 0 }, width: 13, up: 17, down: 3, height: 3, side: 1 },
+    ],
+    spawns: [{ p: { x: -124, y: 0 }, angle: 0 }],
+    floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.88, floorColor: '#86613f',
+    inside: (p, m) => pointInPoly(p, outer) && Math.abs(p.y) < 23 - m,
+  };
+}
+
+/** Sprint lanes, mirrored either side of the middle: out on one line, round the tyres, back on another. */
+export const SPRINT = { startX: -72, outY: 9, backY: 27, postX: 62, postY: 18 };
+
+/** Side by side sprint: two trucks, the same jumps and crushed cars each, out and back. */
+export function sprintTrack(size = 1): Arena {
+  const { startX, outY, backY, postX, postY } = SPRINT;
+  // the wall down the middle is thick enough that a corner poking into one side is never nearer the other
+  const outer = roundedRect(176, 76, 14, 5);
+  const up = Math.PI / 2, jumps: Jump[] = [], parked: NonNullable<Arena['parked']> = [], posts: Post[] = [], lines: NonNullable<Arena['lines']> = [];
+  const island = (x0: number, x1: number, y0: number, y1: number) => loop([{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }], false, 0.8, ['#26262a', '#36363a'], 'tyres');
+  for (const s of [-1, 1]) {
+    const hump = (x: number, y: number, way: number, up2: number, flat: number, down: number, height: number) =>
+      jumps.push({ p: { x, y: s * y }, dir: { x: way, y: 0 }, width: 8, up: up2, flat, down, height: height * size, side: 1.2 });
+    hump(-38, outY, 1, 7, 5, 9, 1.7);
+    for (let i = 0; i < 4; i++) parked.push({ p: { x: -4 + i * 2.6, y: s * outY }, angle: i % 2 ? up : -up });
+    for (let i = 0; i < 3; i++) hump(20 + i * 7, outY, 1, 3, 0, 3, 0.7);
+    hump(38, backY, -1, 7, 0, 10, 2);
+    for (let i = 0; i < 3; i++) parked.push({ p: { x: -6 - i * 2.6, y: s * backY }, angle: i % 2 ? up : -up });
+    hump(-44, backY, -1, 7, 6, 9, 1.7);
+    posts.push({ p: { x: postX, y: s * postY }, r: 1.6, kind: 'tyres' });
+    lines.push({ a: { x: startX + 4, y: s * (outY - 5) }, b: { x: startX + 4, y: s * (outY + 5) } }, { a: { x: startX + 4, y: s * (backY - 5) }, b: { x: startX + 4, y: s * (backY + 5) } });
+  }
+  return {
+    id: 'sprint', name: 'Sprint', walls: [...loop(outer, true, 1.1, BARRIER), ...island(-80, 87, -2.6, 2.6)],
+    posts, parked, jumps, lines, tiers: 6, flips: true, pads: [],
+    spawns: [{ p: { x: startX, y: outY }, angle: 0 }, { p: { x: startX, y: -outY }, angle: 0 }],
+    floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.88, floorColor: '#86613f',
+    inside: (p, m) => pointInPoly(p, outer) && Math.abs(p.x) < 88 - m && Math.abs(p.y) < 38 - m,
   };
 }
 

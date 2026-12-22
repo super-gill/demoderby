@@ -93,8 +93,8 @@ export class TunePanel {
     html += `<label>Preset<select id="tPreset" style="grid-column: span 2">${Object.keys(HANDLING_PRESETS).map((p) => `<option>${p}</option>`).join('')}</select></label>`;
     html += `<label>Drive<select id="tDrive" style="grid-column: span 2">${['RWD', 'FWD', 'AWD'].map((d) => `<option ${h.drive === d ? 'selected' : ''}>${d}</option>`).join('')}</select></label>`;
     if (this.inShow) {
-      html += `<h3>Freestyle</h3><div class="hint">Takes effect on the next run.</div>`;
-      for (const [k, label, lo, hi, step] of [['secs', 'Run length (s)', 45, 240, 5], ['size', 'Ramp height', 0.6, 1.4, 0.05]] as const)
+      html += `<h3>Truck events</h3><div class="hint">Takes effect on the next run.</div>`;
+      for (const [k, label, lo, hi, step] of [['secs', 'Freestyle run (s)', 45, 240, 5], ['size', 'Ramp height', 0.6, 1.4, 0.05]] as const)
         html += `<label>${label}<input type="range" data-show="${k}" min="${lo}" max="${hi}" step="${step}" value="${this.show[k]}"><span class="v">${this.show[k]}</span></label>`;
     }
     for (const [g, ranges] of GROUPS) {

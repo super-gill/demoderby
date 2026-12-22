@@ -1,8 +1,10 @@
-import { bowl, crushYard, stadium, testYard, testCircuit, figureEight, oval, rallycross, distToLine, Arena } from './sim/arena';
+import { JUMP_LIP, JUMP_ZONE, SPRINT, bigJump, bowl, crushYard, jumpSafe, sprintTrack, stadium, testYard, testCircuit, figureEight, oval, rallycross, distToLine, Arena } from './sim/arena';
 import { Car } from './sim/car';
 import { CAR_MODELS, COACH, MONSTER_TRUCK, DRIVER_NAMES, PAINTS, modelHandling } from './sim/data';
 import { Damage, DEFAULT_LOADOUT, Loadout, PANEL_NAMES } from './sim/damage';
 import { PREP_BUDGET, PREP_SLOTS, prepCost, prepSummary, setPrep } from './game/prep';
+import { JumpTry, Sprint } from './sim/events';
+import { TruckRacer } from './game/ai/truck';
 import { ControlInput } from './sim/types';
 import { Rng } from './sim/vec';
 import { Mode, World } from './sim/world';
@@ -63,7 +65,7 @@ function buildMenu() {
   }
 }
 
-type Venue = 'yard' | 'pit' | 'circuit' | 'figure8' | 'oval' | 'rallycross' | 'crush' | 'stadium';
+type Venue = 'yard' | 'pit' | 'circuit' | 'figure8' | 'oval' | 'rallycross' | 'crush' | 'stadium' | 'jump' | 'sprint';
 /** race length per track, aiming for two to three minutes */
 const RACE_LAPS: Partial<Record<Venue, number>> = { circuit: 6, figure8: 5, oval: 6, rallycross: 4 };
 let lastVenue: Venue = 'yard';
@@ -71,6 +73,12 @@ let lastVenue: Venue = 'yard';
 let inTruck = false;
 /** freestyle with no clock */
 let practice = false;
+/** the big jump so far: how many cars are out there, misses, and the best cleared */
+const FIRST_CARS = 6, MISSES = 3;
+let jump = { cars: FIRST_CARS, misses: 0, best: 0, far: 0 };
+/** sprint knockout: which round, and how good each round's opponent is */
+const ROUNDS = ['QUARTER FINAL', 'SEMI FINAL', 'FINAL'], RIVAL_SKILL = [0, 0.4, 1];
+let round = 0;
 /** which AI brain each kind of event uses */
 const profileFor = (arena: Arena, mode: Mode): AIProfile =>
   mode === 'lcs' || mode === 'sandbox' ? DerbyProfile : arena.crossings?.length ? Figure8Profile : RaceProfile;
@@ -80,9 +88,9 @@ function start(venue: Venue, nightEvent = false, truck = false, free = false) {
   inTruck = truck && !nightEvent;
   if (!nightEvent) { night = null; lastVenue = venue; }
   carEntrant.clear();
-  const mode: Mode = venue === 'yard' || venue === 'crush' ? 'sandbox' : venue === 'pit' ? 'lcs' : venue === 'stadium' ? 'freestyle' : 'track';
+  const mode: Mode = venue === 'yard' || venue === 'crush' ? 'sandbox' : venue === 'pit' ? 'lcs' : venue === 'stadium' ? 'freestyle' : venue === 'jump' || venue === 'sprint' ? 'event' : 'track';
   audio.init();
-  const arena: Arena = venue === 'yard' ? testYard() : venue === 'crush' ? crushYard() : venue === 'stadium' ? stadium(tune.show.size) : venue === 'circuit' ? testCircuit() : venue === 'figure8' ? figureEight() : venue === 'oval' ? oval() : venue === 'rallycross' ? rallycross() : bowl();
+  const arena: Arena = venue === 'yard' ? testYard() : venue === 'crush' ? crushYard() : venue === 'stadium' ? stadium(tune.show.size) : venue === 'jump' ? bigJump(jump.cars, tune.show.size) : venue === 'sprint' ? sprintTrack(tune.show.size) : venue === 'circuit' ? testCircuit() : venue === 'figure8' ? figureEight() : venue === 'oval' ? oval() : venue === 'rallycross' ? rallycross() : bowl();
   const seed = (Math.random() * 1e9) | 0;
   const w = new World(arena, mode, seed, venue === 'stadium' ? (practice ? Infinity : tune.show.secs) : undefined);
   const rng = new Rng(seed);
@@ -139,12 +147,19 @@ function start(venue: Venue, nightEvent = false, truck = false, free = false) {
   }
   if (arena.parked) parkCars(w, rng, PAINTS.filter((p) => p !== paint));
   if (mode === 'freestyle') w.startShow();
+  if (venue === 'jump') { w.event = new JumpTry(w, me, jump.cars, JUMP_LIP, jumpSafe(jump.cars) - 1.5, JUMP_ZONE + 1.5); w.countdown = 1; }
+  if (venue === 'sprint') {
+    const s = arena.spawns[1], rival = new Car(MONSTER_TRUCK, rng.pick(DRIVER_NAMES), rng.pick(PAINTS.filter((p) => p !== paint)), rng.int(10, 98), s.p, s.angle);
+    w.cars.push(rival);
+    controllers.push(new TruckRacer(rival.id, seed, RIVAL_SKILL[round], Math.sign(s.p.y)));
+    w.event = new Sprint(w, SPRINT.postX, SPRINT.postY, SPRINT.startX + 4);
+  }
   world = w;
   player = me;
   renderer.setArena(arena);
   renderer.followId = me.id;
   renderer.cam = { ...me.pos };
-  tune.inShow = !!w.show;
+  tune.inShow = !!w.show || !!w.event;
   tune.attach(me, w.cars.filter((c) => c !== me));
   if (tune.invincible) w.invincible.add(me.id);
   $('menu').classList.add('hidden');
@@ -160,7 +175,9 @@ function start(venue: Venue, nightEvent = false, truck = false, free = false) {
   if (night && nightEvent) hud.push(`BANGER NIGHT ${night.idx + 1}/${NIGHT_EVENTS.length}: ${night.event.title}`, '#ffd23a');
   else if (w.show) hud.push('Off the flip ramp: hold accelerate to backflip, brake to front flip, let go to land', '#e8e2d0');
   if (w.show) hud.push(practice ? 'PRACTICE: no clock, ride it as long as you like' : `${w.timeLimit} SECONDS. PUT ON A SHOW`, '#ffd23a');
-  if (!w.show && arena.parked) hud.push('Drive over things. 1 brings in fresh cars', '#ffd23a');
+  if (venue === 'jump') hud.push(`${jump.cars} CARS. ${MISSES - jump.misses} ${MISSES - jump.misses === 1 ? 'MISS' : 'MISSES'} LEFT. Land on the far ramp`, '#ffd23a');
+  else if (venue === 'sprint') hud.push(`${ROUNDS[round]}: out, right around the tyres, and back over the line`, '#ffd23a');
+  else if (!w.show && arena.parked) hud.push('Drive over things. 1 brings in fresh cars', '#ffd23a');
   else if (mode === 'sandbox') hud.push('Test yard: the other cars are parked. Press 1 to wake them', '#ffd23a');
 }
 
@@ -200,6 +217,29 @@ function showRaceResults(w: World) {
   $('resTitle').textContent = me === 1 ? 'YOU WIN!' : player?.wrecked ? 'WRECKED OUT' : `YOU FINISHED P${me}`;
   $('resTable').innerHTML = '<tr><th>Pos</th><th>Driver</th><th>Car</th><th>Time</th><th>Best lap</th></tr>' + order.map((c, i) =>
     `<tr style="${c.isPlayer ? 'color:#ffd23a' : c.wrecked ? 'opacity:.6' : ''}"><td>${c.wrecked ? '-' : i + 1}</td><td>${c.name}${c.tag ? ` <small style="opacity:.6">${c.tag}</small>` : ''}</td><td>${c.model.name}</td><td>${status(c)}</td><td>${c.bestLap ? fmtLap(c.bestLap) : '-'}</td></tr>`).join('');
+  $('results').classList.remove('hidden');
+}
+
+/** three misses and it is over; clear them and more cars go in */
+function afterJump(t: JumpTry) {
+  const r = t.result!;
+  if (r.clear) { jump.best = t.cars; jump.far = Math.max(jump.far, r.dist); jump.cars += t.cars < 12 ? 2 : 1; } else jump.misses++;
+  if (jump.misses < MISSES) return start('jump', false, true);
+  const key = 'demoderby.jump.best', best = +(store.get(key) ?? 0) || 0;
+  if (jump.best > best) store.set(key, String(jump.best));
+  $('resTitle').textContent = jump.best > best ? 'NEW RECORD' : 'THREE MISSES';
+  $('resTable').innerHTML = `<tr style="color:#ffd23a"><th style="font-size:30px">Cars cleared</th><th style="font-size:30px">${jump.best}</th></tr>`
+    + `<tr><td>Longest clean jump</td><td>${jump.far.toFixed(0)} m</td></tr><tr><td>Record</td><td>${Math.max(best, jump.best)} cars</td></tr>`;
+  $('results').classList.remove('hidden');
+}
+
+function showSprintResults(w: World, s: Sprint) {
+  const won = s.winner === player, champion = won && round === ROUNDS.length - 1;
+  $('resTitle').textContent = champion ? 'SPRINT CHAMPION!' : won ? `THROUGH TO THE ${ROUNDS[round + 1]}` : `KNOCKED OUT: ${ROUNDS[round]}`;
+  const rows = w.cars.filter((c) => c.mon).sort((a, b) => (s.times.get(a.id) ?? 999) - (s.times.get(b.id) ?? 999));
+  $('resTable').innerHTML = '<tr><th>Driver</th><th>Time</th></tr>' + rows.map((c) => `<tr style="${c.isPlayer ? 'color:#ffd23a' : ''}"><td>${c.name}</td><td>${s.times.has(c.id) ? s.times.get(c.id)!.toFixed(2) + 's' : 'Did not finish'}</td></tr>`).join('');
+  $('again').textContent = champion ? 'DEFEND THE TITLE' : won ? 'NEXT ROUND' : 'START AGAIN';
+  round = won && !champion ? round + 1 : 0;
   $('results').classList.remove('hidden');
 }
 
@@ -260,6 +300,8 @@ function showResults(w: World) {
   $('toMenu').textContent = 'MENU';
   if (night) return showNightResults(w);
   if (w.show) return showFreestyleResults(w);
+  if (w.event instanceof JumpTry) return afterJump(w.event);
+  if (w.event instanceof Sprint) return showSprintResults(w, w.event);
   if (w.raceLaps) return showRaceResults(w);
   const ranked = rankLcs(w);
   const winner = ranked[0];
@@ -275,6 +317,9 @@ const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).p
 $('playYard').onclick = () => start('yard');
 $('truckShow').onclick = () => start('stadium', false, true);
 $('truckPractice').onclick = () => start('stadium', false, true, true);
+const newJump = () => { jump = { cars: FIRST_CARS, misses: 0, best: 0, far: 0 }; start('jump', false, true); };
+$('truckJump').onclick = newJump;
+$('truckSprint').onclick = () => { round = 0; start('sprint', false, true); };
 $('truckYard').onclick = () => start('crush', false, true);
 $('truckPit').onclick = () => start('pit', false, true);
 $('playPit').onclick = () => start('pit');
@@ -285,6 +330,7 @@ $('playRx').onclick = () => start('rallycross');
 $('again').onclick = () => {
   if (night && !night.done) return showPits();
   if (night && night.done) return startNight();
+  if (lastVenue === 'jump') return newJump();
   start(lastVenue, false, inTruck, practice);
 };
 $('playNight').onclick = () => startNight();
@@ -428,13 +474,13 @@ function frame(now: number) {
     w.show.helped();
     hud.push('Back to the start', '#e8e2d0');
   }
-  if (kb.hit('KeyR') && w.mode !== 'lcs' && !w.show && !player.wrecked) {
+  if (kb.hit('KeyR') && w.mode !== 'lcs' && !w.show && !w.event && !player.wrecked) {
     // in a race R only puts you back on the track; damage stays
     const racing = w.raceLaps > 0;
     repair(player, !racing);
     hud.push(racing ? 'Back on track' : 'Car repaired', '#58d16a');
   }
-  if (w.arena.parked && kb.hit('Digit1')) {
+  if (w.arena.parked && !w.event && kb.hit('Digit1')) {
     // clear the wreckage and line up a new lot, but never drop one on the truck
     w.cars = w.cars.filter((c) => c === player);
     player.mon?.reset();
@@ -473,6 +519,7 @@ function frame(now: number) {
   for (const e of events) {
     if (e.t === 'wreck') {
       const c = w.car(e.car)!, by = w.car(e.by);
+      if ((w.show || w.event) && !c.mon) continue; // scrap is there to be wrecked
       if (e.why === 'over') hud.push(`${c.name.toUpperCase()} OUT: LEFT ON ITS ROOF`, c.isPlayer ? '#ff4a32' : '#ffd23a');
       else if (e.why === 'nohit') hud.push(`${c.name.toUpperCase()} OUT: NO CONTACT`, c.isPlayer ? '#ff4a32' : '#ffd23a');
       else hud.push(`${c.name.toUpperCase()} WRECKED${by ? ' BY ' + by.name.toUpperCase() : ''}`, c.isPlayer ? '#ff4a32' : '#ffd23a');
@@ -487,6 +534,8 @@ function frame(now: number) {
       const of = w.raceLaps ? ` ${Math.min(player.laps, w.raceLaps)}/${w.raceLaps}` : '';
       hud.push(`LAP${of}  ${fmtLap(e.time)}${e.best ? '  BEST' : ''}`, e.best ? '#58d16a' : '#ffd23a');
       if (w.raceLaps && player.laps === w.raceLaps - 1) hud.flash('FINAL LAP', 1.6, '#ffffff');
+    } else if (e.t === 'finish' && w.event) {
+      if (e.pos === 1) hud.flash(e.car === player.id ? 'YOU WIN!' : 'BEATEN', 2.5, e.car === player.id ? '#58d16a' : '#ff4a32');
     } else if (e.t === 'finish') {
       const c = w.car(e.car)!;
       if (c.isPlayer) { hud.flash(e.pos === 1 ? 'YOU WIN!' : `P${e.pos}`, 2.5, e.pos === 1 ? '#58d16a' : '#ffd23a'); hud.push(`FINISHED P${e.pos}  ${fmtLap(e.time)}`, '#58d16a'); }
@@ -495,7 +544,7 @@ function frame(now: number) {
     else if (e.t === 'fire' && e.car === player.id) hud.push('FUEL FIRE!', '#ff8a1a');
   }
   // spectate when wrecked
-  if (player.wrecked && w.mode !== 'sandbox' && !w.show) {
+  if (player.wrecked && w.mode !== 'sandbox' && !w.show && !w.event) {
     const f = w.car(renderer.followId);
     if (!f || f.wrecked) { const next = w.alive[0]; if (next) renderer.followId = next.id; }
   }
@@ -505,6 +554,8 @@ function frame(now: number) {
     ? 'R back on track · T tune · Z/X zoom · Esc menu'
     : w.show
     ? 'R rights it once it stops, or back to the start if stuck · 1 fresh cars · T tune · Z/X zoom · Esc menu'
+    : w.event
+    ? 'R rights it once it stops · T tune · Z/X zoom · Esc menu'
     : w.arena.parked
     ? 'R repair and reset · 1 fresh cars · T tune · Z/X zoom · Esc menu'
     : w.mode !== 'lcs'
@@ -515,6 +566,7 @@ function frame(now: number) {
   tune.telemetry(player);
 
   if (w.finished && !paused) {
+    if (!ended && w.event instanceof JumpTry) { const r = w.event.result!; hud.flash(r.why, 2.3, r.clear ? '#58d16a' : '#ff4a32'); if (r.dist) hud.push(`${r.dist.toFixed(0)} m, took off at ${Math.round(r.launch * 3.6)} km/h`, '#e8e2d0'); }
     ended += dt;
     if (ended > 2.5) { ended = 0; showResults(w); }
   }

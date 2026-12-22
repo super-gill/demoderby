@@ -3,6 +3,7 @@ import { Car } from './car';
 import { carVsCar, carVsWorld, Contact, resolve } from './collide';
 import { ControlInput } from './types';
 import type { PanelId } from './damage';
+import type { TruckEvent } from './events';
 import { Freestyle } from './freestyle';
 import { Rng, clamp } from './vec';
 
@@ -29,7 +30,7 @@ export const NO_HIT_LIMIT = 60;
 /** seconds a derby truck may lie on its side or roof before it is ruled out */
 export const OVER_LIMIT = 10;
 
-export type Mode = 'sandbox' | 'lcs' | 'track' | 'freestyle';
+export type Mode = 'sandbox' | 'lcs' | 'track' | 'freestyle' | 'event';
 
 /**
  * The whole simulation. Pure and deterministic given the same inputs and seed, so a future
@@ -52,6 +53,8 @@ export class World {
   flagAt = -1;
   /** freestyle: the run being scored, and how long the crowd gives it (Infinity = practice) */
   show: Freestyle | null = null;
+  /** big jump or sprint: decides for itself when it is over */
+  event: TruckEvent | null = null;
   /** per car: time it passed each 10-sample checkpoint of race distance, for live gaps */
   private splits = new Map<number, number[]>();
 
@@ -145,6 +148,10 @@ export class World {
       if (this.raceLaps && this.alive.length === 0) this.finished = true;
     }
 
+    if (this.event && this.countdown <= 0) {
+      this.event.step(dt);
+      if (this.event.done) this.finished = true;
+    }
     if (this.show && this.countdown <= 0) {
       this.show.step(dt);
       const over = this.time - this.timeLimit;
@@ -204,7 +211,7 @@ export class World {
   startShow() { this.show = new Freestyle(this, this.cars[0]); }
 
   private award(c: Car, pts: number, reason: string) {
-    if (this.show) return; // a freestyle run has its own scoring
+    if (this.show || this.event) return; // these keep their own score
     c.score += pts;
     this.events.push({ t: 'points', car: c.id, pts, reason });
   }
@@ -320,7 +327,7 @@ export class World {
       if (!other.wrecked && this.countdown <= 0) {
         const pts = Math.round(res.dmg * 10);
         if (!this.show) other.score += pts;
-        if (pts >= 120 && !this.show) this.events.push({ t: 'points', car: other.id, pts, reason: pts >= 300 ? 'MONSTER HIT' : 'BIG HIT' });
+        if (pts >= 120 && !this.show && !this.event) this.events.push({ t: 'points', car: other.id, pts, reason: pts >= 300 ? 'MONSTER HIT' : 'BIG HIT' });
         const cd = this.spinCooldown.get(c.id) ?? 0;
         if (Math.abs(c.angVel) > 3.2 && cd <= 0) {
           this.spinCooldown.set(c.id, 2.5);

@@ -258,6 +258,16 @@ export class Renderer {
       g.fillStyle = css(base, 0.8, 0.5);
       g.beginPath(); g.arc(p.x, p.y, r * 0.75, 0, 6.29); g.arc(p.x, p.y, r * 0.45, 0, 6.29, true); g.fill();
     }
+    for (const { a: p, b: q } of a.lines ?? []) {
+      const l = Math.hypot(q.x - p.x, q.y - p.y), n = Math.round(l / 0.9);
+      g.save();
+      g.translate(p.x, p.y); g.rotate(Math.atan2(q.y - p.y, q.x - p.x));
+      for (let k = 0; k < n; k++) for (let r = 0; r < 2; r++) {
+        g.fillStyle = (k + r) % 2 ? 'rgba(20,20,20,0.6)' : 'rgba(240,235,220,0.7)';
+        g.fillRect((k * l) / n, r * 0.9 - 0.9, l / n, 0.9);
+      }
+      g.restore();
+    }
     if (a.pads) { g.restore(); return; }
     // painted centre logo
     g.strokeStyle = 'rgba(240,235,220,0.25)';
@@ -458,7 +468,7 @@ export class Renderer {
     let ci = 0;
     for (let i = 0; i < this.stands.length; i++) {
       const s = this.stands[i];
-      if (this.near(s.pts[0].x, s.pts[0].y, 9)) this.prism(s.pts, s.z0, s.z1, rgb('#5d5f66'), rgb('#74767d'));
+      if (this.crosses(s.pts, s.z1)) this.prism(s.pts, s.z0, s.z1, rgb('#5d5f66'), rgb('#74767d'));
       const next = this.stands[i + 1];
       if (next && next.tier === s.tier) continue;
       // crowd for the tier just finished
@@ -642,6 +652,12 @@ export class Renderer {
       ctx.lineWidth = Math.max(1, iso.zm * 0.12);
       ctx.beginPath(); ctx.moveTo(iso.px(a[0], a[1]), iso.py(a[0], a[1], a[2])); ctx.lineTo(iso.px(b[0], b[1]), iso.py(b[0], b[1], b[2])); ctx.stroke();
     }
+  }
+
+  /** whether any of a long thing's outline could be in view; its corners may all be off screen */
+  private crosses(pts: Vec[], top: number) {
+    const iso = this.iso, xs = pts.map((p) => iso.px(p.x, p.y)), ys = pts.map((p) => iso.py(p.x, p.y));
+    return Math.max(...xs) > 0 && Math.min(...xs) < iso.W && Math.max(...ys) > 0 && Math.min(...ys) - top * iso.zm < iso.H;
   }
 
   /** whether something within `r` metres of a point could be in view */

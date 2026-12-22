@@ -8,7 +8,7 @@
 <style>
   html, body { margin: 0; height: 100%; background: #111; overflow: hidden; font-family: "Trebuchet MS", sans-serif; color: #e8e2d0; }
   canvas { display: block; }
-  .overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at center, rgba(40,30,20,0.85), rgba(8,8,10,0.96)); }
+  .overlay { position: fixed; inset: 0; display: flex; align-items: safe center; overflow-y: auto; justify-content: center; background: radial-gradient(ellipse at center, rgba(40,30,20,0.85), rgba(8,8,10,0.96)); }
   .hidden { display: none !important; }
   .menu { width: min(860px, 94vw); }
   h1 { font-family: Impact, "Arial Black", sans-serif; font-size: 72px; margin: 0; letter-spacing: 3px; color: #ffd23a; text-shadow: 4px 4px 0 #b8342a, 8px 8px 0 #000; transform: skew(-6deg); }
@@ -63,6 +63,8 @@
     <div class="row" style="align-items:center">
       <button id="truckShow" style="background:#c9881a">MONSTER TRUCK: FREESTYLE</button>
       <button id="truckPractice" style="background:#2f7d4a">FREESTYLE PRACTICE</button>
+      <button id="truckJump" style="background:#c9881a">BIG JUMP</button>
+      <button id="truckSprint" style="background:#c9881a">SIDE BY SIDE SPRINT</button>
       <button id="truckYard" style="background:#2f7d4a">CRUSH YARD</button>
       <button id="truckPit" style="background:#2f7d4a">TRUCK IN THE PIT</button>
     </div>
@@ -315,6 +317,72 @@
       surfaceGrip: 0.88,
       floorColor: "#86613f",
       inside: (p, m) => pointInPoly(p, outer) && Math.abs(p.x) < 78 - m && Math.abs(p.y) < 50 - m
+    };
+  }
+  var JUMP_LIP = 0;
+  var CAR_GAP = 2.6;
+  var JUMP_ZONE = 13;
+  var jumpSafe = (cars) => JUMP_LIP + 5 + cars * CAR_GAP + 2;
+  function bigJump(cars, size = 1) {
+    const outer = roundedRect(266, 46, 12, 5).map((p) => ({ x: p.x - 3, y: p.y }));
+    const up = Math.PI / 2, crest = jumpSafe(cars);
+    const parked = Array.from({ length: cars }, (_, i) => ({ p: { x: JUMP_LIP + 5.5 + i * CAR_GAP, y: 0 }, angle: i % 2 ? up : -up }));
+    return {
+      id: "jump",
+      name: "Big Jump",
+      walls: loop(outer, true, 1.1, BARRIER),
+      posts: [],
+      parked,
+      tiers: 6,
+      flips: true,
+      pads: [],
+      lines: [0, JUMP_ZONE].map((d) => ({ a: { x: crest + d, y: -11 }, b: { x: crest + d, y: 11 } })),
+      jumps: [
+        { name: "LAUNCH", p: { x: JUMP_LIP, y: 0 }, dir: { x: 1, y: 0 }, width: 10, up: 11, down: 3, height: 3.2 * size, side: 1, bend: 1.15 },
+        { name: "LANDING", p: { x: crest, y: 0 }, dir: { x: -1, y: 0 }, width: 13, up: 17, down: 3, height: 3, side: 1 }
+      ],
+      spawns: [{ p: { x: -124, y: 0 }, angle: 0 }],
+      floor: outer,
+      bounds: boundsOf(outer),
+      surfaceGrip: 0.88,
+      floorColor: "#86613f",
+      inside: (p, m) => pointInPoly(p, outer) && Math.abs(p.y) < 23 - m
+    };
+  }
+  var SPRINT = { startX: -72, outY: 9, backY: 27, postX: 62, postY: 18 };
+  function sprintTrack(size = 1) {
+    const { startX, outY, backY, postX, postY } = SPRINT;
+    const outer = roundedRect(176, 76, 14, 5);
+    const up = Math.PI / 2, jumps = [], parked = [], posts = [], lines = [];
+    const island = (x0, x1, y0, y1) => loop([{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }], false, 0.8, ["#26262a", "#36363a"], "tyres");
+    for (const s of [-1, 1]) {
+      const hump = (x, y, way, up2, flat, down, height) => jumps.push({ p: { x, y: s * y }, dir: { x: way, y: 0 }, width: 8, up: up2, flat, down, height: height * size, side: 1.2 });
+      hump(-38, outY, 1, 7, 5, 9, 1.7);
+      for (let i = 0; i < 4; i++) parked.push({ p: { x: -4 + i * 2.6, y: s * outY }, angle: i % 2 ? up : -up });
+      for (let i = 0; i < 3; i++) hump(20 + i * 7, outY, 1, 3, 0, 3, 0.7);
+      hump(38, backY, -1, 7, 0, 10, 2);
+      for (let i = 0; i < 3; i++) parked.push({ p: { x: -6 - i * 2.6, y: s * backY }, angle: i % 2 ? up : -up });
+      hump(-44, backY, -1, 7, 6, 9, 1.7);
+      posts.push({ p: { x: postX, y: s * postY }, r: 1.6, kind: "tyres" });
+      lines.push({ a: { x: startX + 4, y: s * (outY - 5) }, b: { x: startX + 4, y: s * (outY + 5) } }, { a: { x: startX + 4, y: s * (backY - 5) }, b: { x: startX + 4, y: s * (backY + 5) } });
+    }
+    return {
+      id: "sprint",
+      name: "Sprint",
+      walls: [...loop(outer, true, 1.1, BARRIER), ...island(-80, 87, -2.6, 2.6)],
+      posts,
+      parked,
+      jumps,
+      lines,
+      tiers: 6,
+      flips: true,
+      pads: [],
+      spawns: [{ p: { x: startX, y: outY }, angle: 0 }, { p: { x: startX, y: -outY }, angle: 0 }],
+      floor: outer,
+      bounds: boundsOf(outer),
+      surfaceGrip: 0.88,
+      floorColor: "#86613f",
+      inside: (p, m) => pointInPoly(p, outer) && Math.abs(p.x) < 88 - m && Math.abs(p.y) < 38 - m
     };
   }
   function bowl() {
@@ -2553,6 +2621,159 @@
     return l;
   }
 
+  // src/sim/events.ts
+  var JumpTry = class {
+    /** `lip` and `safe` are where the ramp ends and where the landing starts, `zone` how much of it counts */
+    constructor(w, car, cars, lip, safe, zone) {
+      this.w = w;
+      this.car = car;
+      this.cars = cars;
+      this.lip = lip;
+      this.safe = safe;
+      this.zone = zone;
+      this.done = false;
+      this.result = null;
+      this.x0 = 0;
+      this.launch = 0;
+      this.dist = 0;
+      this.flying = false;
+      this.landed = -1;
+      this.still = 0;
+    }
+    end(clear, why) {
+      this.done = true;
+      this.result = { clear, dist: this.dist, launch: this.launch, why };
+    }
+    step(dt) {
+      const c = this.car, x = c.pos.x;
+      if (this.done) return;
+      if (c.wrecked) return this.end(false, "BROKE THE TRUCK");
+      if (this.landed >= 0) {
+        this.landed += dt;
+        if (c.mon.tumble?.settled || c.mon.overFor > 1.5) return this.end(false, "OVER IT WENT");
+        if (this.landed > 1.4 && !c.mon.tumble && c.air === 0) this.end(true, `${this.cars} CARS CLEARED`);
+        return;
+      }
+      if (this.flying) {
+        this.dist = Math.max(this.dist, x - this.x0);
+        if (c.air > 0) return;
+        this.flying = false;
+        if (x > this.safe + this.zone) this.end(false, "WENT TOO FAR");
+        else if (x > this.safe) this.landed = 0;
+        else this.end(false, "CAME UP SHORT");
+        return;
+      }
+      if (x > this.lip - 1.5 && c.air > 0) {
+        this.flying = true;
+        this.x0 = x;
+        this.launch = c.speed;
+        return;
+      }
+      if (x > this.lip + 4) return this.end(false, "NEVER GOT OFF THE GROUND");
+      if (c.mon.tumble?.settled) return this.end(false, "OVER IT WENT");
+      this.still = x > this.lip - 12 && c.speed < 0.5 ? this.still + dt : 0;
+      if (this.still > 3) this.end(false, "BALKED AT IT");
+    }
+    board() {
+      return {
+        title: `${this.cars} CARS`,
+        right: this.dist ? `${this.dist.toFixed(0)} m` : "",
+        rows: [this.launch ? `Took off at ${Math.round(this.launch * 3.6)} km/h` : "Pick your speed, land on the far ramp"]
+      };
+    }
+  };
+  var RIGHTING = 1.2;
+  var Sprint = class {
+    constructor(w, turnX, turnY, finishX) {
+      this.w = w;
+      this.turnX = turnX;
+      this.turnY = turnY;
+      this.finishX = finishX;
+      this.done = false;
+      this.winner = null;
+      this.times = /* @__PURE__ */ new Map();
+      /** who has been round the far end */
+      this.turned = /* @__PURE__ */ new Set();
+      this.lying = /* @__PURE__ */ new Map();
+      this.after = 0;
+    }
+    step(dt) {
+      for (const c of this.w.cars) {
+        if (!c.mon || this.times.has(c.id)) continue;
+        if (!this.turned.has(c.id) && c.pos.x > this.turnX && Math.abs(c.pos.y) > this.turnY) this.turned.add(c.id);
+        if (this.turned.has(c.id) && c.pos.x < this.finishX && Math.abs(c.pos.y) > this.turnY - 4) {
+          this.times.set(c.id, this.w.time);
+          this.winner ?? (this.winner = c);
+          this.w.events.push({ t: "finish", car: c.id, pos: this.times.size, time: this.w.time });
+        }
+        if (c.isPlayer) continue;
+        const t = c.mon.tumble?.settled ? (this.lying.get(c.id) ?? 0) + dt : 0;
+        this.lying.set(c.id, t);
+        if (t > RIGHTING) c.mon.flip(c);
+      }
+      const running = this.w.cars.filter((c) => c.mon && !c.wrecked && !this.times.has(c.id));
+      if (this.winner) this.after += dt;
+      this.done = !running.length || this.after > 6 || this.w.time > 120;
+    }
+    board() {
+      const f = (c) => this.times.has(c.id) ? this.times.get(c.id).toFixed(2) + "s" : c.wrecked ? "out" : this.turned.has(c.id) ? "coming back" : "going out";
+      return { title: this.w.time.toFixed(1), right: "SPRINT", rows: this.w.cars.filter((c) => c.mon).map((c) => `${c.name}: ${f(c)}`) };
+    }
+  };
+
+  // src/game/ai/truck.ts
+  var TruckRacer = class {
+    constructor(carId, seed, skill, side) {
+      this.carId = carId;
+      this.skill = skill;
+      this.side = side;
+      this.wobble = 0;
+      this.stuck = 0;
+      this.back = 0;
+      this.rng = new Rng(seed);
+      this.react = this.rng.range(0.1, 0.3) + (1 - skill) * 0.5;
+    }
+    update(w, dt) {
+      const c = w.car(this.carId), race = w.event;
+      if (!c || c.wrecked || !race || w.countdown > 0 || w.time < this.react) return NO_INPUT;
+      const side = this.side, x = c.pos.x, y = c.pos.y * side;
+      const { outY, backY, postX, postY } = SPRINT;
+      const homeward = race.turned.has(c.id);
+      if (race.times.has(c.id)) return { ...NO_INPUT, brake: c.speed > 1 ? 1 : 0 };
+      this.wobble += (this.rng.range(-1, 1) * 1.2 * (1 - this.skill) - this.wobble) * dt;
+      let tx, ty;
+      if (homeward && x < postX - 1) {
+        tx = x - 14;
+        ty = backY;
+      } else if (x < postX - 9 && !homeward) {
+        tx = Math.min(x + 14, postX + 2);
+        ty = outY;
+      } else {
+        const a = Math.atan2(y - postY, x - postX) + 0.75, r = 8.5;
+        tx = postX + Math.cos(a) * r;
+        ty = postY + Math.sin(a) * r;
+      }
+      ty = side * (ty + this.wobble);
+      const err = wrapAngle(Math.atan2(ty - c.pos.y, tx - x) - c.angle);
+      let want = 13 + this.skill * 9;
+      const toTurn = homeward ? Infinity : postX - 6 - x;
+      if (x > postX - 9 && !(homeward && x < postX - 1 && Math.abs(err) < 0.5)) want = 6.5 + this.skill * 2;
+      else if (toTurn < 60) want = Math.min(want, Math.sqrt((7 + this.skill * 2) ** 2 + 2 * (3.5 + this.skill * 1.5) * Math.max(0, toTurn - 2)));
+      if (c.air > 0) return { throttle: c.pitch < -0.12 ? 1 : 0, brake: c.pitch > 0.35 ? 1 : 0, steer: 0, handbrake: false };
+      if (this.back > 0) {
+        this.back -= Math.abs(err) < 0.6 ? dt * 4 : dt;
+        return { throttle: 0, brake: 1, steer: -Math.sign(err), handbrake: false };
+      }
+      this.stuck = c.speed < 1 && !c.mon.tumble ? this.stuck + dt : 0;
+      if (this.stuck > 0.9) {
+        this.back = 2.4;
+        this.stuck = 0;
+      }
+      const over = c.speed - want;
+      return { throttle: over < 0 ? 1 : 0, brake: over > 1.5 ? 1 : 0, steer: clamp(err * 2.2 - c.angVel * 0.25, -1, 1), handbrake: false };
+    }
+  };
+
   // src/sim/freestyle.ts
   var TRICKS = {
     /** points for a second in the air; longer flights are worth more per second */
@@ -2792,6 +3013,8 @@
       this.flagAt = -1;
       /** freestyle: the run being scored, and how long the crowd gives it (Infinity = practice) */
       this.show = null;
+      /** big jump or sprint: decides for itself when it is over */
+      this.event = null;
       /** per car: time it passed each 10-sample checkpoint of race distance, for live gaps */
       this.splits = /* @__PURE__ */ new Map();
       this.rng = new Rng(seed);
@@ -2889,6 +3112,10 @@
         }
         if (this.raceLaps && this.alive.length === 0) this.finished = true;
       }
+      if (this.event && this.countdown <= 0) {
+        this.event.step(dt);
+        if (this.event.done) this.finished = true;
+      }
       if (this.show && this.countdown <= 0) {
         this.show.step(dt);
         const over = this.time - this.timeLimit;
@@ -2945,7 +3172,7 @@
       this.show = new Freestyle(this, this.cars[0]);
     }
     award(c, pts, reason) {
-      if (this.show) return;
+      if (this.show || this.event) return;
       c.score += pts;
       this.events.push({ t: "points", car: c.id, pts, reason });
     }
@@ -3074,7 +3301,7 @@
         if (!other.wrecked && this.countdown <= 0) {
           const pts = Math.round(res.dmg * 10);
           if (!this.show) other.score += pts;
-          if (pts >= 120 && !this.show) this.events.push({ t: "points", car: other.id, pts, reason: pts >= 300 ? "MONSTER HIT" : "BIG HIT" });
+          if (pts >= 120 && !this.show && !this.event) this.events.push({ t: "points", car: other.id, pts, reason: pts >= 300 ? "MONSTER HIT" : "BIG HIT" });
           const cd = this.spinCooldown.get(c.id) ?? 0;
           if (Math.abs(c.angVel) > 3.2 && cd <= 0) {
             this.spinCooldown.set(c.id, 2.5);
@@ -3767,8 +3994,8 @@
       html += `<label>Preset<select id="tPreset" style="grid-column: span 2">${Object.keys(HANDLING_PRESETS).map((p) => `<option>${p}</option>`).join("")}</select></label>`;
       html += `<label>Drive<select id="tDrive" style="grid-column: span 2">${["RWD", "FWD", "AWD"].map((d) => `<option ${h.drive === d ? "selected" : ""}>${d}</option>`).join("")}</select></label>`;
       if (this.inShow) {
-        html += `<h3>Freestyle</h3><div class="hint">Takes effect on the next run.</div>`;
-        for (const [k, label, lo, hi, step] of [["secs", "Run length (s)", 45, 240, 5], ["size", "Ramp height", 0.6, 1.4, 0.05]])
+        html += `<h3>Truck events</h3><div class="hint">Takes effect on the next run.</div>`;
+        for (const [k, label, lo, hi, step] of [["secs", "Freestyle run (s)", 45, 240, 5], ["size", "Ramp height", 0.6, 1.4, 0.05]])
           html += `<label>${label}<input type="range" data-show="${k}" min="${lo}" max="${hi}" step="${step}" value="${this.show[k]}"><span class="v">${this.show[k]}</span></label>`;
       }
       for (const [g, ranges] of GROUPS) {
@@ -4174,6 +4401,17 @@ mass    ${c.mass.toFixed(0)} kg`;
         g.arc(p.x, p.y, r * 0.45, 0, 6.29, true);
         g.fill();
       }
+      for (const { a: p, b: q } of a.lines ?? []) {
+        const l = Math.hypot(q.x - p.x, q.y - p.y), n = Math.round(l / 0.9);
+        g.save();
+        g.translate(p.x, p.y);
+        g.rotate(Math.atan2(q.y - p.y, q.x - p.x));
+        for (let k = 0; k < n; k++) for (let r = 0; r < 2; r++) {
+          g.fillStyle = (k + r) % 2 ? "rgba(20,20,20,0.6)" : "rgba(240,235,220,0.7)";
+          g.fillRect(k * l / n, r * 0.9 - 0.9, l / n, 0.9);
+        }
+        g.restore();
+      }
       if (a.pads) {
         g.restore();
         return;
@@ -4389,7 +4627,7 @@ mass    ${c.mass.toFixed(0)} kg`;
       let ci = 0;
       for (let i = 0; i < this.stands.length; i++) {
         const s = this.stands[i];
-        if (this.near(s.pts[0].x, s.pts[0].y, 9)) this.prism(s.pts, s.z0, s.z1, rgb("#5d5f66"), rgb("#74767d"));
+        if (this.crosses(s.pts, s.z1)) this.prism(s.pts, s.z0, s.z1, rgb("#5d5f66"), rgb("#74767d"));
         const next = this.stands[i + 1];
         if (next && next.tier === s.tier) continue;
         for (; ci < this.crowd.length && this.crowd[ci].z >= s.z1 - 0.01; ci++) {
@@ -4583,6 +4821,11 @@ mass    ${c.mass.toFixed(0)} kg`;
         ctx.lineTo(iso.px(b[0], b[1]), iso.py(b[0], b[1], b[2]));
         ctx.stroke();
       }
+    }
+    /** whether any of a long thing's outline could be in view; its corners may all be off screen */
+    crosses(pts, top) {
+      const iso = this.iso, xs = pts.map((p) => iso.px(p.x, p.y)), ys = pts.map((p) => iso.py(p.x, p.y));
+      return Math.max(...xs) > 0 && Math.min(...xs) < iso.W && Math.max(...ys) > 0 && Math.min(...ys) - top * iso.zm < iso.H;
     }
     /** whether something within `r` metres of a point could be in view */
     near(x, y, r) {
@@ -5679,17 +5922,28 @@ mass    ${c.mass.toFixed(0)} kg`;
     }
     draw(ctx, W, H, w, me, dt, time2, extra, rightInset = 0) {
       ctx.save();
+      ctx.lineJoin = "round";
       if (me) this.drawCarPanel(ctx, me, time2);
       const x = W - 220 - rightInset;
       ctx.fillStyle = "rgba(10,10,12,0.6)";
-      const show = w.show;
+      const show = w.show, board = w.event?.board();
       const scrap = w.arena.parked ? w.cars.filter((c) => c !== me) : null;
-      ctx.fillRect(x - 10, 10, 220, show ? 84 : scrap ? 56 : 46 + w.cars.length * 18);
+      ctx.fillRect(x - 10, 10, 220, show ? 84 : board ? 56 + board.rows.length * 17 : scrap ? 56 : 46 + w.cars.length * 18);
       ctx.fillStyle = "#ffd23a";
       ctx.font = "bold 18px Impact, sans-serif";
       ctx.textAlign = "left";
       if (show) this.drawShow(ctx, W, w, x, time2);
-      else if (w.mode === "lcs") {
+      else if (board) {
+        ctx.font = "bold 28px Impact, sans-serif";
+        ctx.fillText(board.title, x, 42);
+        ctx.textAlign = "right";
+        ctx.font = "bold 20px Impact, sans-serif";
+        ctx.fillText(board.right, x + 200, 40);
+        ctx.textAlign = "left";
+        ctx.font = '12px "Trebuchet MS", sans-serif';
+        ctx.fillStyle = "#e8e2d0";
+        board.rows.forEach((r, i) => ctx.fillText(r, x, 64 + i * 17));
+      } else if (w.mode === "lcs") {
         const left = Math.max(0, w.timeLimit - w.time);
         ctx.fillText(`${w.alive.length}/${w.cars.length} LEFT   ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, "0")}`, x, 34);
       } else if (w.mode === "track" && me) {
@@ -5708,7 +5962,7 @@ mass    ${c.mass.toFixed(0)} kg`;
         ctx.fillText(me.bestLap ? `best ${f(me.bestLap)}` : "no lap yet", x + 200, 44);
         ctx.textAlign = "left";
       } else ctx.fillText(scrap ? `FLATTENED ${scrap.filter((c) => c.damage.squash?.flat).length}/${scrap.length}` : "TEST YARD", x, 34);
-      if (scrap && me && !show) {
+      if (scrap && me && !show && !board) {
         ctx.font = '12px "Trebuchet MS", sans-serif';
         ctx.fillStyle = "#e8e2d0";
         ctx.fillText(`${me.score} points`, x, 54);
@@ -5768,7 +6022,7 @@ mass    ${c.mass.toFixed(0)} kg`;
         ctx.font = "bold 26px Impact, sans-serif";
         ctx.fillStyle = Math.floor(time2 * 3) % 2 ? "#ff4a32" : "#ffd23a";
         const left = Math.max(0, Math.ceil(OVER_LIMIT - me.mon.overFor));
-        const say = w.mode === "sandbox" ? "PRESS R TO FLIP IT UPRIGHT" : show ? me.mon.tumble.settled ? "PRESS R TO FLIP IT UPRIGHT" : "STILL MOVING" : me.mon.tumble.settled ? `PRESS R TO FLIP IT UPRIGHT  ${left}` : `STILL MOVING  ${left}`;
+        const say = w.mode === "sandbox" ? "PRESS R TO FLIP IT UPRIGHT" : show || board ? me.mon.tumble.settled ? "PRESS R TO FLIP IT UPRIGHT" : "STILL MOVING" : me.mon.tumble.settled ? `PRESS R TO FLIP IT UPRIGHT  ${left}` : `STILL MOVING  ${left}`;
         const tw = ctx.measureText(say).width, ink = ctx.fillStyle;
         ctx.fillStyle = "rgba(0,0,0,0.6)";
         ctx.fillRect(W / 2 - tw / 2 - 14, 70, tw + 28, 36);
@@ -5811,7 +6065,6 @@ mass    ${c.mass.toFixed(0)} kg`;
         ctx.fillRect(x + i * (200 / s.names.length), 74, 200 / s.names.length - 4, 6);
       });
       ctx.textAlign = "center";
-      ctx.lineJoin = "round";
       if (s.live) {
         ctx.font = "bold 30px Impact, sans-serif";
         ctx.lineWidth = 5;
@@ -6245,6 +6498,12 @@ mass    ${c.mass.toFixed(0)} kg`;
   var lastVenue = "yard";
   var inTruck = false;
   var practice = false;
+  var FIRST_CARS = 6;
+  var MISSES = 3;
+  var jump = { cars: FIRST_CARS, misses: 0, best: 0, far: 0 };
+  var ROUNDS = ["QUARTER FINAL", "SEMI FINAL", "FINAL"];
+  var RIVAL_SKILL = [0, 0.4, 1];
+  var round = 0;
   var profileFor = (arena, mode) => mode === "lcs" || mode === "sandbox" ? DerbyProfile : arena.crossings?.length ? Figure8Profile : RaceProfile;
   function start(venue, nightEvent = false, truck = false, free = false) {
     practice = free;
@@ -6254,9 +6513,9 @@ mass    ${c.mass.toFixed(0)} kg`;
       lastVenue = venue;
     }
     carEntrant.clear();
-    const mode = venue === "yard" || venue === "crush" ? "sandbox" : venue === "pit" ? "lcs" : venue === "stadium" ? "freestyle" : "track";
+    const mode = venue === "yard" || venue === "crush" ? "sandbox" : venue === "pit" ? "lcs" : venue === "stadium" ? "freestyle" : venue === "jump" || venue === "sprint" ? "event" : "track";
     audio.init();
-    const arena = venue === "yard" ? testYard() : venue === "crush" ? crushYard() : venue === "stadium" ? stadium(tune.show.size) : venue === "circuit" ? testCircuit() : venue === "figure8" ? figureEight() : venue === "oval" ? oval() : venue === "rallycross" ? rallycross() : bowl();
+    const arena = venue === "yard" ? testYard() : venue === "crush" ? crushYard() : venue === "stadium" ? stadium(tune.show.size) : venue === "jump" ? bigJump(jump.cars, tune.show.size) : venue === "sprint" ? sprintTrack(tune.show.size) : venue === "circuit" ? testCircuit() : venue === "figure8" ? figureEight() : venue === "oval" ? oval() : venue === "rallycross" ? rallycross() : bowl();
     const seed = Math.random() * 1e9 | 0;
     const w = new World(arena, mode, seed, venue === "stadium" ? practice ? Infinity : tune.show.secs : void 0);
     const rng = new Rng(seed);
@@ -6318,12 +6577,22 @@ mass    ${c.mass.toFixed(0)} kg`;
     }
     if (arena.parked) parkCars(w, rng, PAINTS.filter((p) => p !== paint));
     if (mode === "freestyle") w.startShow();
+    if (venue === "jump") {
+      w.event = new JumpTry(w, me, jump.cars, JUMP_LIP, jumpSafe(jump.cars) - 1.5, JUMP_ZONE + 1.5);
+      w.countdown = 1;
+    }
+    if (venue === "sprint") {
+      const s = arena.spawns[1], rival = new Car(MONSTER_TRUCK, rng.pick(DRIVER_NAMES), rng.pick(PAINTS.filter((p) => p !== paint)), rng.int(10, 98), s.p, s.angle);
+      w.cars.push(rival);
+      controllers.push(new TruckRacer(rival.id, seed, RIVAL_SKILL[round], Math.sign(s.p.y)));
+      w.event = new Sprint(w, SPRINT.postX, SPRINT.postY, SPRINT.startX + 4);
+    }
     world = w;
     player = me;
     renderer.setArena(arena);
     renderer.followId = me.id;
     renderer.cam = { ...me.pos };
-    tune.inShow = !!w.show;
+    tune.inShow = !!w.show || !!w.event;
     tune.attach(me, w.cars.filter((c) => c !== me));
     if (tune.invincible) w.invincible.add(me.id);
     $("menu").classList.add("hidden");
@@ -6339,7 +6608,9 @@ mass    ${c.mass.toFixed(0)} kg`;
     if (night && nightEvent) hud.push(`BANGER NIGHT ${night.idx + 1}/${NIGHT_EVENTS.length}: ${night.event.title}`, "#ffd23a");
     else if (w.show) hud.push("Off the flip ramp: hold accelerate to backflip, brake to front flip, let go to land", "#e8e2d0");
     if (w.show) hud.push(practice ? "PRACTICE: no clock, ride it as long as you like" : `${w.timeLimit} SECONDS. PUT ON A SHOW`, "#ffd23a");
-    if (!w.show && arena.parked) hud.push("Drive over things. 1 brings in fresh cars", "#ffd23a");
+    if (venue === "jump") hud.push(`${jump.cars} CARS. ${MISSES - jump.misses} ${MISSES - jump.misses === 1 ? "MISS" : "MISSES"} LEFT. Land on the far ramp`, "#ffd23a");
+    else if (venue === "sprint") hud.push(`${ROUNDS[round]}: out, right around the tyres, and back over the line`, "#ffd23a");
+    else if (!w.show && arena.parked) hud.push("Drive over things. 1 brings in fresh cars", "#ffd23a");
     else if (mode === "sandbox") hud.push("Test yard: the other cars are parked. Press 1 to wake them", "#ffd23a");
   }
   function parkCars(w, rng, paints) {
@@ -6374,6 +6645,29 @@ mass    ${c.mass.toFixed(0)} kg`;
     const me = order.findIndex((c) => c.isPlayer) + 1;
     $("resTitle").textContent = me === 1 ? "YOU WIN!" : player?.wrecked ? "WRECKED OUT" : `YOU FINISHED P${me}`;
     $("resTable").innerHTML = "<tr><th>Pos</th><th>Driver</th><th>Car</th><th>Time</th><th>Best lap</th></tr>" + order.map((c, i) => `<tr style="${c.isPlayer ? "color:#ffd23a" : c.wrecked ? "opacity:.6" : ""}"><td>${c.wrecked ? "-" : i + 1}</td><td>${c.name}${c.tag ? ` <small style="opacity:.6">${c.tag}</small>` : ""}</td><td>${c.model.name}</td><td>${status(c)}</td><td>${c.bestLap ? fmtLap(c.bestLap) : "-"}</td></tr>`).join("");
+    $("results").classList.remove("hidden");
+  }
+  function afterJump(t) {
+    const r = t.result;
+    if (r.clear) {
+      jump.best = t.cars;
+      jump.far = Math.max(jump.far, r.dist);
+      jump.cars += t.cars < 12 ? 2 : 1;
+    } else jump.misses++;
+    if (jump.misses < MISSES) return start("jump", false, true);
+    const key = "demoderby.jump.best", best = +(store.get(key) ?? 0) || 0;
+    if (jump.best > best) store.set(key, String(jump.best));
+    $("resTitle").textContent = jump.best > best ? "NEW RECORD" : "THREE MISSES";
+    $("resTable").innerHTML = `<tr style="color:#ffd23a"><th style="font-size:30px">Cars cleared</th><th style="font-size:30px">${jump.best}</th></tr><tr><td>Longest clean jump</td><td>${jump.far.toFixed(0)} m</td></tr><tr><td>Record</td><td>${Math.max(best, jump.best)} cars</td></tr>`;
+    $("results").classList.remove("hidden");
+  }
+  function showSprintResults(w, s) {
+    const won = s.winner === player, champion = won && round === ROUNDS.length - 1;
+    $("resTitle").textContent = champion ? "SPRINT CHAMPION!" : won ? `THROUGH TO THE ${ROUNDS[round + 1]}` : `KNOCKED OUT: ${ROUNDS[round]}`;
+    const rows = w.cars.filter((c) => c.mon).sort((a, b) => (s.times.get(a.id) ?? 999) - (s.times.get(b.id) ?? 999));
+    $("resTable").innerHTML = "<tr><th>Driver</th><th>Time</th></tr>" + rows.map((c) => `<tr style="${c.isPlayer ? "color:#ffd23a" : ""}"><td>${c.name}</td><td>${s.times.has(c.id) ? s.times.get(c.id).toFixed(2) + "s" : "Did not finish"}</td></tr>`).join("");
+    $("again").textContent = champion ? "DEFEND THE TITLE" : won ? "NEXT ROUND" : "START AGAIN";
+    round = won && !champion ? round + 1 : 0;
     $("results").classList.remove("hidden");
   }
   function showFreestyleResults(w) {
@@ -6420,6 +6714,8 @@ mass    ${c.mass.toFixed(0)} kg`;
     $("toMenu").textContent = "MENU";
     if (night) return showNightResults(w);
     if (w.show) return showFreestyleResults(w);
+    if (w.event instanceof JumpTry) return afterJump(w.event);
+    if (w.event instanceof Sprint) return showSprintResults(w, w.event);
     if (w.raceLaps) return showRaceResults(w);
     const ranked = rankLcs(w);
     const winner = ranked[0];
@@ -6433,6 +6729,15 @@ mass    ${c.mass.toFixed(0)} kg`;
   $("playYard").onclick = () => start("yard");
   $("truckShow").onclick = () => start("stadium", false, true);
   $("truckPractice").onclick = () => start("stadium", false, true, true);
+  var newJump = () => {
+    jump = { cars: FIRST_CARS, misses: 0, best: 0, far: 0 };
+    start("jump", false, true);
+  };
+  $("truckJump").onclick = newJump;
+  $("truckSprint").onclick = () => {
+    round = 0;
+    start("sprint", false, true);
+  };
   $("truckYard").onclick = () => start("crush", false, true);
   $("truckPit").onclick = () => start("pit", false, true);
   $("playPit").onclick = () => start("pit");
@@ -6443,6 +6748,7 @@ mass    ${c.mass.toFixed(0)} kg`;
   $("again").onclick = () => {
     if (night && !night.done) return showPits();
     if (night && night.done) return startNight();
+    if (lastVenue === "jump") return newJump();
     start(lastVenue, false, inTruck, practice);
   };
   $("playNight").onclick = () => startNight();
@@ -6592,12 +6898,12 @@ mass    ${c.mass.toFixed(0)} kg`;
       w.show.helped();
       hud.push("Back to the start", "#e8e2d0");
     }
-    if (kb.hit("KeyR") && w.mode !== "lcs" && !w.show && !player.wrecked) {
+    if (kb.hit("KeyR") && w.mode !== "lcs" && !w.show && !w.event && !player.wrecked) {
       const racing = w.raceLaps > 0;
       repair(player, !racing);
       hud.push(racing ? "Back on track" : "Car repaired", "#58d16a");
     }
-    if (w.arena.parked && kb.hit("Digit1")) {
+    if (w.arena.parked && !w.event && kb.hit("Digit1")) {
       w.cars = w.cars.filter((c) => c === player);
       player.mon?.reset();
       parkCars(w, new Rng(Math.random() * 1e9 | 0), PAINTS.filter((p) => p !== paint));
@@ -6634,6 +6940,7 @@ mass    ${c.mass.toFixed(0)} kg`;
     for (const e of events) {
       if (e.t === "wreck") {
         const c = w.car(e.car), by = w.car(e.by);
+        if ((w.show || w.event) && !c.mon) continue;
         if (e.why === "over") hud.push(`${c.name.toUpperCase()} OUT: LEFT ON ITS ROOF`, c.isPlayer ? "#ff4a32" : "#ffd23a");
         else if (e.why === "nohit") hud.push(`${c.name.toUpperCase()} OUT: NO CONTACT`, c.isPlayer ? "#ff4a32" : "#ffd23a");
         else hud.push(`${c.name.toUpperCase()} WRECKED${by ? " BY " + by.name.toUpperCase() : ""}`, c.isPlayer ? "#ff4a32" : "#ffd23a");
@@ -6648,6 +6955,8 @@ mass    ${c.mass.toFixed(0)} kg`;
         const of = w.raceLaps ? ` ${Math.min(player.laps, w.raceLaps)}/${w.raceLaps}` : "";
         hud.push(`LAP${of}  ${fmtLap(e.time)}${e.best ? "  BEST" : ""}`, e.best ? "#58d16a" : "#ffd23a");
         if (w.raceLaps && player.laps === w.raceLaps - 1) hud.flash("FINAL LAP", 1.6, "#ffffff");
+      } else if (e.t === "finish" && w.event) {
+        if (e.pos === 1) hud.flash(e.car === player.id ? "YOU WIN!" : "BEATEN", 2.5, e.car === player.id ? "#58d16a" : "#ff4a32");
       } else if (e.t === "finish") {
         const c = w.car(e.car);
         if (c.isPlayer) {
@@ -6656,7 +6965,7 @@ mass    ${c.mass.toFixed(0)} kg`;
         } else if (e.pos === 1) hud.push(`CHEQUERED FLAG: ${c.name.toUpperCase()} WINS`, "#ffffff");
       } else if (e.t === "fire" && e.car === player.id) hud.push("FUEL FIRE!", "#ff8a1a");
     }
-    if (player.wrecked && w.mode !== "sandbox" && !w.show) {
+    if (player.wrecked && w.mode !== "sandbox" && !w.show && !w.event) {
       const f = w.car(renderer.followId);
       if (!f || f.wrecked) {
         const next = w.alive[0];
@@ -6665,11 +6974,16 @@ mass    ${c.mass.toFixed(0)} kg`;
     }
     renderer.render(w, paused ? 0 : dt, time);
     audio.update(w.car(renderer.followId), renderer.excitement);
-    const hint = w.mode === "track" ? "R back on track \xB7 T tune \xB7 Z/X zoom \xB7 Esc menu" : w.show ? "R rights it once it stops, or back to the start if stuck \xB7 1 fresh cars \xB7 T tune \xB7 Z/X zoom \xB7 Esc menu" : w.arena.parked ? "R repair and reset \xB7 1 fresh cars \xB7 T tune \xB7 Z/X zoom \xB7 Esc menu" : w.mode !== "lcs" ? "T tune \xB7 R repair \xB7 1 wake/park cars \xB7 Z/X zoom \xB7 Esc menu" : player.wrecked ? "You are out. Spectating. Esc for menu" : "Esc menu \xB7 M mute";
+    const hint = w.mode === "track" ? "R back on track \xB7 T tune \xB7 Z/X zoom \xB7 Esc menu" : w.show ? "R rights it once it stops, or back to the start if stuck \xB7 1 fresh cars \xB7 T tune \xB7 Z/X zoom \xB7 Esc menu" : w.event ? "R rights it once it stops \xB7 T tune \xB7 Z/X zoom \xB7 Esc menu" : w.arena.parked ? "R repair and reset \xB7 1 fresh cars \xB7 T tune \xB7 Z/X zoom \xB7 Esc menu" : w.mode !== "lcs" ? "T tune \xB7 R repair \xB7 1 wake/park cars \xB7 Z/X zoom \xB7 Esc menu" : player.wrecked ? "You are out. Spectating. Esc for menu" : "Esc menu \xB7 M mute";
     renderer.iso.screen(renderer.ctx);
     hud.draw(renderer.ctx, renderer.iso.W, renderer.iso.H, w, player, paused ? 0 : dt, time, hint, tune.visible ? 300 : 0);
     tune.telemetry(player);
     if (w.finished && !paused) {
+      if (!ended && w.event instanceof JumpTry) {
+        const r = w.event.result;
+        hud.flash(r.why, 2.3, r.clear ? "#58d16a" : "#ff4a32");
+        if (r.dist) hud.push(`${r.dist.toFixed(0)} m, took off at ${Math.round(r.launch * 3.6)} km/h`, "#e8e2d0");
+      }
       ended += dt;
       if (ended > 2.5) {
         ended = 0;
