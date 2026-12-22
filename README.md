@@ -25,7 +25,7 @@ Has its own menu buttons and is kept out of `CAR_MODELS`, so rivals and banger n
 
 ## Freestyle arena
 
-`stadium()` in `src/sim/arena.ts` lays out the dirt and scrap: humps can have flat tops, sloped sides and curved run-ups. `src/sim/freestyle.ts` watches the truck and scores the run; every value is in `TRICKS`. An arena with `flips` set lets the driver turn the truck over off a steep ramp, gives firmer trim in the air and softens the rebound of very big landings. Other arenas are untouched by that. Run length and ramp height are in the tuning panel (T).
+`stadium()` in `src/sim/arena.ts` lays out the dirt and scrap: humps can have flat tops, sloped sides and curved run-ups. `src/sim/freestyle.ts` watches the truck and scores the run; every value is in `TRICKS`. An arena with `flips` set lets the driver turn the truck over off a steep ramp (the freestyle arena only). `bigAir` gives firmer trim in the air and softens the rebound of very big landings (all three truck events). Other arenas are untouched by that. Run length and ramp height are in the tuning panel (T).
 
 ## Big jump and sprint
 

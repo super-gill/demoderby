@@ -101,8 +101,11 @@ export class Monster {
   flip(t: Car) {
     t.pitch = t.roll = t.pitchRate = t.rollRate = t.angVel = t.vz = 0;
     t.vel = { x: 0, y: 0 };
+    // lying on top of a car it comes up on its wheels up there
+    const under = [...(this.tumble?.over ?? [])], low = this.tumble?.low ?? 0;
     this.reset();
-    t.z = 0.6;
+    this.on = this.on.map(() => [...under]);
+    t.z = Math.max(0.6, under.length ? low + 0.3 : 0);
     t.updateExtents();
   }
 
@@ -113,9 +116,11 @@ export class Monster {
   contacts(t: Car, o: Car, out: Contact[]) {
     if (this.tumble) {
       // lying there it is an obstacle like any other, unless it is on top of them or passing overhead
-      if (this.tumble.low > 0.9 || this.tumble.on.includes(o.id)) return;
       const ct = carVsCar(t, o);
-      if (ct) out.push(ct);
+      if (!ct) this.tumble.over.delete(o.id);
+      // a real side-on hit is caught within a few centimetres. Any deeper and it came from above, or rolled over into them
+      else if (this.tumble.low > 0.9 || ct.depth > 0.15) this.tumble.over.add(o.id);
+      else if (!this.tumble.over.has(o.id)) out.push(ct);
       return;
     }
     const dx = t.pos.x - o.pos.x, dy = t.pos.y - o.pos.y;
@@ -156,7 +161,7 @@ export class Monster {
       // riding a wheelie does not
       this.tipT = this.tumble.stand && !this.tumble.settled ? 0 : this.tipT + dt;
       // upside down in mid flip is showing off, not being over
-      if ((!arena.flips || t.air === 0) && ((this.tumble.upright < 0.4 && this.tipT > 0) || this.tipT > 2)) {
+      if ((!arena.bigAir || t.air === 0) && ((this.tumble.upright < 0.4 && this.tipT > 0) || this.tipT > 2)) {
         if (this.overFor === 0) events.push({ t: 'over', car: t.id });
         this.overFor += dt;
       }
@@ -194,7 +199,7 @@ export class Monster {
           if (s > top + 1e-6) { top = s; at = a; who = c; wp = p; }
         }
       }
-      const rate = clamp((top - this.surf[i]) / dt, -5, who ? 3 : arena.flips ? 12 : 5); // a soft, fat tyre swallows the sharp edges
+      const rate = clamp((top - this.surf[i]) / dt, -5, who ? 3 : arena.bigAir ? 12 : 5); // a soft, fat tyre swallows the sharp edges
       this.surf[i] = top;
       const hang = t.z + wl.x * sp + wl.y * sr;
       const vHang = t.vz + wl.x * cp * t.pitchRate + wl.y * cr * t.rollRate;
@@ -203,7 +208,7 @@ export class Monster {
       if (comp > 0) {
         const vc = rate - vHang;
         N = k * comp + cd * (vc > 0 ? 0.8 : 1.3) * vc;
-        if (comp > TRAVEL) N += k * 7 * (comp - TRAVEL) * (arena.flips && vc < 0 ? SOAK : 1);
+        if (comp > TRAVEL) N += k * 7 * (comp - TRAVEL) * (arena.bigAir && vc < 0 ? SOAK : 1);
         N = clamp(N, 0, m * G * (who ? 1 : 3));
         touching++;
         hardest = Math.max(hardest, vc);
@@ -243,7 +248,7 @@ export class Monster {
       if (t.air === 0) this.leave(t, arena, Math.sin(t.pitch));
       Tp += this.flipTwist(t.controls.throttle, t.controls.brake, t.pitchRate, 1, dt) * m;
       // wheels spinning up or braking in the air swing the nose the other way
-      const trim = arena.flips && this.flipT < 0 ? 2 : 1;
+      const trim = arena.bigAir && this.flipT < 0 ? 2 : 1;
       if (trim > 1) Tp -= t.pitchRate * m * 2;
       Tp += (t.controls.throttle * 0.9 - t.controls.brake * 1.3) * m * 1.6 * trim - t.pitch * m * 1.2 - t.pitchRate * m * 0.9;
       Tr -= t.roll * m * 2 + t.rollRate * m * 0.8;
@@ -280,6 +285,8 @@ export class Monster {
     for (let i = 0; i < 4; i++) {
       const wl = t.wheelLocal(i), hang = t.z + wl.x * Math.sin(t.pitch) + wl.y * Math.sin(t.roll);
       this.surf[i] = this.wz[i] = Math.max(0, hang - DROOP);
+      // still standing on whatever it came down on
+      this.on[i] = [...this.tumble!.over];
     }
     this.tumble = null;
     this.overFor = 0;

@@ -31,6 +31,8 @@ export const holdUp = (up: number, rate: number, pedal: number, t: number) => {
   if (pedal) return pedal * clamp(15 * (Math.max(2 * (BALANCE - up), riding ? STAND.rise : -Infinity) - rate), -15, 15);
   return riding && up > BALANCE && up < STAND.gone ? clamp(15 * (-STAND.drop - rate), -15, 0) * clamp((up - BALANCE) / 0.15, 0, 1) : 0;
 };
+/** how well the monster truck's tyres drive on their edges, as a share of flat on their tread, and how much of the steering reaches them there */
+export const EDGE = { drive: 0.8, steer: 0.65 };
 const RIM = Array.from({ length: 12 }, (_, i) => [Math.cos((i / 12) * Math.PI * 2), Math.sin((i / 12) * Math.PI * 2)]);
 
 /**
@@ -51,6 +53,10 @@ export class Tumble {
   touching = 0;
   /** cars something other than a side-on shove is resting on */
   on: number[] = [];
+  /** cars it came down on or flew into above bumper height: it is pushed off these bit by bit, not shoved clear like a side-on hit */
+  over = new Set<number>();
+  /** some of it is inside one of those and still being pushed out */
+  private wedged = false;
   /** balanced on one axle: 1 the rear (wheelie), -1 the front (nose stand), 0 neither */
   stand = 0;
   /** up on one axle and resting on the bodywork at that end as well */
@@ -100,6 +106,7 @@ export class Tumble {
     const force: V3 = [0, 0, -m * G], tq: V3 = [0, 0, 0];
     let touching = 0, hardest = 0, hx = 0, hy = 0;
     this.on = [];
+    this.wedged = false;
     const near = cars.filter((c) => c !== t && Math.hypot(c.pos.x - t.pos.x, c.pos.y - t.pos.y) < 4.5 + c.halfL);
 
     /** which way a slope pushes: nothing on the flat or on a car */
@@ -108,12 +115,29 @@ export class Tumble {
       const e = 0.15, at = (a: number, b: number) => groundAt(arena, { x: a, y: b }, z);
       return [clamp((at(x + e, y) - at(x - e, y)) / (2 * e), -1.6, 1.6), clamp((at(x, y + e) - at(x, y - e)) / (2 * e), -1.6, 1.6)];
     };
+    /** how far inside a car's sides a point is */
+    const inset = (c: Car, x: number, y: number) => Math.min(c.ext.front - x, x + c.ext.rear, c.ext.right - y, y + c.ext.left);
+    /** a point that is inside a car, not on top of it: how deep and the way out through the nearest side */
+    const inside = (x: number, y: number, z: number) => {
+      for (const c of near) {
+        const l = c.toLocal({ x, y }), d = inset(c, l.x, l.y);
+        if (d <= 0) continue;
+        const under = carTop(c, l.x, l.y) - z;
+        if (under < 0.45) continue;
+        if (this.low > 0.9) this.over.add(c.id);
+        if (!this.over.has(c.id) || under < d) continue;
+        const e = c.ext, f = c.forward, r = c.right;
+        const n = d === e.front - l.x ? f : d === l.x + e.rear ? { x: -f.x, y: -f.y } : d === e.right - l.y ? r : { x: -r.x, y: -r.y };
+        return { c, d, n };
+      }
+      return null;
+    };
     /** what is under a point: the ground, a ramp, or a car if the point came down on it from above */
     const floor = (x: number, y: number, z: number): [number, Car | null] => {
       let g = groundAt(arena, { x, y }, z), who: Car | null = null;
       for (const c of near) {
         const l = c.toLocal({ x, y }), top = carTop(c, l.x, l.y);
-        if (top > g && z > top - 0.45) { g = top; who = c; }
+        if (top > g && (z > top - 0.45 || (this.over.has(c.id) && top - z < inset(c, l.x, l.y)))) { g = top; who = c; }
       }
       return [g, who];
     };
@@ -124,6 +148,15 @@ export class Tumble {
     };
     const velAt = (r: V3): V3 => { const q = cross(w, r); return [t.vel.x + q[0], t.vel.y + q[1], t.vz + q[2]]; };
     const world = (b: V3): V3 => [0, 1, 2].map((k) => F[k] * b[0] + Y[k] * b[1] + Z[k] * b[2]) as V3;
+    /** push it out sideways at a point that is inside a car, and the car the other way */
+    const shove = (r: V3, hit: { c: Car; d: number; n: { x: number; y: number } }) => {
+      const { c, d, n } = hit, v = velAt(r), out = (v[0] - c.vel.x) * n.x + (v[1] - c.vel.y) * n.y;
+      this.wedged = true;
+      const N = clamp(m * 60 * Math.min(d, 0.4) - m * 8 * out, 0, m * G * 2);
+      apply(r, [n.x * N, n.y * N, 0]);
+      c.vel.x -= (n.x * N * dt) / c.mass; c.vel.y -= (n.y * N * dt) / c.mass;
+      return -out;
+    };
     const rub = (v: number) => clamp(v / 0.5, -1, 1);
 
     // --- wheels: springy along the truck's own up, just fat rubber any other way ---
@@ -145,28 +178,32 @@ export class Tumble {
       const hub: V3 = [wb.x, wb.y, R - H - sag];
       let deep = 0, sum = 0, who: Car | null = null;
       const at: V3 = [0, 0, 0];
+      let stuck: ReturnType<typeof inside> = null, stuckAt = at;
       for (const [c, s] of RIM) for (const e of [-1, 1]) {
         const r = world([hub[0] + c * R, hub[1] + e * mt.tyreWidth * 0.45, hub[2] + s * R]);
         const z = cz + r[2], [g, u] = floor(t.pos.x + r[0], t.pos.y + r[1], z), pen = g - z;
+        const q = inside(t.pos.x + r[0], t.pos.y + r[1], z);
+        if (q && q.d > (stuck?.d ?? 0)) { stuck = q; stuckAt = r; }
         if (pen <= 0) continue;
         if (pen > deep) { deep = pen; who = u; }
         sum += pen;
         for (let k = 0; k < 3; k++) at[k] += r[k] * pen;
       }
+      if (stuck) hardest = Math.max(hardest, shove(stuckAt, stuck) * 0.6);
       let N = 0;
       if (sum > 0) {
         const r = at.map((q) => q / sum) as V3, v = velAt(r);
         const k = kSpring * soft + kRub * (1 - soft);
         const [gx, gy] = slope(t.pos.x + r[0], t.pos.y + r[1], cz + r[2], who);
         N = k * deep - (0.3 * soft + 0.55 * (1 - soft)) * Math.sqrt(k * m) * (v[2] - gx * v[0] - gy * v[1]);
-        if (soft > 0.3 && deep > 0.62) N += kSpring * 7 * (deep - 0.62) * (arena.flips && v[2] - gx * v[0] - gy * v[1] > 0 ? SOAK : 1);
+        if (soft > 0.3 && deep > 0.62) N += kSpring * 7 * (deep - 0.62) * (arena.bigAir && v[2] - gx * v[0] - gy * v[1] > 0 ? SOAK : 1);
         N = clamp(N, 0, m * G * 3);
         if (N > 0) {
           touching++;
           hardest = Math.max(hardest, -v[2] * 0.6);
           hx = r[0]; hy = r[1];
           // it still rolls along its tread, but drags on its sidewall
-          const st = i < 2 && !stand ? t.steerAngle * 0.4 : 0, cs = Math.cos(st), ss = Math.sin(st);
+          const st = i < 2 && !stand ? t.steerAngle * EDGE.steer : 0, cs = Math.cos(st), ss = Math.sin(st);
           // a wheel pushes square to its axle whichever way the truck is pointing, straight up included
           const ax = Y[0] * cs - F[0] * ss, ay = Y[1] * cs - F[1] * ss, dl = Math.hypot(ax, ay);
           const dx = dl > 0.2 ? ay / dl : 1, dy = dl > 0.2 ? -ax / dl : 0;
@@ -174,9 +211,12 @@ export class Tumble {
           if (tread > 0.4) { this.treads++; loaded.push(i); }
           const vl = v[0] * dx + v[1] * dy, vs = -v[0] * dy + v[1] * dx, mu = 0.8 * N;
           const slowing = dead || (brk && vl > 0.5) ? (stand < 0 && !dead ? 0.6 * ease : 1) : 0;
-          let fl = -mu * rub(vl) * clamp(1 - tread + slowing, 0, 1);
+          // tipped onto its edge a tyre still drives on its shoulder and sidewall lugs, until the truck is down on its side
+          const edge = clamp((Math.abs(Y[2]) - 0.45) / 0.3, 0, 1) * clamp((dl - 0.2) / 0.15, 0, 1) * clamp((Z[2] + 0.1) / 0.2, 0, 1), bite = Math.max(tread, EDGE.drive * edge);
+          const pedal = dead ? 0 : Math.max(thr, vl < 0.5 ? brk : 0);
+          let fl = -mu * rub(vl) * clamp((1 - tread) * (1 - edge * pedal) + slowing, 0, 1);
           // the engine's whole output goes to whichever wheels are down
-          fl += tread * Math.min(mu, drive / treadsWere) * (thr * (stand > 0 ? ease : 1) - (vl < 0.5 ? brk * (stand < 0 ? ease : 0.7) : 0));
+          fl += bite * Math.min(mu, drive / treadsWere) * (thr * (stand > 0 ? ease : 1) - (vl < 0.5 ? brk * (stand < 0 ? ease : 0.7) : 0));
           const fs = -mu * rub(vs);
           apply(r, [dx * fl - dy * fs - gx * N, dy * fl + dx * fs - gy * N, N]);
           if (who) { this.on.push(who.id); lean(who, t.pos.x + r[0], t.pos.y + r[1], N); }
@@ -193,6 +233,8 @@ export class Tumble {
     let bang = 0;
     for (const b of this.body) {
       const r = world(b), z = cz + r[2], [g, who] = floor(t.pos.x + r[0], t.pos.y + r[1], z), pen = g - z;
+      const stuck = inside(t.pos.x + r[0], t.pos.y + r[1], z);
+      if (stuck) bang = Math.max(bang, shove(r, stuck));
       if (pen <= 0) continue;
       const v = velAt(r), [gx, gy] = slope(t.pos.x + r[0], t.pos.y + r[1], z, who), into = v[2] - gx * v[0] - gy * v[1];
       // set down gently from a wheelie or nose stand it settles; thrown down it hits hard
@@ -206,6 +248,7 @@ export class Tumble {
       if (who) { this.on.push(who.id); lean(who, t.pos.x + r[0], t.pos.y + r[1], N); }
     }
     this.touching = touching;
+    for (const id of this.on) this.over.add(id);
     if (!touching && t.air === 0) t.mon!.leave(t, arena, F[2]);
     // up on one axle, whether or not that end of the body is scraping along with it
     const end = Math.atan2(F[2], Z[2]), way = Math.sign(end), scraping = touching > loaded.length;
@@ -241,7 +284,7 @@ export class Tumble {
     } else if (!touching && Z[2] > 0.2) {
       const steady = t.mon!.flipTwist(0, 0, -dot(w, Y), Z[2], dt) * m;
       for (let k = 0; k < 3; k++) tq[k] -= Y[k] * steady;
-      const nose = (thr * 0.9 - brk * 1.3) * m * 1.6 * (arena.flips && t.mon!.flipT < 0 ? 2 : 1), level = cross(Z, [0, 0, 1]);
+      const nose = (thr * 0.9 - brk * 1.3) * m * 1.6 * (arena.bigAir && t.mon!.flipT < 0 ? 2 : 1), level = cross(Z, [0, 0, 1]);
       for (let k = 0; k < 3; k++) tq[k] += -Y[k] * nose + level[k] * m * 1.6 - w[k] * m * 0.8;
     }
 
@@ -275,7 +318,7 @@ export class Tumble {
       if (bang > 2.5 && !dead) t.damage.chassis -= (bang - 2.5) * 0.012;
     }
     t.air = touching ? 0 : t.air + dt;
-    return touching >= 2 && Math.abs(t.roll) < LEVEL && Math.abs(t.pitch) < LEVEL && Math.abs(wb[0]) < 2.5 && Math.abs(wb[1]) < 2.5;
+    return touching >= 2 && !this.wedged && Math.abs(t.roll) < LEVEL && Math.abs(t.pitch) < LEVEL && Math.abs(wb[0]) < 2.5 && Math.abs(wb[1]) < 2.5;
   }
 
   /** the box other cars and the walls meet: whatever of the truck is low enough to be in their way */

@@ -82,10 +82,9 @@ export interface Arena {
   jumps?: Jump[];
   /** marked circles of open dirt for donuts */
   pads?: { p: Vec; r: number }[];
-  /**
-   * Built for big air: leaving a steep ramp nose-high lets the driver turn the truck over, it can be trimmed more
-   * firmly in the air, and the bump stops soak up a huge landing rather than throwing it all back
-   */
+  /** built for big air: the truck can be trimmed firmly in flight, and the bump stops soak up a huge landing */
+  bigAir?: boolean;
+  /** the driver can turn the truck right over off a steep ramp. For showing off, so not where the point is to land straight */
   flips?: boolean;
   /** chequered lines painted on the floor */
   lines?: { a: Vec; b: Vec }[];
@@ -236,7 +235,7 @@ export function stadium(size = 1): Arena {
   for (let i = 0; i < 4; i++) parked.push({ p: { x: 24 + i * 2.7, y: -40 }, angle: i % 2 ? up : -up }, { p: { x: 20 + i * 5.6, y: 44.5 }, angle: 0.02 * (i - 1) });
   parked.push({ p: { x: -39, y: -44 }, angle: 0, kind: 'coach' }, { p: { x: -70, y: 20 }, angle: 1.4 }, { p: { x: -67, y: 20.5 }, angle: 1.7, kind: 'van' });
   return {
-    id: 'stadium', name: 'Dirt Dome', walls: loop(outer, true, 1.1, BARRIER), posts: [], parked, jumps, tiers: 7, flips: true,
+    id: 'stadium', name: 'Dirt Dome', walls: loop(outer, true, 1.1, BARRIER), posts: [], parked, jumps, tiers: 7, bigAir: true, flips: true,
     pads: [{ p: { x: 63, y: 31 }, r: 8 }],
     spawns: [{ p: { x: -66, y: 0 }, angle: 0 }],
     floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.88, floorColor: '#86613f',
@@ -257,7 +256,7 @@ export function bigJump(cars: number, size = 1): Arena {
   const up = Math.PI / 2, crest = jumpSafe(cars);
   const parked = Array.from({ length: cars }, (_, i) => ({ p: { x: JUMP_LIP + 5.5 + i * CAR_GAP, y: 0 }, angle: i % 2 ? up : -up }));
   return {
-    id: 'jump', name: 'Big Jump', walls: loop(outer, true, 1.1, BARRIER), posts: [], parked, tiers: 6, flips: true, pads: [],
+    id: 'jump', name: 'Big Jump', walls: loop(outer, true, 1.1, BARRIER), posts: [], parked, tiers: 6, bigAir: true, pads: [],
     lines: [0, JUMP_ZONE].map((d) => ({ a: { x: crest + d, y: -11 }, b: { x: crest + d, y: 11 } })),
     jumps: [
       { name: 'LAUNCH', p: { x: JUMP_LIP, y: 0 }, dir: { x: 1, y: 0 }, width: 10, up: 11, down: 3, height: 3.2 * size, side: 1, bend: 1.15 },
@@ -293,7 +292,7 @@ export function sprintTrack(size = 1): Arena {
   }
   return {
     id: 'sprint', name: 'Sprint', walls: [...loop(outer, true, 1.1, BARRIER), ...island(-80, 87, -2.6, 2.6)],
-    posts, parked, jumps, lines, tiers: 6, flips: true, pads: [],
+    posts, parked, jumps, lines, tiers: 6, bigAir: true, pads: [],
     spawns: [{ p: { x: startX, y: outY }, angle: 0 }, { p: { x: startX, y: -outY }, angle: 0 }],
     floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.88, floorColor: '#86613f',
     inside: (p, m) => pointInPoly(p, outer) && Math.abs(p.x) < 88 - m && Math.abs(p.y) < 38 - m,
