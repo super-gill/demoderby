@@ -6,6 +6,9 @@ import type { PanelId } from './damage';
 import type { TruckEvent } from './events';
 import { Freestyle } from './freestyle';
 import type { Knock } from './monster';
+import { landOf } from './land';
+import { Rig, stepRigs } from './rig';
+import type { Touch } from './solid';
 import { Squash } from './squash';
 import { Rng, clamp } from './vec';
 
@@ -86,7 +89,12 @@ export class World {
     }
     const h = dt / this.substeps;
     const rnd = () => this.rng.next();
+    const rigs = this.cars.flatMap((c) => c.rig ?? []);
     for (let s = 0; s < this.substeps; s++) {
+      if (rigs.length) {
+        for (const t of stepRigs(rigs, h, landOf(this.arena), (c) => (this.arena.gripAt ? this.arena.gripAt(c.trackIdx) : this.arena.surfaceGrip))) this.touched(t, rnd);
+        continue;
+      }
       for (const c of this.cars) {
         c.step(h, this.arena.gripAt ? this.arena.gripAt(c.trackIdx) : this.arena.surfaceGrip);
         if (c.mon) {
@@ -108,6 +116,7 @@ export class World {
       for (const ct of contacts) this.handleContact(ct, rnd);
     }
 
+    if (rigs.length) this.rightRivals();
     for (const c of this.cars) {
       c.sinceContact += dt;
       if (c.wrecked) continue;
@@ -225,6 +234,48 @@ export class World {
     this.events.push({ t: 'points', car: c.id, pts, reason });
   }
 
+  /** put every vehicle in this world on the one physics engine. All of them or none: the two do not mix */
+  useRigs() { for (const c of this.cars) c.rig ??= new Rig(c); }
+
+  /** seconds a rival lies still on its side or roof before its crew has it back on its wheels */
+  static readonly RIGHTING = 3;
+  private rightRivals() {
+    for (const c of this.cars) if (c.rig && !c.isPlayer && !c.wrecked && c.rig.still > World.RIGHTING) { c.rig.right(landOf(this.arena)); this.events.push({ t: 'righted', car: c.id }); }
+  }
+
+  /** what one touch between things on the new engine did: noise, sparks and damage */
+  private touched(t: Touch, rnd: () => number) {
+    const a = t.a.car, b = t.b?.car ?? null, [x, y] = t.p, up = Math.abs(t.n[2]) > 0.4;
+    if (t.rub > 4 && t.hit < 3 && t.wheel === undefined && (t.push * a.invMass > 0.02 || !up)) this.events.push({ t: 'scrape', x, y, s: t.rub * (up ? 0.6 : 1), a: a.id });
+    const rolling = (c: Car | null) => (c?.rig?.over ? c.rig : null);
+    if (!b && up) {
+      // the ground: a wheel at the end of its travel, or bodywork coming down
+      if (t.hit < (t.wheel === undefined ? 1.6 : 3)) return;
+      const loud = t.a.car.rig!.thump(t.hit * 0.8);
+      if (loud) this.events.push(rolling(a) || t.hit > 3 ? { t: 'land', car: a.id, x, y, s: t.hit * 0.8, air: a.air, loud } : { t: 'impact', x, y, s: t.hit * 0.6, a: a.id, b: -1, dmg: 0, loud });
+      const body = t.a.body, l = body.into([t.p[0] - body.p[0], t.p[1] - body.p[1], t.p[2] - body.p[2]]), n = body.into(t.n);
+      if (a.rig!.bruise(t.wheel ?? -1)) this.knocked(a, { speed: t.hit, wheel: t.wheel, x: l[0], y: l[1], n }, rnd);
+      return;
+    }
+    if (t.hit < 1.8) return;
+    a.sinceContact = 0;
+    if (b) { b.sinceContact = 0; if (t.hit > 2.5) a.sinceCarHit = b.sinceCarHit = 0; }
+    let dmg = 0;
+    if (up && b) {
+      // one came down on the other: each takes it on whatever part of it was in the way
+      for (const [s, way] of [[t.a, 1], [t.b!, -1]] as const) {
+        const q = s.body, r: [number, number, number] = [t.p[0] - q.p[0], t.p[1] - q.p[1], t.p[2] - q.p[2]], l = q.into(r), n = q.into([t.n[0] * way, t.n[1] * way, t.n[2] * way]);
+        if (s.car.rig!.bruise(-1)) this.knocked(s.car, { speed: t.hit, x: l[0], y: l[1], n }, rnd);
+      }
+    } else {
+      const n = { x: t.n[0], y: t.n[1] }, p = { x, y };
+      dmg = this.damageCar(a, p, n, t.hit, b ? Math.sqrt(b.mass / a.mass) : 1.15, rnd, b);
+      if (b) dmg += this.damageCar(b, p, { x: -n.x, y: -n.y }, t.hit, Math.sqrt(a.mass / b.mass), rnd, a);
+    }
+    const r = rolling(a) ?? rolling(b), loud = r ? r.thump(t.hit * 0.6) : 1;
+    if (loud) this.events.push({ t: 'impact', x, y, s: t.hit, a: a.id, b: b ? b.id : -1, dmg, loud });
+  }
+
   private handleContact(ct: Contact, rnd: () => number) {
     const { a, b } = ct;
     const was = { ...a.vel }, r = resolve(ct, b ? 0.4 : 0.5);
@@ -339,7 +390,7 @@ export class World {
     if (k.speed <= KNOCK.body) return;
     const [nx, ny, nz] = k.n, flat = Math.hypot(nx, ny);
     // bodywork that only looks hurt: it never costs the truck power, steering or a run
-    const looks = c.mon!.sus.fragile === 'body';
+    const looks = c.mon?.sus.fragile === 'body';
     if (flat > 0.35 && looks) {
       for (const id of d.dentSkin(k.speed * flat, k.x, k.y, nx / flat, ny / flat)) this.events.push({ t: 'panel', car: c.id, panel: id });
     } else if (flat > 0.35) {

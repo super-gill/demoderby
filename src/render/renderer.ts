@@ -2,7 +2,7 @@ import { Arena, Jump, groundAt, profileOf, wallTopAt } from '../sim/arena';
 import { Car } from '../sim/car';
 import { Rng, Vec } from '../sim/vec';
 import { World } from '../sim/world';
-import { bodyLook, buildBigTyre, buildBody, buildWheels } from './carmesh';
+import { bodyLook, buildBigTyre, buildBody, buildWheel, buildWheels } from './carmesh';
 import { mix, rgb, RGB } from './color';
 import { LEVEL, buildCliff, buildRock, buildScenery, buildTerrain } from './desert';
 import { CROWD, Eye, GLOW, IDENTITY, Mat, Mesh, P3, Program, Tris, eyeAt, frame, ortho, perspective, toScreen } from './gl';
@@ -384,6 +384,15 @@ export class Renderer extends Scene {
   /** where the car's own axes point: x forward, y right, z up from the ground it stands on */
   private place(c: Car): Mat {
     const cs = Math.cos(c.angle), sn = Math.sin(c.angle), z = c.z;
+    if (c.rig) {
+      // the lean on its springs is drawn larger than life, as it always has been. Slopes and rolls are drawn as they are
+      const { F, Y, Z, p } = c.rig.body, H = c.handling.cgHeight, [l, r, rl, rr] = c.rig.gear.comp, down = c.rig.gear.down > 2 ? Scene.ROLL_VIS - 1 : 0;
+      const nose = ((rl + rr - l - r) / 2 / c.handling.wheelbase) * down, tip = ((l + rl - r - rr) / 2 / (c.model.width - 0.44)) * down, h = c.model.wheelRadius;
+      const sp = Math.sin(nose), cp = Math.cos(nose), sr = Math.sin(tip), cr = Math.cos(tip);
+      const on = (x: number, y: number, q: number) => [0, 1, 2].map((k) => F[k] * x + Y[k] * y + Z[k] * q);
+      const up = on(-cr * sp, -sr, cr * cp);
+      return frame(on(cp, 0, sp), on(-sr * sp, cr, sr * cp), up, [0, 1, 2].map((k) => p[k] + Z[k] * (h - H) - up[k] * h));
+    }
     if (!c.mon) {
       // the body leans on its springs as one stiff piece, about the height of its axles, over whatever the wheels stand on
       const S = this.stance(c), h = c.model.wheelRadius, p = c.pitch * Scene.ROLL_VIS, r = c.roll * Scene.ROLL_VIS;
@@ -424,6 +433,13 @@ export class Renderer extends Scene {
     return m;
   }
 
+  private wheel(c: Car) {
+    const key = `${c.wrecked}|${c.model.wheelRadius}`;
+    let m = this.tyres.get(key);
+    if (!m) { this.tris.reset(); buildWheel(this.tris, c); this.tyres.set(key, m = new Mesh(this.gl).set(this.tris)); }
+    return m;
+  }
+
   /** everything solid that moves on its own, as model and place pairs; loose bits go straight into `live` */
   private collect(world: World, dt: number) {
     const out: { m: Mesh; at: Mat }[] = [], bits = this.rods;
@@ -433,7 +449,17 @@ export class Renderer extends Scene {
       seen.add(c.id);
       const m = this.modelOf(c), at = this.place(c);
       out.push({ m: m.body, at });
-      if (m.wheels) {
+      if (c.rig) {
+        const { body, gear } = c.rig, { F, Y, Z } = body;
+        gear.spec.axles.forEach((ax, k) => [0, 1].forEach((side) => {
+          const i = k * 2 + side, s = side ? 1 : -1, sh = c.damage.wheelShift[i];
+          if (c.damage.wheelOff[i]) return;
+          const o = body.out(ax.x + sh.x, s * (ax.y + 0.115) + sh.y, ax.radius - c.handling.cgHeight + gear.comp[i]);
+          const ca = Math.cos(gear.steered[i]), sa = Math.sin(gear.steered[i]), sc = Math.cos(gear.turned[i]), ss = Math.sin(gear.turned[i]);
+          const f = F.map((q, j) => q * ca + Y[j] * sa), y = Y.map((q, j) => q * ca - F[j] * sa);
+          out.push({ m: this.wheel(c), at: frame(f.map((q, j) => q * sc - Z[j] * ss), y, f.map((q, j) => q * ss + Z[j] * sc), o.map((q, j) => q + body.p[j])) });
+        }));
+      } else if (m.wheels) {
         // the wheels stay on the ground while the body leans; in the air they hang a little
         out.push({ m: m.wheels, at: this.stance(c, c.grounded ? 0 : 0.06) });
       }
@@ -538,7 +564,7 @@ export class Renderer extends Scene {
     }
     // Behind the truck, swinging round after it. Upside down its own heading means nothing, so follow the way it is
     // travelling, and only gently; stopped, stay put.
-    const v = c.vel, over = !!c.mon?.tumble, going = Math.atan2(v.y, v.x);
+    const v = c.vel, over = !!c.mon?.tumble || !!c.rig?.over, going = Math.atan2(v.y, v.x);
     const near = (x: number) => Math.atan2(Math.sin(x), Math.cos(x));
     if (!this.pivot) { this.pivot = [c.pos.x, c.pos.y, c.z]; this.heading = c.angle; }
     // sliding or rolling backwards is no reason to spin round to the front
@@ -633,7 +659,7 @@ export class Renderer extends Scene {
     ctx.clearRect(0, 0, this.W, this.H);
     const me = world.cars.find((c) => c.isPlayer);
     if (!me || me.wrecked || (this.chase && me === follow)) return;
-    const m = me.model, top = me.mon?.tumble ? me.handling.cgHeight + 2.3 : m.rideHeight + m.bodyHeight + m.cabinHeight + 1.1;
+    const m = me.model, top = me.mon?.tumble || me.rig?.over ? me.handling.cgHeight + 2.3 : m.rideHeight + m.bodyHeight + m.cabinHeight + 1.1;
     const q = toScreen(this.view, [me.pos.x, me.pos.y, top + me.z + Math.sin(time * 5) * 0.1]);
     if (!q) return;
     const x = ((q.x + 1) / 2) * this.W, y = ((1 - q.y) / 2) * this.H;

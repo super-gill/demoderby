@@ -216,6 +216,11 @@ export function testYard(): Arena {
   for (let i = 0; i < 6; i++) posts.push({ p: { x: -35 + i * 12, y: -26 }, r: 0.9, kind: 'tyres' });
   posts.push({ p: { x: 30, y: 22 }, r: 1.2, kind: 'pillar' });
   posts.push({ p: { x: -30, y: 22 }, r: 1.2, kind: 'pillar' });
+  // along the top fence: a ramp for one side of the car only, which rolls it, and a crest for all four wheels
+  const jumps: Jump[] = [
+    { name: 'ROLL RAMP', p: { x: 4, y: 32 }, dir: { x: 1, y: 0 }, width: 2.2, up: 7, down: 0.5, height: 1.4 },
+    { name: 'CREST', p: { x: 0, y: -34 }, dir: { x: -1, y: 0 }, width: 7, up: 9, down: 9, height: 1.1, side: 1 },
+  ];
   const spawns: Spawn[] = [
     { p: { x: -40, y: 10 }, angle: 0 },
     { p: { x: 20, y: 12 }, angle: Math.PI },
@@ -225,7 +230,7 @@ export function testYard(): Arena {
     { p: { x: 40, y: -10 }, angle: 2 },
   ];
   return {
-    id: 'yard', name: 'Test Yard', walls, posts, spawns, floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.85, floorColor: '#8a6a4a',
+    id: 'yard', name: 'Test Yard', walls, tops: [{ poly: outer, height: 1.1, bank: BANK }, { poly: island, height: 0.9 }], posts, jumps, spawns, floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.85, floorColor: '#8a6a4a',
     inside: (p, m) => pointInPoly(p, outer) && !(Math.abs(p.x) < 8 + m && Math.abs(p.y) < 5 + m) && Math.abs(p.x) < 55 - m && Math.abs(p.y) < 40 - m,
   };
 }

@@ -303,7 +303,7 @@ export abstract class Scene {
         const ox = p.x - c.pos.x, oy = p.y - c.pos.y, ol = Math.hypot(ox, oy) || 1;
         const bumper = e.panel.startsWith('bumper');
         const col: RGB = bumper ? (m.bumper === 'chrome' ? [196, 196, 200] : [50, 50, 54]) : rgb(c.color);
-        const high = c.mon ? Math.max(0, c.z - groundAt(this.arena, c.pos)) : 0;
+        const high = c.mon || c.rig ? Math.max(0, c.z - groundAt(this.arena, c.pos)) : 0;
         this.panels.push({ x: p.x, y: p.y, z: high + m.rideHeight + m.bodyHeight * 0.7, vx: c.vel.x * 0.7 + (ox / ol) * 3, vy: c.vel.y * 0.7 + (oy / ol) * 3, vz: 3 + Math.random() * 2,
           ang: c.angle, spin: (Math.random() - 0.5) * 6, flip: 0, flipRate: (Math.random() - 0.5) * 14, l, w, col, rest: 0 });
         if (this.panels.length > 40) this.panels.shift();
@@ -346,7 +346,7 @@ export abstract class Scene {
         const w = c.wheels[i];
         const off = d.wheelOff[i];
         const mark = Math.max(w.slip * 0.6, w.spin);
-        const up = c.mon ? c.mon.wz[i] : 0;
+        const up = c.mon ? c.mon.wz[i] : c.rig && !c.rig.gear.load[i] ? 9 : 0;
         if ((mark > 0.12 || off) && c.speed > 1 && !(up > 0.1 && up - Math.max(groundAt(this.arena, w), wallTopAt(this.arena, w)) > 0.1))
           this.skid(prev[i], cur[i], off ? 0.12 : c.mon ? c.model.monster!.tyreWidth * 0.93 : 0.28, off ? [200, 190, 170] : [35, 25, 15], off ? 0.35 : Math.min(0.32, mark * 0.3));
       }
@@ -362,7 +362,7 @@ export abstract class Scene {
       for (let i = 0; i < 4; i++) {
         const w = c.wheels[i];
         if ((w.slip > 0.4 || w.spin > 0.3) && Math.random() < 0.35 * Math.min(1.5, w.slip + w.spin) && c.speed > 3)
-          this.emit('dust', w.x, w.y, 0.2 + (c.mon ? c.mon.wz[i] : c.z), -c.vel.x * 0.1 + (Math.random() - 0.5), -c.vel.y * 0.1 + (Math.random() - 0.5), 0.8, 1 + Math.random(), 0.7, this.dirt);
+          this.emit('dust', w.x, w.y, 0.2 + (c.mon ? c.mon.wz[i] : Math.max(0, c.z)), -c.vel.x * 0.1 + (Math.random() - 0.5), -c.vel.y * 0.1 + (Math.random() - 0.5), 0.8, 1 + Math.random(), 0.7, this.dirt);
         if (d.wheelOff[i] && c.speed > 3 && Math.random() < 0.6)
           this.emit('spark', w.x, w.y, 0.05, -c.vel.x * 0.3 + (Math.random() - 0.5) * 3, -c.vel.y * 0.3 + (Math.random() - 0.5) * 3, 1.5, 0.2, 1, [255, 210, 120]);
       }

@@ -6,6 +6,7 @@ import { CAR_MODELS, COACH, PLAYER_MODELS, MONSTER_TRUCK, TROPHY_TRUCK, DRIVER_N
 import { Damage, DEFAULT_LOADOUT, Loadout, panelName } from './sim/damage';
 import { PREP_BUDGET, prepSlots, prepCost, prepSummary, setPrep } from './game/prep';
 import { JumpTry, Sprint } from './sim/events';
+import { landOf } from './sim/land';
 import { LapTimer } from './game/laptimer';
 import { TruckRacer } from './game/ai/truck';
 import { ControlInput } from './sim/types';
@@ -77,6 +78,9 @@ const RACE_LAPS: Partial<Record<Venue, number>> = { circuit: 6, figure8: 5, oval
 let lastVenue: Venue = 'yard';
 /** the monster truck is a test vehicle with its own buttons, not one of the cars on the menu */
 let inTruck = false;
+/** the test yard on the one physics engine every vehicle is moving to. P switches between it and the old one */
+let newPhysics = false;
+const TRIAL_CAR = 'longhorn';
 /** freestyle with no clock */
 let practice = false;
 /** the desert is too fast to drive from above, so it switches to the chase camera; the next venue switches back unless the driver has chosen for themselves */
@@ -104,7 +108,7 @@ function start(venue: Venue, nightEvent = false, truck = false, free = false) {
   const seed = (Math.random() * 1e9) | 0;
   const w = new World(arena, mode, seed, venue === 'stadium' ? (practice ? Infinity : tune.show.secs) : undefined);
   const rng = new Rng(seed);
-  const model = inDesert(venue) ? TROPHY_TRUCK : inTruck ? MONSTER_TRUCK : PLAYER_MODELS[modelIdx];
+  const model = inDesert(venue) ? TROPHY_TRUCK : inTruck ? MONSTER_TRUCK : venue === 'yard' && newPhysics ? PLAYER_MODELS.find((m) => m.id === TRIAL_CAR)! : PLAYER_MODELS[modelIdx];
   const saved = tune.saved(model);
   let me: Car;
   if (night && nightEvent) {
@@ -168,6 +172,7 @@ function start(venue: Venue, nightEvent = false, truck = false, free = false) {
     controllers.push(new TruckRacer(rival.id, seed, RIVAL_SKILL[round], Math.sign(s.p.y)));
     w.event = new Sprint(w, SPRINT.postX, SPRINT.postY, SPRINT.startX + 4);
   }
+  if (venue === 'yard' && newPhysics) w.useRigs();
   world = w;
   player = me;
   timer = arena.sections ? new LapTimer(w, me, store) : null;
@@ -196,6 +201,7 @@ function start(venue: Venue, nightEvent = false, truck = false, free = false) {
   else if (venue === 'sprint') hud.push(`${ROUNDS[round]}: out, right around the tyres, and back over the line`, '#ffd23a');
   else if (inDesert(venue)) { hud.push(timer ? 'The clock starts at the line. Six sections, each with its own rhythm to find' : 'Follow the flags. Find the speed that floats the whoops, and lift where a jump would throw you too far', '#ffd23a'); hud.push('CHASE CAMERA: move the mouse to look around, V to change', '#58d16a'); }
   else if (!w.show && arena.parked) hud.push('Drive over things. 1 brings in fresh cars', '#ffd23a');
+  else if (me.rig) { hud.push('NEW PHYSICS. The ramp by the top fence rolls it. Press 1 to wake the others', '#ffd23a'); hud.push('P swaps old and new while you drive, L changes the back diff', '#58d16a'); }
   else if (mode === 'sandbox') hud.push('Test yard: the other cars are parked. Press 1 to wake them', '#ffd23a');
 }
 
@@ -338,7 +344,8 @@ function showResults(w: World) {
 const fmtLap = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
 const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
-$('playYard').onclick = () => start('yard');
+$('playYard').onclick = () => { newPhysics = false; start('yard'); };
+$('playNew').onclick = () => { newPhysics = true; start('yard'); };
 $('truckShow').onclick = () => start('stadium', false, true);
 $('truckPractice').onclick = () => start('stadium', false, true, true);
 const newJump = () => { jump = { cars: FIRST_CARS, misses: 0, best: 0, far: 0 }; start('jump', false, true); };
@@ -471,6 +478,27 @@ function repair(c: Car, fix = true) {
   }
   c.applyHandling();
   c.mon?.settle(c, world!.arena);
+  c.rig?.place(0);
+}
+
+/** the same car, in the same place, at the same speed, on the other physics */
+function swapPhysics(w: World) {
+  newPhysics = !newPhysics;
+  if (newPhysics) { w.useRigs(); hud.push('NEW PHYSICS', '#58d16a'); return; }
+  for (const c of w.cars) {
+    c.rig?.leave();
+    // the old one knows nothing of being up on the bank
+    if (!w.arena.inside(c.pos, 0)) { const s = w.arena.spawns[w.cars.indexOf(c) % w.arena.spawns.length]; c.pos = { ...s.p }; c.angle = s.angle; c.vel = { x: 0, y: 0 }; }
+  }
+  hud.push('OLD PHYSICS', '#ffb24a');
+}
+
+const DIFFS: [string, number | null][] = [['OPEN: a lifted wheel takes all the drive', 0], ['WELDED: both wheels always turn together', 1], ['LIMITED SLIP, as standard', null]];
+let diff = 2;
+function nextDiff(c: Car) {
+  diff = (diff + 1) % DIFFS.length;
+  c.handling.diffRear = DIFFS[diff][1] ?? modelHandling(c.model).diffRear;
+  hud.push(`BACK DIFF ${DIFFS[diff][0]}`, '#58d16a');
 }
 
 const STEP = 1 / 60;
@@ -500,6 +528,12 @@ function frame(now: number) {
     w.show?.helped();
     hud.push('Back on its wheels', '#58d16a');
   }
+  if (player.rig?.over && !player.wrecked && kb.hit('KeyR')) {
+    player.rig.right(landOf(w.arena));
+    hud.push('Back on its wheels', '#58d16a');
+  }
+  if (w.arena.id === 'yard' && kb.hit('KeyP') && (newPhysics || player.model.id === TRIAL_CAR)) swapPhysics(w);
+  if (player.rig && kb.hit('KeyL')) nextDiff(player);
   if (w.show && !w.finished && !player.wrecked && !player.mon?.tumble && player.speed < 3 && kb.hit('KeyR')) {
     // stuck on something: back to the gate, damage and clock carry on
     repair(player, false);
@@ -595,6 +629,8 @@ function frame(now: number) {
     ? 'R flip it upright, or back on course if stuck · T tune · Z/X zoom · Esc menu'
     : w.arena.parked
     ? 'R repair and reset · 1 fresh cars · T tune · Z/X zoom · Esc menu'
+    : w.arena.id === 'yard' && player.model.id === TRIAL_CAR
+    ? `${player.rig ? 'NEW' : 'OLD'} PHYSICS, P to swap${player.rig ? ' · L back diff' : ''} · R repair or flip · 1 wake/park cars · T tune · Esc menu`
     : w.mode !== 'lcs'
     ? 'T tune · R repair · 1 wake/park cars · Z/X zoom · Esc menu'
     : player.wrecked ? 'You are out. Spectating. Esc for menu' : 'Esc menu · M mute';

@@ -168,6 +168,11 @@ export class Hud {
       ctx.fillStyle = ink;
       ctx.fillText(say, W / 2, 97);
     }
+    if (me?.rig?.over && !me.wrecked && me.rig.overFor > 0.8) {
+      ctx.font = 'bold 26px Impact, sans-serif';
+      ctx.fillStyle = Math.floor(time * 3) % 2 ? '#ff4a32' : '#ffd23a';
+      ctx.fillText('PRESS R TO FLIP IT UPRIGHT', W / 2, 97);
+    }
     if (this.bigT > 0) {
       this.bigT -= dt;
       ctx.font = 'bold 64px Impact, sans-serif';

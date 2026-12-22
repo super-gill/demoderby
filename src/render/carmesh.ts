@@ -117,6 +117,13 @@ export function buildWheels(T: Tris, c: Car) {
   }
 }
 
+/** One ordinary wheel lying along its axle (local y), for vehicles whose wheels each go their own way. A bar across the rim shows it turning */
+export function buildWheel(T: Tris, c: Car) {
+  const R = c.model.wheelRadius, rim = pack(c.wrecked ? [60, 55, 50] : [150, 150, 155]), bar = pack(c.wrecked ? [40, 38, 36] : [96, 96, 102]);
+  drum(T, [0, 0, 0], [1, 0, 0], [0, 0, 1], [0, 1, 0], R, 0.135, pack([26, 26, 28]), pack([34, 34, 36]), rim);
+  for (const y of [-0.137, 0.137]) for (const [x, z] of [[1, 0], [0, 1]]) T.rod([-x * R * 0.55, y, -z * R * 0.55], [x * R * 0.55, y, z * R * 0.55], 0.05, bar);
+}
+
 /** A monster truck tyre lying along its axle (local y), spinning about it. `smear` 0..1 blurs the lugs at speed. */
 export function buildBigTyre(T: Tris, c: Car, smear: number) {
   const m = c.model, R = m.wheelRadius, h = m.monster!.tyreWidth / 2, N = 24;

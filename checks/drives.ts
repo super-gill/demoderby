@@ -91,8 +91,8 @@ export function run(model: CarModel, d: Drive, fit?: (c: Car, w: World) => void)
     w.cars.push(other = new Car(CAR_MODELS[2], 'Other', '#fff', 2, { x: d.other.x + model.length / 2 - 2.5, y: d.other.y }, d.other.angle));
   }
   me.mon?.settle(me, arena);
-  for (const c of w.cars) fit?.(c, w);
   me.vel = { x: Math.cos(at.angle) * (d.speed ?? 0), y: Math.sin(at.angle) * (d.speed ?? 0) };
+  for (const c of w.cars) fit?.(c, w);
   const out: Run = { trace: [], peak: { yaw: 0, slip: 0, lean: 0, dive: 0, spin: 0 }, dist: 0, chassis: 1 };
   let turned = at.angle, was = at.angle;
   for (let i = 0; i <= d.secs * 60; i++) {

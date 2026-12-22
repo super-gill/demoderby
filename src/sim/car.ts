@@ -1,6 +1,7 @@
 import { CarModel, modelHandling } from './data';
 import { Damage, Loadout, DEFAULT_LOADOUT, loadoutMass } from './damage';
 import { Monster } from './monster';
+import { Rig } from './rig';
 import { ControlInput, Handling, NO_INPUT } from './types';
 import { Vec, clamp, lerp } from './vec';
 
@@ -44,6 +45,8 @@ export class Car {
 
   /** set on vehicles standing on four separately sprung wheels */
   mon?: Monster;
+  /** set on vehicles running on the one physics engine (rig.ts), which will be all of them */
+  rig?: Rig;
 
   controls: ControlInput = { ...NO_INPUT };
   steerAngle = 0;
@@ -128,6 +131,7 @@ export class Car {
     // a monster truck meets the world with its wheels, not its bodywork
     const f = this.model.monster;
     this.ext = f ? { front: f.halfL, rear: f.halfL, left: f.halfW, right: f.halfW } : this.damage.deform.extents();
+    this.rig?.dent();
   }
 
   /** how much further each end reaches than any ordinary car's: 0 for all of them, 2 m for a coach */
