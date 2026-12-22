@@ -31,6 +31,8 @@ export const holdUp = (up: number, rate: number, pedal: number, t: number) => {
   if (pedal) return pedal * clamp(15 * (Math.max(2 * (BALANCE - up), riding ? STAND.rise : -Infinity) - rate), -15, 15);
   return riding && up > BALANCE && up < STAND.gone ? clamp(15 * (-STAND.drop - rate), -15, 0) * clamp((up - BALANCE) / 0.15, 0, 1) : 0;
 };
+/** how well the monster truck's tyres drive on their edges, as a share of flat on their tread, and how much of the steering reaches them there */
+export const EDGE = { drive: 0.8, steer: 0.65 };
 const RIM = Array.from({ length: 12 }, (_, i) => [Math.cos((i / 12) * Math.PI * 2), Math.sin((i / 12) * Math.PI * 2)]);
 
 /**
@@ -166,7 +168,7 @@ export class Tumble {
           hardest = Math.max(hardest, -v[2] * 0.6);
           hx = r[0]; hy = r[1];
           // it still rolls along its tread, but drags on its sidewall
-          const st = i < 2 && !stand ? t.steerAngle * 0.4 : 0, cs = Math.cos(st), ss = Math.sin(st);
+          const st = i < 2 && !stand ? t.steerAngle * EDGE.steer : 0, cs = Math.cos(st), ss = Math.sin(st);
           // a wheel pushes square to its axle whichever way the truck is pointing, straight up included
           const ax = Y[0] * cs - F[0] * ss, ay = Y[1] * cs - F[1] * ss, dl = Math.hypot(ax, ay);
           const dx = dl > 0.2 ? ay / dl : 1, dy = dl > 0.2 ? -ax / dl : 0;
@@ -174,9 +176,12 @@ export class Tumble {
           if (tread > 0.4) { this.treads++; loaded.push(i); }
           const vl = v[0] * dx + v[1] * dy, vs = -v[0] * dy + v[1] * dx, mu = 0.8 * N;
           const slowing = dead || (brk && vl > 0.5) ? (stand < 0 && !dead ? 0.6 * ease : 1) : 0;
-          let fl = -mu * rub(vl) * clamp(1 - tread + slowing, 0, 1);
+          // tipped onto its edge a tyre still drives on its shoulder and sidewall lugs, until the truck is down on its side
+          const edge = clamp((Math.abs(Y[2]) - 0.45) / 0.3, 0, 1) * clamp((dl - 0.2) / 0.15, 0, 1) * clamp((Z[2] + 0.1) / 0.2, 0, 1), bite = Math.max(tread, EDGE.drive * edge);
+          const pedal = dead ? 0 : Math.max(thr, vl < 0.5 ? brk : 0);
+          let fl = -mu * rub(vl) * clamp((1 - tread) * (1 - edge * pedal) + slowing, 0, 1);
           // the engine's whole output goes to whichever wheels are down
-          fl += tread * Math.min(mu, drive / treadsWere) * (thr * (stand > 0 ? ease : 1) - (vl < 0.5 ? brk * (stand < 0 ? ease : 0.7) : 0));
+          fl += bite * Math.min(mu, drive / treadsWere) * (thr * (stand > 0 ? ease : 1) - (vl < 0.5 ? brk * (stand < 0 ? ease : 0.7) : 0));
           const fs = -mu * rub(vs);
           apply(r, [dx * fl - dy * fs - gx * N, dy * fl + dx * fs - gy * N, N]);
           if (who) { this.on.push(who.id); lean(who, t.pos.x + r[0], t.pos.y + r[1], N); }

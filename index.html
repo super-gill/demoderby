@@ -309,6 +309,7 @@
       parked,
       jumps,
       tiers: 7,
+      bigAir: true,
       flips: true,
       pads: [{ p: { x: 63, y: 31 }, r: 8 }],
       spawns: [{ p: { x: -66, y: 0 }, angle: 0 }],
@@ -334,7 +335,7 @@
       posts: [],
       parked,
       tiers: 6,
-      flips: true,
+      bigAir: true,
       pads: [],
       lines: [0, JUMP_ZONE].map((d) => ({ a: { x: crest + d, y: -11 }, b: { x: crest + d, y: 11 } })),
       jumps: [
@@ -375,7 +376,7 @@
       jumps,
       lines,
       tiers: 6,
-      flips: true,
+      bigAir: true,
       pads: [],
       spawns: [{ p: { x: startX, y: outY }, angle: 0 }, { p: { x: startX, y: -outY }, angle: 0 }],
       floor: outer,
@@ -1719,6 +1720,7 @@
     if (pedal) return pedal * clamp(15 * (Math.max(2 * (BALANCE - up), riding ? STAND.rise : -Infinity) - rate), -15, 15);
     return riding && up > BALANCE && up < STAND.gone ? clamp(15 * (-STAND.drop - rate), -15, 0) * clamp((up - BALANCE) / 0.15, 0, 1) : 0;
   };
+  var EDGE = { drive: 0.8, steer: 0.65 };
   var RIM = Array.from({ length: 12 }, (_, i) => [Math.cos(i / 12 * Math.PI * 2), Math.sin(i / 12 * Math.PI * 2)]);
   var Tumble = class {
     constructor(t) {
@@ -1841,14 +1843,14 @@
           const k = kSpring * soft + kRub * (1 - soft);
           const [gx, gy2] = slope(t.pos.x + r[0], t.pos.y + r[1], cz + r[2], who);
           N = k * deep - (0.3 * soft + 0.55 * (1 - soft)) * Math.sqrt(k * m) * (v[2] - gx * v[0] - gy2 * v[1]);
-          if (soft > 0.3 && deep > 0.62) N += kSpring * 7 * (deep - 0.62) * (arena.flips && v[2] - gx * v[0] - gy2 * v[1] > 0 ? SOAK : 1);
+          if (soft > 0.3 && deep > 0.62) N += kSpring * 7 * (deep - 0.62) * (arena.bigAir && v[2] - gx * v[0] - gy2 * v[1] > 0 ? SOAK : 1);
           N = clamp(N, 0, m * G * 3);
           if (N > 0) {
             touching++;
             hardest = Math.max(hardest, -v[2] * 0.6);
             hx = r[0];
             hy = r[1];
-            const st = i < 2 && !stand ? t.steerAngle * 0.4 : 0, cs = Math.cos(st), ss = Math.sin(st);
+            const st = i < 2 && !stand ? t.steerAngle * EDGE.steer : 0, cs = Math.cos(st), ss = Math.sin(st);
             const ax = Y[0] * cs - F[0] * ss, ay = Y[1] * cs - F[1] * ss, dl = Math.hypot(ax, ay);
             const dx = dl > 0.2 ? ay / dl : 1, dy = dl > 0.2 ? -ax / dl : 0;
             const tread = (1 - Math.abs(Y[2])) * (dl > 0.2 ? 1 : 0);
@@ -1858,8 +1860,10 @@
             }
             const vl = v[0] * dx + v[1] * dy, vs = -v[0] * dy + v[1] * dx, mu = 0.8 * N;
             const slowing = dead || brk && vl > 0.5 ? stand < 0 && !dead ? 0.6 * ease2 : 1 : 0;
-            let fl = -mu * rub(vl) * clamp(1 - tread + slowing, 0, 1);
-            fl += tread * Math.min(mu, drive / treadsWere) * (thr * (stand > 0 ? ease2 : 1) - (vl < 0.5 ? brk * (stand < 0 ? ease2 : 0.7) : 0));
+            const edge = clamp((Math.abs(Y[2]) - 0.45) / 0.3, 0, 1) * clamp((dl - 0.2) / 0.15, 0, 1) * clamp((Z[2] + 0.1) / 0.2, 0, 1), bite = Math.max(tread, EDGE.drive * edge);
+            const pedal = dead ? 0 : Math.max(thr, vl < 0.5 ? brk : 0);
+            let fl = -mu * rub(vl) * clamp((1 - tread) * (1 - edge * pedal) + slowing, 0, 1);
+            fl += bite * Math.min(mu, drive / treadsWere) * (thr * (stand > 0 ? ease2 : 1) - (vl < 0.5 ? brk * (stand < 0 ? ease2 : 0.7) : 0));
             const fs = -mu * rub(vs);
             apply(r, [dx * fl - dy * fs - gx * N, dy * fl + dx * fs - gy2 * N, N]);
             if (who) {
@@ -1924,7 +1928,7 @@
       } else if (!touching && Z[2] > 0.2) {
         const steady = t.mon.flipTwist(0, 0, -dot(w, Y), Z[2], dt) * m;
         for (let k = 0; k < 3; k++) tq[k] -= Y[k] * steady;
-        const nose = (thr * 0.9 - brk * 1.3) * m * 1.6 * (arena.flips && t.mon.flipT < 0 ? 2 : 1), level = cross(Z, [0, 0, 1]);
+        const nose = (thr * 0.9 - brk * 1.3) * m * 1.6 * (arena.bigAir && t.mon.flipT < 0 ? 2 : 1), level = cross(Z, [0, 0, 1]);
         for (let k = 0; k < 3; k++) tq[k] += -Y[k] * nose + level[k] * m * 1.6 - w[k] * m * 0.8;
       }
       t.vel.x += force[0] / m * dt;
@@ -2125,7 +2129,7 @@
       if (this.tumble) {
         const upright = this.tumble.step(t, dt, arena, cars, events, rnd, crush, (u, x, y, N) => this.lean(t, u, { x, y }, N, 0, t.forward, dt, crush));
         this.tipT = this.tumble.stand && !this.tumble.settled ? 0 : this.tipT + dt;
-        if ((!arena.flips || t.air === 0) && (this.tumble.upright < 0.4 && this.tipT > 0 || this.tipT > 2)) {
+        if ((!arena.bigAir || t.air === 0) && (this.tumble.upright < 0.4 && this.tipT > 0 || this.tipT > 2)) {
           if (this.overFor === 0) events.push({ t: "over", car: t.id });
           this.overFor += dt;
         }
@@ -2169,7 +2173,7 @@
             }
           }
         }
-        const rate = clamp((top - this.surf[i]) / dt, -5, who ? 3 : arena.flips ? 12 : 5);
+        const rate = clamp((top - this.surf[i]) / dt, -5, who ? 3 : arena.bigAir ? 12 : 5);
         this.surf[i] = top;
         const hang = t.z + wl.x * sp + wl.y * sr;
         const vHang = t.vz + wl.x * cp * t.pitchRate + wl.y * cr * t.rollRate;
@@ -2178,7 +2182,7 @@
         if (comp > 0) {
           const vc = rate - vHang;
           N = k * comp + cd * (vc > 0 ? 0.8 : 1.3) * vc;
-          if (comp > TRAVEL) N += k * 7 * (comp - TRAVEL) * (arena.flips && vc < 0 ? SOAK : 1);
+          if (comp > TRAVEL) N += k * 7 * (comp - TRAVEL) * (arena.bigAir && vc < 0 ? SOAK : 1);
           N = clamp(N, 0, m * G2 * (who ? 1 : 3));
           touching++;
           hardest = Math.max(hardest, vc);
@@ -2213,7 +2217,7 @@
       if (!touching) {
         if (t.air === 0) this.leave(t, arena, Math.sin(t.pitch));
         Tp += this.flipTwist(t.controls.throttle, t.controls.brake, t.pitchRate, 1, dt) * m;
-        const trim = arena.flips && this.flipT < 0 ? 2 : 1;
+        const trim = arena.bigAir && this.flipT < 0 ? 2 : 1;
         if (trim > 1) Tp -= t.pitchRate * m * 2;
         Tp += (t.controls.throttle * 0.9 - t.controls.brake * 1.3) * m * 1.6 * trim - t.pitch * m * 1.2 - t.pitchRate * m * 0.9;
         Tr -= t.roll * m * 2 + t.rollRate * m * 0.8;
