@@ -1,5 +1,5 @@
 import { Car } from './car';
-import { Arena } from './arena';
+import { Arena, Wall } from './arena';
 import { Vec, clamp } from './vec';
 
 export interface Contact {
@@ -46,7 +46,34 @@ export function carVsCar(a: Car, b: Car): Contact | null {
   return { a, b, p, n, depth: best };
 }
 
+/**
+ * Wall vertices that actually stick out into the drivable area (island corners, open wall ends).
+ * A vertex shared by two segments of a smooth or concave wall is not a corner to catch on:
+ * treating it as one made cars sliding along a curved barrier snag on every seam.
+ */
+const pokeCache = new WeakMap<Arena, Set<Vec>>();
+function pokingVertices(arena: Arena) {
+  let set = pokeCache.get(arena);
+  if (set) return set;
+  set = new Set<Vec>();
+  const ending = new Map<Vec, Wall>(), starting = new Map<Vec, Wall>();
+  for (const w of arena.walls) { ending.set(w.b, w); starting.set(w.a, w); }
+  for (const w of arena.walls) {
+    for (const v of [w.a, w.b]) {
+      const w1 = ending.get(v), w2 = starting.get(v);
+      if (!w1 || !w2) { set.add(v); continue; } // open end
+      // does the next segment fold back behind the previous one (a convex corner poking at the track)?
+      const behind = (w2.b.x - w1.a.x) * w1.n.x + (w2.b.y - w1.a.y) * w1.n.y;
+      const turn = Math.acos(clamp(w1.n.x * w2.n.x + w1.n.y * w2.n.y, -1, 1));
+      if (behind < 0 && turn > 0.5) set.add(v);
+    }
+  }
+  pokeCache.set(arena, set);
+  return set;
+}
+
 export function carVsWorld(car: Car, arena: Arena, out: Contact[]) {
+  const pokes = pokingVertices(arena);
   const corners = car.corners();
   for (const w of arena.walls) {
     const ex = w.b.x - w.a.x, ey = w.b.y - w.a.y;
@@ -61,6 +88,7 @@ export function carVsWorld(car: Car, arena: Arena, out: Contact[]) {
     if (dp) out.push({ a: car, b: null, p: dp, n: w.n, depth: -deepest });
     // wall end point poking into the car (island corners)
     for (const e of [w.a, w.b]) {
+      if (!pokes.has(e)) continue;
       const l = car.toLocal(e);
       const E = car.ext;
       const ox = l.x > 0 ? E.front - l.x : E.rear + l.x, oy = l.y > 0 ? E.right - l.y : E.left + l.y;

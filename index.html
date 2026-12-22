@@ -1523,7 +1523,33 @@
     else p = { x: (a.pos.x + b.pos.x) / 2, y: (a.pos.y + b.pos.y) / 2 };
     return { a, b, p, n, depth: best };
   }
+  var pokeCache = /* @__PURE__ */ new WeakMap();
+  function pokingVertices(arena) {
+    let set = pokeCache.get(arena);
+    if (set) return set;
+    set = /* @__PURE__ */ new Set();
+    const ending = /* @__PURE__ */ new Map(), starting = /* @__PURE__ */ new Map();
+    for (const w of arena.walls) {
+      ending.set(w.b, w);
+      starting.set(w.a, w);
+    }
+    for (const w of arena.walls) {
+      for (const v of [w.a, w.b]) {
+        const w1 = ending.get(v), w2 = starting.get(v);
+        if (!w1 || !w2) {
+          set.add(v);
+          continue;
+        }
+        const behind = (w2.b.x - w1.a.x) * w1.n.x + (w2.b.y - w1.a.y) * w1.n.y;
+        const turn = Math.acos(clamp(w1.n.x * w2.n.x + w1.n.y * w2.n.y, -1, 1));
+        if (behind < 0 && turn > 0.5) set.add(v);
+      }
+    }
+    pokeCache.set(arena, set);
+    return set;
+  }
   function carVsWorld(car, arena, out) {
+    const pokes = pokingVertices(arena);
     const corners = car.corners();
     for (const w of arena.walls) {
       const ex = w.b.x - w.a.x, ey = w.b.y - w.a.y;
@@ -1540,6 +1566,7 @@
       }
       if (dp) out.push({ a: car, b: null, p: dp, n: w.n, depth: -deepest });
       for (const e of [w.a, w.b]) {
+        if (!pokes.has(e)) continue;
         const l = car.toLocal(e);
         const E = car.ext;
         const ox = l.x > 0 ? E.front - l.x : E.rear + l.x, oy = l.y > 0 ? E.right - l.y : E.left + l.y;
