@@ -19,6 +19,10 @@ Run `npm run build` and commit `index.html` along with source changes so the liv
 - `src/render/` canvas isometric renderer and HUD.
 - `src/game/` keyboard and AI controllers, synthesised audio, live tuning panel.
 
+## Monster truck (experiment)
+
+Has its own menu buttons and is kept out of `CAR_MODELS`, so rivals and banger night never use it. `src/sim/monster.ts` gives it four independently sprung wheels that roll over whatever is under them; `src/sim/squash.ts` holds how far each car has been flattened, which both the wheels and the renderer read.
+
 ## Controls
 
 Arrows or WASD to drive, Space handbrake, T tuning panel, R repair (test modes), 1 wake/park the other cars, Z/X zoom, M mute, Esc menu.

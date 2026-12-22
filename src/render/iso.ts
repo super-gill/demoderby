@@ -31,6 +31,12 @@ export class Iso {
     const f = (px + py) * 0.5 * k - z0 * hz + this.oy;
     ctx.setTransform(d * k * (c - s), d * (0.5 * k * (c + s) - hz * A), d * -k * (s + c), d * (0.5 * k * (c - s) - hz * B), d * e, d * f);
   }
+  /** Plane through three 3D points: the origin, one metre along local x, one metre along local y. */
+  plane3(ctx: CanvasRenderingContext2D, o: number[], x: number[], y: number[]) {
+    const d = this.dpr;
+    const e = this.px(o[0], o[1]), f = this.py(o[0], o[1], o[2]);
+    ctx.setTransform(d * (this.px(x[0], x[1]) - e), d * (this.py(x[0], x[1], x[2]) - f), d * (this.px(y[0], y[1]) - e), d * (this.py(y[0], y[1], y[2]) - f), d * e, d * f);
+  }
   screen(ctx: CanvasRenderingContext2D) { ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); }
   /** inverse for the ground plane */
   toWorld(sx: number, sy: number) {

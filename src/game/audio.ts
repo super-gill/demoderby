@@ -52,6 +52,7 @@ export class Audio {
     let base = c.wrecked ? 0 : 38 + frac * 70 + gear * 6 + thr * 18;
     const dmg = 1 - c.damage.engine;
     if (c.damage.sputter > 0) base *= 0.5;
+    if (c.mon) base *= 0.62; // big lazy V8
     base *= 1 + (Math.random() - 0.5) * dmg * 0.25; // rough running
     this.eng.o1.frequency.setTargetAtTime(base, t, 0.05);
     this.eng.o2.frequency.setTargetAtTime(base * 0.5, t, 0.05);
@@ -66,6 +67,9 @@ export class Audio {
       if (e.t === 'impact' && e.s > 2.5) {
         const d = Math.hypot(e.x - listener.pos.x, e.y - listener.pos.y);
         this.crash(Math.min(1, e.s / 18) * Math.min(1, 12 / (d + 4)));
+      } else if (e.t === 'crush' || e.t === 'land') {
+        const d = Math.hypot(e.x - listener.pos.x, e.y - listener.pos.y);
+        this.crash(Math.min(e.t === 'crush' ? 0.5 : 0.8, 0.12 + e.s * 0.08) * Math.min(1, 12 / (d + 4)));
       } else if (e.t === 'wheeloff' || e.t === 'fire') this.crash(0.4);
     }
   }

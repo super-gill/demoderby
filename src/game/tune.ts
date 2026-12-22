@@ -91,7 +91,7 @@ export class TunePanel {
     for (const [g, ranges] of GROUPS) {
       html += `<h3>${g}</h3>`;
       for (const [k, label, lo, hi, step, hint] of ranges) {
-        html += `<label title="${hint}">${label}<input type="range" data-k="${k}" min="${lo}" max="${hi}" step="${step}" value="${h[k]}"><span class="v" id="v_${k}">${(+h[k]).toFixed(step < 0.1 ? 2 : step < 1 ? 1 : 0)}</span></label>`;
+        html += `<label title="${hint}">${label}<input type="range" data-k="${k}" min="${lo}" max="${Math.max(hi, +modelHandling(c.model)[k] * 1.5)}" step="${step}" value="${h[k]}"><span class="v" id="v_${k}">${(+h[k]).toFixed(step < 0.1 ? 2 : step < 1 ? 1 : 0)}</span></label>`;
       }
     }
     const L = c.damage.loadout;

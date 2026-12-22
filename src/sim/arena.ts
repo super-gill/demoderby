@@ -28,6 +28,8 @@ export interface Arena {
   floor: Vec[]; // drivable polygon for the floor texture
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
   surfaceGrip: number;
+  /** cars left out to be driven over */
+  parked?: Spawn[];
   floorColor: string;
   /** race tracks: closed centre line (sampled every ~2 m) and drivable width */
   centerline?: Vec[];
@@ -123,6 +125,31 @@ export function testYard(): Arena {
   return {
     id: 'yard', name: 'Test Yard', walls, posts, spawns, floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.85, floorColor: '#8a6a4a',
     inside: (p, m) => pointInPoly(p, outer) && !(Math.abs(p.x) < 8 + m && Math.abs(p.y) < 5 + m) && Math.abs(p.x) < 55 - m && Math.abs(p.y) < 40 - m,
+  };
+}
+
+/** Monster truck playground: a ramp into a row of parked cars, rows to climb from a standstill, and a big jump. */
+export function crushYard(): Arena {
+  const outer = roundedRect(136, 92, 16, 5);
+  const parked: Spawn[] = [];
+  const up = Math.PI / 2;
+  // the show line: off the ramp and down onto eight cars side by side
+  for (let i = 0; i < 8; i++) parked.push({ p: { x: -6 + i * 2.6, y: (i % 2) * 0.5 - 0.25 }, angle: i % 2 ? up : -up });
+  // no ramp here: climb them from the ground
+  for (let i = 0; i < 4; i++) parked.push({ p: { x: 12 + i * 2.9, y: 27 }, angle: up + (i % 2 ? 0.08 : -0.06) });
+  // nose to tail, to be driven along lengthways
+  for (let i = 0; i < 3; i++) parked.push({ p: { x: -26 + i * 6, y: 27 }, angle: 0.03 * (i - 1) });
+  // strays
+  parked.push({ p: { x: -34, y: -22 }, angle: 0.7 }, { p: { x: 6, y: -20 }, angle: 2.5 }, { p: { x: -14, y: -30 }, angle: 1.9 }, { p: { x: 38, y: 9 }, angle: 2.2 });
+  return {
+    id: 'crush', name: 'Crush Yard', walls: loop(outer, true, 1.1, BARRIER), posts: [], parked,
+    spawns: [{ p: { x: -56, y: 0 }, angle: 0 }],
+    jumps: [
+      { p: { x: -15, y: 0 }, dir: { x: 1, y: 0 }, width: 7, up: 8, down: 1, height: 1.25 },
+      { p: { x: 34, y: -25 }, dir: { x: -1, y: 0 }, width: 9, up: 11, down: 13, height: 2.3 },
+    ],
+    floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.88, floorColor: '#86613f',
+    inside: (p, m) => pointInPoly(p, outer) && Math.abs(p.x) < 68 - m && Math.abs(p.y) < 46 - m,
   };
 }
 

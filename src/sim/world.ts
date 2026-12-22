@@ -11,6 +11,9 @@ export type SimEvent =
   | { t: 'wheeloff'; car: number; i: number }
   | { t: 'panel'; car: number; panel: PanelId }
   | { t: 'fire'; car: number }
+  | { t: 'crush'; car: number; by: number; x: number; y: number; s: number }
+  | { t: 'flat'; car: number; by: number }
+  | { t: 'land'; car: number; x: number; y: number; s: number; air: number }
   | { t: 'misfire'; car: number }
   | { t: 'wreck'; car: number; by: number; why?: 'nohit' }
   | { t: 'points'; car: number; pts: number; reason: string }
@@ -69,12 +72,15 @@ export class World {
     for (let s = 0; s < this.substeps; s++) {
       for (const c of this.cars) {
         c.step(h, this.arena.gripAt ? this.arena.gripAt(c.trackIdx) : this.arena.surfaceGrip);
-        if (this.arena.jumps?.length) this.vertical(c, h, rnd);
+        if (c.mon) c.mon.step(c, h, this.arena, this.cars, this.events, rnd, (v, lost, lx, ly) => this.flatten(c, v, lost, lx, ly, rnd));
+        else if (this.arena.jumps?.length) this.vertical(c, h, rnd);
       }
       const contacts: Contact[] = [];
       for (let i = 0; i < this.cars.length; i++) {
         for (let j = i + 1; j < this.cars.length; j++) {
-          const ct = carVsCar(this.cars[i], this.cars[j]);
+          const a = this.cars[i], b = this.cars[j];
+          if (!!a.mon !== !!b.mon) { a.mon ? a.mon.contacts(a, b, contacts) : b.mon!.contacts(b, a, contacts); continue; }
+          const ct = carVsCar(a, b);
           if (ct) contacts.push(ct);
         }
         carVsWorld(this.cars[i], this.arena, contacts);
@@ -234,6 +240,37 @@ export class World {
     } else c.airPitch = Math.max(-0.22, c.airPitch - 0.3 * dt);
   }
 
+  /** a monster truck's wheel folding a car up from above */
+  private flatten(by: Car, c: Car, lost: { cabin: number; body: number }, lx: number, ly: number, rnd: () => number) {
+    by.sinceContact = c.sinceContact = by.sinceCarHit = c.sinceCarHit = 0;
+    const d = c.damage, hl = c.model.length / 2;
+    if (by.mon!.crunch()) {
+      const p = c.toWorld(lx, ly);
+      this.events.push({ t: 'crush', car: c.id, by: by.id, x: p.x, y: p.y, s: by.mon!.load.reduce((a, b) => Math.max(a, b), 0) / 9000 });
+    }
+    const pop = (id: PanelId) => {
+      if (!d.attached(id)) return;
+      d.panel[id] = Math.max(0, d.panel[id] - (lost.cabin * 14 + lost.body * 20) * (0.6 + rnd() * 0.8));
+      if (!d.attached(id)) this.events.push({ t: 'panel', car: c.id, panel: id });
+    };
+    pop(lx > c.model.cabinFront ? 'bonnet' : lx < c.model.cabinRear ? 'boot' : ly < 0 ? 'doorL' : 'doorR');
+    if (d.squash!.amount > 0.45 && !d.squash!.flat) {
+      d.squash!.flat = true;
+      this.events.push({ t: 'flat', car: c.id, by: by.id });
+      if (!by.wrecked && this.countdown <= 0) this.award(by, 500, 'FLATTENED ' + c.name.toUpperCase());
+    }
+    if (c.wrecked || this.invincible.has(c.id)) return;
+    c.lastHitBy = by.id;
+    c.lastHitTime = this.time;
+    d.chassis -= lost.cabin * 0.9 + lost.body * 2.4;
+    if (lx > hl * 0.3) { d.engine -= lost.body * 4; d.radiator = Math.max(0, d.radiator - lost.body * 7); d.steering = Math.max(0, d.steering - lost.body * 3); }
+    if (lx < -hl * 0.5) {
+      d.fuelTank = Math.max(0, d.fuelTank - lost.body * 5);
+      if (d.fuelTank < 0.4 && d.fire <= 0 && rnd() < lost.body * 4) { d.fire = 7 + rnd() * 6; this.events.push({ t: 'fire', car: c.id }); }
+    }
+    if (d.wrecked) this.wreck(c);
+  }
+
   private damageCar(c: Car, p: { x: number; y: number }, pushDir: { x: number; y: number }, speed: number, massFactor: number, rnd: () => number, other: Car | null) {
     if (c.wrecked || this.invincible.has(c.id)) return 0;
     const l = c.toLocal(p);
@@ -242,10 +279,16 @@ export class World {
     const dl = { x: pushDir.x * ca + pushDir.y * sa, y: -pushDir.x * sa + pushDir.y * ca };
     // snap the contact point onto the body outline so the dent starts at the skin
     const E = c.ext;
-    const lp = { x: clamp(l.x, -E.rear, E.front), y: clamp(l.y, -E.left, E.right) };
+    const lp = c.mon ? { x: clamp(l.x, -c.halfL, c.halfL), y: clamp(l.y, -c.halfW, c.halfW) } : { x: clamp(l.x, -E.rear, E.front), y: clamp(l.y, -E.left, E.right) };
     const wheels = [0, 1, 2, 3].map((i) => c.wheelBase(i));
     const res = c.damage.applyImpact(speed, massFactor, lp.x, lp.y, dl.x, dl.y, wheels, rnd, c.model.wheelRadius, this.mode === 'lcs' ? 1.35 : 1);
     c.updateExtents();
+    if (c.mon) {
+      // axles like these don't come off
+      const d = c.damage;
+      for (let i = 0; i < 4; i++) { d.wheelOff[i] = false; d.wheels[i] = Math.max(0.4, d.wheels[i]); d.wheelShift[i] = { x: 0, y: 0 }; }
+      res.ev = res.ev.filter((e) => !e.startsWith('wheeloff'));
+    }
     for (const e of res.ev) {
       if (e.startsWith('wheeloff')) this.events.push({ t: 'wheeloff', car: c.id, i: +e.split(':')[1] });
       if (e === 'fire') this.events.push({ t: 'fire', car: c.id });

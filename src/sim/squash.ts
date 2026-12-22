@@ -1,0 +1,79 @@
+import type { Car } from './car';
+import { clamp } from './vec';
+
+const NX = 13, NY = 5;
+/** how flat metal can go: the cabin nearly to the waistline, the body to a bit under half height */
+const MIN_CABIN = 0.1, MIN_BODY = 0.42;
+
+/**
+ * How far a car has been flattened from above. Two grids over the car's footprint: how much of the
+ * cabin height is left and how much of the body height is left. A big wheel rolls on the resulting
+ * surface, and the renderer draws the car through the same grids, so what you see is what it drives on.
+ */
+export class Squash {
+  cabin = new Array<number>(NX * NY).fill(1);
+  body = new Array<number>(NX * NY).fill(1);
+  /** set once the car has been reported as flattened */
+  flat = false;
+
+  constructor(public hl: number, public hw: number) {}
+
+  private sample(g: number[], x: number, y: number) {
+    const u = clamp((x / this.hl + 1) / 2, 0, 1) * (NX - 1), v = clamp((y / this.hw + 1) / 2, 0, 1) * (NY - 1);
+    const i = Math.min(NX - 2, Math.floor(u)), j = Math.min(NY - 2, Math.floor(v)), fu = u - i, fv = v - j;
+    const at = (a: number, b: number) => g[b * NX + a];
+    return (at(i, j) * (1 - fu) + at(i + 1, j) * fu) * (1 - fv) + (at(i, j + 1) * (1 - fu) + at(i + 1, j + 1) * fu) * fv;
+  }
+  cabinAt(x: number, y: number) { return this.sample(this.cabin, x, y); }
+  bodyAt(x: number, y: number) { return this.sample(this.body, x, y); }
+
+  /** height of a point on the car once squashed; waist is the shoulder line where the cabin starts */
+  warp(x: number, y: number, z: number, waist: number) {
+    const b = this.bodyAt(x, y);
+    return z <= waist ? z * b : waist * b + (z - waist) * this.cabinAt(x, y);
+  }
+
+  /** push the metal down around a point by up to `dc` of the cabin and `db` of the body; returns the average lost */
+  press(x: number, y: number, dc: number, db: number) {
+    let c = 0, b = 0;
+    for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+      const gx = ((i / (NX - 1)) * 2 - 1) * this.hl, gy = ((j / (NY - 1)) * 2 - 1) * this.hw;
+      const w = Math.min(1, 1.6 * Math.exp(-((gx - x) ** 2) / 0.8 - ((gy - y) ** 2) / 0.8));
+      if (w < 0.04) continue;
+      const k = j * NX + i;
+      const c1 = Math.max(MIN_CABIN, this.cabin[k] - dc * w), b1 = Math.max(MIN_BODY, this.body[k] - db * w);
+      c += this.cabin[k] - c1; b += this.body[k] - b1;
+      this.cabin[k] = c1; this.body[k] = b1;
+    }
+    return { cabin: c / (NX * NY), body: b / (NX * NY) };
+  }
+
+  /** 0 = untouched, 1 = pancake */
+  get amount() {
+    let c = 0, b = 0;
+    for (let k = 0; k < NX * NY; k++) { c += 1 - this.cabin[k]; b += 1 - this.body[k]; }
+    return clamp((c / (1 - MIN_CABIN) * 0.55 + b / (1 - MIN_BODY) * 0.45) / (NX * NY), 0, 1);
+  }
+}
+
+const ease = (t: number) => { const k = clamp(t, 0, 1); return k * k * (3 - 2 * k); };
+
+/** share of the full cabin height at a local point: 0 off the glasshouse, sloping up the screens */
+export function cabinShare(c: Car, x: number, y: number) {
+  const m = c.model;
+  const f = (m.cabinFront - x) / Math.max(0.15, m.cabinRear < m.cabinFront ? m.rakeFront : 1);
+  const r = (x - m.cabinRear) / Math.max(0.15, m.rakeRear);
+  const s = (m.width / 2 - m.cabinInset - Math.abs(y)) / 0.2;
+  return ease(Math.min(f, r, s));
+}
+
+/** height of the top of a car at a local point, 0 outside its (dented) footprint */
+export function carTop(c: Car, x: number, y: number) {
+  const e = c.ext;
+  const edge = Math.min(e.front - x, x + e.rear, e.right - y, y + e.left);
+  if (edge <= 0) return 0;
+  const m = c.model, sq = c.damage.squash;
+  const waist = m.rideHeight + m.bodyHeight;
+  const b = sq ? sq.bodyAt(x, y) : 1, k = sq ? sq.cabinAt(x, y) : 1;
+  return c.z + waist * b * ease(0.35 + edge / 0.2) + m.cabinHeight * k * cabinShare(c, x, y);
+}

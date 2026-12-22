@@ -1,6 +1,7 @@
 import { clamp } from './vec';
 import { Deform } from './deform';
 import type { CarModel } from './data';
+import type { Squash } from './squash';
 
 export type Zone = 'front' | 'rear' | 'left' | 'right';
 export const ZONES: Zone[] = ['front', 'rear', 'left', 'right'];
@@ -44,6 +45,8 @@ export class Damage {
   /** toe angle per wheel from bent suspension, rad */
   toe = [0, 0, 0, 0];
   deform: Deform;
+  /** flattening from being driven over; only exists once that has happened */
+  squash?: Squash;
   temp = 70; // engine temperature, C
   fire = 0; // seconds of fire left
   steerPull = 0; // -1..1, which way a bent rack pulls

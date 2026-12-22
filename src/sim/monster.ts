@@ -1,0 +1,205 @@
+import { Arena, groundAt } from './arena';
+import type { Car } from './car';
+import { Contact, project } from './collide';
+import { Squash, cabinShare, carTop } from './squash';
+import { Vec, clamp } from './vec';
+import type { SimEvent } from './world';
+
+const G = 9.81;
+/** how far a wheel hangs below its resting place with no weight on it, m */
+const DROOP = 0.38;
+/** suspension travel before the bump stops, m past the unloaded position */
+const TRAVEL = 0.62;
+/** tipping limits, rad: past these the truck is always brought back onto its wheels */
+const MAX_ROLL = 0.6, MAX_PITCH = 0.75;
+
+/** Points round the bottom of a tyre, as fractions of its radius fore (+) and aft (-) of the hub */
+const ARC = Array.from({ length: 17 }, (_, i) => ((i - 8) / 8) * 0.97);
+const ACROSS = [-0.38, 0, 0.38];
+
+/**
+ * Extra state for a vehicle whose wheels are big enough to drive over things.
+ * Ordinary cars are flat boxes that shove each other. This one stands on four sprung wheels, each
+ * with its own height, and each wheel rolls over whatever is beneath it: dirt, ramps or other cars.
+ * Climbing, rearing up, see-sawing over a roof and bouncing on landing all come out of that.
+ */
+export class Monster {
+  /** height of the bottom of each tyre */
+  wz = [0, 0, 0, 0];
+  private surf = [0, 0, 0, 0];
+  /** vertical force on each tyre, N */
+  load: number[];
+  /** ids of the cars each wheel is up on */
+  on: number[][] = [[], [], [], []];
+  spin = [0, 0, 0, 0];
+  rearSteer = 0;
+  /** counts down to the next crunch report */
+  private crunchT = 0;
+
+  constructor(mass: number) { this.load = [0, 1, 2, 3].map(() => (mass * G) / 4); }
+
+  get riding() { return this.on.some((o) => o.length > 0); }
+
+  reset() {
+    this.wz.fill(0); this.surf.fill(0);
+    this.on = [[], [], [], []];
+  }
+
+  /**
+   * Sideways contact between the wheels and other cars. A tyre meeting a car roughly head-on climbs it,
+   * one that meets it side-on is just a wall of rubber and collides like anything else.
+   */
+  contacts(t: Car, o: Car, out: Contact[]) {
+    const dx = t.pos.x - o.pos.x, dy = t.pos.y - o.pos.y;
+    const reach = t.halfL + t.model.length + o.halfL;
+    const far = dx * dx + dy * dy > reach * reach;
+    const f = t.forward, r = t.right;
+    const R = t.model.wheelRadius, hw = t.model.monster!.tyreWidth / 2;
+    const cb = far ? [] : o.corners();
+    for (let i = 0; i < 4; i++) {
+      const was = this.on[i].indexOf(o.id);
+      let best = Infinity, n: Vec = f, hit = !far;
+      const c = t.wheels[i];
+      if (hit) {
+        const box = [[R, hw], [R, -hw], [-R, -hw], [-R, hw]].map(([a, b]) => ({ x: c.x + f.x * a + r.x * b, y: c.y + f.y * a + r.y * b }));
+        for (const ax of [f, r, o.forward, o.right]) {
+          const [a0, a1] = project(box, ax), [b0, b1] = project(cb, ax);
+          const ov = Math.min(a1, b1) - Math.max(a0, b0);
+          if (ov <= 0) { hit = false; break; }
+          if (ov < best) { best = ov; n = ax; }
+        }
+      }
+      if (!hit) { if (was >= 0) this.on[i].splice(was, 1); continue; }
+      if (was >= 0) continue;
+      if (n.x * (c.x - o.pos.x) + n.y * (c.y - o.pos.y) < 0) n = { x: -n.x, y: -n.y };
+      const headOn = Math.abs(n.x * f.x + n.y * f.y) > 0.6;
+      if (headOn || this.wz[i] > 0.3) this.on[i].push(o.id);
+      else out.push({ a: t, b: o, p: { x: c.x - n.x * hw, y: c.y - n.y * hw }, n, depth: best });
+    }
+  }
+
+  /** One substep of the truck standing, climbing, flying and landing. Runs after its flat driving step. */
+  step(t: Car, dt: number, arena: Arena, cars: Car[], events: SimEvent[], rnd: () => number, crush: (victim: Car, lost: { cabin: number; body: number }, lx: number, ly: number) => void) {
+    const h = t.handling, R = t.model.wheelRadius;
+    const m = t.mass, H = h.cgHeight;
+    const w0 = 2 * Math.PI * h.pitchFreq;
+    const k = (m * w0 * w0) / 4, cd = (2 * h.pitchDamping * m * w0) / 4;
+    const sag = (m * G) / 4 / k;
+    const Ip = m * 2.9, Ir = m * 1.25;
+    const f = t.forward, r = t.right;
+    const sp = Math.sin(t.pitch), sr = Math.sin(t.roll), cp = Math.cos(t.pitch), cr = Math.cos(t.roll);
+    const vF = t.vel.x * f.x + t.vel.y * f.y;
+
+    let Fz = 0, Tp = 0, Tr = 0, touching = 0, hardest = 0;
+    let push = 0, turn = 0;
+    for (let i = 0; i < 4; i++) {
+      const wl = t.wheelLocal(i);
+      const under = this.on[i].map((id) => cars.find((c) => c.id === id)).filter((c): c is Car => !!c);
+      // highest thing the round tyre rests on, and where round the tyre that is
+      let top = -Infinity, at = 0, who: Car | null = null, wp: Vec = t.pos;
+      for (const a of ARC) {
+        const lift = R * (1 - Math.sqrt(1 - a * a));
+        for (const b of ACROSS) {
+          const p = t.toWorld(wl.x + a * R, wl.y + b * (t.model.monster!.tyreWidth));
+          let s = groundAt(arena, p) - lift;
+          let c: Car | null = null;
+          for (const u of under) {
+            const l = u.toLocal(p);
+            const s2 = carTop(u, l.x, l.y) - lift;
+            if (carTop(u, l.x, l.y) > 0 && s2 > s) { s = s2; c = u; }
+          }
+          if (s > top + 1e-6) { top = s; at = a; who = c; wp = p; }
+        }
+      }
+      const rate = clamp((top - this.surf[i]) / dt, -5, who ? 3 : 5); // a soft, fat tyre swallows the sharp edges
+      this.surf[i] = top;
+      const hang = t.z + wl.x * sp + wl.y * sr;
+      const vHang = t.vz + wl.x * cp * t.pitchRate + wl.y * cr * t.rollRate;
+      const comp = top - hang + sag;
+      let N = 0;
+      if (comp > 0) {
+        const vc = rate - vHang;
+        N = k * comp + cd * (vc > 0 ? 0.8 : 1.3) * vc;
+        if (comp > TRAVEL) N += k * 7 * (comp - TRAVEL);
+        N = clamp(N, 0, m * G * (who ? 1 : 3));
+        touching++;
+        hardest = Math.max(hardest, vc);
+      }
+      this.load[i] = N;
+      this.wz[i] = Math.max(top, hang - DROOP);
+      this.spin[i] += ((N > 0 ? vF : vF * 0.5 + t.controls.throttle * 22 - t.controls.brake * 8) / R) * dt;
+      if (N <= 0) continue;
+      Fz += N;
+      Tp += N * (wl.x * cp + H * sp);
+      Tr += N * (wl.y * cr + H * sr);
+      // resting on the front of the tyre: the same push that lifts the wheel also holds the truck back
+      const steep = clamp(at / Math.sqrt(1 - at * at), who ? -0.8 : -1.3, who ? 0.8 : 1.3);
+      push -= N * steep;
+      turn += N * steep * wl.y;
+      if (who) this.lean(t, who, wp, N, steep, f, dt, crush);
+    }
+
+    t.vz += (Fz / m - G) * dt;
+    t.z += t.vz * dt;
+    t.vel.x += (f.x * push / m) * dt; t.vel.y += (f.y * push / m) * dt;
+    t.angVel += turn * t.invInertia * dt;
+
+    // tyre forces act down at the ground, well below the middle of a very tall truck
+    Tp += m * t.aLong * H + push * H * 0.6;
+    Tr += m * t.aLat * H;
+    if (!touching) {
+      // wheels spinning up or braking in the air swing the nose the other way
+      Tp += (t.controls.throttle * 0.9 - t.controls.brake * 1.3) * m * 1.6 - t.pitch * m * 1.2 - t.pitchRate * m * 0.9;
+      Tr -= t.roll * m * 2 + t.rollRate * m * 0.8;
+    }
+    if (Math.abs(t.pitch) > MAX_PITCH) Tp -= (t.pitch - Math.sign(t.pitch) * MAX_PITCH) * Ip * 90 + t.pitchRate * Ip * 6;
+    if (Math.abs(t.roll) > MAX_ROLL) Tr -= (t.roll - Math.sign(t.roll) * MAX_ROLL) * Ir * 90 + t.rollRate * Ir * 6;
+    t.pitchRate = clamp(t.pitchRate + (Tp / Ip) * dt, -5, 5);
+    t.rollRate = clamp(t.rollRate + (Tr / Ir) * dt, -5, 5);
+    t.pitch += t.pitchRate * dt;
+    t.roll += t.rollRate * dt;
+
+    this.crunchT -= dt;
+    if (touching) {
+      if (t.air > 0.25 && hardest > 3) {
+        events.push({ t: 'land', car: t.id, x: t.pos.x, y: t.pos.y, s: hardest, air: t.air });
+        this.crunchT = 0.15;
+      }
+      t.air = 0;
+    } else t.air += dt;
+    this.rearSteer = -t.steerAngle * 0.55 * clamp(1 - Math.abs(vF) / 22, 0, 1);
+  }
+
+  /** a loaded wheel standing on a car: flatten it, shove it, pin it */
+  private lean(t: Car, u: Car, p: Vec, N: number, steep: number, f: Vec, dt: number, crush: (victim: Car, lost: { cabin: number; body: number }, lx: number, ly: number) => void) {
+    const l = u.toLocal(p);
+    const rx = p.x - u.pos.x, ry = p.y - u.pos.y;
+    const s = N * steep * 0.5 * dt;
+    u.vel.x += f.x * s * u.invMass; u.vel.y += f.y * s * u.invMass;
+    u.angVel += (rx * f.y - ry * f.x) * s * u.invInertia;
+    // weight on top pins the car to the ground
+    const hold = Math.min(1, (N * 0.35 * dt * u.invMass) / Math.max(0.01, u.speed));
+    u.vel.x -= u.vel.x * hold; u.vel.y -= u.vel.y * hold;
+    u.angVel -= u.angVel * Math.min(1, hold + dt * 2);
+    u.rollRate = clamp(u.rollRate - l.y * N * 2e-4 * dt * 10, -3, 3);
+    u.pitchRate = clamp(u.pitchRate + l.x * N * 6e-5 * dt * 10, -3, 3);
+
+    const sq = (u.damage.squash ??= new Squash(u.model.length / 2, u.model.width / 2));
+    const cage = u.damage.loadout.cage === 'full' ? 2.2 : u.damage.loadout.cage === 'half' ? 1.5 : 1;
+    const cab = cabinShare(u, l.x, l.y), left = sq.cabinAt(l.x, l.y);
+    // thin pillars fold first, then the body shell, which gets harder as it packs down
+    const inCab = cab > 0.08 && left > 0.16;
+    const over = N - (inCab ? 2600 * cage * (1.6 - 0.6 * left) : 4200 * (1 + 2.4 * (1 - sq.bodyAt(l.x, l.y))));
+    if (over <= 0) return;
+    const sink = Math.min(10, over / 4000) * dt; // m
+    const lost = sq.press(l.x, l.y, inCab ? sink / u.model.cabinHeight : sink * 0.4, inCab ? 0 : sink / (u.model.rideHeight + u.model.bodyHeight));
+    if (lost.cabin + lost.body > 0) crush(u, lost, l.x, l.y);
+  }
+
+  /** true about eight times a second while metal is folding, to pace sound and debris */
+  crunch() {
+    if (this.crunchT > 0) return false;
+    this.crunchT = 0.12;
+    return true;
+  }
+}
