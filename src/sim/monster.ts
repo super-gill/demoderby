@@ -41,6 +41,8 @@ export class Monster {
   rearSteer = 0;
   /** 0..1, up on one axle with the other in the air: rear axle positive, front negative */
   stand = 0;
+  /** seconds it has been up like that */
+  standT = 0;
   /** set while it is too far over to drive */
   tumble: Tumble | null = null;
   /** seconds spent lying on its side or roof */
@@ -61,7 +63,7 @@ export class Monster {
     this.on = [[], [], [], []];
     this.tumble = null;
     this.overFor = 0;
-    this.stand = 0;
+    this.stand = this.standT = 0;
     this.flipT = -1;
   }
 
@@ -135,7 +137,7 @@ export class Monster {
       const upright = this.tumble.step(t, dt, arena, cars, events, rnd, crush, (u, x, y, N) => this.lean(t, u, { x, y }, N, 0, t.forward, dt, crush));
       // propped up against something counts as well, or it could sit there for good
       // riding a wheelie does not
-      this.tipT = this.tumble.stand && t.speed > 1 ? 0 : this.tipT + dt;
+      this.tipT = this.tumble.stand && !this.tumble.settled ? 0 : this.tipT + dt;
       // upside down in mid flip is showing off, not being over
       if ((!arena.flips || t.air === 0) && ((this.tumble.upright < 0.4 && this.tipT > 0) || this.tipT > 2)) {
         if (this.overFor === 0) events.push({ t: 'over', car: t.id });
@@ -213,11 +215,12 @@ export class Monster {
     Tr += m * t.aLat * H;
     const [fl, fr, rl, rr] = this.load, high = clamp((Math.abs(t.pitch) - 0.32) / 0.15, 0, 1);
     this.stand = t.wrecked ? 0 : t.pitch > 0 && fl + fr === 0 && rl + rr > 0 ? high : t.pitch < 0 && rl + rr === 0 && fl + fr > 0 ? -high : 0;
+    this.standT = this.stand ? this.standT + dt : 0;
     if (this.stand) {
       const s = Math.sign(this.stand), hold = s > 0 ? t.controls.throttle : t.controls.brake;
       // the higher that end goes, the taller the truck and the more its drive lifts it
       Tp += m * t.aLong * Math.abs(sp) * h.wheelbase / 2 * high;
-      if (hold) Tp += s * m * high * hold * holdUp(s * t.pitch, s * t.pitchRate);
+      if (hold) Tp += s * m * high * holdUp(s * t.pitch, s * t.pitchRate, hold, this.standT);
     }
     if (!touching) {
       if (t.air === 0) this.leave(t, arena, Math.sin(t.pitch));

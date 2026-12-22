@@ -58,6 +58,11 @@ function sortHumps(js: Jump[]): Jump[] {
   return out;
 }
 
+/** how thick the walls are drawn, m */
+const WALL_DEEP = 0.7;
+/** a short length of wall: its outline, and which of its four sides can be seen */
+interface Block extends Wall { pts: Vec[]; open: boolean[] }
+
 export class Renderer {
   ctx: CanvasRenderingContext2D;
   iso = new Iso();
@@ -71,7 +76,7 @@ export class Renderer {
   private floor!: HTMLCanvasElement;
   private fctx!: CanvasRenderingContext2D;
   private fb = { minX: 0, minY: 0 };
-  private wallChunks: Wall[] = [];
+  private wallChunks: Block[] = [];
   private prevWheels = new Map<number, Vec[]>();
   private crowd: { x: number; y: number; z: number; c: string; ph: number }[] = [];
   private stands: { pts: Vec[]; z0: number; z1: number; tier: number; key: number }[] = [];
@@ -113,14 +118,29 @@ export class Renderer {
     this.buildFloor(arena);
     // chunk walls so depth sorting works for long straights
     this.wallChunks = [];
+    const same = (p: Vec, q: Vec) => Math.hypot(p.x - q.x, p.y - q.y) < 0.01;
+    // where two lengths of wall meet at an angle their backs are cut to the same corner, so there is no gap or overlap
+    const back = (w: Wall, o: Wall | undefined, p: Vec) => {
+      const k = o ? WALL_DEEP / Math.max(0.3, 1 + w.n.x * o.n.x + w.n.y * o.n.y) : WALL_DEEP;
+      return { x: p.x - (w.n.x + (o ? o.n.x : 0)) * k, y: p.y - (w.n.y + (o ? o.n.y : 0)) * k };
+    };
+    const lerp = (p: Vec, q: Vec, t: number) => ({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t });
     for (const w of arena.walls) {
       const l = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y);
+      const before = arena.walls.find((o) => o !== w && same(o.b, w.a)), after = arena.walls.find((o) => o !== w && same(o.a, w.b));
+      const ba = back(w, before, w.a), bb = back(w, after, w.b);
       const n = Math.max(1, Math.ceil(l / 3.5));
       for (let i = 0; i < n; i++) {
         const t0 = i / n, t1 = (i + 1) / n;
-        this.wallChunks.push({ ...w, a: { x: w.a.x + (w.b.x - w.a.x) * t0, y: w.a.y + (w.b.y - w.a.y) * t0 }, b: { x: w.a.x + (w.b.x - w.a.x) * t1, y: w.a.y + (w.b.y - w.a.y) * t1 } });
+        const a = lerp(w.a, w.b, t0), b = lerp(w.a, w.b, t1);
+        this.wallChunks.push({
+          ...w, a, b, pts: [a, b, lerp(ba, bb, t1), lerp(ba, bb, t0)],
+          // ends that butt up against the next block are never seen
+          open: [true, i === n - 1 && !after, true, i === 0 && !before],
+        });
       }
     }
+    this.wallChunks.sort((p, q) => p.a.x + p.b.x + p.a.y + p.b.y - (q.a.x + q.b.x + q.a.y + q.b.y));
     // grandstands behind the far fences only, so they never hide the action
     this.stands = [];
     this.crowd = [];
@@ -487,7 +507,7 @@ export class Renderer {
 
     // a fence round the far side is behind everything inside it, tall humps included
     const ringed = !this.arena.centerline;
-    const far = (w: Wall) => ringed && w.outer && w.n.x + w.n.y > 0;
+    const far = (w: Block) => ringed && w.outer && w.n.x + w.n.y > 0;
     for (const w of this.wallChunks) if (far(w)) this.drawWall(w);
     for (const j of this.humps) { this.drawJump(j); this.rampShadows(j, world); }
     iso.screen(ctx);
@@ -515,14 +535,15 @@ export class Renderer {
     this.drawParticles();
   }
 
-  /** Extruded convex-ish polygon. pts in world coords. */
-  private prism(pts: Vec[], z0: number, z1: number, side: RGB, top: RGB, alpha = 1) {
+  /** Extruded convex-ish polygon. pts in world coords. `open` marks which sides can be seen at all. */
+  private prism(pts: Vec[], z0: number, z1: number, side: RGB, top: RGB, alpha = 1, open?: boolean[]) {
     const ctx = this.ctx, iso = this.iso;
     let cx = 0, cy = 0;
     for (const p of pts) { cx += p.x; cy += p.y; }
     cx /= pts.length; cy /= pts.length;
     const faces: { k: number; i: number; s: number }[] = [];
     for (let i = 0; i < pts.length; i++) {
+      if (open && !open[i]) continue;
       const a = pts[i], b = pts[(i + 1) % pts.length];
       let nx = b.y - a.y, ny = -(b.x - a.x);
       const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
@@ -550,12 +571,10 @@ export class Renderer {
     ctx.fill();
   }
 
-  private drawWall(w: Wall) {
-    const t = 0.7;
-    const pts = [w.a, w.b, { x: w.b.x - w.n.x * t, y: w.b.y - w.n.y * t }, { x: w.a.x - w.n.x * t, y: w.a.y - w.n.y * t }];
+  private drawWall(w: Block) {
     const near = w.n.x + w.n.y < -0.3; // fence between camera and arena: draw it lighter so cars stay readable
     const c = rgb(w.color);
-    this.prism(pts, 0, w.height, c, mix(c, [255, 255, 255], 0.15), near ? 0.85 : 1);
+    this.prism(w.pts, 0, w.height, c, mix(c, [255, 255, 255], 0.15), near ? 0.85 : 1, w.open);
   }
 
   private drawPost(p: Vec, r: number, kind: 'tyres' | 'pillar') {
