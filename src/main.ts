@@ -79,7 +79,9 @@ let lastVenue: Venue = 'yard';
 /** the monster truck is a test vehicle with its own buttons, not one of the cars on the menu */
 let inTruck = false;
 /** the test yard on the one physics engine every vehicle is moving to. P switches between it and the old one */
-let newPhysics = false;
+/** the Test Yard is where the new physics is on trial. P swaps it for the old */
+let newPhysics = true;
+/** the only car so far whose feel on it has been matched to the old one */
 const TRIAL_CAR = 'longhorn';
 /** freestyle with no clock */
 let practice = false;
@@ -104,11 +106,11 @@ function start(venue: Venue, nightEvent = false, truck = false, free = false) {
   carEntrant.clear();
   const mode: Mode = venue === 'yard' || venue === 'crush' || inDesert(venue) ? 'sandbox' : venue === 'pit' ? 'lcs' : venue === 'stadium' ? 'freestyle' : venue === 'jump' || venue === 'sprint' ? 'event' : 'track';
   audio.init();
-  const arena: Arena = venue === 'yard' ? testYard(newPhysics) : venue === 'crush' ? crushYard() : venue === 'desert' ? desertLoop() : venue === 'rattlesnake' ? rattlesnakeRun() : venue === 'stadium' ? stadium(tune.show.size) : venue === 'jump' ? bigJump(jump.cars, tune.show.size) : venue === 'sprint' ? sprintTrack(tune.show.size) : venue === 'circuit' ? testCircuit() : venue === 'figure8' ? figureEight() : venue === 'oval' ? oval() : venue === 'rallycross' ? rallycross() : bowl();
+  const arena: Arena = venue === 'yard' ? testYard(true) : venue === 'crush' ? crushYard() : venue === 'desert' ? desertLoop() : venue === 'rattlesnake' ? rattlesnakeRun() : venue === 'stadium' ? stadium(tune.show.size) : venue === 'jump' ? bigJump(jump.cars, tune.show.size) : venue === 'sprint' ? sprintTrack(tune.show.size) : venue === 'circuit' ? testCircuit() : venue === 'figure8' ? figureEight() : venue === 'oval' ? oval() : venue === 'rallycross' ? rallycross() : bowl();
   const seed = (Math.random() * 1e9) | 0;
   const w = new World(arena, mode, seed, venue === 'stadium' ? (practice ? Infinity : tune.show.secs) : undefined);
   const rng = new Rng(seed);
-  const model = inDesert(venue) ? TROPHY_TRUCK : inTruck ? MONSTER_TRUCK : venue === 'yard' && newPhysics ? PLAYER_MODELS.find((m) => m.id === TRIAL_CAR)! : PLAYER_MODELS[modelIdx];
+  const model = inDesert(venue) ? TROPHY_TRUCK : inTruck ? MONSTER_TRUCK : PLAYER_MODELS[modelIdx];
   const saved = tune.saved(model);
   let me: Car;
   if (night && nightEvent) {
@@ -201,7 +203,7 @@ function start(venue: Venue, nightEvent = false, truck = false, free = false) {
   else if (venue === 'sprint') hud.push(`${ROUNDS[round]}: out, right around the tyres, and back over the line`, '#ffd23a');
   else if (inDesert(venue)) { hud.push(timer ? 'The clock starts at the line. Six sections, each with its own rhythm to find' : 'Follow the flags. Find the speed that floats the whoops, and lift where a jump would throw you too far', '#ffd23a'); hud.push('CHASE CAMERA: move the mouse to look around, V to change', '#58d16a'); }
   else if (!w.show && arena.parked) hud.push('Drive over things. 1 brings in fresh cars', '#ffd23a');
-  else if (me.rig) { hud.push('NEW PHYSICS. The ramp by the top fence rolls it. Press 1 to wake the others', '#ffd23a'); hud.push('P swaps old and new while you drive, L changes the back diff', '#58d16a'); }
+  else if (me.rig) { hud.push(me.model.id === TRIAL_CAR ? 'NEW PHYSICS. The ramp by the top fence rolls it. Press 1 to wake the others' : `Only the Longhorn is tuned for the new physics so far. The ${me.model.name} will feel off`, '#ffd23a'); hud.push('P swaps old and new while you drive, L changes the back diff', '#58d16a'); }
   else if (mode === 'sandbox') hud.push('Test yard: the other cars are parked. Press 1 to wake them', '#ffd23a');
 }
 
@@ -344,8 +346,7 @@ function showResults(w: World) {
 const fmtLap = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
 const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
-$('playYard').onclick = () => { newPhysics = false; start('yard'); };
-$('playNew').onclick = () => { newPhysics = true; start('yard'); };
+$('playYard').onclick = () => { newPhysics = true; start('yard'); };
 $('truckShow').onclick = () => start('stadium', false, true);
 $('truckPractice').onclick = () => start('stadium', false, true, true);
 const newJump = () => { jump = { cars: FIRST_CARS, misses: 0, best: 0, far: 0 }; start('jump', false, true); };
@@ -636,8 +637,8 @@ function frame(now: number) {
     : player.wrecked ? 'You are out. Spectating. Esc for menu' : 'Esc menu · M mute';
   const views = 'V camera' + (renderer.chase ? ' · Mouse look, click to hold it' : ' · Q/E turn view') + ' · ';
   hud.draw(renderer.ctx, renderer.W, renderer.H, w, player, paused ? 0 : dt, time, views + hint, tune.visible ? 300 : 0, timer);
-  const badge = $('engine'), on = trial ? (player.rig ? 'NEW PHYSICS' : 'OLD PHYSICS') : '';
-  if (badge.textContent !== on) { badge.textContent = on; badge.style.background = player.rig ? '#2f7d4a' : '#b8621b'; badge.classList.toggle('hidden', !on); }
+  const badge = $('engine'), on = !trial ? '' : !player.rig ? 'OLD PHYSICS' : player.model.id === TRIAL_CAR ? 'NEW PHYSICS' : `NEW PHYSICS: ${player.model.name.toUpperCase()} NOT TUNED`;
+  if (badge.textContent !== on) { badge.textContent = on; badge.style.background = !player.rig ? '#b8621b' : player.model.id === TRIAL_CAR ? '#2f7d4a' : '#8a7a1c'; badge.classList.toggle('hidden', !on); }
   tune.telemetry(player);
 
   if (w.finished && !paused) {

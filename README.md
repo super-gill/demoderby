@@ -45,7 +45,7 @@ An arena can carry a `Terrain` (`src/sim/terrain.ts`), a grid of heights read by
 
 ## One physics engine (in progress)
 
-`src/sim/rig.ts` is meant to replace both the flat car model (`Car.step`) and the truck model (`monster.ts` with `tumble.ts`) for every sit-in vehicle, on every map. So far it runs only from the menu button TEST YARD: NEW PHYSICS, and only the Longhorn has been matched to how it used to feel.
+`src/sim/rig.ts` is meant to replace both the flat car model (`Car.step`) and the truck model (`monster.ts` with `tumble.ts`) for every sit-in vehicle, on every map. So far it runs only in the Test Yard, and only the Longhorn has been matched to how it used to feel.
 
 - `body.ts` one rigid body, the same model whichever way up it is.
 - `wheels.ts` what touches the ground: axles of sprung wheels, each spinning at its own speed, joined by front, rear and centre diffs (`diffFront`, `diffRear`, `diffCentre`: 0 open, 1 welded). It sits behind the `Gear` interface, so tracks could be another one. The tyre law is the one in `Car.step`, and the old suspension settings are turned into springs, bars and inertias.
