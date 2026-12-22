@@ -1135,10 +1135,11 @@
     pitchDamping: 0.45,
     loadSensitivity: 0.18,
     relaxLength: 0.9,
-    diffFront: 0.3,
-    diffRear: 0.3,
-    diffCentre: 0.4,
-    revs: 9
+    diffFront: 0,
+    diffRear: 0,
+    diffCentre: 0.1,
+    revs: 80,
+    brace: 0
   };
 
   // src/sim/data.ts
@@ -1169,7 +1170,7 @@
       grille: 0.45,
       bumper: "black",
       armor: 0.75,
-      handling: { mass: 1e3, wheelbase: 2.45, enginePower: 110, drive: "FWD", gripFront: 1.05, gripRear: 1, slideGrip: 0.85, cgFront: 0.6, cgHeight: 0.5, inertiaScale: 0.85, rollGain: 4, rollFreq: 1.7, rollBalance: 0.6, diffFront: 0.1, revs: 40 }
+      handling: { mass: 1e3, wheelbase: 2.45, enginePower: 110, drive: "FWD", gripFront: 1.05, gripRear: 1, slideGrip: 0.85, cgFront: 0.6, cgHeight: 0.5, inertiaScale: 0.85, rollGain: 4, rollFreq: 1.7, rollBalance: 0.6 }
     },
     {
       id: "longhorn",
@@ -1224,7 +1225,7 @@
       grille: 0.6,
       bumper: "chrome",
       armor: 1.25,
-      handling: { mass: 1800, wheelbase: 3.05, enginePower: 160, gripFront: 0.98, gripRear: 1.04, inertiaScale: 1.2, slideGrip: 0.85, rollGain: 6, rollFreq: 1.3, rollBalance: 0.64 }
+      handling: { mass: 1800, wheelbase: 3.05, enginePower: 160, gripFront: 0.98, gripRear: 1.04, inertiaScale: 1.2, slideGrip: 0.85, rollGain: 6, rollFreq: 1.3, rollBalance: 0.64, diffRear: 0.1 }
     },
     {
       id: "ox",
@@ -1251,7 +1252,7 @@
       grille: 0.85,
       bumper: "bar",
       armor: 1.25,
-      handling: { mass: 1850, wheelbase: 3.2, enginePower: 185, cgFront: 0.6, cgHeight: 0.7, gripFront: 1, gripRear: 0.94, slideGrip: 0.82, inertiaScale: 1.15, rollGain: 6, rollFreq: 1.4, rollBalance: 0.58, diffRear: 0.1, revs: 60 }
+      handling: { mass: 1850, wheelbase: 3.2, enginePower: 185, cgFront: 0.6, cgHeight: 0.7, gripFront: 1, gripRear: 0.94, slideGrip: 0.82, inertiaScale: 1.15, rollGain: 6, rollFreq: 1.4, rollBalance: 0.58 }
     },
     {
       id: "bison",
@@ -1280,7 +1281,7 @@
       grille: 0.75,
       bumper: "bar",
       armor: 1.3,
-      handling: { mass: 2050, wheelbase: 2.8, enginePower: 180, drive: "AWD", cgHeight: 0.85, gripFront: 1, gripRear: 1.02, slideGrip: 0.84, inertiaScale: 1.15, rollGain: 7.5, rollFreq: 1.3, rollDamping: 0.35, rollBalance: 0.62, pitchGain: 4.5, diffFront: 0.05, diffRear: 0.1, diffCentre: 0.2 }
+      handling: { mass: 2050, wheelbase: 2.8, enginePower: 180, drive: "AWD", cgHeight: 0.85, gripFront: 1, gripRear: 1.02, slideGrip: 0.84, inertiaScale: 1.15, rollGain: 7.5, rollFreq: 1.3, rollDamping: 0.35, rollBalance: 0.62, pitchGain: 4.5, diffRear: 0.1, brace: 0.5, diffCentre: 0.1 }
     },
     {
       id: "hauler",
@@ -1307,7 +1308,7 @@
       grille: 0.6,
       bumper: "black",
       armor: 1.1,
-      handling: { mass: 1950, wheelbase: 3.1, enginePower: 150, cgFront: 0.55, cgHeight: 0.9, gripFront: 0.98, gripRear: 1.02, slideGrip: 0.84, inertiaScale: 1.2, rollGain: 8, rollFreq: 1.2, rollDamping: 0.32, rollBalance: 0.63, pitchGain: 5, diffRear: 0.2, revs: 14 }
+      handling: { mass: 1950, wheelbase: 3.1, enginePower: 150, cgFront: 0.55, cgHeight: 0.9, gripFront: 0.98, gripRear: 1.02, slideGrip: 0.84, inertiaScale: 1.2, rollGain: 8, rollFreq: 1.2, rollDamping: 0.32, rollBalance: 0.63, pitchGain: 5, diffRear: 0.1, brace: 0.5 }
     },
     {
       id: "jackal",
@@ -1333,7 +1334,7 @@
       grille: 0.8,
       bumper: "chrome",
       armor: 0.95,
-      handling: { mass: 1400, wheelbase: 2.75, enginePower: 205, gripFront: 1.02, gripRear: 0.97, slideGrip: 0.8, inertiaScale: 0.95, cgFront: 0.54, cgHeight: 0.48, rollGain: 3.5, rollFreq: 1.9, rollBalance: 0.55, diffRear: 0, revs: 90 }
+      handling: { mass: 1400, wheelbase: 2.75, enginePower: 205, gripFront: 1.02, gripRear: 0.97, slideGrip: 0.8, inertiaScale: 0.95, cgFront: 0.54, cgHeight: 0.48, rollGain: 3.5, rollFreq: 1.9, rollBalance: 0.55 }
     }
   ];
   var MONSTER_TRUCK = {
@@ -1526,7 +1527,7 @@
       pitchGain: 4,
       pitchFreq: 0.9,
       pitchDamping: 0.3,
-      diffRear: 0.1
+      brace: 0.5
     }
   };
   var PLAYER_MODELS = [...CAR_MODELS, DRIVEN_COACH];
@@ -4217,9 +4218,9 @@
   var DEG2 = Math.PI / 180;
   var WHEEL_MASS = 8e-3;
   var REV_FADE = 6;
-  var CATCH_UP = 0.35;
+  var CATCH_UP = 0.1;
   var TYRE_OUT = 0.115;
-  var SHOULDER = 0.14;
+  var LEANT = 0.14;
   var CLIMB = 1.2;
   function chassisOf(c) {
     const h = c.handling, m = c.mass, H = h.cgHeight, L = h.wheelbase, a = L * (1 - h.cgFront), b = L * h.cgFront;
@@ -4299,22 +4300,24 @@
         const R = ax.radius - (d.wheelOff[i] ? 0.12 : 0), W = d.wheelOff[i] ? 0.1 : ax.width;
         const st = this.steered[i] = c.steerAngle * ax.steer + (d.toe[i] ?? 0) * 0.45, cs = Math.cos(st), sn = Math.sin(st);
         const Fw = [F[0] * cs + Y[0] * sn, F[1] * cs + Y[1] * sn, F[2] * cs + Y[2] * sn], Lw = [Y[0] * cs - F[0] * sn, Y[1] * cs - F[1] * sn, Y[2] * cs - F[2] * sn];
-        const lean = clamp((s * -Y[2] - SHOULDER) / SHOULDER, 0, 1) * (Z[2] > 0 ? 1 : 0);
-        const hub = body.out(ax.x + shove.x, s * (ax.y + lean * (TYRE_OUT + W / 2)) + shove.y, ax.radius - H - droop);
+        const wider = h.brace && Z[2] > 0 ? h.brace * clamp((s * -Y[2] - LEANT) / LEANT, 0, 1) : 0;
+        const hub = body.out(ax.x + shove.x, s * (ax.y + wider) + shove.y, ax.radius - H - droop);
         const low = unit3([Lw[0] * Lw[2], Lw[1] * Lw[2], Lw[2] * Lw[2] - 1]), fore = cross3(low, Lw);
         let most = 0, best = null, bn = [0, 0, 1], bo = null;
-        const out = s * TYRE_OUT * (1 - lean);
+        const out = s * (TYRE_OUT - wider);
         const feel = (a, y) => {
-          const k = Math.cos(a) * R, f = Math.sin(a) * R, r2 = [hub[0] + low[0] * k + fore[0] * f + Lw[0] * y, hub[1] + low[1] * k + fore[1] * f + Lw[1] * y, hub[2] + low[2] * k + fore[2] * f + Lw[2] * y];
-          const z = body.p[2] + r2[2], up = under.height(body.p[0] + r2[0] + Lw[0] * out, body.p[1] + r2[1] + Lw[1] * out, z + droop + bump) - z;
-          if (up > most) {
+          const k = Math.cos(a) * R, f = Math.sin(a) * R, dip = Math.sign(Lw[2]) * Math.max(0, Math.abs(Lw[2]) - LEANT) * y;
+          const r2 = [hub[0] + low[0] * k + fore[0] * f + Lw[0] * y, hub[1] + low[1] * k + fore[1] * f + Lw[1] * y, hub[2] + low[2] * k + fore[2] * f + dip];
+          const z = body.p[2] + r2[2];
+          const up = under.height(body.p[0] + r2[0] + Lw[0] * out, body.p[1] + r2[1] + Lw[1] * out, z + droop + bump) - z;
+          if (up > most + (y ? 2e-3 : 0)) {
             most = up;
             best = r2;
             bo = under.on;
           }
         };
         if (flat) feel(0, 0);
-        else for (const a of [0, -0.35, 0.35, -0.75, 0.75, -1.15, 1.15]) for (const y of [-W * 0.5, W * 0.5]) feel(a, y);
+        else for (const a of [0, -0.35, 0.35, -0.75, 0.75, -1.15, 1.15]) for (const y of [0, -W * 0.5, W * 0.5]) feel(a, y);
         if (best) {
           const b = best;
           bn = under.slope(body.p[0] + b[0] + Lw[0] * out, body.p[1] + b[1] + Lw[1] * out, body.p[2] + b[2] + droop + bump, bo);
@@ -4345,6 +4348,8 @@
         c.wheels[i].x = body.p[0] + r[0];
         c.wheels[i].y = body.p[1] + r[1];
       }
+      const bite = new Array(n).fill(0);
+      let borne = 0, sprung = 0;
       for (let i = 0; i < n; i++) {
         const ax = axles[i >> 1], j = i ^ 1;
         if (!fade[i]) {
@@ -4354,8 +4359,13 @@
         const push = ax.load + ax.spring * this.comp[i] + ax.bar * (this.comp[i] - this.comp[j]);
         const v = rate[i] / (1 + Math.abs(rate[i]) / 3), u = rate[j] / (1 + Math.abs(rate[j]) / 3);
         this.load[i] = clamp(push + ax.damp * v + ax.barDamp * (v - u), 0, m * G4 * 2.5) * fade[i];
-        if (this.load[i] > 0) this.down++;
+        if (this.load[i] > 0) {
+          this.down++;
+          borne += this.load[i];
+          sprung += bite[i] = Math.max(0, push) * fade[i];
+        }
       }
+      for (let i = 0; i < n; i++) bite[i] = sprung ? bite[i] * borne / sprung : this.load[i];
       const power = h.enginePower * 1e3 * d.powerFactor() * (d.loadout.engineTune === "hot" ? 1.15 : 1);
       let want = 0, brake = 0;
       if (ctl.throttle > 0) {
@@ -4397,14 +4407,14 @@
         last2 = k;
       });
       for (let i = 0; i < n; i++) {
-        const ax = axles[i >> 1], N = this.load[i], ws = c.wheels[i], nn = norm[i], r = at[i], o = on[i];
+        const ax = axles[i >> 1], N = this.load[i], B = bite[i], ws = c.wheels[i], nn = norm[i], r = at[i], o = on[i];
         ws.load = N / ax.load;
-        let mu = ax.grip * d.wheelGrip(i) * surface * clamp(1 - h.loadSensitivity * (N / ax.load - 1), 0.5, 1.35);
+        let mu = ax.grip * d.wheelGrip(i) * surface * clamp(1 - h.loadSensitivity * (B / ax.load - 1), 0.5, 1.35);
         if (d.loadout.tyres === "dirt") mu *= 1.06;
         if (d.loadout.tyres === "reinforced") mu *= 0.96;
         const hand = ctl.handbrake && ax.hand;
         if (hand) mu *= h.handbrakeGrip;
-        const most = mu * N;
+        const most = mu * B;
         let hold = 0;
         if (c.wrecked) hold = Math.max(most, ax.load * 0.3) * (c.model.bus ? 0.12 : 0.7);
         else if (hand) hold = Math.max(most * 0.9, 1500);
@@ -4423,8 +4433,6 @@
           vl = dot3(v, D);
           const vs = dot3(v, S), slow = Math.abs(vl) * m * 0.25 / dt;
           let Fx = feed[i] - Math.sign(vl) * Math.min(hold, slow);
-          const lag = (this.tread[i] - vl) * Math.sign(vl);
-          if (!hold || lag > 0) Fx += clamp((this.tread[i] - vl) * Mw * 0.5 / dt, -CATCH_UP * most, CATCH_UP * most);
           const slip = Math.atan2(vs, Math.max(Math.abs(vl), 1.5)), q = Math.abs(slip) / h.peakSlip;
           const curve = q < 1 ? Math.sin(q * Math.PI / 2) : Math.max(h.slideGrip, 1 - (1 - h.slideGrip) * Math.min(1, (q - 1) / 1.5));
           this.side[i] += (-Math.sign(slip) * curve * most - this.side[i]) * Math.min(1, Math.hypot(vl, vs) * dt / Math.max(0.05, h.relaxLength) + dt * 4);
@@ -4436,6 +4444,8 @@
             Fx *= k;
             Fy *= k;
           }
+          const lag = (this.tread[i] - vl) * Math.sign(vl), spare = Math.min(CATCH_UP * most, Math.sqrt(Math.max(0, most * most - Fy * Fy)) - Math.abs(Fx));
+          if ((!hold || lag > 0) && spare > 0) Fx += clamp((this.tread[i] - vl) * Mw * 0.5 / dt, -spare, spare);
           if (locked) ws.spin = 1;
           const cap = Math.abs(vs) / body.give(r, S) / dt;
           if (Math.abs(Fy) > cap) this.side[i] = Fy = Math.sign(Fy) * cap;
@@ -6345,7 +6355,8 @@
       ["diffFront", "Front diff", 0, 1, 0.05, "0 open: each wheel turns as it likes. 1 locked: both turn together, better drive but it pushes wide"],
       ["diffRear", "Rear diff", 0, 1, 0.05, "0 open, 1 locked (welded). In between is limited slip"],
       ["diffCentre", "Centre diff", 0, 1, 0.05, "Between the front and back wheels of a four-wheel drive"],
-      ["revs", "Wheelspin limit (m/s)", 3, 90, 1, "How far the wheels can spin past road speed before the engine runs out of revs. Low = bogs down once they spin"]
+      ["revs", "Wheelspin limit (m/s)", 3, 90, 1, "How far the wheels can spin past road speed before the engine runs out of revs. Low = bogs down once they spin"],
+      ["brace", "Tip-over brace (m)", 0, 0.6, 0.05, "How much wider it stands once it leans further than a corner makes it. Keeps tall vehicles off their side"]
     ]],
     ["Crashes", [
       ["restitution", "Bounciness", 0, 0.8, 0.01, ""]

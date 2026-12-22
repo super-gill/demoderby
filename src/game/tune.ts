@@ -50,6 +50,7 @@ const GROUPS: [string, Range[]][] = [
     ['diffRear', 'Rear diff', 0, 1, 0.05, '0 open, 1 locked (welded). In between is limited slip'],
     ['diffCentre', 'Centre diff', 0, 1, 0.05, 'Between the front and back wheels of a four-wheel drive'],
     ['revs', 'Wheelspin limit (m/s)', 3, 90, 1, 'How far the wheels can spin past road speed before the engine runs out of revs. Low = bogs down once they spin'],
+    ['brace', 'Tip-over brace (m)', 0, 0.6, 0.05, 'How much wider it stands once it leans further than a corner makes it. Keeps tall vehicles off their side'],
   ]],
   ['Crashes', [
     ['restitution', 'Bounciness', 0, 0.8, 0.01, ''],

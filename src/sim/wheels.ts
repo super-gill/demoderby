@@ -36,11 +36,11 @@ export const WHEEL_MASS = 0.008;
 /** over what range the engine runs out of revs, m/s of wheelspin past `revs` */
 const REV_FADE = 6;
 /** most of a tyre's grip that goes into bringing it back to road speed, over and above what the engine and brakes are asking of it */
-const CATCH_UP = 0.35;
+const CATCH_UP = 0.1;
 /** how far outside the line it is sprung on the middle of a tyre is, m */
 export const TYRE_OUT = 0.115;
-/** sine of the lean past which weight moves out to the shoulder of the tyre, all of it there at twice that */
-const SHOULDER = 0.14;
+/** sine of the lean past which a tall vehicle starts to brace itself, all of it at twice that. None corners at so much */
+const LEANT = 0.14;
 /** steepest that a tyre climbs an edge, rise over run */
 const CLIMB = 1.2;
 
@@ -145,22 +145,24 @@ export class Wheels implements Gear {
       const R = ax.radius - (d.wheelOff[i] ? 0.12 : 0), W = d.wheelOff[i] ? 0.1 : ax.width;
       const st = (this.steered[i] = c.steerAngle * ax.steer + (d.toe[i] ?? 0) * 0.45), cs = Math.cos(st), sn = Math.sin(st);
       const Fw: V3 = [F[0] * cs + Y[0] * sn, F[1] * cs + Y[1] * sn, F[2] * cs + Y[2] * sn], Lw: V3 = [Y[0] * cs - F[0] * sn, Y[1] * cs - F[1] * sn, Y[2] * cs - F[2] * sn];
-      // leaning a long way, it stands on the outer shoulder of the tyre
-      const lean = clamp((s * -Y[2] - SHOULDER) / SHOULDER, 0, 1) * (Z[2] > 0 ? 1 : 0);
-      const hub = body.out(ax.x + shove.x, s * (ax.y + lean * (TYRE_OUT + W / 2)) + shove.y, ax.radius - H - droop);
+      const wider = h.brace && Z[2] > 0 ? h.brace * clamp((s * -Y[2] - LEANT) / LEANT, 0, 1) : 0;
+      const hub = body.out(ax.x + shove.x, s * (ax.y + wider) + shove.y, ax.radius - H - droop);
       // the way down, in the plane of the wheel
       const low = unit3([Lw[0] * Lw[2], Lw[1] * Lw[2], Lw[2] * Lw[2] - 1]), fore = cross3(low, Lw);
       let most = 0, best: V3 | null = null, bn: V3 = [0, 0, 1], bo: Solid | null = null;
       // the tyre stands a little outside the line its weight is carried on
-      const out = s * TYRE_OUT * (1 - lean);
+      const out = s * (TYRE_OUT - wider);
       const feel = (a: number, y: number) => {
-        const k = Math.cos(a) * R, f = Math.sin(a) * R, r: V3 = [hub[0] + low[0] * k + fore[0] * f + Lw[0] * y, hub[1] + low[1] * k + fore[1] * f + Lw[1] * y, hub[2] + low[2] * k + fore[2] * f + Lw[2] * y];
-        const z = body.p[2] + r[2], up = under.height(body.p[0] + r[0] + Lw[0] * out, body.p[1] + r[1] + Lw[1] * out, z + droop + bump) - z;
-        if (up > most) { most = up; best = r; bo = under.on; }
+        // an edge is no lower than the middle until it leans more than a corner makes it: near a wall it must grip as it does anywhere
+        const k = Math.cos(a) * R, f = Math.sin(a) * R, dip = Math.sign(Lw[2]) * Math.max(0, Math.abs(Lw[2]) - LEANT) * y;
+        const r: V3 = [hub[0] + low[0] * k + fore[0] * f + Lw[0] * y, hub[1] + low[1] * k + fore[1] * f + Lw[1] * y, hub[2] + low[2] * k + fore[2] * f + dip];
+        const z = body.p[2] + r[2];
+        const up = under.height(body.p[0] + r[0] + Lw[0] * out, body.p[1] + r[1] + Lw[1] * out, z + droop + bump) - z;
+        if (up > most + (y ? 0.002 : 0)) { most = up; best = r; bo = under.on; }
       };
       // on the level the lowest point of the tyre is the only one that matters
       if (flat) feel(0, 0);
-      else for (const a of [0, -0.35, 0.35, -0.75, 0.75, -1.15, 1.15]) for (const y of [-W * 0.5, W * 0.5]) feel(a, y);
+      else for (const a of [0, -0.35, 0.35, -0.75, 0.75, -1.15, 1.15]) for (const y of [0, -W * 0.5, W * 0.5]) feel(a, y);
       if (best) { const b = best as V3; bn = under.slope(body.p[0] + b[0] + Lw[0] * out, body.p[1] + b[1] + Lw[1] * out, body.p[2] + b[2] + droop + bump, bo); most = (most * bn[2]) / Math.max(0.3, dot3(bn, Z)); }
       const face = best ? dot3(bn, Z) : 0;
       fade.push(best ? clamp((face - 0.35) / 0.25, 0, 1) : 0);
@@ -178,6 +180,10 @@ export class Wheels implements Gear {
       if (best && (most > droop + bump || fade[i] < 1)) this.stops.push({ r, n: bn, deep: Math.max(0, (most - lifted) * face), wheel: i, on: bo });
       c.wheels[i].x = body.p[0] + r[0]; c.wheels[i].y = body.p[1] + r[1];
     }
+    // What a tyre grips with follows how far its spring has gone, not the kick of the damper. The weight arriving with
+    // the lean is what lets a car be flicked; arriving at once, it only makes the front wash wide
+    const bite = new Array<number>(n).fill(0);
+    let borne = 0, sprung = 0;
     for (let i = 0; i < n; i++) {
       const ax = axles[i >> 1], j = i ^ 1;
       if (!fade[i]) { this.load[i] = 0; continue; }
@@ -185,8 +191,10 @@ export class Wheels implements Gear {
       // sharp bumps blow through the dampers instead of throwing the body
       const v = rate[i] / (1 + Math.abs(rate[i]) / 3), u = rate[j] / (1 + Math.abs(rate[j]) / 3);
       this.load[i] = clamp(push + ax.damp * v + ax.barDamp * (v - u), 0, m * G * 2.5) * fade[i];
-      if (this.load[i] > 0) this.down++;
+      if (this.load[i] > 0) { this.down++; borne += this.load[i]; sprung += bite[i] = Math.max(0, push) * fade[i]; }
     }
+    // no more between them than is really there
+    for (let i = 0; i < n; i++) bite[i] = sprung ? (bite[i] * borne) / sprung : this.load[i];
 
     // --- engine ---
     const power = h.enginePower * 1000 * d.powerFactor() * (d.loadout.engineTune === 'hot' ? 1.15 : 1);
@@ -221,14 +229,14 @@ export class Wheels implements Gear {
 
     // --- tyres ---
     for (let i = 0; i < n; i++) {
-      const ax = axles[i >> 1], N = this.load[i], ws = c.wheels[i], nn = norm[i], r = at[i], o = on[i];
+      const ax = axles[i >> 1], N = this.load[i], B = bite[i], ws = c.wheels[i], nn = norm[i], r = at[i], o = on[i];
       ws.load = N / ax.load;
-      let mu = ax.grip * d.wheelGrip(i) * surface * clamp(1 - h.loadSensitivity * (N / ax.load - 1), 0.5, 1.35);
+      let mu = ax.grip * d.wheelGrip(i) * surface * clamp(1 - h.loadSensitivity * (B / ax.load - 1), 0.5, 1.35);
       if (d.loadout.tyres === 'dirt') mu *= 1.06;
       if (d.loadout.tyres === 'reinforced') mu *= 0.96;
       const hand = ctl.handbrake && ax.hand;
       if (hand) mu *= h.handbrakeGrip;
-      const most = mu * N;
+      const most = mu * B;
       let hold = 0;
       if (c.wrecked) hold = Math.max(most, ax.load * 0.3) * (c.model.bus ? 0.12 : 0.7);
       else if (hand) hold = Math.max(most * 0.9, 1500);
@@ -245,10 +253,6 @@ export class Wheels implements Gear {
         vl = dot3(v, D);
         const vs = dot3(v, S), slow = (Math.abs(vl) * m * 0.25) / dt;
         let Fx = feed[i] - Math.sign(vl) * Math.min(hold, slow);
-        // a wheel turning faster or slower than the road pulls towards it
-        // (a locked one is already pulling as hard as the brakes do)
-        const lag = (this.tread[i] - vl) * Math.sign(vl);
-        if (!hold || lag > 0) Fx += clamp((this.tread[i] - vl) * Mw * 0.5 / dt, -CATCH_UP * most, CATCH_UP * most);
         const slip = Math.atan2(vs, Math.max(Math.abs(vl), 1.5)), q = Math.abs(slip) / h.peakSlip;
         const curve = q < 1 ? Math.sin((q * Math.PI) / 2) : Math.max(h.slideGrip, 1 - (1 - h.slideGrip) * Math.min(1, (q - 1) / 1.5));
         this.side[i] += (-Math.sign(slip) * curve * most - this.side[i]) * Math.min(1, (Math.hypot(vl, vs) * dt) / Math.max(0.05, h.relaxLength) + dt * 4);
@@ -260,6 +264,10 @@ export class Wheels implements Gear {
           if (Math.abs(Fx) > most * 0.5) ws.spin = 1 - k;
           Fx *= k; Fy *= k;
         }
+        // a wheel turning faster or slower than the road pulls towards it, with grip that nothing else is using: taken from
+        // the cornering, it would push the front wide under power (a locked wheel is already pulling as hard as the brakes do)
+        const lag = (this.tread[i] - vl) * Math.sign(vl), spare = Math.min(CATCH_UP * most, Math.sqrt(Math.max(0, most * most - Fy * Fy)) - Math.abs(Fx));
+        if ((!hold || lag > 0) && spare > 0) Fx += clamp((this.tread[i] - vl) * Mw * 0.5 / dt, -spare, spare);
         if (locked) ws.spin = 1;
         // never enough to throw it back the other way in one step, which would make it shiver at a standstill
         const cap = Math.abs(vs) / body.give(r, S) / dt;
