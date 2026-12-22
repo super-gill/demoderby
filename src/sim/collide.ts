@@ -1,5 +1,5 @@
 import { Car } from './car';
-import { Arena, WALL_STEP, Wall, overTop } from './arena';
+import { Arena, POST_HEIGHT, WALL_STEP, Wall, overTop } from './arena';
 import { Vec, clamp } from './vec';
 
 export interface Contact {
@@ -192,12 +192,16 @@ function tumbleVsWorld(car: Car, arena: Arena, out: Contact[]) {
     }
     if (best) out.push(best);
   }
-  vsPosts(car, arena, out);
 }
 
 function vsPosts(car: Car, arena: Arena, out: Contact[]) {
   for (const post of arena.posts) {
     const l = car.toLocal(post.p);
+    if (arena.tops && car.mon) {
+      // over it or climbing it, not up against it
+      const q = (l.x > 0 ? 0 : 2) + (l.y > 0 ? 1 : 0);
+      if (car.mon.follow[q] || car.mon.wz[q] > POST_HEIGHT[post.kind] - WALL_STEP) continue;
+    }
     const qx = clamp(l.x, -car.ext.rear, car.ext.front), qy = clamp(l.y, -car.ext.left, car.ext.right);
     const dx = l.x - qx, dy = l.y - qy;
     const d = Math.hypot(dx, dy);

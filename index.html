@@ -133,6 +133,8 @@
 <script>"use strict";
 (() => {
   // src/sim/arena.ts
+  var POST_HEIGHT = { tyres: 1.1, pillar: 2.2 };
+  var postTop = (q) => ({ poly: ellipse(q.p.x, q.p.y, q.r, q.r, 12), height: POST_HEIGHT[q.kind] });
   var profiles = /* @__PURE__ */ new WeakMap();
   function profileOf(j) {
     let out = profiles.get(j);
@@ -396,7 +398,7 @@
       id: "sprint",
       name: "Sprint",
       walls: [...loop(outer, true, 1.1, BARRIER), ...loop(island, false, 0.8, ["#26262a", "#36363a"], "tyres")],
-      tops: [{ poly: outer, height: 1.1, bank: BANK }, { poly: island, height: 0.8 }],
+      tops: [{ poly: outer, height: 1.1, bank: BANK }, { poly: island, height: 0.8 }, ...posts.map(postTop)],
       posts,
       parked,
       jumps,
@@ -1721,11 +1723,14 @@
       }
       if (best) out.push(best);
     }
-    vsPosts(car, arena, out);
   }
   function vsPosts(car, arena, out) {
     for (const post of arena.posts) {
       const l = car.toLocal(post.p);
+      if (arena.tops && car.mon) {
+        const q = (l.x > 0 ? 0 : 2) + (l.y > 0 ? 1 : 0);
+        if (car.mon.follow[q] || car.mon.wz[q] > POST_HEIGHT[post.kind] - WALL_STEP) continue;
+      }
       const qx = clamp(l.x, -car.ext.rear, car.ext.front), qy = clamp(l.y, -car.ext.left, car.ext.right);
       const dx = l.x - qx, dy = l.y - qy;
       const d = Math.hypot(dx, dy);
