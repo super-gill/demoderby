@@ -608,7 +608,7 @@ function repair2(c: Car) {
   c.wreckedAt = -1;
 }
 if (renderer.works) requestAnimationFrame(frame);
-else $('menu').innerHTML = '<div class="menu"><h1>DEMO DERBY</h1><div class="sub">This browser can\'t draw 3D graphics (WebGL 2). Try an up to date Chrome, Edge or Firefox, with hardware acceleration switched on.</div></div>';
+else $('menu').innerHTML = '<div class="menu"><h1>MINISTRY OF MUD</h1><div class="sub">This browser can\'t draw 3D graphics (WebGL 2). Try an up to date Chrome, Edge or Firefox, with hardware acceleration switched on.</div></div>';
 
 // expose for debugging and automated tests
 (window as unknown as Record<string, unknown>).__derby = { get world() { return world; }, get player() { return player; }, start, renderer, models: PLAYER_MODELS };
