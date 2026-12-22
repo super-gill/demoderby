@@ -53,9 +53,11 @@ export class Tumble {
   on: number[] = [];
   /** balanced on one axle: 1 the rear (wheelie), -1 the front (nose stand), 0 neither */
   stand = 0;
-  /** a wheelie (1) or nose stand (-1) that has gone past saving and is on its way over, and for how long */
-  private going = 0;
-  private goingT = 0;
+  /** up on one axle and resting on the bodywork at that end as well */
+  private resting = false;
+  /** seconds the pedal has been held down like that, and since anything last touched */
+  private lean = 0;
+  private slip = 0;
   /** wheels with their tread on something */
   private treads = 0;
   /** it has come to rest, so it can be flipped back over in a round */
@@ -67,12 +69,12 @@ export class Tumble {
   private thud = 0;
 
   constructor(t: Car) {
-    const m = t.model, H = t.handling.cgHeight, hl = m.length / 2 - 0.08, hw = m.width / 2 - 0.05;
+    const m = t.model, H = t.handling.cgHeight, hl = m.length / 2 - 0.01, hw = m.width / 2 - 0.05;
     const roof = m.rideHeight + m.bodyHeight + m.cabinHeight - H, waist = m.rideHeight + m.bodyHeight - H, sill = m.rideHeight - H;
     const rf = m.cabinFront - m.rakeFront, rr = m.cabinRear + m.rakeRear, rw = hw - 0.27;
     this.body = [];
     for (const s of [-1, 1]) {
-      this.body.push([hl, s * hw, sill], [-hl, s * hw, sill], [hl, s * hw, waist - 0.08], [-hl, s * hw, waist], [rf, s * rw, roof], [rr, s * rw, roof], [0, s * hw, waist]);
+      this.body.push([hl + 0.07, s * hw, sill + 0.02], [-hl - 0.07, s * hw, sill + 0.02], [hl + 0.07, s * hw, sill + 0.26], [-hl - 0.07, s * hw, sill + 0.26], [hl, s * hw, waist - m.noseDrop], [-hl, s * hw, waist], [rf, s * rw, roof], [rr, s * rw, roof], [0, s * hw, waist]);
     }
     const cp = Math.cos(t.pitch), sp = Math.sin(t.pitch), cr = Math.cos(t.roll), sr = Math.sin(t.roll), c = Math.cos(t.angle), s = Math.sin(t.angle);
     this.F = [c * cp, s * cp, sp];
@@ -134,7 +136,7 @@ export class Tumble {
     const drive = Math.min(h.maxDriveForce, (h.enginePower * 1000 * t.damage.powerFactor()) / Math.max(1, Math.abs(along)));
     const riding = t.mon!.standT > STAND.after;
     // ease off as it comes up to the balance point, or full power just throws it on its back
-    const ease = stand ? clamp(1 - (tilt - BALANCE) / 0.45, riding ? 0.35 : 0, 1) : 1;
+    const ease = this.resting ? 1 : stand ? clamp(1 - (tilt - BALANCE) / 0.45, riding ? 0.35 : 0, 1) : 1;
     const loaded: number[] = [];
     this.treads = 0;
     const up = Math.max(0, Z[2]), soft = up * up, kRub = m * 90;
@@ -193,42 +195,46 @@ export class Tumble {
       const r = world(b), z = cz + r[2], [g, who] = floor(t.pos.x + r[0], t.pos.y + r[1], z), pen = g - z;
       if (pen <= 0) continue;
       const v = velAt(r), [gx, gy] = slope(t.pos.x + r[0], t.pos.y + r[1], z, who), into = v[2] - gx * v[0] - gy * v[1];
-      const N = clamp(m * 520 * pen - m * 15 * into, 0, m * G * 4);
+      // set down gently from a wheelie or nose stand it settles; thrown down it hits hard
+      const easy = this.stand && into > -2.5;
+      const N = clamp(m * (easy ? 260 : 520) * pen - m * (easy ? 24 : 15) * into, 0, m * G * 4);
       if (N <= 0) continue;
       touching++;
       if (-into > bang) { bang = -into; hx = r[0]; hy = r[1]; }
-      apply(r, [-0.5 * N * rub(v[0]) - gx * N, -0.5 * N * rub(v[1]) - gy * N, N]);
+      const rough = easy ? 0.2 : 0.5;
+      apply(r, [-rough * N * rub(v[0]) - gx * N, -rough * N * rub(v[1]) - gy * N, N]);
       if (who) { this.on.push(who.id); lean(who, t.pos.x + r[0], t.pos.y + r[1], N); }
     }
     this.touching = touching;
     if (!touching && t.air === 0) t.mon!.leave(t, arena, F[2]);
-    const flat = Math.abs(Y[2]) < 0.45 && touching === loaded.length, end = Math.atan2(F[2], Z[2]);
-    this.stand = !dead && flat && loaded.length && Math.abs(end) > 0.3 && Math.abs(end) < 1.9
-      ? (end > 0 && loaded.every((i) => i > 1) ? 1 : end < 0 && loaded.every((i) => i < 2) ? -1 : 0) : 0;
-
-    // too far up to save: it carries on over the tail (or nose) and onto its roof instead of perching there
-    const past = Math.sign(this.going || this.stand) * end;
+    // up on one axle, whether or not that end of the body is scraping along with it
+    const end = Math.atan2(F[2], Z[2]), way = Math.sign(end), scraping = touching > loaded.length;
+    // it takes tyres to get up there, but once up the body can carry it by itself
+    const leant = !dead && Math.abs(Y[2]) < 0.45 && Math.abs(end) > (scraping ? 1.2 : 0.3) && Math.abs(end) < (scraping ? 2.3 : 1.9);
+    this.slip = touching ? 0 : this.slip + dt;
+    this.stand = leant && ((loaded.length && loaded.every((i) => (way > 0 ? i > 1 : i < 2))) || (this.resting && this.stand === way && !loaded.length && this.slip < 0.15)) ? way : 0;
+    this.resting = !!this.stand && scraping;
     t.mon!.standT = this.stand ? t.mon!.standT + dt : Math.max(0, t.mon!.standT - dt * 3);
-    if (this.stand && riding && past > STAND.gone) { if (!this.going) this.goingT = 0; this.going = this.stand; }
-    this.goingT += dt;
-    if (this.going && (dead || past < STAND.gone - 0.1 || past > 2.4 || this.goingT > 3 || (!touching && t.air > 0.3))) this.going = 0;
 
     // --- driver: balance it on one axle, trim it in the air. Lying down, the controls only turn the wheels ---
     // lain still a moment. Rivals can keep nudging it, so after a few seconds nearly still will do.
     const pace = Math.hypot(t.vel.x, t.vel.y, t.vz), turning = Math.hypot(w[0], w[1], w[2]);
     this.downFor = this.stand ? 0 : this.downFor + dt;
-    this.calm = touching && !this.stand && pace < 1 && turning < 0.7 ? this.calm + dt : 0;
-    this.settled = this.calm > 0.4 || (this.downFor > 3 && pace < 3 && turning < 2);
-    if (this.going) {
-      const rate = -this.going * dot(w, Y);
-      for (let k = 0; k < 3; k++) tq[k] -= Y[k] * this.going * clamp((1.6 - rate) * 22, 0, 30) * m;
-    } else if (this.stand) {
+    this.calm = touching && (!this.stand || (this.resting && !thr && !brk)) && pace < 1 && turning < 0.7 ? this.calm + dt : 0;
+    // parked on its nose or tail with nobody on the pedals is as good as over
+    this.settled = this.calm > (this.stand ? 2 : 0.4) || (this.downFor > 3 && pace < 3 && turning < 2);
+    if (this.stand) {
       // up on one axle: throttle holds a wheelie, brake and reverse hold a nose stand, steering turns it
-      const nose = holdUp(tilt, rising, hold, t.mon!.standT) * this.stand * m;
+      // resting on its nose or tail it stays put and drives along, unless the pedal is kept down to push it on over.
+      // A dab leans it back on its tyres so they bite
+      this.lean = this.resting && hold ? this.lean + dt : this.resting ? 0 : Math.max(0, this.lean - dt);
+      const back = stand > 0 ? brk : thr, tip = clamp((this.lean - 0.5) / 0.7, 0, 1);
+      const push = back && tilt > BALANCE ? back * clamp(15 * (-STAND.drop - rising), -15, 0) : this.resting ? tip * clamp(22 * (1.2 - rising), 0, 30) - (1 - tip) * clamp(15 * rising + (hold ? 5 : 0), -15, 15) : holdUp(tilt, rising, hold, t.mon!.standT);
+      const nose = push * this.stand * m;
       const roll = clamp(-Y[2] * 14 - dot(w, F) * 4, -7, 7) * m;
       const yaw = steer * Math.min(1, 6 / Math.max(1, Math.abs(along))) * clamp(along / 3, -1, 1);
       for (let k = 0; k < 3; k++) tq[k] += F[k] * roll - Y[k] * nose;
-      tq[2] += clamp((yaw - w[2]) * 12, -9, 9) * m;
+      if (loaded.length) tq[2] += clamp((yaw - w[2]) * 12, -9, 9) * m;
     } else if (!touching && t.mon!.flipT >= 0 && (thr || brk)) {
       const twist = t.mon!.flipTwist(thr, brk, -dot(w, Y), Z[2], dt) * m, roll = clamp(-Y[2] * 5 - dot(w, F) * 3, -7, 7) * m;
       for (let k = 0; k < 3; k++) tq[k] += F[k] * roll - Y[k] * twist;

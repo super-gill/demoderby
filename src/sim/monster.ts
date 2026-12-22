@@ -137,7 +137,7 @@ export class Monster {
       const upright = this.tumble.step(t, dt, arena, cars, events, rnd, crush, (u, x, y, N) => this.lean(t, u, { x, y }, N, 0, t.forward, dt, crush));
       // propped up against something counts as well, or it could sit there for good
       // riding a wheelie does not
-      this.tipT = this.tumble.stand && t.speed > 1 ? 0 : this.tipT + dt;
+      this.tipT = this.tumble.stand && !this.tumble.settled ? 0 : this.tipT + dt;
       // upside down in mid flip is showing off, not being over
       if ((!arena.flips || t.air === 0) && ((this.tumble.upright < 0.4 && this.tipT > 0) || this.tipT > 2)) {
         if (this.overFor === 0) events.push({ t: 'over', car: t.id });
