@@ -1,4 +1,4 @@
-# Demo Derby
+# Ministry of Mud
 
 An original demolition derby game in the spirit of 1990s console derby games. Crash physics, per-system damage, keyboard controls.
 
