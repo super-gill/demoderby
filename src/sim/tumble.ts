@@ -270,7 +270,8 @@ export class Tumble {
     const hit = Math.max(bang, hardest);
     if (hit > 1.6 && this.thud <= 0) {
       this.thud = 0.18;
-      events.push({ t: 'land', car: t.id, x: t.pos.x + hx, y: t.pos.y + hy, s: hit, air: t.air });
+      const loud = t.mon!.thump(hit);
+      if (loud) events.push({ t: 'land', car: t.id, x: t.pos.x + hx, y: t.pos.y + hy, s: hit, air: t.air, loud });
       if (bang > 2.5 && !dead) t.damage.chassis -= (bang - 2.5) * 0.012;
     }
     t.air = touching ? 0 : t.air + dt;

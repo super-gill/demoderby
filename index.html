@@ -1957,7 +1957,8 @@
       const hit = Math.max(bang, hardest);
       if (hit > 1.6 && this.thud <= 0) {
         this.thud = 0.18;
-        events.push({ t: "land", car: t.id, x: t.pos.x + hx, y: t.pos.y + hy, s: hit, air: t.air });
+        const loud = t.mon.thump(hit);
+        if (loud) events.push({ t: "land", car: t.id, x: t.pos.x + hx, y: t.pos.y + hy, s: hit, air: t.air, loud });
         if (bang > 2.5 && !dead) t.damage.chassis -= (bang - 2.5) * 0.012;
       }
       t.air = touching ? 0 : t.air + dt;
@@ -2017,6 +2018,9 @@
       this.tipT = 0;
       /** it left a steep ramp nose-high, so the driver can flip it: seconds spent turning it so far, -1 = not that kind of jump */
       this.flipT = -1;
+      /** hardest hit lately, fading, and seconds since one was last reported */
+      this.din = 0;
+      this.quiet = 9;
       /** counts down to the next crunch report */
       this.crunchT = 0;
       this.load = [0, 1, 2, 3].map(() => mass * G2 / 4);
@@ -2047,6 +2051,17 @@
       if (!way) return upright > 0.3 ? -rate * 4 : 0;
       this.flipT += dt;
       return clamp((way * (FLIP_RATE + 0.8 * this.flipT) - rate) * 14, -26, 26);
+    }
+    /**
+     * How loud a hit on the bodywork should be, 0 for not worth a sound. The first one, or one clearly harder than
+     * the last few, is a slam. The rest of a roll is duller thumps with room between them.
+     */
+    thump(hit) {
+      const slam = hit > 1.6 && this.quiet > 0.18 && hit > this.din * 1.3 + 0.6;
+      const loud = slam ? 1 : hit > 1.6 && this.quiet > 0.38 ? clamp(0.12 + hit * 0.05, 0.2, 0.45) : 0;
+      this.din = Math.max(this.din, hit);
+      if (loud) this.quiet = 0;
+      return loud;
     }
     /** put it back on its wheels where it lies */
     flip(t) {
@@ -2105,6 +2120,8 @@
     }
     /** One substep of the truck standing, climbing, flying and landing. Runs after its flat driving step. */
     step(t, dt, arena, cars, events, rnd, crush) {
+      this.din *= Math.exp(-dt / 3);
+      this.quiet += dt;
       if (this.tumble) {
         const upright = this.tumble.step(t, dt, arena, cars, events, rnd, crush, (u, x, y, N) => this.lean(t, u, { x, y }, N, 0, t.forward, dt, crush));
         this.tipT = this.tumble.stand && !this.tumble.settled ? 0 : this.tipT + dt;
@@ -2208,7 +2225,9 @@
       this.crunchT -= dt;
       if (touching) {
         if (t.air > 0.25 && hardest > 3) {
-          events.push({ t: "land", car: t.id, x: t.pos.x, y: t.pos.y, s: hardest, air: t.air });
+          events.push({ t: "land", car: t.id, x: t.pos.x, y: t.pos.y, s: hardest, air: t.air, loud: 1 });
+          this.din = Math.max(this.din, hardest);
+          this.quiet = 0;
           this.crunchT = 0.15;
         }
         t.air = 0;
@@ -2259,10 +2278,10 @@
       const lost = sq.press(l.x, l.y, inCab ? sink / u.model.cabinHeight : sink * 0.4, inCab ? 0 : sink / (u.model.rideHeight + u.model.bodyHeight));
       if (lost.cabin + lost.body > 0) crush(u, lost, l.x, l.y);
     }
-    /** true about eight times a second while metal is folding, to pace sound and debris */
+    /** true about eight times a second while metal is folding, less in a roll, to pace sound and debris */
     crunch() {
       if (this.crunchT > 0) return false;
-      this.crunchT = 0.12;
+      this.crunchT = this.tumble ? 0.35 : 0.12;
       return true;
     }
   };
@@ -3215,7 +3234,9 @@
       const dealt = this.damageCar(a, ct.p, ct.n, r.impactSpeed, b ? Math.sqrt(b.mass / a.mass) : 1.15, rnd, b);
       let dealtB = 0;
       if (b) dealtB = this.damageCar(b, ct.p, { x: -ct.n.x, y: -ct.n.y }, r.impactSpeed, Math.sqrt(a.mass / b.mass), rnd, a);
-      this.events.push({ t: "impact", x: ct.p.x, y: ct.p.y, s: r.impactSpeed, a: a.id, b: b ? b.id : -1, dmg: dealt + dealtB });
+      const rolling = a.mon?.tumble ? a.mon : b?.mon?.tumble ? b.mon : null;
+      const loud = rolling ? rolling.thump(r.impactSpeed * 0.6) : 1;
+      if (loud) this.events.push({ t: "impact", x: ct.p.x, y: ct.p.y, s: r.impactSpeed, a: a.id, b: b ? b.id : -1, dmg: dealt + dealtB, loud });
     }
     /** Ramps and flight: the car rides the ground, leaves it when the ground falls away faster than gravity, and lands hard. */
     vertical(c, dt, rnd) {
@@ -3226,7 +3247,7 @@
       if (c.z <= gh) {
         const rel = c.vz - groundRate;
         if (c.air > 0.2 && rel < -2.5) {
-          this.events.push({ t: "impact", x: c.pos.x, y: c.pos.y, s: -rel, a: c.id, b: -1, dmg: 0 });
+          this.events.push({ t: "impact", x: c.pos.x, y: c.pos.y, s: -rel, a: c.id, b: -1, dmg: 0, loud: 1 });
           c.pitchRate -= rel * 0.25;
           const over = -rel - 5;
           if (over > 0 && !c.wrecked && !this.invincible.has(c.id)) {
@@ -3857,7 +3878,10 @@
     events(events, listener) {
       if (!this.ctx || !this.noise || !listener) return;
       for (const e of events) {
-        if (e.t === "impact" && e.s > 2.5) {
+        if ((e.t === "impact" || e.t === "land") && e.loud < 1) {
+          const d = Math.hypot(e.x - listener.pos.x, e.y - listener.pos.y);
+          this.thump(e.loud * Math.min(1, 12 / (d + 4)));
+        } else if (e.t === "impact" && e.s > 2.5) {
           const d = Math.hypot(e.x - listener.pos.x, e.y - listener.pos.y);
           this.crash(Math.min(1, e.s / 18) * Math.min(1, 12 / (d + 4)));
         } else if (e.t === "crush" || e.t === "land") {
@@ -3865,6 +3889,37 @@
           this.crash(Math.min(e.t === "crush" ? 0.5 : 0.8, 0.12 + e.s * 0.08) * Math.min(1, 12 / (d + 4)));
         } else if (e.t === "wheeloff" || e.t === "fire") this.crash(0.4);
       }
+    }
+    /** bodywork rolling over dirt: a dull knock and a bit of scrape, no two the same, none of the clang of a real hit */
+    thump(vol) {
+      if (vol < 0.03) return;
+      const ctx = this.ctx, t = ctx.currentTime, long = 0.18 + Math.random() * 0.25;
+      const src = ctx.createBufferSource();
+      src.buffer = this.noise;
+      src.playbackRate.value = 0.5 + Math.random() * 0.5;
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = 260 + Math.random() * 420;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(1e-3, t);
+      g.gain.linearRampToValueAtTime(vol * 0.6, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(1e-3, t + long);
+      src.connect(lp);
+      lp.connect(g);
+      g.connect(this.master);
+      src.start(t, Math.random());
+      src.stop(t + long);
+      const o = ctx.createOscillator();
+      o.type = "sine";
+      o.frequency.setValueAtTime(55 + Math.random() * 35, t);
+      o.frequency.exponentialRampToValueAtTime(32, t + 0.18);
+      const og = ctx.createGain();
+      og.gain.setValueAtTime(vol * 0.6, t);
+      og.gain.exponentialRampToValueAtTime(1e-3, t + 0.2);
+      o.connect(og);
+      og.connect(this.master);
+      o.start(t);
+      o.stop(t + 0.22);
     }
     crash(vol) {
       if (vol < 0.03) return;
@@ -4483,7 +4538,7 @@ mass    ${c.mass.toFixed(0)} kg`;
       const me = world2.car(playerId);
       for (const e of events) {
         if (e.t === "impact") {
-          const s = e.s;
+          const s = e.s * e.loud;
           const n = Math.min(40, Math.floor(s * 2));
           for (let i = 0; i < n; i++) {
             const a = Math.random() * 6.28, sp = 3 + Math.random() * s * 0.9;
@@ -4568,12 +4623,12 @@ mass    ${c.mass.toFixed(0)} kg`;
           this.excitement = Math.min(1, this.excitement + 0.12);
           if (e.by === playerId || e.car === playerId) this.shake = Math.max(this.shake, Math.min(9, 2 + e.s));
         } else if (e.t === "land") {
-          for (let i = 0; i < 26; i++) {
-            const a = Math.random() * 6.28, sp = 2 + Math.random() * 5;
+          for (let i = 0; i < 26 * e.loud * e.loud; i++) {
+            const a = Math.random() * 6.28, sp = (2 + Math.random() * 5) * (0.4 + 0.6 * e.loud);
             this.emit("dust", e.x + Math.cos(a) * 1.8, e.y + Math.sin(a) * 1.8, 0.2 + groundAt(this.arena, e), Math.cos(a) * sp, Math.sin(a) * sp, 0.8, 1.3, 1.5, [150, 120, 90]);
           }
           this.excitement = Math.min(1, this.excitement + e.air * 0.6);
-          if (e.car === playerId) this.shake = Math.max(this.shake, Math.min(18, e.s * 2.2));
+          if (e.car === playerId) this.shake = Math.max(this.shake, Math.min(18, e.s * 2.2) * e.loud);
         } else if (e.t === "flat") this.excitement = 1;
         else if (e.t === "wreck") {
           const c = world2.car(e.car);
