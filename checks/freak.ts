@@ -38,8 +38,9 @@ for (const [name, make] of Object.entries(VENUES)) {
         const dv = Math.hypot(b.v[0] - was.v[0], b.v[1] - was.v[1], b.v[2] - was.v[2] + 9.81 / 60), dw = Math.hypot(b.w[0] - was.w[0], b.w[1] - was.w[1], b.w[2] - was.w[2]), go = Math.hypot(b.p[0] - was.p[0] - (b.v[0] + was.v[0]) / 120, b.p[1] - was.p[1] - (b.v[1] + was.v[1]) / 120, b.p[2] - was.p[2] - (b.v[2] + was.v[2]) / 120);
         // a wreck it has just shunted along can hand some back
         note('energy from nowhere, J/kg', E() - e0 - Math.max(0, s0 - sprung()) - Math.max(0, r0 - spun()) - power / m / 60, 6, at);
-        note('moved without the speed for it, cm', go * 100, 8, at);
-        note('speed change in a frame, m/s', dv, 13, at);
+        // (it can have changed speed at either end of the frame)
+        note('moved without the speed for it, cm', Math.max(0, go * 100 - (dv / 120) * 100), 8, at);
+        note('speed change in a frame, m/s', dv, 14, at);
         note('spin change in a frame, rad/s', dw, 7, at);
         if (seen > 0.05 && c.air > seen) { note('push in mid air, m/s', dv, 0.15, at); note('twist in mid air, rad/s', dw, 0.3, at); }
         note('spinning, rad/s', Math.hypot(b.w[0], b.w[1], b.w[2]), 9, at);

@@ -28,6 +28,10 @@ export interface Touch {
   blow?: boolean;
   /** it gives instead of stopping dead: the hardest it can push, m/s2 on the whole vehicle */
   gives?: number;
+  /** whose glasshouse this is folding: thin pillars and glass, which crumple under a truck instead of stopping it */
+  folds?: Solid;
+  /** it stands on something springy, a big tyre, which sinks in with the weight on it: N per m, and N per m/s */
+  spring?: number; damper?: number;
   /** how fast they were closing along `n`, and sliding across it, before anything pushed back. m/s */
   hit: number; rub: number;
   /** total push so far, N s */
@@ -36,8 +40,10 @@ export interface Touch {
 
 /** The vehicle as blocks: body and cab, the size its dents have left them. */
 export function boxesOf(c: Car): Box[] {
-  const m = c.model, H = c.handling.cgHeight, e = c.truck ? c.damage.deform.extents() : c.ext, sq = c.damage.squash, waist = m.rideHeight + m.bodyHeight;
-  const crushed = (x: number) => (sq ? Math.max(m.frame?.cage ?? 0.3, Math.min(sq.cabinAt(x, -0.3), sq.cabinAt(x, 0.3))) : 1);
+  const m = c.model, H = c.handling.cgHeight, e = c.truck ? c.damage.deform.extents() : c.ext, sq = c.damage.squash, sill = m.rideHeight + m.bodyHeight;
+  // flattened by a truck, it is only as tall as what is left
+  const waist = Math.max(m.rideHeight + 0.15, sill * (sq && !m.frame ? Math.max(...[-0.6, -0.2, 0.2, 0.6].flatMap((x) => [-0.4, 0.4].map((y) => sq.bodyAt(x * e.front, y * e.right)))) : 1));
+  const crushed = (x: number) => (sq ? Math.max(m.frame?.cage ?? 0.12, Math.min(sq.cabinAt(x, -0.3), sq.cabinAt(x, 0.3))) : 1);
   const rf = m.cabinFront - m.rakeFront * 0.6, rr = m.cabinRear + m.rakeRear * 0.6, y = m.width / 2 - m.shoulder - m.cabinInset - m.tumble * 0.6;
   return [
     { lo: [-e.rear, -e.left, m.rideHeight - 0.06 - H], hi: [e.front, e.right, waist - H] },
@@ -95,16 +101,27 @@ function meet(A: Body, a: Box, B: Body, b: Box): { n: V3; deep: number; pts: V3[
   return { n, deep, pts };
 }
 
+/** is this block the cab of an ordinary car, with some height left to lose, and is what it met built on a stiff frame? */
+const pillars = (s: Solid, q: Box, by: Solid) => !!by.car.model.frame && !s.car.model.frame && q === s.boxes[1] && q.hi[2] - q.lo[2] > s.car.model.cabinHeight * 0.2;
+/** what the pillars of a car hold before they fold, N */
+const PILLARS = 90000;
+
 /** Two vehicles, at any angle to each other. */
 export function vehicleTouches(a: Solid, b: Solid, out: Touch[]) {
   const dx = a.body.p[0] - b.body.p[0], dy = a.body.p[1] - b.body.p[1], dz = a.body.p[2] - b.body.p[2], r = a.reach + b.reach;
   if (dx * dx + dy * dy + dz * dz > r * r) return;
   const bounce = (a.car.handling.restitution + b.car.handling.restitution) / 2;
-  let side: { n: V3; deep: number; pts: V3[] } | null = null, height = 0;
+  let side: { n: V3; deep: number; pts: V3[] } | null = null, height = 0, pane: Touch | null = null;
   const all = (s: Solid, on: Solid) => (s.tyres.length ? [...s.boxes, ...s.tyres.filter((_, i) => !s.standing(on, i))] : s.boxes), theirs = all(b, a);
   for (const p of all(a, b)) for (const q of theirs) {
     const m = meet(a.body, p, b.body, q);
     if (!m) continue;
+    const folds = pillars(b, q, a) ? b : pillars(a, p, b) ? a : undefined;
+    if (folds) {
+      const at = [0, 1, 2].map((k) => m.pts.reduce((s, r) => s + r[k], 0) / m.pts.length) as V3;
+      if (!pane || m.deep > pane.deep) pane = { a, b, p: at, n: m.n, deep: m.deep, grip: 0.3, bounce: 0, folds, gives: PILLARS * a.body.invMass, hit: 0, rub: 0, push: 0 };
+      continue;
+    }
     if (Math.abs(m.n[2]) < 0.4) {
       // bumper to door: a shove along the ground, however much either of them is leaning
       const l = Math.hypot(m.n[0], m.n[1]);
@@ -120,6 +137,7 @@ export function vehicleTouches(a: Solid, b: Solid, out: Touch[]) {
       for (const pt of pts) out.push({ a, b, p: pt, n: m.n, deep: m.deep, grip: 0.35, bounce: 0.05, hit: 0, rub: 0, push: 0 });
     }
   }
+  if (pane) out.push(pane);
   if (side) {
     const p = [0, 1, 2].map((k) => side!.pts.reduce((s, q) => s + q[k], 0) / side!.pts.length) as V3;
     p[2] = height;
@@ -134,7 +152,7 @@ export function vehicleTouches(a: Solid, b: Solid, out: Touch[]) {
  */
 export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], out: Touch[]) {
   const { body, boxes } = s, frame = s.car.model.frame, mid = body.p, [hull, cab] = boxes, bounce = s.car.handling.restitution;
-  for (const q of stops) out.push({ a: s, b: q.on, p: [mid[0] + q.r[0], mid[1] + q.r[1], mid[2] + q.r[2]], n: q.n, deep: q.deep, grip: s.tyres.length ? 0 : 0.6, tread: true, bounce: s.tyres.length && body.Z[2] < 0.6 ? BOUNCY : 0, wheel: q.wheel, hit: 0, rub: 0, push: 0 });
+  for (const q of stops) out.push({ a: s, b: q.on, p: [mid[0] + q.r[0], mid[1] + q.r[1], mid[2] + q.r[2]], n: q.n, deep: q.deep, grip: s.tyres.length ? 0 : 0.6, tread: true, bounce: s.tyres.length && body.Z[2] < 0.6 ? BOUNCY : 0, ...(s.tyres.length && q.deep < SQUASH && { spring: AIR * s.car.mass, damper: HISS * s.car.mass }), wheel: q.wheel, hit: 0, rub: 0, push: 0 });
   const big = s.tyres.length > 0;
   const sheer = land.nearSheer(mid[0], mid[1], s.reach);
   // well clear of the ground on all four wheels: nothing else can be touching
@@ -323,6 +341,8 @@ const LIFT = 0.35;
 const BOUNCY = 0.35;
 /** how hard a big tyre and a tube frame push back when run into something, m/s2: the rest goes into squashing them. And how briskly they spring out again, m/s for every m */
 const TYRE = 260, FRAME = 400, SPRING_BACK = 7;
+/** how stiff the air in a big tyre is, how much it damps, and how far it squashes before it is down to the rim: N/m and N per m/s for every kg of truck, m. Two tyres side by side share the weight by how far each is squashed */
+const AIR = 600, HISS = 18, SQUASH = 0.25;
 /** how much the plates under a truck drag when it slides over the top of something on its belly */
 const SKID = 0.15;
 /** how round, m */
@@ -345,11 +365,12 @@ export function settle(all: Touch[], dt: number, passes = 4) {
     const slip = (): V3 => { const v = A.at(ra), u = B ? B.at(rb!) : [0, 0, 0]; return [v[0] - u[0], v[1] - u[1], v[2] - u[2]]; };
     const shove = (d: V3, j: number) => { A.push([d[0] * j, d[1] * j, d[2] * j], ra); if (B) B.push([-d[0] * j, -d[1] * j, -d[2] * j], rb!); };
     // only a real blow bounces
-    const back = t.gives ? Math.min(3, Math.max(0, t.deep - 0.02) * SPRING_BACK) : t.hit > 1 ? t.hit * t.bounce : 0;
+    const back = t.folds ? 0 : t.gives ? Math.min(3, Math.max(0, t.deep - 0.02) * SPRING_BACK) : t.hit > 1 ? t.hit * t.bounce : 0;
     if (t.blow && pass) { const v = dot3(slip(), n); if (v >= 0) return; }
     const before = t.blow ? slip() : null;
-    let j = (back - dot3(slip(), n)) / (A.give(ra, n) + (B ? B.give(rb!, n) : 0));
-    const was = t.push;
+    const was = t.push, firm = t.spring && t.damper! + dt * t.spring, soft = firm ? 1 / (dt * firm) : 0;
+    const up = firm ? (t.deep * t.spring!) / firm - soft * was : back;
+    let j = (up - dot3(slip(), n)) / (A.give(ra, n) + (B ? B.give(rb!, n) : 0) + soft);
     t.push = clamp(was + j, 0, t.gives ? (t.gives * dt) / A.invMass : Infinity); j = t.push - was;
     if (j) shove(n, j);
     if (t.blow && pass) return;
@@ -367,7 +388,7 @@ export function settle(all: Touch[], dt: number, passes = 4) {
   const moved = new Map<string, number>(), high = new Map<Body, number>();
   for (const t of all) { high.set(t.a.body, t.a.body.p[2]); if (t.b) high.set(t.b.body, t.b.body.p[2]); }
   for (const t of all) {
-    if (t.gives && t.deep < 0.7) continue;
+    if (t.spring || t.folds || (t.gives && t.deep < 0.7)) continue;
     const flat = Math.abs(t.n[2]) < 0.4, key = `${t.a.car.id}|${t.b?.car.id ?? 'w'}|${flat ? Math.round(Math.atan2(t.n[1], t.n[0]) * 4) : 'g'}`;
     const deep = Math.min(Math.max(t.deep - 0.01, 0) * (flat ? 0.5 : 0.25), OUT), left = deep - (moved.get(key) ?? 0);
     if (left <= 0) continue;

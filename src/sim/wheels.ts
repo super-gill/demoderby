@@ -78,6 +78,8 @@ const FOLDS = 2600;
 const RUBBER = 7;
 /** how far a tyre bulges down to stay on ground falling away from it, m */
 const BULGE = 0.05;
+/** how far from the middle of a tyre's footprint its rubber is on average, as a share of its width */
+const SCRUB = 0.35;
 /** steepest that a tyre climbs an edge, rise over run */
 const CLIMB = 1.2;
 
@@ -380,6 +382,14 @@ export class Wheels implements Gear {
         // never enough to throw it back the other way in one step, which would make it shiver at a standstill
         const cap = Math.abs(vs) / body.give(r, S) / dt;
         if (Math.abs(Fy) > cap) this.side[i] = Fy = Math.sign(Fy) * cap;
+        // turning on the spot, the ends of its footprint are dragged round over the ground. Rolling along, it lays down fresh
+        // tread as it turns and hardly notices, and spinning on the power it has no grip left for it
+        const spin = dot3(body.w, nn) - (o ? dot3(o.body.w, nn) : 0), arm = ax.width * SCRUB, drag = Math.abs(spin) * arm;
+        if (drag > 1e-4) {
+          const I = body.invI, about = 1 / (dot3(nn, F) ** 2 * I[0] + dot3(nn, Y) ** 2 * I[1] + dot3(nn, Z) ** 2 * I[2]);
+          const twist = -Math.sign(spin) * Math.min((most * arm * drag * dt) / (drag + Math.abs(this.tread[i] - vl) + Math.abs(vs) + 0.12 * Math.abs(vl)), Math.abs(spin) * about * 0.2);
+          body.twist([nn[0] * twist, nn[1] * twist, nn[2] * twist]);
+        }
         ws.slip = q > 1 ? Math.min(2, q - 0.7) : 0;
         got = Fx;
         const j: V3 = [0, 1, 2].map((k) => (nn[k] * N + D[k] * Fx + S[k] * Fy) * dt) as V3;

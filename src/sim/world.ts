@@ -9,7 +9,7 @@ import type { Knock } from './monster';
 import { landOf } from './land';
 import { Rig, stepRigs } from './rig';
 import type { Touch } from './solid';
-import { Squash, crush } from './squash';
+import { Squash } from './squash';
 import { Rng, clamp } from './vec';
 
 export type SimEvent =
@@ -295,7 +295,8 @@ export class World {
     }
     if (c.model.monster?.fragile === 'all') for (const s of r.gear.slams) { const w = c.wheelLocal(s.wheel); this.knocked(c, { speed: s.speed, wheel: s.wheel, x: w.x, y: w.y, n: [0, 0, 1] }, rnd); }
     for (const p of r.presses) {
-      const lost = crush(p.on.car, p.x, p.y, p.N, dt);
+      const lost = p.on.squash(p.x, p.y, p.N, dt);
+      if (lost) p.on.dent();
       if (lost) this.flatten(c, p.on.car, lost, lost.x, lost.y, rnd);
     }
     if (!r.said && r.overFor > 0) { r.said = true; this.events.push({ t: 'over', car: c.id }); }
@@ -418,8 +419,8 @@ export class World {
       if (!d.attached(id)) this.events.push({ t: 'panel', car: c.id, panel: id });
     };
     pop(lx > c.model.cabinFront ? 'bonnet' : lx < c.model.cabinRear ? 'boot' : ly < 0 ? 'doorL' : 'doorR');
-    if (d.squash!.amount > 0.45 && !d.squash!.flat) {
-      d.squash!.flat = true;
+    if (d.squash && d.squash.amount > 0.45 && !d.squash.flat) {
+      d.squash.flat = true;
       this.events.push({ t: 'flat', car: c.id, by: by.id });
       if (this.show && this.countdown <= 0) this.show.flattened(c.model.name, c.model.cls === 'coach');
       else if (!by.wrecked && this.countdown <= 0) this.award(by, 500, 'FLATTENED ' + c.name.toUpperCase());
@@ -471,7 +472,7 @@ export class World {
     const m = c.model, sq = (d.squash ??= new Squash(m.length / 2, m.width / 2)), cab = k.x < m.cabinFront && k.x > m.cabinRear;
     // the roll cage only gives so far
     const room = Math.max(0, cab ? sq.cabinAt(k.x, k.y) - ((c.rig && m.frame?.cage) || KNOCK.cage) : sq.bodyAt(k.x, k.y) - KNOCK.shell), fold = Math.min(room, down * (cab ? 0.13 : 0.06) * (looks ? 2.5 : 1));
-    if (fold > 0) sq.press(k.x, k.y, cab ? fold : 0, cab ? 0 : fold);
+    if (fold > 0) { sq.press(k.x, k.y, cab ? fold : 0, cab ? 0 : fold); c.rig?.dent(); }
     if (!looks) d.chassis -= down * 0.005;
     const id: PanelId = k.x > m.cabinFront ? 'bonnet' : k.x < m.cabinRear ? 'boot' : k.y < 0 ? 'doorL' : 'doorR';
     this.loosen(c, id, down * 0.1 * (looks ? 1 : 0.6 + rnd() * 0.8));

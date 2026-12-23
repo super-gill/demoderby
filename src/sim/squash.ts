@@ -80,12 +80,12 @@ export function carTop(c: Car, x: number, y: number) {
 }
 
 /**
- * Weight `N` standing on a car at a point: fold the metal under it for `dt` seconds. Thin pillars go first, then the
+ * Weight `N` standing on a car at a point of its own: fold the metal under it for `dt` seconds. Thin pillars go first, then the
  * body shell, which gets harder as it packs down. Returns how much was lost and where on it, or null if it held.
  */
-export function crush(u: Car, x: number, y: number, N: number, dt: number): { cabin: number; body: number; x: number; y: number } | null {
+export function crush(u: Car, l: Vec, N: number, dt: number): { cabin: number; body: number; x: number; y: number } | null {
   if (N < 2600) return null;
-  const l: Vec = u.toLocal({ x, y }), sq = u.damage.squash, cage = u.damage.loadout.cage === 'full' ? 2.2 : u.damage.loadout.cage === 'half' ? 1.5 : 1;
+  const sq = u.damage.squash, cage = u.damage.loadout.cage === 'full' ? 2.2 : u.damage.loadout.cage === 'half' ? 1.5 : 1;
   const left = sq ? sq.cabinAt(l.x, l.y) : 1, inCab = cabinShare(u, l.x, l.y) > 0.08 && left > 0.16;
   const over = N - (inCab ? 2600 * cage * (1.6 - 0.6 * left) : 4200 * (1 + 2.4 * (1 - (sq ? sq.bodyAt(l.x, l.y) : 1))));
   if (over <= 0) return null;

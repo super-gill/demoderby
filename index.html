@@ -2300,10 +2300,10 @@
     const b = sq ? sq.bodyAt(x, y) : 1, k = sq ? sq.cabinAt(x, y) : 1;
     return c.z + waist * b * ease2(0.35 + edge / 0.2) + m.cabinHeight * k * cabinShare(c, x, y);
   }
-  function crush(u, x, y, N, dt) {
+  function crush(u, l, N, dt) {
     var _a;
     if (N < 2600) return null;
-    const l = u.toLocal({ x, y }), sq = u.damage.squash, cage = u.damage.loadout.cage === "full" ? 2.2 : u.damage.loadout.cage === "half" ? 1.5 : 1;
+    const sq = u.damage.squash, cage = u.damage.loadout.cage === "full" ? 2.2 : u.damage.loadout.cage === "half" ? 1.5 : 1;
     const left = sq ? sq.cabinAt(l.x, l.y) : 1, inCab = cabinShare(u, l.x, l.y) > 0.08 && left > 0.16;
     const over = N - (inCab ? 2600 * cage * (1.6 - 0.6 * left) : 4200 * (1 + 2.4 * (1 - (sq ? sq.bodyAt(l.x, l.y) : 1))));
     if (over <= 0) return null;
@@ -4340,6 +4340,7 @@
   var FOLDS = 2600;
   var RUBBER = 7;
   var BULGE = 0.05;
+  var SCRUB = 0.35;
   var CLIMB = 1.2;
   function chassisOf(c) {
     if (c.model.monster) return truckOf(c);
@@ -4668,6 +4669,12 @@
           if (locked) ws.spin = 1;
           const cap = Math.abs(vs) / body.give(r, S) / dt;
           if (Math.abs(Fy) > cap) this.side[i] = Fy = Math.sign(Fy) * cap;
+          const spin = dot3(body.w, nn) - (o ? dot3(o.body.w, nn) : 0), arm = ax.width * SCRUB, drag = Math.abs(spin) * arm;
+          if (drag > 1e-4) {
+            const I = body.invI, about = 1 / (dot3(nn, F) ** 2 * I[0] + dot3(nn, Y) ** 2 * I[1] + dot3(nn, Z) ** 2 * I[2]);
+            const twist = -Math.sign(spin) * Math.min(most * arm * drag * dt / (drag + Math.abs(this.tread[i] - vl) + Math.abs(vs) + 0.12 * Math.abs(vl)), Math.abs(spin) * about * 0.2);
+            body.twist([nn[0] * twist, nn[1] * twist, nn[2] * twist]);
+          }
           ws.slip = q > 1 ? Math.min(2, q - 0.7) : 0;
           got = Fx;
           const j = [0, 1, 2].map((k) => (nn[k] * N + D[k] * Fx + S[k] * Fy) * dt);
@@ -4699,8 +4706,9 @@
 
   // src/sim/solid.ts
   function boxesOf(c) {
-    const m = c.model, H = c.handling.cgHeight, e = c.truck ? c.damage.deform.extents() : c.ext, sq = c.damage.squash, waist = m.rideHeight + m.bodyHeight;
-    const crushed = (x) => sq ? Math.max(m.frame?.cage ?? 0.3, Math.min(sq.cabinAt(x, -0.3), sq.cabinAt(x, 0.3))) : 1;
+    const m = c.model, H = c.handling.cgHeight, e = c.truck ? c.damage.deform.extents() : c.ext, sq = c.damage.squash, sill = m.rideHeight + m.bodyHeight;
+    const waist = Math.max(m.rideHeight + 0.15, sill * (sq && !m.frame ? Math.max(...[-0.6, -0.2, 0.2, 0.6].flatMap((x) => [-0.4, 0.4].map((y2) => sq.bodyAt(x * e.front, y2 * e.right)))) : 1));
+    const crushed = (x) => sq ? Math.max(m.frame?.cage ?? 0.12, Math.min(sq.cabinAt(x, -0.3), sq.cabinAt(x, 0.3))) : 1;
     const rf = m.cabinFront - m.rakeFront * 0.6, rr = m.cabinRear + m.rakeRear * 0.6, y = m.width / 2 - m.shoulder - m.cabinInset - m.tumble * 0.6;
     return [
       { lo: [-e.rear, -e.left, m.rideHeight - 0.06 - H], hi: [e.front, e.right, waist - H] },
@@ -4768,15 +4776,23 @@
     if (!pts.length) pts.push([(ca[0] + cb[0]) / 2, (ca[1] + cb[1]) / 2, (ca[2] + cb[2]) / 2]);
     return { n, deep, pts };
   }
+  var pillars = (s, q, by) => !!by.car.model.frame && !s.car.model.frame && q === s.boxes[1] && q.hi[2] - q.lo[2] > s.car.model.cabinHeight * 0.2;
+  var PILLARS = 9e4;
   function vehicleTouches(a, b, out) {
     const dx = a.body.p[0] - b.body.p[0], dy = a.body.p[1] - b.body.p[1], dz = a.body.p[2] - b.body.p[2], r = a.reach + b.reach;
     if (dx * dx + dy * dy + dz * dz > r * r) return;
     const bounce = (a.car.handling.restitution + b.car.handling.restitution) / 2;
-    let side = null, height2 = 0;
+    let side = null, height2 = 0, pane = null;
     const all = (s, on) => s.tyres.length ? [...s.boxes, ...s.tyres.filter((_, i) => !s.standing(on, i))] : s.boxes, theirs = all(b, a);
     for (const p of all(a, b)) for (const q of theirs) {
       const m = meet(a.body, p, b.body, q);
       if (!m) continue;
+      const folds = pillars(b, q, a) ? b : pillars(a, p, b) ? a : void 0;
+      if (folds) {
+        const at = [0, 1, 2].map((k) => m.pts.reduce((s, r2) => s + r2[k], 0) / m.pts.length);
+        if (!pane || m.deep > pane.deep) pane = { a, b, p: at, n: m.n, deep: m.deep, grip: 0.3, bounce: 0, folds, gives: PILLARS * a.body.invMass, hit: 0, rub: 0, push: 0 };
+        continue;
+      }
       if (Math.abs(m.n[2]) < 0.4) {
         const l = Math.hypot(m.n[0], m.n[1]);
         m.n = [m.n[0] / l, m.n[1] / l, 0];
@@ -4790,6 +4806,7 @@
         for (const pt of pts) out.push({ a, b, p: pt, n: m.n, deep: m.deep, grip: 0.35, bounce: 0.05, hit: 0, rub: 0, push: 0 });
       }
     }
+    if (pane) out.push(pane);
     if (side) {
       const p = [0, 1, 2].map((k) => side.pts.reduce((s, q) => s + q[k], 0) / side.pts.length);
       p[2] = height2;
@@ -4798,7 +4815,7 @@
   }
   function landTouches(s, land, near, stops, out) {
     const { body, boxes } = s, frame3 = s.car.model.frame, mid = body.p, [hull, cab] = boxes, bounce = s.car.handling.restitution;
-    for (const q of stops) out.push({ a: s, b: q.on, p: [mid[0] + q.r[0], mid[1] + q.r[1], mid[2] + q.r[2]], n: q.n, deep: q.deep, grip: s.tyres.length ? 0 : 0.6, tread: true, bounce: s.tyres.length && body.Z[2] < 0.6 ? BOUNCY : 0, wheel: q.wheel, hit: 0, rub: 0, push: 0 });
+    for (const q of stops) out.push({ a: s, b: q.on, p: [mid[0] + q.r[0], mid[1] + q.r[1], mid[2] + q.r[2]], n: q.n, deep: q.deep, grip: s.tyres.length ? 0 : 0.6, tread: true, bounce: s.tyres.length && body.Z[2] < 0.6 ? BOUNCY : 0, ...s.tyres.length && q.deep < SQUASH && { spring: AIR * s.car.mass, damper: HISS * s.car.mass }, wheel: q.wheel, hit: 0, rub: 0, push: 0 });
     const big = s.tyres.length > 0;
     const sheer = land.nearSheer(mid[0], mid[1], s.reach);
     const lean = Math.abs(body.Z[2]), low = Math.abs(body.F[2]) * s.car.halfL + Math.abs(body.Y[2]) * s.car.halfW + s.car.handling.cgHeight * Math.max(0, lean);
@@ -5006,6 +5023,9 @@
   var TYRE = 260;
   var FRAME = 400;
   var SPRING_BACK = 7;
+  var AIR = 600;
+  var HISS = 18;
+  var SQUASH = 0.25;
   var SKID = 0.15;
   var ROUND = 0.25;
   var RIM2 = 0.4;
@@ -5027,14 +5047,15 @@
         A.push([d2[0] * j2, d2[1] * j2, d2[2] * j2], ra);
         if (B) B.push([-d2[0] * j2, -d2[1] * j2, -d2[2] * j2], rb);
       };
-      const back = t.gives ? Math.min(3, Math.max(0, t.deep - 0.02) * SPRING_BACK) : t.hit > 1 ? t.hit * t.bounce : 0;
+      const back = t.folds ? 0 : t.gives ? Math.min(3, Math.max(0, t.deep - 0.02) * SPRING_BACK) : t.hit > 1 ? t.hit * t.bounce : 0;
       if (t.blow && pass) {
         const v2 = dot3(slip(), n);
         if (v2 >= 0) return;
       }
       const before = t.blow ? slip() : null;
-      let j = (back - dot3(slip(), n)) / (A.give(ra, n) + (B ? B.give(rb, n) : 0));
-      const was = t.push;
+      const was = t.push, firm = t.spring && t.damper + dt * t.spring, soft = firm ? 1 / (dt * firm) : 0;
+      const up = firm ? t.deep * t.spring / firm - soft * was : back;
+      let j = (up - dot3(slip(), n)) / (A.give(ra, n) + (B ? B.give(rb, n) : 0) + soft);
       t.push = clamp(was + j, 0, t.gives ? t.gives * dt / A.invMass : Infinity);
       j = t.push - was;
       if (j) shove(n, j);
@@ -5054,7 +5075,7 @@
       if (t.b) high.set(t.b.body, t.b.body.p[2]);
     }
     for (const t of all) {
-      if (t.gives && t.deep < 0.7) continue;
+      if (t.spring || t.folds || t.gives && t.deep < 0.7) continue;
       const flat = Math.abs(t.n[2]) < 0.4, key = `${t.a.car.id}|${t.b?.car.id ?? "w"}|${flat ? Math.round(Math.atan2(t.n[1], t.n[0]) * 4) : "g"}`;
       const deep = Math.min(Math.max(t.deep - 0.01, 0) * (flat ? 0.5 : 0.25), OUT), left = deep - (moved.get(key) ?? 0);
       if (left <= 0) continue;
@@ -5081,6 +5102,8 @@
   var G5 = 9.81;
   var OVER = 0.5;
   var GRAB = 1.6;
+  var CLAW = 2.1;
+  var LYING = 0.85;
   var RIM3 = 0.2;
   var TIP_ROLL2 = 0.6;
   var TIP_PITCH2 = 0.78;
@@ -5278,7 +5301,7 @@
           }
           return h2;
         },
-        slope: (x, y, z, on) => on ? on.body.Z : land.slope(x, y, z, near, up)
+        slope: (x, y, z, on) => on ? on.lid : land.slope(x, y, z, near, up)
       };
       if (land.arena.terrain) {
         const g = [0, 1, 2, 3].map((i) => land.floor(c.wheels[i].x, c.wheels[i].y));
@@ -5318,6 +5341,10 @@
     standsOn(o, i, foot, along2, across, radius, width) {
       const c = o.car, e = c.ext, was = this.aboard.get(o) ?? [];
       this.aboard.set(o, was);
+      if (o.body.Z[2] < 0.9) {
+        was[i] = this.clambers(o, was[i], foot, along2, across, radius, width);
+        return !!was[i];
+      }
       let l = c.toLocal({ x: foot[0], y: foot[1] });
       if (this.tyres.length) {
         const inside = (q) => Math.min(e.front - q.x, q.x + e.rear, e.right - q.y, q.y + e.left);
@@ -5339,9 +5366,58 @@
       }
       return was[i];
     }
+    /** the same for a car lying on its side or roof, which only a big tyre gets up on. Undefined while it is clear of it */
+    clambers(o, was, foot, along2, across, radius, width) {
+      const b = o.body, up = o.lid;
+      if (!this.tyres.length || up[2] < LYING) return void 0;
+      const inside = (x2, y2) => Math.min(...o.edges(x2, y2).map((q) => q.in));
+      let [x, y] = foot;
+      for (const f of [-1.15, 0, 1.15]) for (const s of [-0.6, 0, 0.6]) {
+        const px = foot[0] + along2[0] * f * radius + across[0] * s * width, py = foot[1] + along2[1] * f * radius + across[1] * s * width;
+        if (inside(px, py) > inside(x, y)) {
+          x = px;
+          y = py;
+        }
+      }
+      if (inside(x, y) <= 0) return void 0;
+      if (was !== void 0) return was;
+      const face = o.edges(x, y).reduce((q, r) => r.in < q.in ? r : q).a;
+      const top = Math.max(...o.boxes.flatMap((q) => [0, 1, 2, 3, 4, 5, 6, 7].map((k) => b.p[2] + b.out(k & 1 ? q.hi[0] : q.lo[0], k & 2 ? q.hi[1] : q.lo[1], k & 4 ? q.hi[2] : q.lo[2])[2])));
+      return top - foot[2] < SCUFF + radius * CLAW * Math.abs(dot3(face, along2));
+    }
+    /** lying over, the two of its axes that are flat on the ground, and how far in from the nearer end of each a point is */
+    edges(x, y) {
+      const b = this.body;
+      return [b.F, b.Y, b.Z].flatMap((a, k) => {
+        if (Math.abs(a[2]) > 0.6) return [];
+        const d = (x - b.p[0]) * a[0] + (y - b.p[1]) * a[1];
+        return [{ a, in: Math.min(Math.max(...this.boxes.map((q) => q.hi[k])) - d, d - Math.min(...this.boxes.map((q) => q.lo[k]))) }];
+      });
+    }
+    /** straight out of whichever side of it is uppermost */
+    get lid() {
+      const { F, Y, Z } = this.body;
+      if (Z[2] >= 0.9) return Z;
+      const a = [F, Y, Z].reduce((q, r) => Math.abs(r[2]) > Math.abs(q[2]) ? r : q), s = Math.sign(a[2]) || 1;
+      return [a[0] * s, a[1] * s, a[2] * s];
+    }
+    /** weight `N` on it at a point, for `dt`: fold whatever is uppermost, or its cab if it is lying on that. What was lost, and where on it */
+    squash(x, y, N, dt) {
+      const { body: b, car: c } = this, l = b.into([x - b.p[0], y - b.p[1], 0]), d = c.damage;
+      if (b.Z[2] >= 0.9 || c.model.frame) return crush(c, c.toLocal({ x, y }), N, dt);
+      if (b.Z[2] < -LYING) return crush(c, { x: l[0], y: l[1] }, N, dt);
+      if (Math.abs(b.Y[2]) < LYING || N < 6e3) return null;
+      const side = Math.sign(b.Y[2]), sink = Math.min(6, (N - 6e3) / 4e3) * dt, was = c.damage.deform.extents();
+      d.deform.dent({ x: l[0], y: side * c.model.width / 2 }, { x: 0, y: -side }, sink, 1.1);
+      d.updateCrush();
+      c.updateExtents();
+      const now = d.deform.extents(), lost = side > 0 ? was.right - now.right : was.left - now.left;
+      return lost > 1e-5 ? { cabin: 0, body: lost * 0.3, x: l[0], y: side * c.model.width / 2 } : null;
+    }
     /** is that wheel up on that vehicle, and not up against it? */
     standing(o, i) {
-      return !!this.aboard.get(o)?.[i];
+      const up = this.aboard.get(o)?.[i];
+      return up ?? (o.lid[2] >= LYING && this.body.Z[2] > 0.35);
     }
     /** things the other axles are already up on, that this wheel's tyre is big enough to be dragged up after them */
     follows(i) {
@@ -5351,7 +5427,27 @@
     }
     /** how high its bodywork is under a point, tipped as it is; 0 off the side of it */
     top(x, y) {
-      const c = this.car, l = c.toLocal({ x, y }), z = carTop(c, l.x, l.y), { p, F, Y, Z } = this.body;
+      const c = this.car, l = c.toLocal({ x, y }), { p, F, Y, Z } = this.body;
+      if (Z[2] < 0.9) {
+        const r = this.body.into([x - p[0], y - p[1], 0]), up = [F[2], Y[2], Z[2]];
+        let best = 0;
+        for (const q of this.boxes) {
+          let from2 = -Infinity, to = Infinity;
+          for (let k = 0; k < 3; k++) {
+            if (Math.abs(up[k]) < 1e-4) {
+              if (r[k] < q.lo[k] || r[k] > q.hi[k]) to = -Infinity;
+              continue;
+            }
+            const a = (q.lo[k] - r[k]) / up[k], b = (q.hi[k] - r[k]) / up[k];
+            from2 = Math.max(from2, Math.min(a, b));
+            to = Math.min(to, Math.max(a, b));
+          }
+          if (to > from2) best = Math.max(best, p[2] + to);
+        }
+        const e = Math.min(...this.edges(x, y).map((q) => q.in));
+        return best * clamp(0.3 + e / 0.6, 0, 1);
+      }
+      const z = carTop(c, l.x, l.y);
       return z > 0 ? p[2] + l.x * F[2] + l.y * Y[2] + (z - c.z - c.handling.cgHeight) * Z[2] : 0;
     }
     /** true about eight times a second while metal is folding, less in a roll, to pace sound and debris */
@@ -5424,6 +5520,12 @@
       const a = t.a, b = t.b;
       a.touching = true;
       if (b) b.touching = true;
+      if (t.folds && t.push) {
+        const on = t.folds, m = on.car.model, l = on.body.into([t.p[0] - on.body.p[0], t.p[1] - on.body.p[1], t.p[2] - on.body.p[2]]);
+        const q = on.car.toWorld(clamp(l[0], m.cabinRear + 0.2, m.cabinFront - 0.3), clamp(l[1], -0.4, 0.4));
+        (on === a ? b : a).presses.push({ on, x: q.x, y: q.y, N: t.push / dt });
+        continue;
+      }
       if (t.tread && a.tyres.length) a.gear.pressed[t.wheel] = t.push / dt;
       if (Math.abs(t.n[2]) < 0.4 || !t.push) continue;
       if (t.wheel === void 0) {
@@ -5710,7 +5812,8 @@
         this.knocked(c, { speed: s.speed, wheel: s.wheel, x: w.x, y: w.y, n: [0, 0, 1] }, rnd);
       }
       for (const p of r.presses) {
-        const lost = crush(p.on.car, p.x, p.y, p.N, dt);
+        const lost = p.on.squash(p.x, p.y, p.N, dt);
+        if (lost) p.on.dent();
         if (lost) this.flatten(c, p.on.car, lost, lost.x, lost.y, rnd);
       }
       if (!r.said && r.overFor > 0) {
@@ -5844,7 +5947,7 @@
         if (!d.attached(id)) this.events.push({ t: "panel", car: c.id, panel: id });
       };
       pop(lx > c.model.cabinFront ? "bonnet" : lx < c.model.cabinRear ? "boot" : ly < 0 ? "doorL" : "doorR");
-      if (d.squash.amount > 0.45 && !d.squash.flat) {
+      if (d.squash && d.squash.amount > 0.45 && !d.squash.flat) {
         d.squash.flat = true;
         this.events.push({ t: "flat", car: c.id, by: by.id });
         if (this.show && this.countdown <= 0) this.show.flattened(c.model.name, c.model.cls === "coach");
@@ -5900,7 +6003,10 @@
       if (down <= 0 || c.wrecked) return;
       const m = c.model, sq = d.squash ?? (d.squash = new Squash(m.length / 2, m.width / 2)), cab = k.x < m.cabinFront && k.x > m.cabinRear;
       const room = Math.max(0, cab ? sq.cabinAt(k.x, k.y) - (c.rig && m.frame?.cage || KNOCK.cage) : sq.bodyAt(k.x, k.y) - KNOCK.shell), fold = Math.min(room, down * (cab ? 0.13 : 0.06) * (looks ? 2.5 : 1));
-      if (fold > 0) sq.press(k.x, k.y, cab ? fold : 0, cab ? 0 : fold);
+      if (fold > 0) {
+        sq.press(k.x, k.y, cab ? fold : 0, cab ? 0 : fold);
+        c.rig?.dent();
+      }
       if (!looks) d.chassis -= down * 5e-3;
       const id = k.x > m.cabinFront ? "bonnet" : k.x < m.cabinRear ? "boot" : k.y < 0 ? "doorL" : "doorR";
       this.loosen(c, id, down * 0.1 * (looks ? 1 : 0.6 + rnd() * 0.8));

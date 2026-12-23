@@ -25,6 +25,9 @@ on('sprint', (now) => [0, 0.4, 1].map((skill) => {
       w.cars.push(c);
       return new TruckRacer(c.id, seed + k * 50, skill, Math.sign(s.p.y));
     });
+    // the scrap they drive over, which is half the race
+    const rng = new Rng(seed);
+    for (const q of arena.parked!) { const u = new Car(rng.pick(CAR_MODELS), 'Scrap', '#888', 1, q.p, q.angle); u.controls = { throttle: 0, brake: 0, steer: 0, handbrake: true }; w.cars.push(u); }
     const race = (w.event = new Sprint(w, SPRINT.postX, SPRINT.postY, SPRINT.startX + 4));
     if (now) w.useRigs();
     while (!w.finished && w.time < 125) { w.step(1 / 60, new Map(ai.map((a) => [a.carId, a.update(w, 1 / 60)]))); over += w.events.splice(0).filter((e) => e.t === 'over').length; }

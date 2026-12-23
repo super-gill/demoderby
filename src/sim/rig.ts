@@ -3,7 +3,7 @@ import type { Car } from './car';
 import { Balance } from './balance';
 import { Block, Land, Patch } from './land';
 import { Box, Solid, Touch, boxesOf, landTouches, vehicleTouches, settle } from './solid';
-import { carTop } from './squash';
+import { carTop, crush } from './squash';
 import { clamp } from './vec';
 import { Under, Wheels, chassisOf } from './wheels';
 
@@ -12,6 +12,10 @@ const G = 9.81;
 const OVER = 0.5;
 /** how many times its own radius a big lugged tyre can climb by biting into bodywork that folds under it */
 const GRAB = 1.6;
+/** and up one lying on its side or roof: floor and roof panels are thinner still */
+const CLAW = 2.1;
+/** this square on its side or roof it lies there and can be driven over. Anything between is still tumbling */
+const LYING = 0.85;
 /** the edges of a car's bodywork are rounded over this much, m */
 const RIM = 0.2;
 /** lean past which it is not being driven any more, and how level it has to be again before it is, rad */
@@ -188,7 +192,7 @@ export class Rig implements Solid {
         }
         return h;
       },
-      slope: (x, y, z, on) => (on ? on.body.Z : land.slope(x, y, z, near, up)),
+      slope: (x, y, z, on) => (on ? (on as Rig).lid : land.slope(x, y, z, near, up)),
     };
     if (land.arena.terrain) {
       const g = [0, 1, 2, 3].map((i) => land.floor(c.wheels[i].x, c.wheels[i].y));
@@ -231,6 +235,7 @@ export class Rig implements Solid {
   private standsOn(o: Rig, i: number, foot: V3, along: V3, across: V3, radius: number, width: number) {
     const c = o.car, e = c.ext, was = this.aboard.get(o) ?? [];
     this.aboard.set(o, was);
+    if (o.body.Z[2] < 0.9) { was[i] = this.clambers(o, was[i], foot, along, across, radius, width); return !!was[i]; }
     // a big tyre is there before the bottom of it is: the part of it furthest in is the part that counts
     let l = c.toLocal({ x: foot[0], y: foot[1] });
     if (this.tyres.length) {
@@ -252,8 +257,56 @@ export class Rig implements Solid {
     }
     return was[i]!;
   }
+  /** the same for a car lying on its side or roof, which only a big tyre gets up on. Undefined while it is clear of it */
+  private clambers(o: Rig, was: boolean | undefined, foot: V3, along: V3, across: V3, radius: number, width: number): boolean | undefined {
+    const b = o.body, up = o.lid;
+    if (!this.tyres.length || up[2] < LYING) return undefined;
+    const inside = (x: number, y: number) => Math.min(...o.edges(x, y).map((q) => q.in));
+    let [x, y] = foot;
+    for (const f of [-1.15, 0, 1.15]) for (const s of [-0.6, 0, 0.6]) {
+      const px = foot[0] + along[0] * f * radius + across[0] * s * width, py = foot[1] + along[1] * f * radius + across[1] * s * width;
+      if (inside(px, py) > inside(x, y)) { x = px; y = py; }
+    }
+    if (inside(x, y) <= 0) return undefined;
+    if (was !== undefined) return was;
+    const face = o.edges(x, y).reduce((q, r) => (r.in < q.in ? r : q)).a;
+    const top = Math.max(...o.boxes.flatMap((q) => [0, 1, 2, 3, 4, 5, 6, 7].map((k) => b.p[2] + b.out(k & 1 ? q.hi[0] : q.lo[0], k & 2 ? q.hi[1] : q.lo[1], k & 4 ? q.hi[2] : q.lo[2])[2])));
+    return top - foot[2] < SCUFF + radius * CLAW * Math.abs(dot3(face, along));
+  }
+  /** lying over, the two of its axes that are flat on the ground, and how far in from the nearer end of each a point is */
+  private edges(x: number, y: number) {
+    const b = this.body;
+    return [b.F, b.Y, b.Z].flatMap((a, k) => {
+      if (Math.abs(a[2]) > 0.6) return [];
+      const d = (x - b.p[0]) * a[0] + (y - b.p[1]) * a[1];
+      return [{ a, in: Math.min(Math.max(...this.boxes.map((q) => q.hi[k])) - d, d - Math.min(...this.boxes.map((q) => q.lo[k]))) }];
+    });
+  }
+  /** straight out of whichever side of it is uppermost */
+  get lid(): V3 {
+    const { F, Y, Z } = this.body;
+    if (Z[2] >= 0.9) return Z;
+    const a = [F, Y, Z].reduce((q, r) => (Math.abs(r[2]) > Math.abs(q[2]) ? r : q)), s = Math.sign(a[2]) || 1;
+    return [a[0] * s, a[1] * s, a[2] * s];
+  }
+  /** weight `N` on it at a point, for `dt`: fold whatever is uppermost, or its cab if it is lying on that. What was lost, and where on it */
+  squash(x: number, y: number, N: number, dt: number) {
+    const { body: b, car: c } = this, l = b.into([x - b.p[0], y - b.p[1], 0]), d = c.damage;
+    if (b.Z[2] >= 0.9 || c.model.frame) return crush(c, c.toLocal({ x, y }), N, dt);
+    if (b.Z[2] < -LYING) return crush(c, { x: l[0], y: l[1] }, N, dt);
+    if (Math.abs(b.Y[2]) < LYING || N < 6000) return null;
+    const side = Math.sign(b.Y[2]), sink = Math.min(6, (N - 6000) / 4000) * dt, was = c.damage.deform.extents();
+    d.deform.dent({ x: l[0], y: (side * c.model.width) / 2 }, { x: 0, y: -side }, sink, 1.1);
+    d.updateCrush(); c.updateExtents();
+    const now = d.deform.extents(), lost = side > 0 ? was.right - now.right : was.left - now.left;
+    return lost > 1e-5 ? { cabin: 0, body: lost * 0.3, x: l[0], y: (side * c.model.width) / 2 } : null;
+  }
   /** is that wheel up on that vehicle, and not up against it? */
-  standing(o: Solid, i: number) { return !!this.aboard.get(o as Rig)?.[i]; }
+  standing(o: Solid, i: number) {
+    const up = this.aboard.get(o as Rig)?.[i];
+    // not over its edge yet: the square corner of the block got there before the round tyre did
+    return up ?? ((o as Rig).lid[2] >= LYING && this.body.Z[2] > 0.35);
+  }
   /** things the other axles are already up on, that this wheel's tyre is big enough to be dragged up after them */
   follows(i: number): Set<Block> {
     if (!this.stood.some((b) => b)) return NONE;
@@ -262,7 +315,25 @@ export class Rig implements Solid {
   }
   /** how high its bodywork is under a point, tipped as it is; 0 off the side of it */
   private top(x: number, y: number) {
-    const c = this.car, l = c.toLocal({ x, y }), z = carTop(c, l.x, l.y), { p, F, Y, Z } = this.body;
+    const c = this.car, l = c.toLocal({ x, y }), { p, F, Y, Z } = this.body;
+    if (Z[2] < 0.9) {
+      // straight down onto it: where does that come out of each of its blocks?
+      const r = this.body.into([x - p[0], y - p[1], 0]), up = [F[2], Y[2], Z[2]];
+      let best = 0;
+      for (const q of this.boxes) {
+        let from = -Infinity, to = Infinity;
+        for (let k = 0; k < 3; k++) {
+          if (Math.abs(up[k]) < 1e-4) { if (r[k] < q.lo[k] || r[k] > q.hi[k]) to = -Infinity; continue; }
+          const a = (q.lo[k] - r[k]) / up[k], b = (q.hi[k] - r[k]) / up[k];
+          from = Math.max(from, Math.min(a, b)); to = Math.min(to, Math.max(a, b));
+        }
+        if (to > from) best = Math.max(best, p[2] + to);
+      }
+      // its edges bend down under a tyre
+      const e = Math.min(...this.edges(x, y).map((q) => q.in));
+      return best * clamp(0.3 + e / 0.6, 0, 1);
+    }
+    const z = carTop(c, l.x, l.y);
     return z > 0 ? p[2] + l.x * F[2] + l.y * Y[2] + (z - c.z - c.handling.cgHeight) * Z[2] : 0;
   }
   /** true about eight times a second while metal is folding, less in a roll, to pace sound and debris */
@@ -335,6 +406,12 @@ export function stepRigs(rigs: Rig[], dt: number, land: Land, surface: (c: Car) 
   for (const t of all) {
     const a = t.a as Rig, b = t.b as Rig | null;
     a.touching = true; if (b) b.touching = true;
+    if (t.folds && t.push) {
+      const on = t.folds as Rig, m = on.car.model, l = on.body.into([t.p[0] - on.body.p[0], t.p[1] - on.body.p[1], t.p[2] - on.body.p[2]]);
+      const q = on.car.toWorld(clamp(l[0], m.cabinRear + 0.2, m.cabinFront - 0.3), clamp(l[1], -0.4, 0.4));
+      (on === a ? b! : a).presses.push({ on, x: q.x, y: q.y, N: t.push / dt });
+      continue;
+    }
     if (t.tread && a.tyres.length) a.gear.pressed[t.wheel!] = t.push / dt;
     if (Math.abs(t.n[2]) < 0.4 || !t.push) continue;
     if (t.wheel === undefined) { a.scraping = true; if (b) b.scraping = true; }
