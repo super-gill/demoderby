@@ -33,7 +33,7 @@ const SCUFF = 0.12;
 /** how squarely a track has to meet the side of something to climb it, not rub along it: 1 is head on */
 const SQUARE = 0.5;
 /** and how far below the top of it the rest of a track can be and still be pulled up after the part that is on it, m */
-const HAULED = 0.5;
+const HAULED = 0.8;
 /**
  * A vehicle as the physics sees it: a rigid body, whatever it stands on, and how solid it is. It is the same thing
  * driving, flying, on its side and on its roof; nothing takes over from anything else. `Car` keeps the flat view of it
