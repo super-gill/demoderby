@@ -4221,6 +4221,8 @@
   var CATCH_UP = 0.1;
   var TYRE_OUT = 0.115;
   var LEANT = 0.14;
+  var treadOf = (n, axle) => lerp(1, SIDEWALL, clamp((Math.abs(dot3(n, axle)) - 0.6) / 0.35, 0, 1));
+  var SIDEWALL = 0.35;
   var CLIMB = 1.2;
   function chassisOf(c) {
     const h = c.handling, m = c.mass, H = h.cgHeight, L = h.wheelbase, a = L * (1 - h.cgFront), b = L * h.cgFront;
@@ -4305,6 +4307,10 @@
         const low = unit3([Lw[0] * Lw[2], Lw[1] * Lw[2], Lw[2] * Lw[2] - 1]), fore = cross3(low, Lw);
         let most = 0, best = null, bn = [0, 0, 1], bo = null;
         const out = s * (TYRE_OUT - wider);
+        if (!flat) {
+          const up = droop + was[i];
+          under.tyre(i, [body.p[0] + hub[0] + low[0] * R + Lw[0] * out + Z[0] * up, body.p[1] + hub[1] + low[1] * R + Lw[1] * out + Z[1] * up, body.p[2] + hub[2] + low[2] * R + Z[2] * up], Fw, R);
+        }
         const feel = (a, y) => {
           const k = Math.cos(a) * R, f = Math.sin(a) * R, dip = Math.sign(Lw[2]) * Math.max(0, Math.abs(Lw[2]) - LEANT) * y;
           const r2 = [hub[0] + low[0] * k + fore[0] * f + Lw[0] * y, hub[1] + low[1] * k + fore[1] * f + Lw[1] * y, hub[2] + low[2] * k + fore[2] * f + dip];
@@ -4412,6 +4418,8 @@
         let mu = ax.grip * d.wheelGrip(i) * surface * clamp(1 - h.loadSensitivity * (B / ax.load - 1), 0.5, 1.35);
         if (d.loadout.tyres === "dirt") mu *= 1.06;
         if (d.loadout.tyres === "reinforced") mu *= 0.96;
+        const lw = Math.cos(this.steered[i]), sw = Math.sin(this.steered[i]);
+        mu *= treadOf(nn, [Y[0] * lw - F[0] * sw, Y[1] * lw - F[1] * sw, Y[2] * lw - F[2] * sw]);
         const hand = ctl.handbrake && ax.hand;
         if (hand) mu *= h.handbrakeGrip;
         const most = mu * B;
@@ -4695,7 +4703,7 @@
       const { h, b } = floor[i], under = h - p[2];
       if (under <= 0 || p[2] > 45) return;
       const n = b ? b.up(p[0], p[1]) : land.lie(p[0], p[1]);
-      out.push({ a: s, b: null, p, n, deep: under * n[2], grip: wheel === void 0 ? 0.45 : 0.7, bounce: 0.12, wheel, hit: 0, rub: 0, push: 0 });
+      out.push({ a: s, b: null, p, n, deep: under * n[2], grip: wheel === void 0 ? 0.45 : 0.7 * treadOf(n, body.Y), bounce: 0.12, wheel, hit: 0, rub: 0, push: 0 });
     });
     for (const w of sheer) {
       const ex = w.b.x - w.a.x, ey = w.b.y - w.a.y, l2 = ex * ex + ey * ey, hits = [];
@@ -4809,6 +4817,8 @@
   // src/sim/rig.ts
   var G5 = 9.81;
   var OVER = 0.5;
+  var RIM3 = 0.2;
+  var SCUFF = 0.12;
   var Rig = class {
     constructor(car) {
       this.car = car;
@@ -4833,6 +4843,8 @@
       this.quiet = 9;
       /** seconds until the same part can be hurt by the ground again: a slide along the roof is one injury, not two hundred */
       this.sore = /* @__PURE__ */ new Map();
+      /** for each vehicle nearby and each wheel: whether it is over that one's bodywork, and if so on top of it or merely beside it */
+      this.aboard = /* @__PURE__ */ new Map();
       this.near = { blocks: [], bare: true };
       this.fit();
       this.place(0);
@@ -4858,6 +4870,7 @@
       b.w = [0, 0, c.angVel];
       b.aim(c.angle, 0, 0);
       this.gear.reset();
+      this.aboard.clear();
       this.gear.tread.fill(dot3(b.v, b.F));
       this.overFor = this.still = 0;
       this.show();
@@ -4907,14 +4920,18 @@
       const near = this.near = land.patch(p[0], p[1], this.reach + 0.6);
       const below = others.filter((o) => o !== this && Math.hypot(o.body.p[0] - p[0], o.body.p[1] - p[1]) < o.reach + this.reach);
       const flat = !below.length && near.bare;
+      for (const o of this.aboard.keys()) if (!below.includes(o)) this.aboard.delete(o);
+      let decks = [];
       const under = {
         on: null,
+        tyre: (i, foot, along2, radius) => {
+          decks = below.filter((o) => this.standsOn(o, i, foot, along2, radius));
+        },
         height(x, y, z) {
           this.on = null;
           if (flat) return 0;
           let h2 = land.height(x, y, z, near);
-          for (const o of below) {
-            if (o.body.Z[2] < 0.9) continue;
+          for (const o of decks) {
             const l = o.car.toLocal({ x, y }), top = carTop(o.car, l.x, l.y);
             if (top > h2 && z > top - 0.5) {
               h2 = top;
@@ -4935,6 +4952,26 @@
       c.aLat = ((b.v[0] - was[0]) * b.Y[0] + (b.v[1] - was[1]) * b.Y[1]) / dt;
       if (speed < 1 && this.gear.down) b.w[2] *= 1 - 3 * dt;
       b.v[2] -= G5 * dt;
+    }
+    /**
+     * Can this tyre stand on that vehicle? Settled once, as it crosses the edge of the bodywork: yes if it came over the
+     * top, or if its tread met an edge no higher than its own axle and can roll up it. Its sidewall climbs nothing, so
+     * cars leaning on each other stay on the ground. That holds for any size of tyre at any angle.
+     */
+    standsOn(o, i, foot, along2, radius) {
+      const c = o.car, l = c.toLocal({ x: foot[0], y: foot[1] }), e = c.ext, was = this.aboard.get(o) ?? [];
+      this.aboard.set(o, was);
+      const ways = [[e.front - l.x, o.body.F], [l.x + e.rear, o.body.F], [e.right - l.y, o.body.Y], [l.y + e.left, o.body.Y]];
+      const [deep, face] = ways.reduce((a, b) => b[0] < a[0] ? b : a);
+      if (deep <= 0 || o.body.Z[2] < 0.9) {
+        was[i] = void 0;
+        return false;
+      }
+      if (was[i] === void 0) {
+        const top = carTop(c, clamp(l.x, RIM3 - e.rear, e.front - RIM3), clamp(l.y, RIM3 - e.left, e.right - RIM3));
+        was[i] = top - foot[2] < SCUFF + radius * Math.abs(dot3(face, along2));
+      }
+      return was[i];
     }
     /** after everything has pushed on it: move, and bring the car's flat view up to date */
     move(dt) {

@@ -9,6 +9,10 @@ import { Under, Wheels, chassisOf } from './wheels';
 const G = 9.81;
 /** upright enough to be driving, as the height of its own up direction: about 60 degrees over */
 const OVER = 0.5;
+/** the edges of a car's bodywork are rounded over this much, m */
+const RIM = 0.2;
+/** a tyre this little below the top of something still came over the top of it, m */
+const SCUFF = 0.12;
 /**
  * A vehicle on the one physics engine: a rigid body, whatever it stands on, and how solid it is. It is the same thing
  * driving, flying, on its side and on its roof; nothing takes over from anything else. `Car` keeps the flat view of it
@@ -59,6 +63,7 @@ export class Rig implements Solid {
     b.w = [0, 0, c.angVel];
     b.aim(c.angle, 0, 0);
     this.gear.reset();
+    this.aboard.clear();
     // already rolling, not starting from locked wheels
     this.gear.tread.fill(dot3(b.v, b.F));
     this.overFor = this.still = 0;
@@ -108,15 +113,16 @@ export class Rig implements Solid {
     const near = (this.near = land.patch(p[0], p[1], this.reach + 0.6));
     const below = others.filter((o) => o !== this && Math.hypot(o.body.p[0] - p[0], o.body.p[1] - p[1]) < o.reach + this.reach);
     const flat = !below.length && near.bare;
+    for (const o of this.aboard.keys()) if (!below.includes(o)) this.aboard.delete(o);
+    let decks: Rig[] = [];
     const under: Under = {
       on: null,
+      tyre: (i, foot, along, radius) => { decks = below.filter((o) => this.standsOn(o, i, foot, along, radius)); },
       height(x, y, z) {
         this.on = null;
         if (flat) return 0;
         let h = land.height(x, y, z, near);
-        for (const o of below) {
-          // wheels can stand on a roof or a bonnet, if they came down on it from above
-          if (o.body.Z[2] < 0.9) continue;
+        for (const o of decks) {
           const l = o.car.toLocal({ x, y }), top = carTop(o.car, l.x, l.y);
           if (top > h && z > top - 0.5) { h = top; this.on = o; }
         }
@@ -135,6 +141,26 @@ export class Rig implements Solid {
     c.aLat = ((b.v[0] - was[0]) * b.Y[0] + (b.v[1] - was[1]) * b.Y[1]) / dt;
     if (speed < 1 && this.gear.down) b.w[2] *= 1 - 3 * dt;
     b.v[2] -= G * dt;
+  }
+  /** for each vehicle nearby and each wheel: whether it is over that one's bodywork, and if so on top of it or merely beside it */
+  private aboard = new Map<Rig, (boolean | undefined)[]>();
+  /**
+   * Can this tyre stand on that vehicle? Settled once, as it crosses the edge of the bodywork: yes if it came over the
+   * top, or if its tread met an edge no higher than its own axle and can roll up it. Its sidewall climbs nothing, so
+   * cars leaning on each other stay on the ground. That holds for any size of tyre at any angle.
+   */
+  private standsOn(o: Rig, i: number, foot: V3, along: V3, radius: number) {
+    const c = o.car, l = c.toLocal({ x: foot[0], y: foot[1] }), e = c.ext, was = this.aboard.get(o) ?? [];
+    this.aboard.set(o, was);
+    // how far in it is from each side, and which side is nearest
+    const ways: [number, V3][] = [[e.front - l.x, o.body.F], [l.x + e.rear, o.body.F], [e.right - l.y, o.body.Y], [l.y + e.left, o.body.Y]];
+    const [deep, face] = ways.reduce((a, b) => (b[0] < a[0] ? b : a));
+    if (deep <= 0 || o.body.Z[2] < 0.9) { was[i] = undefined; return false; }
+    if (was[i] === undefined) {
+      const top = carTop(c, clamp(l.x, RIM - e.rear, e.front - RIM), clamp(l.y, RIM - e.left, e.right - RIM));
+      was[i] = top - foot[2] < SCUFF + radius * Math.abs(dot3(face, along));
+    }
+    return was[i]!;
   }
   near: Patch = { blocks: [], bare: true };
 

@@ -1,7 +1,7 @@
 import { Body, V3, cross3, dot3 } from './body';
 import type { Car } from './car';
 import type { Block, Exit, Land, Patch } from './land';
-import { Stop, TYRE_OUT } from './wheels';
+import { Stop, TYRE_OUT, treadOf } from './wheels';
 import { Vec, clamp } from './vec';
 
 /** a solid block of a vehicle, in its own frame, measured from its centre of mass */
@@ -241,7 +241,7 @@ export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], ou
     const { h, b } = floor[i], under = h - p[2];
     if (under <= 0 || p[2] > 45) return;
     const n = b ? b.up(p[0], p[1]) : land.lie(p[0], p[1]);
-    out.push({ a: s, b: null, p, n, deep: under * n[2], grip: wheel === undefined ? 0.45 : 0.7, bounce: 0.12, wheel, hit: 0, rub: 0, push: 0 });
+    out.push({ a: s, b: null, p, n, deep: under * n[2], grip: wheel === undefined ? 0.45 : 0.7 * treadOf(n, body.Y), bounce: 0.12, wheel, hit: 0, rub: 0, push: 0 });
   });
 
   // walls with no top

@@ -41,6 +41,12 @@ const CATCH_UP = 0.1;
 export const TYRE_OUT = 0.115;
 /** sine of the lean past which a tall vehicle starts to brace itself, all of it at twice that. None corners at so much */
 const LEANT = 0.14;
+/**
+ * Which part of a tyre is touching, from the way straight out of whatever it touches and the way its axle lies. All of
+ * its grip is in the tread. Past about 35 degrees round towards the sidewall it fades, down to a scrape of bare rubber
+ */
+export const treadOf = (n: V3, axle: V3) => lerp(1, SIDEWALL, clamp((Math.abs(dot3(n, axle)) - 0.6) / 0.35, 0, 1));
+const SIDEWALL = 0.35;
 /** steepest that a tyre climbs an edge, rise over run */
 const CLIMB = 1.2;
 
@@ -73,6 +79,8 @@ export function chassisOf(c: Car): Chassis {
 
 /** What is under a point: how high it is, whose roof it is if it is another vehicle's, and which way is straight out of it. */
 export interface Under {
+  /** about to ask for one tyre: which it is, its lowest point as it stands, the way it rolls and how big it is */
+  tyre(wheel: number, foot: V3, along: V3, radius: number): void;
   height(x: number, y: number, z: number): number;
   /** about the last point asked for */
   on: Solid | null;
@@ -152,6 +160,7 @@ export class Wheels implements Gear {
       let most = 0, best: V3 | null = null, bn: V3 = [0, 0, 1], bo: Solid | null = null;
       // the tyre stands a little outside the line its weight is carried on
       const out = s * (TYRE_OUT - wider);
+      if (!flat) { const up = droop + was[i]; under.tyre(i, [body.p[0] + hub[0] + low[0] * R + Lw[0] * out + Z[0] * up, body.p[1] + hub[1] + low[1] * R + Lw[1] * out + Z[1] * up, body.p[2] + hub[2] + low[2] * R + Z[2] * up], Fw, R); }
       const feel = (a: number, y: number) => {
         // an edge is no lower than the middle until it leans more than a corner makes it: near a wall it must grip as it does anywhere
         const k = Math.cos(a) * R, f = Math.sin(a) * R, dip = Math.sign(Lw[2]) * Math.max(0, Math.abs(Lw[2]) - LEANT) * y;
@@ -234,6 +243,8 @@ export class Wheels implements Gear {
       let mu = ax.grip * d.wheelGrip(i) * surface * clamp(1 - h.loadSensitivity * (B / ax.load - 1), 0.5, 1.35);
       if (d.loadout.tyres === 'dirt') mu *= 1.06;
       if (d.loadout.tyres === 'reinforced') mu *= 0.96;
+      const lw = Math.cos(this.steered[i]), sw = Math.sin(this.steered[i]);
+      mu *= treadOf(nn, [Y[0] * lw - F[0] * sw, Y[1] * lw - F[1] * sw, Y[2] * lw - F[2] * sw]);
       const hand = ctl.handbrake && ax.hand;
       if (hand) mu *= h.handbrakeGrip;
       const most = mu * B;
