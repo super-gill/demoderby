@@ -92,6 +92,16 @@ function skeleton(T: Tris, c: Car, W: Put, paint: number, shade: (q: RGB) => RGB
 
   const hot = (q: RGB, health: number): RGB => shade(d.fire > 0 ? [200, 96, 30] : mix([46, 34, 28], q, clamp(health, 0, 1)));
   const part = d.components(), block = pack(hot([146, 146, 150], d.engine)), blower = pack(hot([206, 208, 214], d.engine)), core = pack(hot([92, 116, 134], d.radiator)), cell = pack(hot([196, 40, 32], d.fuelTank));
+  if (d.layout === 'tail') {
+    // hung out of the back: block, fan on top, and a pipe from each side
+    const x = Math.min(cr - 0.4, part.engine.x + 0.25), w = m.width / 1.5;
+    T.box(W, x - 0.34 * w, x + 0.3 * w, -0.3 * w, 0.3 * w, zl + 0.02, zu + 0.08, block);
+    T.box(W, x - 0.2 * w, x + 0.2 * w, -0.15 * w, 0.15 * w, zu + 0.08, zu + 0.24, blower);
+    for (const s of [-1, 1]) { bar(T, W, [x, s * 0.3 * w, zl + 0.2], [x - 0.3, s * 0.42 * w, zl + 0.16], 0.07, blower); bar(T, W, [x - 0.3, s * 0.42 * w, zl + 0.16], [tail - 0.12, s * 0.3 * w, zu + 0.22], 0.09, blower); }
+    T.box(W, cr - 0.1, cr - 0.02, -0.34 * w, 0.34 * w, zu + 0.12, zu + 0.46, core);
+    T.box(W, cf + 0.12, cf + 0.4, -0.22, 0.22, zl, zl + 0.2, cell);
+    return;
+  }
   // low between the rails under the cockpit, or in the nose with room to work round it
   const z0 = middle ? m.rideHeight - 0.42 : zl + 0.02, z1 = middle ? m.rideHeight + 0.06 : zu - 0.12, x = middle ? part.engine.x : (cf + nose) / 2 - 0.1;
   T.box(W, x - 0.42, x + 0.42, -0.3, 0.3, z0, z1 - 0.06, block);

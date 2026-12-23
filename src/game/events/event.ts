@@ -1,6 +1,7 @@
 import type { Arena } from '../../sim/arena';
 import type { Car } from '../../sim/car';
 import type { CarModel } from '../../sim/data';
+import type { Kind } from '../../sim/garage';
 import type { Rng } from '../../sim/vec';
 import type { Mode, SimEvent, World } from '../../sim/world';
 import type { AIProfile } from '../ai/driver';
@@ -20,8 +21,8 @@ export interface ShowSettings { secs: number; size: number }
 /** Who else turns up */
 export interface Rivals {
   count: number;
-  /** all of them in one of these, as standard. Left out, any ordinary car with parts picked at random */
-  model?: CarModel;
+  /** what they drive, as standard: the nth gets the nth of these, and round again. Left out, any ordinary car with parts picked at random */
+  models?: CarModel[];
   /** what is fixed about the driver of the nth, quickest first; the rest of them is rolled */
   driver?(i: number): Partial<Personality>;
   /** parked until somebody wakes them */
@@ -64,8 +65,8 @@ export interface EventDef {
   timeLimit?(show: ShowSettings): number;
   /** for a race */
   laps?: number;
-  /** what everybody drives. Left out, the player drives what they picked in the menu */
-  vehicle?: CarModel;
+  /** the kinds of vehicle it is any good in: the menu offers it to those and no others. Left out, all of them. The player always drives what they picked */
+  suits?: Kind[];
   rivals?: Rivals;
   /** what everybody has on the back, the player too */
   tow?: CarModel;

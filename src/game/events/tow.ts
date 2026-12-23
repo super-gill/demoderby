@@ -1,5 +1,5 @@
 import { figureEight, oval, testYard } from '../../sim/arena';
-import { CARAVAN, MONSTER_TRUCK } from '../../sim/data';
+import { CARAVAN } from '../../sim/data';
 import { DerbyProfile } from '../ai/derby';
 import { Figure8Profile, RaceProfile } from '../ai/race';
 import { EventDef, GREEN, WHITE, YELLOW } from './event';
@@ -21,8 +21,7 @@ const TOW = {
   intro: ({ say }) => { say.push('Everybody has a caravan on. 1 wakes the others and they come for yours', YELLOW); say.push('R gets you a new one', GREEN); },
 } satisfies Partial<EventDef>;
 
-export const TOW_YARD: EventDef = { ...TOW, id: 'tow', label: 'TOW A CARAVAN', tone: 'main' };
-export const TOW_BIG: EventDef = { ...TOW, id: 'towbig', label: 'BIG DORIS WITH A CARAVAN', tone: 'practice', vehicle: MONSTER_TRUCK };
+export const TOW_YARD: EventDef = { ...TOW, id: 'tow', label: 'TOW A CARAVAN', tone: 'practice' };
 
 /** Towing races: bring your caravan home, or whatever is left of it. Lose it and you can go on, but behind everyone who has not */
 const CARAVANS = {

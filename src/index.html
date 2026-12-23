@@ -29,6 +29,11 @@
   #menu .sub { margin: 4px 0 14px; }
   #menu .row { margin-bottom: 10px; gap: 10px; }
   #menu button { font-size: 19px; padding: 9px 16px; }
+  #menu .tabs { gap: 4px; border-bottom: 2px solid #ffd23a; margin-bottom: 12px; }
+  #menu .tab { background: rgba(255,255,255,0.08); color: #e8e2d0; border-radius: 4px 4px 0 0; }
+  #menu .tab:hover { background: rgba(255,255,255,0.18); }
+  #menu .tab.sel { background: #ffd23a; color: #17150f; }
+  .heading { flex: 0 0 100%; font-size: 12px; letter-spacing: 2px; opacity: 0.6; margin-bottom: -4px; }
   #menu .keys { margin-top: 10px; }
   button:hover { background: #d8453a; }
   button.alt { background: #3b3b44; }
@@ -78,12 +83,14 @@
         </g>
       </svg>
     </div>
+    <div class="row tabs" id="kinds"></div>
     <div class="row" id="cars"></div>
     <div class="row" id="paints" style="align-items:center"></div>
     <div class="row">
       <button id="playNight" class="main">BANGER NIGHT: HEAT · FIGURE 8 · CARAVANS · FINAL</button>
+      <button id="career" class="alt" disabled>CAREER (LATER)</button>
     </div>
-    <div id="events"><button id="career" class="alt" disabled>CAREER (LATER)</button></div>
+    <div id="events"></div>
     <div class="keys">
       <div><kbd>↑</kbd>/<kbd>W</kbd> accelerate</div>
       <div><kbd>↓</kbd>/<kbd>S</kbd> brake, then reverse</div>

@@ -1,5 +1,4 @@
 import { stadium } from '../../sim/arena';
-import { MONSTER_TRUCK } from '../../sim/data';
 import { RaceProfile } from '../ai/race';
 import { EventDef, Run, Results, WHITE, YELLOW, scrapNews } from './event';
 import { head, headline, row } from './results';
@@ -22,7 +21,7 @@ function card({ w, me, store }: Run, counts: boolean): Results {
 }
 
 const show = (counts: boolean) => ({
-  mode: 'freestyle', arena: ({ size }) => stadium(size, 1), vehicle: MONSTER_TRUCK, ai: RaceProfile, reset: 'start', one: 'fresh',
+  mode: 'freestyle', arena: ({ size }) => stadium(size, 1), suits: ['monster', 'offroad', 'tank'], ai: RaceProfile, reset: 'start', one: 'fresh',
   hint: 'R rights it once it stops, or back to the start if stuck · 1 fresh cars · T tune · Z/X zoom · Esc menu',
   timeLimit: ({ secs }) => (counts ? secs : Infinity),
   setup: ({ w }) => w.startShow(),
@@ -35,5 +34,5 @@ const show = (counts: boolean) => ({
   results: (run) => card(run, counts),
 }) satisfies Partial<EventDef>;
 
-export const FREESTYLE: EventDef = { ...show(true), id: 'stadium', label: 'MONSTER TRUCK: FREESTYLE', tone: 'main' };
+export const FREESTYLE: EventDef = { ...show(true), id: 'stadium', label: 'FREESTYLE SHOW', tone: 'main' };
 export const FREESTYLE_PRACTICE: EventDef = { ...show(false), id: 'practice', label: 'FREESTYLE PRACTICE', tone: 'practice' };

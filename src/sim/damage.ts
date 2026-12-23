@@ -79,6 +79,7 @@ export class Damage {
     const m = model, n = wheelCount(m);
     this.wheels = new Array(n).fill(1); this.wheelOff = new Array(n).fill(false); this.toe = new Array(n).fill(0);
     this.wheelShift = Array.from({ length: n }, () => ({ x: 0, y: 0 }));
+    for (const p of m.without ?? []) this.panel[p] = 0;
     // doors run from the windscreen back; a panel van only has doors on the cab
     this.cab = { front: m.cabinFront, rear: m.cabinRear, door: m.cabinRear + (m.cabinFront - m.cabinRear) * m.doorFrom };
     this.bus = !!m.bus;

@@ -13,7 +13,7 @@ import type { EventDef, Run, Say, Series, ShowSettings, Store } from './event';
 
 /** What the player brings to it */
 export interface Entry {
-  /** picked in the menu, for events that leave it to them */
+  /** picked in the menu */
   model: CarModel;
   paint: string;
   loadout: Loadout;
@@ -39,7 +39,7 @@ export function startEvent(def: EventDef, entry: Entry, { seed, show, dirt, stor
 
 /** the player and whoever turns up for a single event */
 function field({ def, w, rng, seed, controllers }: Omit<Run, 'me'>, entry: Entry): Car {
-  const { arena } = w, model = def.vehicle ?? entry.model, tuned = entry.tuned(model), r = def.rivals, mine = r?.playerSlot ?? 0;
+  const { arena } = w, model = entry.model, tuned = entry.tuned(model), r = def.rivals, mine = r?.playerSlot ?? 0;
   // a trailer needs the slot behind it too
   if (model.bus || def.tow) makeRoom(arena, model.bus ? mine : undefined, !!def.tow);
   const at = arena.spawns[mine];
@@ -52,8 +52,8 @@ function field({ def, w, rng, seed, controllers }: Omit<Run, 'me'>, entry: Entry
   const numbers = Array.from({ length: 89 }, (_, i) => i + 10).filter((x) => x !== 7).sort(() => rng.next() - 0.5);
   for (let i = 0; i < (r?.count ?? 0); i++) {
     const s = arena.spawns[(i + (i >= mine ? 1 : 0)) % arena.spawns.length];
-    const m = r!.model ?? rng.pick(CAR_MODELS);
-    const lo: Loadout = r!.model ? DEFAULT_LOADOUT : {
+    const m = r!.models?.[i % r!.models.length] ?? rng.pick(CAR_MODELS);
+    const lo: Loadout = r!.models ? DEFAULT_LOADOUT : {
       bullBar: rng.next() < 0.3, radiator: rng.pick(['stock', 'stock', 'heavy', 'relocated']), cage: rng.pick(['none', 'half', 'full']),
       tyres: rng.pick(['street', 'dirt', 'reinforced']), engineTune: rng.pick(['stock', 'stock', 'hot']), fuelCell: rng.next() < 0.4,
     };

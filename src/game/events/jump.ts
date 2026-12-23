@@ -1,5 +1,4 @@
 import { JUMP_LIP, JUMP_ZONE, bigJump, jumpSafe } from '../../sim/arena';
-import { MONSTER_TRUCK } from '../../sim/data';
 import { JumpTry } from '../../sim/events';
 import { RaceProfile } from '../ai/race';
 import { EventDef, GREEN, RED, WHITE, YELLOW, scrapNews } from './event';
@@ -12,7 +11,7 @@ let jump = start();
 
 /** Three misses and it is over; clear them and more cars go in */
 export const BIG_JUMP: EventDef = {
-  id: 'jump', label: 'BIG JUMP', tone: 'main', mode: 'event', arena: ({ size }) => bigJump(jump.cars, size, 1), vehicle: MONSTER_TRUCK, ai: RaceProfile,
+  id: 'jump', label: 'BIG JUMP', tone: 'main', mode: 'event', arena: ({ size }) => bigJump(jump.cars, size, 1), suits: ['monster', 'offroad'], ai: RaceProfile,
   hint: 'R rights it once it stops · T tune · Z/X zoom · Esc menu',
   fresh: () => { jump = start(); },
   setup: ({ w, me }) => { w.event = new JumpTry(w, me, jump.cars, JUMP_LIP, jumpSafe(jump.cars) - 1.5, JUMP_ZONE + 1.5); w.countdown = 1; },

@@ -1,5 +1,6 @@
 import { Car } from './sim/car';
-import { PLAYER_MODELS, PAINTS, modelHandling } from './sim/data';
+import { CarModel, PAINTS, PLAYER_MODELS, modelHandling } from './sim/data';
+import { EVERYTHING, GARAGE, kindOf } from './sim/garage';
 import { Damage, DEFAULT_LOADOUT, Loadout, panelName } from './sim/damage';
 import { SoftGround } from './sim/dirt';
 import { landOf } from './sim/land';
@@ -12,7 +13,7 @@ import { MouseLook } from './game/mouse';
 import { AIDriver } from './game/ai/driver';
 import { Audio } from './game/audio';
 import { BangerNight, Host } from './game/banger';
-import { MENU } from './game/events';
+import { MENU, suits } from './game/events';
 import { EventDef, GREEN, RED, Run, Series, WHITE, YELLOW } from './game/events/event';
 import { fmtLap, lastStandingResults } from './game/events/results';
 import { freshCars, startEvent } from './game/events/start';
@@ -33,7 +34,8 @@ const store = {
   get(k: string): string | null { try { return localStorage.getItem(k); } catch { return null; } },
   set(k: string, v: string) { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } },
 };
-let modelIdx = +(store.get('demoderby.model') ?? PLAYER_MODELS.findIndex((m) => m.id === 'longhorn')) || 0;
+/** what they are driving. It used to be kept as a place in the list of cars */
+let model: CarModel = EVERYTHING.find((m) => m.id === store.get('demoderby.vehicle')) ?? PLAYER_MODELS[+(store.get('demoderby.model') ?? 1)] ?? PLAYER_MODELS[1];
 let paint = store.get('demoderby.paint') ?? PAINTS[0];
 const loadLoadout = (): Loadout => { try { return { ...DEFAULT_LOADOUT, ...JSON.parse(store.get('demoderby.loadout.v1') || '{}') }; } catch { return DEFAULT_LOADOUT; } };
 
@@ -45,15 +47,27 @@ let lentChase = false;
 /** section and lap times, on a course that has them */
 let timer: LapTimer | null = null;
 
+/** pick a kind of vehicle, then which, and the events that suit it are underneath */
 function buildMenu() {
+  const pick = (m: CarModel) => { model = m; store.set('demoderby.vehicle', m.id); buildMenu(); };
+  $('kinds').replaceChildren(...GARAGE.map((g) => {
+    const b = document.createElement('button');
+    b.id = 'kind-' + g.kind;
+    b.className = 'tab' + (g.kind === kindOf(model) ? ' sel' : '');
+    b.textContent = g.title;
+    b.onclick = () => { if (g.kind !== kindOf(model)) pick(g.models.find((m) => m.id === store.get('demoderby.last.' + g.kind)) ?? g.models[0]); };
+    return b;
+  }));
+  store.set('demoderby.last.' + kindOf(model), model.id);
   const cars = $('cars');
   cars.innerHTML = '';
-  PLAYER_MODELS.forEach((m, i) => {
+  GARAGE.find((g) => g.kind === kindOf(model))!.models.forEach((m) => {
     const h = modelHandling(m);
     const d = document.createElement('div');
-    d.className = 'card' + (i === modelIdx ? ' sel' : '');
+    d.className = 'card' + (m === model ? ' sel' : '');
     d.innerHTML = `<small style="margin:0 0 2px;letter-spacing:1px">${m.cls.toUpperCase()}</small><b>${m.name.toUpperCase()}</b><small>${m.blurb}</small><small>${h.mass} kg · ${h.enginePower} kW · ${h.drive}</small>`;
-    d.onclick = () => { modelIdx = i; store.set('demoderby.model', String(i)); buildMenu(); };
+    d.id = 'pick-' + m.id;
+    d.onclick = () => pick(m);
     cars.appendChild(d);
   });
   const pp = $('paints');
@@ -65,14 +79,19 @@ function buildMenu() {
     s.onclick = () => { paint = p; store.set('demoderby.paint', p); buildMenu(); };
     pp.appendChild(s);
   }
+  buildEvents();
 }
 
-/** one button for each event, in the rows they are listed in */
+/** one button for each event that suits what they picked, under its heading */
 function buildEvents() {
-  const rows = MENU.map((defs) => {
+  const night = $('playNight') as HTMLButtonElement, car = kindOf(model) === 'car';
+  night.disabled = !car;
+  night.textContent = car ? 'BANGER NIGHT: HEAT · FIGURE 8 · CARAVANS · FINAL' : 'BANGER NIGHT: CARS ONLY';
+  $('events').replaceChildren(...MENU.map((g) => ({ ...g, events: g.events.filter((e) => suits(e, model)) })).filter((g) => g.events.length).map(({ title, events }) => {
     const row = document.createElement('div');
     row.className = 'row';
-    for (const def of defs) {
+    row.innerHTML = `<div class="heading">${title}</div>`;
+    for (const def of events) {
       const b = document.createElement('button');
       b.id = 'play-' + def.id;
       b.className = def.tone ?? '';
@@ -81,9 +100,7 @@ function buildEvents() {
       row.appendChild(b);
     }
     return row;
-  });
-  rows[rows.length - 1].appendChild($('career'));
-  $('events').replaceChildren(...rows);
+  }));
 }
 
 const SCREENS = ['menu', 'results', 'pits', 'prep'];
@@ -92,7 +109,7 @@ const hideScreens = () => SCREENS.forEach((s) => $(s).classList.add('hidden'));
 /** into an event, on its own or as part of a series */
 function launch(def: EventDef, series: Series | null = null) {
   audio.init();
-  const r = run = startEvent(def, { model: PLAYER_MODELS[modelIdx], paint, loadout: loadLoadout(), tuned: (m) => tune.saved(m), driver: (c) => new PlayerController(c.id, kb) },
+  const r = run = startEvent(def, { model, paint, loadout: loadLoadout(), tuned: (m) => tune.saved(m), driver: (c) => new PlayerController(c.id, kb) },
     { seed: (Math.random() * 1e9) | 0, show: tune.show, dirt: tune.dirt, store, say: hud, series });
   const { w, me } = r, { arena } = w;
   timer = arena.sections ? new LapTimer(w, me, store) : null;
@@ -109,6 +126,7 @@ function launch(def: EventDef, series: Series | null = null) {
   paused = false;
   if (w.countdown > 0) hud.flash('READY', 1.2);
   def.intro?.(r);
+  if (model.tip && !series) hud.push(model.tip, GREEN);
   series?.intro(r);
 }
 
@@ -134,12 +152,11 @@ function showResults(r: Run) {
 }
 
 const host: Host = { store, launch, menu: toMenu, another: () => startNight(), tuned: (m) => tune.saved(m) };
-const startNight = () => new BangerNight(host, PLAYER_MODELS[modelIdx], paint).prep();
+const startNight = () => new BangerNight(host, model, paint).prep();
 $('playNight').onclick = startNight;
 $('again').onclick = () => { if (run!.series) run!.series.next(); else launch(run!.def); };
 $('toMenu').onclick = toMenu;
 buildMenu();
-buildEvents();
 
 /** as new, where it stands */
 function repair(c: Car) {
@@ -314,4 +331,4 @@ if (renderer.works) requestAnimationFrame(frame);
 else $('menu').innerHTML = '<div class="menu"><h1>MINISTRY OF MUD</h1><div class="sub">This browser can\'t draw 3D graphics (WebGL 2). Try an up to date Chrome, Edge or Firefox, with hardware acceleration switched on.</div></div>';
 
 // expose for debugging and automated tests
-(window as unknown as Record<string, unknown>).__derby = { get world() { return run?.w; }, get player() { return run?.me; }, launch, events: MENU.flat(), renderer, models: PLAYER_MODELS };
+(window as unknown as Record<string, unknown>).__derby = { get world() { return run?.w; }, get player() { return run?.me; }, launch, events: MENU.flatMap((g) => g.events), renderer, models: EVERYTHING, drive: (id: string) => { model = EVERYTHING.find((m) => m.id === id)!; } };

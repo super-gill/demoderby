@@ -1,6 +1,6 @@
 import { SPRINT, sprintTrack } from '../../sim/arena';
 import { Car } from '../../sim/car';
-import { DRIVER_NAMES, MONSTER_TRUCK } from '../../sim/data';
+import { DRIVER_NAMES } from '../../sim/data';
 import { Sprint } from '../../sim/events';
 import { RaceProfile } from '../ai/race';
 import { TruckRacer } from '../ai/truck';
@@ -13,11 +13,11 @@ const ROUNDS = ['QUARTER FINAL', 'SEMI FINAL', 'FINAL'], SKILL = [0, 0.4, 1];
 let round = 0;
 
 export const TRUCK_SPRINT: EventDef = {
-  id: 'sprint', label: 'SIDE BY SIDE SPRINT', tone: 'main', mode: 'event', arena: ({ size }) => sprintTrack(size, 1), vehicle: MONSTER_TRUCK, ai: RaceProfile,
+  id: 'sprint', label: 'SIDE BY SIDE SPRINT', tone: 'main', mode: 'event', arena: ({ size }) => sprintTrack(size, 1), suits: ['monster'], ai: RaceProfile,
   hint: 'R rights it once it stops · T tune · Z/X zoom · Esc menu',
   fresh: () => { round = 0; },
-  setup: ({ w, rng, seed, paint, controllers }) => {
-    const s = w.arena.spawns[1], rival = new Car(MONSTER_TRUCK, rng.pick(DRIVER_NAMES), rng.pick(otherPaints(paint)), rng.int(10, 98), s.p, s.angle);
+  setup: ({ w, me, rng, seed, paint, controllers }) => {
+    const s = w.arena.spawns[1], rival = new Car(me.model, rng.pick(DRIVER_NAMES), rng.pick(otherPaints(paint)), rng.int(10, 98), s.p, s.angle);
     w.cars.push(rival);
     controllers.push(new TruckRacer(rival.id, seed, SKILL[round], Math.sign(s.p.y)));
     w.event = new Sprint(w, SPRINT.postX, SPRINT.postY, SPRINT.startX + 4);

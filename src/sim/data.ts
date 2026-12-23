@@ -1,7 +1,8 @@
 import type { Build } from './build';
+import type { PanelId } from './damage';
 import { DEFAULT_HANDLING, Handling } from './types';
 
-export type CarClass = 'compact' | 'sedan' | 'estate' | 'pickup' | 'suv' | 'van' | 'coupe' | 'monster' | 'coach' | 'trophy' | 'tank' | 'caravan';
+export type CarClass = 'compact' | 'sedan' | 'estate' | 'pickup' | 'suv' | 'van' | 'coupe' | 'monster' | 'coach' | 'trophy' | 'tank' | 'caravan' | 'buggy' | 'truggy' | 'bug' | 'beach' | 'stadium';
 
 /** nose: engine up front, tank at the back. tail: the other way about, tank between the axles. middle: all of it low down inside the frame, under the cockpit */
 export type Layout = 'nose' | 'tail' | 'middle';
@@ -81,6 +82,9 @@ export interface Trailer {
   aboard: string[];
 }
 
+/** One axle's wheels */
+export interface Pair { y: number; radius: number; width: number }
+
 /**
  * Original car bodies. Dimensions in metres, x forward from the centre.
  * The body is drawn as a loft: lower body, a rounded shoulder, then a glasshouse whose
@@ -105,6 +109,7 @@ export interface CarModel {
   rakeFront: number; // windscreen lean, m back at roof height
   rakeRear: number;
   tumble: number; // roof narrower than the waist, m per side
+  dome?: number; // how far a rounded roof falls away to its edges
   bed?: boolean; // pickup bed behind the cab
   /** side window pillars as fractions of the cabin length, 0 = rear screen, 1 = windscreen */
   pillars?: number[];
@@ -117,6 +122,10 @@ export interface CarModel {
   grille: number; // grille width as a fraction of the nose
   bumper: 'chrome' | 'black' | 'bar';
   wheelRadius: number;
+  /** what is different about the front pair of wheels and the back pair: how far out they are, how big and how fat, m */
+  pairs?: [Partial<Pair>, Partial<Pair>];
+  /** bodywork it was built without. Over a frame of tubes that leaves the frame to look at */
+  without?: PanelId[];
   /** how it is put together, which is what decides how much it can take (build.ts) */
   build: Build;
   /** where its engine, radiator, tank and steering gear are: engine in the nose unless it says so. This is for what gets hurt; its balance is in `handling` */
@@ -131,6 +140,8 @@ export interface CarModel {
   trailer?: Trailer;
   /** where on it a trailer couples up, m ahead of its middle and above the ground. Left out, that is a ball behind the back bumper, at the height the trailer needs */
   hitch?: { x: number; z: number };
+  /** a word on how it drives, for somebody new to it */
+  tip?: string;
   handling: Partial<Handling>;
 }
 
@@ -220,13 +231,83 @@ export const TROPHY_TRUCK: CarModel = {
   },
 };
 
+/** what the lighter desert machines share: long arms, everything to lose in a roll, and no holding them up on one axle */
+const SAND = { rearSteer: 0, unsprung: 40, blowOff: 4, bar: 0.2, squat: 1.5, bounce: 0.15, flywheel: 0.013, edge: 0.6, stunts: false, dig: 0.35, fragile: 'all', light: true } satisfies Partial<OffRoad>;
+const SANDY = { peakSlip: 0.18, slideGrip: 0.84, handbrakeGrip: 0.35, steerMax: 0.62, steerSpeed: 3.2, steerHighSpeed: 0.45, counterSteer: 0.7, relaxLength: 0.7, loadSensitivity: 0.22, restitution: 0.18 } satisfies Partial<Handling>;
+
+/** Smaller things for loose ground. All of them are driven by the back wheels alone. */
+export const BUGGY: CarModel = {
+  id: 'gnat', cls: 'buggy', name: 'Gnat', blurb: 'Sand buggy. A seat, an engine and some scaffolding. Darts about and flies off everything.',
+  length: 3.3, width: 1.3, rideHeight: 0.44, bodyHeight: 0.4, shoulder: 0.1, noseDrop: 0.16, tailDrop: 0,
+  cabinFront: 0.72, cabinRear: -0.62, cabinInset: 0.02, cabinHeight: 0.7, rakeFront: 0.5, rakeRear: 0.12, tumble: 0.14, wheelRadius: 0.42,
+  pairs: [{ radius: 0.36, width: 0.2, y: 0.86 }, {}], without: ['roof', 'boot', 'doorL', 'doorR', 'bumperF', 'bumperR'],
+  doorFrom: 0, grille: 0, bumper: 'bar', build: 'tubular', layout: 'tail',
+  tip: 'All the weight is at the back: lift off to turn in, power to swing the tail',
+  monster: { ...SAND, wheelY: 0.84, tyreWidth: 0.32, halfL: 1.75, halfW: 1.0, droop: 0.26, travel: 0.85, spread: [1.05, 0.42] },
+  handling: {
+    ...SANDY, mass: 780, wheelbase: 2.45, enginePower: 135, maxDriveForce: 5800, drag: 1.5, rolling: 110, brakeForce: 9000, reverseForce: 3000, drive: 'RWD',
+    cgFront: 0.41, cgHeight: 0.56, gripFront: 1.12, gripRear: 1.06, inertiaScale: 1.25, pitchFreq: 1.15, pitchDamping: 0.62,
+  },
+};
+export const TRUGGY: CarModel = {
+  id: 'magpie', cls: 'truggy', name: 'Magpie', blurb: 'Truggy. Half truck, half buggy: a big engine hung out of the back and not much holding the front down.',
+  length: 4.3, width: 1.5, rideHeight: 0.6, bodyHeight: 0.48, shoulder: 0.1, noseDrop: 0.24, tailDrop: 0, bed: true,
+  cabinFront: 0.95, cabinRear: -0.5, cabinInset: 0.04, cabinHeight: 0.62, rakeFront: 0.66, rakeRear: 0.12, tumble: 0.12, wheelRadius: 0.48,
+  pairs: [{ radius: 0.45, width: 0.27, y: 1.0 }, {}], without: ['boot', 'bumperR'],
+  doorFrom: 0.08, grille: 0.4, bumper: 'bar', build: 'tubular', layout: 'tail',
+  tip: 'The front goes light under power: brake first, turn, then plant it',
+  monster: { ...SAND, wheelY: 0.98, tyreWidth: 0.36, halfL: 2.25, halfW: 1.15, unsprung: 80, droop: 0.3, travel: 1.0, spread: [1.7, 0.62], squat: 2 },
+  handling: {
+    ...SANDY, mass: 1550, wheelbase: 3.05, enginePower: 330, maxDriveForce: 12500, drag: 2.7, rolling: 220, brakeForce: 18500, reverseForce: 6000, drive: 'RWD',
+    cgFront: 0.42, cgHeight: 0.66, gripFront: 1.2, gripRear: 1.02, inertiaScale: 1.15, pitchFreq: 1.0, pitchDamping: 0.72,
+  },
+};
+export const BAJA_BUG: CarModel = {
+  id: 'doodlebug', cls: 'bug', name: 'Doodlebug', blurb: 'Dirt bug. A little round saloon with its wings cut off, its engine hanging out and its suspension on stilts.',
+  length: 3.75, width: 1.5, rideHeight: 0.56, bodyHeight: 0.46, shoulder: 0.2, noseDrop: 0.26, tailDrop: 0.2,
+  cabinFront: 0.66, cabinRear: -1.28, cabinInset: 0, cabinHeight: 0.76, rakeFront: 0.4, rakeRear: 0.62, tumble: 0.15, dome: 0.2, wheelRadius: 0.4,
+  pairs: [{ radius: 0.37, width: 0.22, y: 0.82 }, {}], without: ['boot'], pillars: [0.5], doorFrom: 0.5, grille: 0, bumper: 'bar',
+  build: 'unibody', gauge: 1.15, layout: 'tail',
+  tip: 'Not much power and a lot of bounce: keep it rolling, and let it lean',
+  monster: { ...SAND, wheelY: 0.8, tyreWidth: 0.28, halfL: 1.95, halfW: 0.96, droop: 0.24, travel: 0.6, spread: [1.3, 0.5], bar: 0.08, bounce: 0.25, blowOff: 6, dig: 0.4 },
+  handling: {
+    ...SANDY, mass: 920, wheelbase: 2.4, enginePower: 92, maxDriveForce: 5600, drag: 1.5, rolling: 130, brakeForce: 9500, reverseForce: 3200, drive: 'RWD',
+    cgFront: 0.42, cgHeight: 0.64, gripFront: 1.04, gripRear: 0.95, slideGrip: 0.86, inertiaScale: 1.2, steerSpeed: 2.7, relaxLength: 0.9, pitchFreq: 1.2, pitchDamping: 0.4,
+  },
+};
+export const BEACH_BUGGY: CarModel = {
+  id: 'shandy', cls: 'beach', name: 'Shandy', blurb: 'Beach buggy. A plastic bathtub on balloon tyres. Skids for fun, breaks for fun, no roof.',
+  length: 3.2, width: 1.4, rideHeight: 0.34, bodyHeight: 0.42, shoulder: 0.15, noseDrop: 0.12, tailDrop: 0.04,
+  cabinFront: 0.55, cabinRear: -0.85, cabinInset: 0.08, cabinHeight: 0.62, rakeFront: 0.28, rakeRear: 0.1, tumble: 0.05, wheelRadius: 0.38,
+  pairs: [{ radius: 0.33, width: 0.24, y: 0.74 }, {}], without: ['roof', 'boot', 'bumperR'], doorFrom: 0.2, grille: 0, bumper: 'chrome',
+  build: 'tubular', gauge: 0.6, layout: 'tail',
+  tip: 'Slides everywhere and spins on its own length. The handbrake is half the fun',
+  monster: { ...SAND, wheelY: 0.76, tyreWidth: 0.4, halfL: 1.75, halfW: 0.96, unsprung: 0, droop: 0.12, travel: 0.32, spread: [0.95, 0.42], bar: 0.35, squat: 1.2, bounce: 0.3, dig: 0.25 },
+  handling: {
+    ...SANDY, mass: 640, wheelbase: 2.1, enginePower: 72, maxDriveForce: 4700, drag: 1.25, rolling: 85, brakeForce: 6200, reverseForce: 2400, drive: 'RWD',
+    cgFront: 0.43, cgHeight: 0.46, gripFront: 1.0, gripRear: 0.92, peakSlip: 0.2, slideGrip: 0.88, handbrakeGrip: 0.28, inertiaScale: 0.95, counterSteer: 0.55, pitchFreq: 1.75, pitchDamping: 0.36,
+  },
+};
+export const STADIUM_TRUCK: CarModel = {
+  id: 'pogo', cls: 'stadium', name: 'Pogo', blurb: 'Stadium truck. Small, loud and bouncy. Three wheels on the ground is plenty.',
+  length: 4.1, width: 1.62, rideHeight: 0.52, bodyHeight: 0.52, shoulder: 0.09, noseDrop: 0.16, tailDrop: 0, bed: true,
+  cabinFront: 0.72, cabinRear: -0.55, cabinInset: 0.05, cabinHeight: 0.58, rakeFront: 0.5, rakeRear: 0.08, tumble: 0.1, wheelRadius: 0.43,
+  doorFrom: 0.1, grille: 0.7, bumper: 'bar', build: 'tubular',
+  tip: 'It kicks and hops. Throw it in early, then keep the power on to keep it straight',
+  monster: { ...SAND, wheelY: 0.88, tyreWidth: 0.34, halfL: 2.05, halfW: 1.05, unsprung: 60, blowOff: undefined, droop: 0.2, travel: 0.55, spread: [1.45, 0.52], bar: 0.05, squat: 1.6, bounce: 0.55, dig: 0.4 },
+  handling: {
+    ...SANDY, mass: 1350, wheelbase: 2.75, enginePower: 400, maxDriveForce: 11500, drag: 3.4, rolling: 170, brakeForce: 15000, reverseForce: 5000, drive: 'RWD',
+    cgFront: 0.51, cgHeight: 0.62, gripFront: 1.2, gripRear: 1.12, slideGrip: 0.86, inertiaScale: 1.1, steerSpeed: 3.6, pitchFreq: 1.45, pitchDamping: 0.32,
+  },
+};
+
 /** Tracked. Like the trucks it has its own menu button and is kept out of CAR_MODELS. No gun: the turret is along for the ride. */
 export const TANK: CarModel = {
   id: 'beryl', cls: 'tank', name: 'Beryl', blurb: 'Ministry surplus. 26 tonnes on tracks, turns on the spot, and does not go round things.',
   length: 5.3, width: 1.7, rideHeight: 0.5, bodyHeight: 0.92, shoulder: 0.1, noseDrop: 0, tailDrop: 0,
   cabinFront: 1.15, cabinRear: -1.15, cabinInset: 0.05, cabinHeight: 0.72, rakeFront: 0.45, rakeRear: 0.3, tumble: 0.18, wheelRadius: 0.36,
   doorFrom: 0, grille: 0, bumper: 'black',
-  build: 'hull', layout: 'tail',
+  build: 'hull', layout: 'tail', tip: 'Steer with no pedal to turn on the spot. SPACE with steer stops the inside track',
   monster: {
     wheelY: 1.2, tyreWidth: 0.7, halfL: 3.02, halfW: 1.55,
     droop: 0.1, travel: 0.4, spread: [3.2, 1.05], rearSteer: 0, bar: 0, bounce: 0.1, flywheel: 0.02, edge: 0.5, stunts: false,
@@ -286,6 +367,8 @@ export function axlesAt(m: CarModel, h: { wheelbase: number; cgFront: number }):
   if (!t) return [a, -b];
   return [a + t.ends[0].out, ...Array.from({ length: t.rollers }, (_, k) => a - (h.wheelbase * k) / (t.rollers - 1)), -b - t.ends[1].out];
 }
+/** the wheels on its front or back axle */
+export const pairAt = (m: CarModel, axle: number): Pair => ({ y: m.monster?.wheelY ?? m.width / 2 - 0.22, radius: m.wheelRadius, width: m.monster?.tyreWidth ?? 0.24, ...m.pairs?.[axle] });
 /** how many wheels it has altogether, left then right on each axle */
 export const wheelCount = (m: CarModel) => (m.trailer ? 2 * m.trailer.axles.length : m.monster?.tracks ? 2 * (m.monster.tracks.rollers + 2) : 4);
 

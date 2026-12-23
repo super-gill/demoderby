@@ -1,22 +1,23 @@
 import { AIDriver } from '../src/game/ai/driver';
 import { rollPersonality } from '../src/game/ai/personality';
-import { MENU } from '../src/game/events';
+import { MENU, suits } from '../src/game/events';
 import type { Run } from '../src/game/events/event';
 import { lastStandingResults } from '../src/game/events/results';
 import { startEvent } from '../src/game/events/start';
-import { PLAYER_MODELS } from '../src/sim/data';
+import { EVERYTHING } from '../src/sim/garage';
 import { DEFAULT_LOADOUT } from '../src/sim/damage';
 import { Rng } from '../src/sim/vec';
 
-/** Every event in the menu, in every vehicle it lets you pick: does it start, run, say something and give results? node checks/go.mjs modes [event] */
-const only = process.argv[2], secs = 6, ids = new Set<string>();
+/** Every event in the menu, in every vehicle it lets you pick: does it start, run, say something and give results? node checks/go.mjs modes [event or all] [part of a vehicle's name] */
+const only = process.argv[2] === 'all' ? '' : process.argv[2], who = process.argv[3] ?? '', secs = 6, ids = new Set<string>();
 let bad = 0;
-for (const def of MENU.flat()) {
+for (const def of MENU.flatMap((g) => g.events)) {
   if (only && def.id !== only) continue;
   const wrong: string[] = [];
   if (ids.has(def.id)) wrong.push('another event has the same id');
   ids.add(def.id);
-  const picks = def.vehicle ? [def.vehicle] : PLAYER_MODELS;
+  const picks = EVERYTHING.filter((m) => suits(def, m) && m.name.includes(who));
+  if (!picks.length) continue;
   for (const model of picks) {
     const said: string[] = [], kept = new Map<string, string>(), pers = rollPersonality(new Rng(3), {});
     try {

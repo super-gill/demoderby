@@ -1,6 +1,6 @@
 import { Body, UP, V3, cross3, dot3, unit3 } from './body';
 import type { Car } from './car';
-import { OFF_ROAD, Tracks, axlesAt } from './data';
+import { OFF_ROAD, Tracks, axlesAt, pairAt } from './data';
 import type { Tread } from './dirt';
 import type { Solid } from './solid';
 import { Handling } from './types';
@@ -121,7 +121,7 @@ export function chassisOf(c: Car): Chassis {
   if (c.model.monster) return truckOf(c);
   if (c.model.trailer) return trailerOf(c);
   const h: Handling = c.handling, m = c.mass, H = h.cgHeight, L = h.wheelbase, a = L * (1 - h.cgFront), b = L * h.cgFront;
-  const y = c.model.width / 2 - 0.22, t = 2 * y, tip = m * G * H;
+  const tip = m * G * H;
   const mode = (gain: number, freq: number, damping: number, least: number) => {
     // leaning over also moves its weight outwards, which the springs have to hold up on top
     const held = tip / (Math.max(0.8, gain) * DEG), w = 2 * Math.PI * freq, I = Math.max(least * m, held / (w * w));
@@ -129,17 +129,20 @@ export function chassisOf(c: Car): Chassis {
   };
   const roll = mode(h.rollGain, h.rollFreq, h.rollDamping, 0.25), pitch = mode(h.pitchGain, h.pitchFreq, h.pitchDamping, 0.5);
   const axle = (front: boolean): Axle => {
-    const x = front ? a : b, share = front ? h.rollBalance : 1 - h.rollBalance;
+    const x = front ? a : b, { y, radius, width } = pairAt(c.model, front ? 0 : 1), t = 2 * y;
+    // wheels side by side in the middle, on a three-wheeler, do nothing to hold it up: the other axle has it all to do
+    const share = !y ? 0 : !pairAt(c.model, front ? 1 : 0).y ? 1 : front ? h.rollBalance : 1 - h.rollBalance;
+    const stiff = (K: number, half: number) => (t ? Math.max(-0.4 * half * 2, (K * share) / (t * t) - half) : 0);
     const spring = pitch.K / (2 * L * x), damp = pitch.C / (2 * L * x);
     const drive = h.drive === 'AWD' ? 0.5 : (h.drive === 'FWD') === front ? 1 : 0;
     return {
-      x: front ? a : -b, y, out: TYRE_OUT, radius: c.model.wheelRadius, width: 0.24, steer: front ? 1 : 0, steerTo: Infinity, drive, brake: front ? 0.575 : 0.425, hand: !front,
+      x: front ? a : -b, y, out: y ? TYRE_OUT : 0, radius, width, steer: front ? 1 : 0, steerTo: Infinity, drive, brake: front ? 0.575 : 0.425, hand: !front,
       grip: front ? h.gripFront : h.gripRear, lock: front ? h.diffFront : h.diffRear, load: (m * G * (front ? b : a)) / L / 2, rated: (m * G * (front ? b : a)) / L / 2,
-      spring, damp, bar: Math.max(-0.4 * spring, (roll.K * share) / (t * t) - spring / 2), barDamp: Math.max(-0.4 * damp, (roll.C * share) / (t * t) - damp / 2),
+      spring, damp, bar: stiff(roll.K, spring / 2), barDamp: stiff(roll.C, damp / 2),
     };
   };
   const sag = (m * G * a * b) / pitch.K;
-  return { axles: [axle(true), axle(false)], corners: [0, 1, 2, 3], centre: h.diffCentre, invI: [1 / roll.I, 1 / pitch.I, c.invInertia], droop: clamp(sag * 0.7, 0.07, 0.2), bump: 0.14, track: t, rubber: Infinity, back: 1, blow: 3, closing: 1, opening: 1, most: 2.5, unsprung: 0, squat: 1, side: SIDEWALL, flywheel: WHEEL_MASS, heavy: false };
+  return { axles: [axle(true), axle(false)], corners: [0, 1, 2, 3], centre: h.diffCentre, invI: [1 / roll.I, 1 / pitch.I, c.invInertia], droop: clamp(sag * 0.7, 0.07, 0.2), bump: 0.14, track: 2 * Math.max(pairAt(c.model, 0).y, pairAt(c.model, 1).y), rubber: Infinity, back: 1, blow: 3, closing: 1, opening: 1, most: 2.5, unsprung: 0, squat: 1, side: SIDEWALL, flywheel: WHEEL_MASS, heavy: false };
 }
 
 /** The same for a trailer: axles anywhere along it, sharing what the coupling does not carry. `pitchFreq` is how fast it bobs on them */
@@ -165,7 +168,7 @@ function truckOf(c: Car): Chassis {
   const t = s.tracks, carry = t ? t.rollers * 2 : 4;
   const w = 2 * Math.PI * h.pitchFreq, spring = (m * w * w) / carry, damp = (2 * h.pitchDamping * m * w) / carry, sag = G / (w * w);
   const axle = (front: boolean): Axle => ({
-    x: front ? a : -b, y: s.wheelY, out: 0, radius: c.model.wheelRadius, width: s.tyreWidth, steer: front ? 1 : -s.rearSteer, steerTo: front ? Infinity : 22,
+    x: front ? a : -b, ...pairAt(c.model, front ? 0 : 1), out: 0, steer: front ? 1 : -s.rearSteer, steerTo: front ? Infinity : 22,
     drive: h.drive === 'AWD' ? 0.5 : (h.drive === 'FWD') === front ? 1 : 0, brake: front ? 0.575 : 0.425, hand: !front,
     grip: front ? h.gripFront : h.gripRear, lock: front ? h.diffFront : h.diffRear, load: (m * G * (front ? b : a)) / L / 2, rated: (m * G * (front ? b : a)) / L / 2, spring, damp, bar: (spring * s.bar) / 2, barDamp: 0,
   });

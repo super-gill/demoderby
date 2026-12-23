@@ -4,15 +4,18 @@ import { RoughProfile } from '../src/game/ai/rough';
 import { TruckRacer } from '../src/game/ai/truck';
 import { JUMP_LIP, JUMP_ZONE, SPRINT, bigJump, grid, jumpSafe, sprintTrack } from '../src/sim/arena';
 import { Car } from '../src/sim/car';
-import { CAR_MODELS, MONSTER_TRUCK, TROPHY_TRUCK } from '../src/sim/data';
+import { DESERT_RACE } from '../src/game/events/race';
+import { CAR_MODELS, MONSTER_TRUCK } from '../src/sim/data';
+import { EVERYTHING } from '../src/sim/garage';
 import { JumpTry, Sprint } from '../src/sim/events';
 import { rattlesnakeRun } from '../src/sim/rattlesnake';
 import { NO_INPUT } from '../src/sim/types';
 import { Rng } from '../src/sim/vec';
 import { World } from '../src/sim/world';
 
-/** The truck events: node checks/go.mjs events [sprint|jump|baja] [how many] [soft: 1 for ground that ruts] */
+/** The truck events: node checks/go.mjs events [sprint|jump|baja] [how many] [soft: 1 for ground that ruts] [vehicle, instead of the usual] */
 const only = process.argv[2] ?? 'all', many = +(process.argv[3] ?? 0), soft = +(process.argv[4] ?? 0);
+const who = EVERYTHING.find((m) => m.name === process.argv[5]), field = who ? [who] : DESERT_RACE.rivals!.models!;
 const f = (x: number, d = 1) => x.toFixed(d);
 const on = (name: string, go: () => string) => { if (only === 'all' || only === name) console.log(`${name}: ${go()}`); };
 
@@ -21,7 +24,7 @@ on('sprint', () => [0, 0.4, 1].map((skill) => {
   const times: number[] = []; let lost = 0, over = 0;
   for (let seed = 1; seed <= (many || 6); seed++) {
     const arena = sprintTrack(1, soft), w = new World(arena, 'event', seed), ai = [0, 1].map((k) => {
-      const s = arena.spawns[k], c = new Car(MONSTER_TRUCK, 'R' + k, '#fff', k, s.p, s.angle);
+      const s = arena.spawns[k], c = new Car(who ?? MONSTER_TRUCK, 'R' + k, '#fff', k, s.p, s.angle);
       w.cars.push(c);
       return new TruckRacer(c.id, seed + k * 50, skill, Math.sign(s.p.y));
     });
@@ -38,7 +41,7 @@ on('sprint', () => [0, 0.4, 1].map((skill) => {
 
 // flat out from further and further back along the run-up: how far it flies, and which of them count
 on('jump', () => [6, 10, 14].map((cars) => `${cars} cars ` + [14, 18, 22, 26, 40].map((lift) => {
-  const arena = bigJump(cars, 1, soft), w = new World(arena, 'event', 3), rng = new Rng(4), s = arena.spawns[0], c = new Car(MONSTER_TRUCK, 'You', '#fff', 7, s.p, s.angle);
+  const arena = bigJump(cars, 1, soft), w = new World(arena, 'event', 3), rng = new Rng(4), s = arena.spawns[0], c = new Car(who ?? MONSTER_TRUCK, 'You', '#fff', 7, s.p, s.angle);
   c.isPlayer = true; w.cars.push(c);
   for (const q of arena.parked!) { const p = new Car(rng.pick(CAR_MODELS), 'Scrapper', '#888', 1, q.p, q.angle); p.controls = { ...NO_INPUT, handbrake: true }; w.cars.push(p); }
   const e = new JumpTry(w, c, cars, JUMP_LIP, jumpSafe(cars) - 1.5, JUMP_ZONE + 1.5);
@@ -57,7 +60,7 @@ on('baja', () => {
     arena.spawns = grid(arena.centerline!, arena.trackWidth!);
     w.raceLaps = 2;
     [0.95, 0.8, 0.6, 0.4, 0.2].forEach((skill, i) => {
-      const s = arena.spawns[i], c = new Car(TROPHY_TRUCK, 'D' + i, '#fff', i, s.p, s.angle);
+      const s = arena.spawns[i], c = new Car(field[i % field.length], 'D' + i, '#fff', i, s.p, s.angle);
       w.cars.push(c); ai.push(new AIDriver(c.id, seed + i * 77, rollPersonality(rng, { skill }), RoughProfile));
     });
     w.stand();

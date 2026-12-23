@@ -1,5 +1,5 @@
 import { figureEight, grid, oval, rallycross, testCircuit } from '../../sim/arena';
-import { TROPHY_TRUCK } from '../../sim/data';
+import { BAJA_BUG, BUGGY, STADIUM_TRUCK, TROPHY_TRUCK, TRUGGY } from '../../sim/data';
 import { rattlesnakeRun } from '../../sim/rattlesnake';
 import { Figure8Profile, RaceProfile } from '../ai/race';
 import { RoughProfile } from '../ai/rough';
@@ -22,11 +22,11 @@ export const RALLYCROSS: EventDef = { ...RACE, id: 'rallycross', label: 'RALLYCR
 /** how good each rival in the desert race is, quickest first */
 const SKILL = [0.95, 0.8, 0.6, 0.4, 0.2];
 export const DESERT_RACE: EventDef = {
-  ...RACE, id: 'baja', label: 'RACE FIVE RIVALS ON IT', tone: 'main',
+  ...RACE, id: 'baja', label: 'RATTLESNAKE RUN: RACE', tone: 'main',
   arena: () => { const a = rattlesnakeRun(1); a.spawns = grid(a.centerline!, a.trackWidth!); return a; },
-  laps: 2, vehicle: TROPHY_TRUCK, chase: true, ai: RoughProfile,
-  // the quickest line up at the front, with you in the middle of them
-  rivals: { count: SKILL.length, model: TROPHY_TRUCK, driver: (i) => ({ skill: SKILL[i] }), playerSlot: 3 },
+  laps: 2, suits: ['offroad', 'monster'], chase: true, ai: RoughProfile,
+  // a mixed field, the quickest at the front, with you in the middle of them
+  rivals: { count: SKILL.length, models: [TROPHY_TRUCK, TRUGGY, STADIUM_TRUCK, BUGGY, BAJA_BUG], driver: (i) => ({ skill: SKILL[i] }), playerSlot: 3 },
   // it is a long course: once you are home there is no waiting for the last of them
   tick: ({ w, me }) => { if (me.finished && w.time - me.finishTime > 5) w.finished = true; },
 };
