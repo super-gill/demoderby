@@ -7,13 +7,13 @@ import { World } from '../src/sim/world';
 
 /**
  * Hits on the ramps of the Dirt Dome, a bit crooked and flat out: how often it goes over, comes
- * back round, gets saved, and what it scores. node checks/go.mjs show [hits] [first] [throttle in the air]
+ * back round, gets saved, and what it scores. node checks/go.mjs show [hits] [first] [throttle in the air] [soft: 1 for a floor that ruts]
  */
-const hits = +(process.argv[2] ?? 60), first = +(process.argv[3] ?? 0), gas = +(process.argv[4] ?? 1), secs = 9;
+const hits = +(process.argv[2] ?? 60), first = +(process.argv[3] ?? 0), gas = +(process.argv[4] ?? 1), soft = +(process.argv[5] ?? 0), secs = 9;
 const seen: Record<string, number> = {};
 let score = 0, over = 0, down = 0, tipped = 0, air = 0, lost = 0, stands = 0;
 for (let k = first; k < first + hits; k++) {
-  const arena = stadium(), w = new World(arena, 'freestyle', k + 1, secs), rng = new Rng(k * 77 + 5), j = arena.jumps![k % arena.jumps!.length];
+  const arena = stadium(1, soft), w = new World(arena, 'freestyle', k + 1, secs), rng = new Rng(k * 77 + 5), j = arena.jumps![k % arena.jumps!.length];
   // from in front of the ramp, off line and at an angle
   const run = j.up + rng.range(6, 14), off = rng.range(-3.5, 3.5), a = Math.atan2(j.dir.y, j.dir.x) + rng.range(-0.25, 0.25), v = rng.range(12, 21);
   const c = new Car(MONSTER_TRUCK, 'You', '#fff', 7, { x: j.p.x - j.dir.x * run - j.dir.y * off, y: j.p.y - j.dir.y * run + j.dir.x * off }, a);

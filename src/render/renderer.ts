@@ -1,6 +1,7 @@
 import { TYRE_OUT } from '../sim/wheels';
 import { Arena, Jump, groundAt, profileOf, wallTopAt } from '../sim/arena';
 import { Car } from '../sim/car';
+import { PLOT, SoftGround } from '../sim/dirt';
 import { rolling } from '../sim/pose';
 import { Rng, Vec } from '../sim/vec';
 import { World } from '../sim/world';
@@ -28,10 +29,22 @@ void main() {
   vPos = w.xyz; vCol = aCol; vAux = aAux;
   gl_Position = uVP * w;
 }`;
-const SOLID_FS = `
+/** soft ground: one square of the grid, put in its place and lifted to the heights in a texture, the same ones the wheels feel */
+const DIRT_VS = `
+in vec3 aPos; in vec4 aCol; in vec3 aAux;
+uniform mat4 uVP; uniform sampler2D uHeights; uniform vec4 uGrid; uniform vec3 uPlot;
+out vec3 vPos; out vec4 vCol; out vec3 vAux; out vec2 vCell;
+void main() {
+  vec2 c = min(aPos.xy * vec2(uPlot.z, 1.0) + uPlot.xy, vec2(textureSize(uHeights, 0) - 1));
+  vPos = vec3(uGrid.xy + c * uGrid.z, texelFetch(uHeights, ivec2(c), 0).r);
+  vCell = c; vCol = aCol; vAux = aAux;
+  gl_Position = uVP * vec4(vPos, 1.0);
+}`;
+const solidFs = (soft: boolean) => `
 in vec3 vPos; in vec4 vCol; in vec3 vAux;
 uniform sampler2D uFloor, uMarks, uDigits; uniform sampler2DShadow uShadow;
 uniform mat4 uSunVP; uniform vec3 uSun, uEye, uFwd; uniform vec4 uArea; uniform float uPersp, uSoft; uniform vec4 uHaze;
+${soft ? 'in vec2 vCell; uniform sampler2D uHeights; uniform vec4 uGrid;' : ''}
 out vec4 o;
 void main() {
   // each face is lit from its own slope, turned to face the viewer
@@ -48,6 +61,14 @@ void main() {
   else {
     if (k == ${FLOOR}.0) c *= texture(uFloor, g).rgb;
     if (k <= ${DIRT}.0) { vec4 m = texture(uMarks, g); c = c * (1.0 - m.a) + m.rgb; }
+    ${soft ? `
+    // the sun is nearly overhead and shows no shape, so ruts are shaded as if by a low one: the side facing it catches the light
+    vec2 t = 1.0 / vec2(textureSize(uHeights, 0)), q = (vCell + 0.5) * t;
+    float h = texture(uHeights, q).r, e = 0.7;
+    vec2 d = vec2(texture(uHeights, q + vec2(t.x * e, 0)).r - texture(uHeights, q - vec2(t.x * e, 0)).r, texture(uHeights, q + vec2(0, t.y * e)).r - texture(uHeights, q - vec2(0, t.y * e)).r) / (2.0 * e * uGrid.z);
+    n = normalize(vec3(-d * 0.4, 1.0));
+    // turned earth is dark and damp at the bottom, and dries pale where it is heaped up
+    c *= clamp(1.0 + d.x * 0.75 - d.y * 0.45, 0.5, 1.45) * mix(vec3(1.0), vec3(0.62, 0.56, 0.52), smoothstep(0.01, 0.17, -h)) * (1.0 + 0.9 * clamp(h, 0.0, 0.2));` : ''}
     if (k == ${GLOW}.0) { o = vec4(c, 1.0); return; }
   }
   float light = 0.66 + 0.1556 * (n.x - n.y) * (1.0 - abs(n.z)) + 0.34 * n.z;
@@ -95,6 +116,9 @@ export class Renderer extends Scene {
   private gl!: WebGL2RenderingContext;
   private solid!: Program;
   private depth!: Program;
+  private ruts!: Program;
+  private heights!: WebGLTexture;
+  private plot!: Mesh;
   private puffs!: Program;
   private tris = new Tris();
   private live!: Mesh;
@@ -138,11 +162,13 @@ export class Renderer extends Scene {
     this.gl = gl;
     this.models.clear();
     this.tyres.clear();
-    this.solid = new Program(gl, SOLID_VS, SOLID_FS);
+    this.solid = new Program(gl, SOLID_VS, solidFs(false));
+    this.ruts = new Program(gl, DIRT_VS, solidFs(true));
     this.depth = new Program(gl, SOLID_VS, DEPTH_FS);
     this.puffs = new Program(gl, PUFF_VS, PUFF_FS);
-    [this.live, this.air, this.world3, this.groundMesh, this.seats] = Array.from({ length: 5 }, () => new Mesh(gl));
+    [this.live, this.air, this.world3, this.groundMesh, this.seats, this.plot] = Array.from({ length: 6 }, () => new Mesh(gl));
     this.floorTex = gl.createTexture()!; this.marksTex = gl.createTexture()!; this.digits = gl.createTexture()!;
+    this.heights = gl.createTexture()!;
     this.marksFbo = gl.createFramebuffer()!;
     this.sunTex = gl.createTexture()!; this.sunFbo = gl.createFramebuffer()!;
     gl.bindTexture(gl.TEXTURE_2D, this.sunTex);
@@ -216,7 +242,12 @@ export class Renderer extends Scene {
     const t = this.tris, [x, y, aw, ah] = this.area;
     t.reset();
     const land = arena.terrain, sheet = (x0: number, y0: number, x1: number, y1: number, k: number) => t.quad([x0, y0, 0], [x1, y0, 0], [x1, y1, 0], [x0, y1, 0], pack([255, 255, 255], k), FLOOR);
-    if (land) {
+    if (land instanceof SoftGround) {
+      // the soft floor is drawn on its own, square by square; hard ground all round it
+      const x1 = land.x0 + (land.nx - 1) * land.cell, y1 = land.y0 + (land.ny - 1) * land.cell;
+      sheet(x, y, x + aw, land.y0, 1); sheet(x, y1, x + aw, y + ah, 1); sheet(x, land.y0, land.x0, y1, 1); sheet(x1, land.y0, x + aw, y1, 1);
+      this.loadDirt(land);
+    } else if (land) {
       // rolling ground in the middle, level sand round the outside of it
       const x1 = land.x0 + (land.nx - 1) * land.cell, y1 = land.y0 + (land.ny - 1) * land.cell;
       buildTerrain(t, land, FLOOR);
@@ -232,6 +263,42 @@ export class Renderer extends Scene {
     this.world3.set(t);
     this.buildSeats(t);
     this.seats.set(t);
+  }
+
+  /** heights of soft ground as a texture, and one square of its grid as a mesh, cut into the same triangles the wheels feel */
+  private loadDirt(land: SoftGround) {
+    const gl = this.gl, t = new Tris(), white = pack([255, 255, 255]);
+    gl.bindTexture(gl.TEXTURE_2D, this.heights);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, land.nx, land.ny, 0, gl.RED, gl.FLOAT, land.h);
+    this.clampTex(gl.LINEAR);
+    land.changes();
+    for (let j = 0; j < PLOT; j++) for (let i = 0; i < PLOT; i++) t.quad([i, j, 0], [i + 1, j, 0], [i + 1, j + 1, 0], [i, j + 1, 0], white, FLOOR);
+    // and as two triangles, for squares nothing has touched
+    t.quad([0, 0, 0], [PLOT, 0, 0], [PLOT, PLOT, 0], [0, PLOT, 0], white, FLOOR);
+    this.plot.set(t);
+  }
+
+  private drawDirt(land: SoftGround, set: (u: Record<string, WebGLUniformLocation>) => void) {
+    const gl = this.gl, f = land.changes(), u = this.ruts.use(), [w, h] = land.plots, whole = 6 * PLOT * PLOT;
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, this.heights);
+    if (f) {
+      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, land.nx);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, f[0], f[2], f[1] - f[0] + 1, f[3] - f[2] + 1, gl.RED, gl.FLOAT, land.h, f[2] * land.nx + f[0]);
+      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+    }
+    gl.activeTexture(gl.TEXTURE0);
+    set(u);
+    gl.uniform1i(u.uHeights, 4); gl.uniform4f(u.uGrid, land.x0, land.y0, land.cell, 0);
+    for (let j = 0; j < h; j++) for (let i = 0; i < w;) {
+      const mark = land.worked[j * w + i];
+      let n = 1;
+      // a row of untouched squares is one flat strip
+      if (!mark) while (i + n < w && !land.worked[j * w + i + n]) n++;
+      gl.uniform3f(u.uPlot, i * PLOT, j * PLOT, n);
+      if (mark) this.plot.draw(0, whole); else this.plot.draw(whole, 6);
+      i += n;
+    }
   }
 
   /** the tops of walls trucks can land on: packed dirt behind the fence, or all over an island */
@@ -620,11 +687,14 @@ export class Renderer extends Scene {
     const s = this.solid.use();
     [this.floorTex, this.marksTex, this.digits, this.sunTex].forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); });
     gl.activeTexture(gl.TEXTURE0);
-    gl.uniform1i(s.uFloor, 0); gl.uniform1i(s.uMarks, 1); gl.uniform1i(s.uDigits, 2); gl.uniform1i(s.uShadow, 3);
-    gl.uniformMatrix4fv(s.uVP, false, this.view); gl.uniformMatrix4fv(s.uSunVP, false, sunVP); gl.uniformMatrix4fv(s.uM, false, IDENTITY);
-    gl.uniform3fv(s.uSun, SUN); gl.uniform3fv(s.uEye, eye.p); gl.uniform3fv(s.uFwd, eye.fwd); gl.uniform4fv(s.uArea, this.area);
-    gl.uniform4f(s.uHaze, sky[0] / 255, sky[1] / 255, sky[2] / 255, this.arena.desert && this.chase ? 0.0028 : 0);
-    gl.uniform1f(s.uPersp, this.chase ? 1 : 0); gl.uniform1f(s.uSoft, 0.7 / SHADOW_RES); gl.uniform1f(s.uTime, time); gl.uniform1f(s.uCheer, this.excitement > 0.1 ? this.excitement : 0);
+    const set = (s: Record<string, WebGLUniformLocation>) => {
+      gl.uniform1i(s.uFloor, 0); gl.uniform1i(s.uMarks, 1); gl.uniform1i(s.uDigits, 2); gl.uniform1i(s.uShadow, 3);
+      gl.uniformMatrix4fv(s.uVP, false, this.view); gl.uniformMatrix4fv(s.uSunVP, false, sunVP); gl.uniformMatrix4fv(s.uM, false, IDENTITY);
+      gl.uniform3fv(s.uSun, SUN); gl.uniform3fv(s.uEye, eye.p); gl.uniform3fv(s.uFwd, eye.fwd); gl.uniform4fv(s.uArea, this.area);
+      gl.uniform4f(s.uHaze, sky[0] / 255, sky[1] / 255, sky[2] / 255, this.arena.desert && this.chase ? 0.0028 : 0);
+      gl.uniform1f(s.uPersp, this.chase ? 1 : 0); gl.uniform1f(s.uSoft, 0.7 / SHADOW_RES); gl.uniform1f(s.uTime, time); gl.uniform1f(s.uCheer, this.excitement > 0.1 ? this.excitement : 0);
+    };
+    set(s);
     this.world3.draw();
     for (const t of things) { gl.uniformMatrix4fv(s.uM, false, t.at); t.m.draw(); }
     gl.uniformMatrix4fv(s.uM, false, IDENTITY);
@@ -633,6 +703,7 @@ export class Renderer extends Scene {
       if (inFront) this.seats.draw(q.from, q.n);
     }
     this.groundMesh.draw();
+    if (this.arena.terrain instanceof SoftGround) this.drawDirt(this.arena.terrain, set);
     this.drawPuffs(eye);
 
     // --- the sheet on top: cleared for the HUD, with the marker over the player's truck ---

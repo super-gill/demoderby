@@ -5,6 +5,7 @@ import { Block, Land, Patch } from './land';
 import { Box, Solid, Touch, boxesOf, landTouches, vehicleTouches, settle } from './solid';
 import { carTop, crush } from './squash';
 import { clamp } from './vec';
+import { SoftGround } from './dirt';
 import { Under, Wheels, chassisOf } from './wheels';
 
 const G = 9.81;
@@ -98,7 +99,7 @@ export class Rig implements Solid {
   }
 
   /** stand it upright on whatever ground is where the car says it is */
-  set(land: Land) { this.fit(); this.place(land.arena.terrain ? this.highest(land) + 0.05 : 0); this.placed = true; }
+  set(land: Land) { this.fit(); this.place(land.arena.terrain && !land.arena.terrain.level(this.car.pos.x, this.car.pos.y, this.reach) ? this.highest(land) + 0.05 : 0); this.placed = true; }
   /** the highest bit of ground under its wheels */
   private highest(land: Land) { return Math.max(...[0, 1, 2, 3].map((i) => { const w = this.car.wheelBase(i), p = this.car.toWorld(w.x, w.y); return land.floor(p.x, p.y); })); }
 
@@ -175,10 +176,10 @@ export class Rig implements Solid {
     const below = others.filter((o) => o !== this && Math.hypot(o.body.p[0] - p[0], o.body.p[1] - p[1]) < o.reach + this.reach);
     const flat = !below.length && near.bare;
     for (const o of this.aboard.keys()) if (!below.includes(o)) this.aboard.delete(o);
-    let decks: Rig[] = [], up = NONE, lift = 0.5;
+    let decks: Rig[] = [], up = NONE, lift = 0.5, wide = 0, tall = 1, axle: V3 = [0, 1, 0];
     const under: Under = {
       on: null,
-      tyre: (i, foot, along, across, radius, width) => { decks = below.filter((o) => this.standsOn(o, i, foot, along, across, radius, width)); up = this.follows(i); lift = Math.max(0.5, radius * 1.5); },
+      tyre: (i, foot, along, across, radius, width) => { decks = below.filter((o) => this.standsOn(o, i, foot, along, across, radius, width)); up = this.follows(i); lift = Math.max(0.5, radius * 1.5); wide = width; tall = radius; axle = across; },
       height(x, y, z) {
         this.on = null;
         if (flat) return 0;
@@ -191,6 +192,13 @@ export class Rig implements Solid {
       },
       slope: (x, y, z, on) => (on ? (on as Rig).lid : land.slope(x, y, z, near, up)),
     };
+    const dirt = land.arena.terrain;
+    if (dirt instanceof SoftGround) {
+      // up on a ramp or a wall it is on something packed hard
+      under.press = (t, z) => (land.under(t.x, t.y, z + 0.3, near).b ? 0 : dirt.press(t));
+      const firm = under.slope;
+      under.slope = (x, y, z, on) => (flat || on || land.under(x, y, z, near, up).b ? firm(x, y, z, on) : dirt.lie(x, y, wide, tall, axle[0], axle[1], dot3(b.v, axle)));
+    }
     if (land.arena.terrain) {
       const g = [0, 1, 2, 3].map((i) => land.floor(c.wheels[i].x, c.wheels[i].y));
       this.slope = { pitch: Math.atan((g[0] + g[1] - g[2] - g[3]) / 2 / h.wheelbase), roll: Math.atan((g[1] + g[3] - g[0] - g[2]) / 2 / this.gear.spec.track) };

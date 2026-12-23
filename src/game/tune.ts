@@ -76,7 +76,7 @@ export class TunePanel {
   invincible = false;
 
   /** freestyle set-up: how long a run is and how big the dirt is */
-  show = { secs: 120, size: 1, ...(() => { try { return JSON.parse(localStorage.getItem('demoderby.show.v1') || '{}'); } catch { return {}; } })() };
+  show = { secs: 120, size: 1, soft: 1, ...(() => { try { return JSON.parse(localStorage.getItem('demoderby.show.v1') || '{}'); } catch { return {}; } })() };
   inShow = false;
 
   get visible() { return !this.el.classList.contains('hidden'); }
@@ -118,7 +118,7 @@ export class TunePanel {
     html += `<label>Drive<select id="tDrive" style="grid-column: span 2">${['RWD', 'FWD', 'AWD'].map((d) => `<option ${h.drive === d ? 'selected' : ''}>${d}</option>`).join('')}</select></label>`;
     if (this.inShow) {
       html += `<h3>Truck events</h3><div class="hint">Takes effect on the next run.</div>`;
-      for (const [k, label, lo, hi, step] of [['secs', 'Freestyle run (s)', 45, 240, 5], ['size', 'Ramp height', 0.6, 1.4, 0.05]] as const)
+      for (const [k, label, lo, hi, step] of [['secs', 'Freestyle run (s)', 45, 240, 5], ['size', 'Ramp height', 0.6, 1.4, 0.05], ['soft', 'Dome dirt (0 = hard)', 0, 1.5, 0.1]] as const)
         html += `<label>${label}<input type="range" data-show="${k}" min="${lo}" max="${hi}" step="${step}" value="${this.show[k]}"><span class="v">${this.show[k]}</span></label>`;
     }
     for (const [g, ranges] of GROUPS) {
@@ -145,7 +145,7 @@ export class TunePanel {
 
     this.el.querySelectorAll<HTMLInputElement>('input[data-show]').forEach((inp) => {
       inp.oninput = () => {
-        this.show[inp.dataset.show as 'secs' | 'size'] = parseFloat(inp.value);
+        this.show[inp.dataset.show as 'secs' | 'size' | 'soft'] = parseFloat(inp.value);
         inp.nextElementSibling!.textContent = inp.value;
         try { localStorage.setItem('demoderby.show.v1', JSON.stringify(this.show)); } catch { /* ignore */ }
       };

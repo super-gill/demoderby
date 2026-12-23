@@ -123,7 +123,7 @@ export class Land {
       // a fence is solid outside its line: near it is anywhere not well inside
       return b.top(x, y) > 0 || b.rim.some(({ a: p, b: q }) => { const ex = q[0] - p[0], ey = q[1] - p[1], u = Math.max(0, Math.min(1, ((x - p[0]) * ex + (y - p[1]) * ey) / (ex * ex + ey * ey || 1))); return Math.hypot(p[0] + ex * u - x, p[1] + ey * u - y) < r; });
     });
-    return { blocks, bare: !this.arena.terrain && !blocks.length };
+    return { blocks, bare: !blocks.length && (!this.arena.terrain || this.arena.terrain.level(x, y, r)) };
   }
 
   /** walls without a top that are within reach */

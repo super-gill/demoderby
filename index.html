@@ -157,6 +157,283 @@
 <div id="tune" class="hidden"></div>
 <script>"use strict";
 (() => {
+  // src/sim/terrain.ts
+  var Terrain = class {
+    /** `nx` by `ny` points, `cell` metres apart, the first at (x0, y0) */
+    constructor(x0, y0, nx, ny, cell, height2) {
+      this.x0 = x0;
+      this.y0 = y0;
+      this.nx = nx;
+      this.ny = ny;
+      this.cell = cell;
+      this.h = new Float32Array(nx * ny);
+      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) this.h[j * nx + i] = height2(x0 + i * cell, y0 + j * cell);
+    }
+    /** height of the ground; off the edge of the grid it is level */
+    at(x, y) {
+      const u = (x - this.x0) / this.cell, v = (y - this.y0) / this.cell, i = Math.floor(u), j = Math.floor(v);
+      if (i < 0 || j < 0 || i >= this.nx - 1 || j >= this.ny - 1) return 0;
+      const a = u - i, b = v - j, k = j * this.nx + i, h = this.h, h00 = h[k], h11 = h[k + this.nx + 1];
+      return a > b ? h00 + (h[k + 1] - h00) * a + (h11 - h[k + 1]) * b : h00 + (h[k + this.nx] - h00) * b + (h11 - h[k + this.nx]) * a;
+    }
+    /** is all of it within `r` of here dead level at 0? Only ground that keeps track can say so */
+    level(_x, _y, _r) {
+      return false;
+    }
+    /** which way is uphill and how steeply, rise over run, evened out over about a tyre's width */
+    slope(x, y, e = 0.35) {
+      return { x: (this.at(x + e, y) - this.at(x - e, y)) / (2 * e), y: (this.at(x, y + e) - this.at(x, y - e)) / (2 * e) };
+    }
+  };
+
+  // src/sim/body.ts
+  var dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  var cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  var unit3 = (a) => {
+    const l = Math.hypot(a[0], a[1], a[2]) || 1;
+    return [a[0] / l, a[1] / l, a[2] / l];
+  };
+  var UP = [0, 0, 1];
+  var Body = class {
+    constructor() {
+      /** centre of mass */
+      this.p = [0, 0, 0];
+      this.v = [0, 0, 0];
+      /** spin, world space, rad/s */
+      this.w = [0, 0, 0];
+      /** its own forward, right and up, in world space */
+      this.F = [1, 0, 0];
+      this.Y = [0, 1, 0];
+      this.Z = [0, 0, 1];
+      this.invMass = 1;
+      /** one over the inertia about forward (roll), right (pitch) and up (yaw) */
+      this.invI = [1, 1, 1];
+    }
+    /** heading, nose-up pitch and roll (right side up), rad */
+    aim(angle, pitch, roll) {
+      const c = Math.cos(angle), s = Math.sin(angle), cp = Math.cos(pitch), sp = Math.sin(pitch), cr = Math.cos(roll), sr = Math.sin(roll);
+      this.F = [c * cp, s * cp, sp];
+      this.Y = [-s * cr - c * sp * sr, c * cr - s * sp * sr, cp * sr];
+      this.Z = cross3(this.F, this.Y);
+    }
+    /** a direction or offset in its own frame, in world space */
+    out(x, y, z) {
+      const { F, Y, Z } = this;
+      return [F[0] * x + Y[0] * y + Z[0] * z, F[1] * x + Y[1] * y + Z[1] * z, F[2] * x + Y[2] * y + Z[2] * z];
+    }
+    /** and back again */
+    into(r) {
+      return [dot3(r, this.F), dot3(r, this.Y), dot3(r, this.Z)];
+    }
+    /** how fast the part of it at offset `r` is moving */
+    at(r) {
+      const w = this.w, v = this.v;
+      return [v[0] + w[1] * r[2] - w[2] * r[1], v[1] + w[2] * r[0] - w[0] * r[2], v[2] + w[0] * r[1] - w[1] * r[0]];
+    }
+    /** change of spin from a twisting impulse */
+    spun(q) {
+      const { F, Y, Z, invI } = this, a = dot3(q, F) * invI[0], b = dot3(q, Y) * invI[1], c = dot3(q, Z) * invI[2];
+      return [F[0] * a + Y[0] * b + Z[0] * c, F[1] * a + Y[1] * b + Z[1] * c, F[2] * a + Y[2] * b + Z[2] * c];
+    }
+    twist(q) {
+      const d = this.spun(q);
+      this.w[0] += d[0];
+      this.w[1] += d[1];
+      this.w[2] += d[2];
+    }
+    /** hit it with impulse `j` (N s) at offset `r` */
+    push(j, r) {
+      for (let k = 0; k < 3; k++) this.v[k] += j[k] * this.invMass;
+      this.twist(cross3(r, j));
+    }
+    /** speed gained at offset `r` along `n` for each N s along `n` there */
+    give(r, n) {
+      return this.invMass + dot3(cross3(this.spun(cross3(r, n)), r), n);
+    }
+    move(dt) {
+      const { p, v, invI } = this;
+      for (let k = 0; k < 3; k++) p[k] += v[k] * dt;
+      const a = this.into(this.w), I = invI.map((q) => 1 / q);
+      const g = cross3(a, [a[0] * I[0], a[1] * I[1], a[2] * I[2]]);
+      const held = a[0] * a[0] * I[0] + a[1] * a[1] * I[1] + a[2] * a[2] * I[2];
+      for (let k = 0; k < 3; k++) a[k] -= g[k] * invI[k] * dt;
+      const same = Math.sqrt(held / (a[0] * a[0] * I[0] + a[1] * a[1] * I[1] + a[2] * a[2] * I[2] || 1));
+      for (let k = 0; k < 3; k++) a[k] = Math.max(-12, Math.min(12, a[k] * same));
+      this.w = this.out(a[0], a[1], a[2]);
+      const w = this.w, l = Math.hypot(w[0], w[1], w[2]), t = l * dt;
+      if (t < 1e-12) return;
+      const u = [w[0] / l, w[1] / l, w[2] / l], c = Math.cos(t), s = Math.sin(t);
+      const turn = (q) => {
+        const x = cross3(u, q), d2 = dot3(u, q) * (1 - c);
+        return [q[0] * c + x[0] * s + u[0] * d2, q[1] * c + x[1] * s + u[1] * d2, q[2] * c + x[2] * s + u[2] * d2];
+      };
+      const F = unit3(turn(this.F)), Y = turn(this.Y), d = dot3(F, Y);
+      this.F = F;
+      this.Y = unit3([Y[0] - F[0] * d, Y[1] - F[1] * d, Y[2] - F[2] * d]);
+      this.Z = cross3(this.F, this.Y);
+    }
+  };
+
+  // src/sim/vec.ts
+  var clamp = (x, lo, hi) => x < lo ? lo : x > hi ? hi : x;
+  var wrapAngle = (a) => {
+    while (a > Math.PI) a -= Math.PI * 2;
+    while (a < -Math.PI) a += Math.PI * 2;
+    return a;
+  };
+  var lerp = (a, b, t) => a + (b - a) * t;
+  var Rng = class {
+    constructor(seed) {
+      this.s = seed >>> 0;
+    }
+    next() {
+      let t = this.s = this.s + 1831565813 >>> 0;
+      t = Math.imul(t ^ t >>> 15, t | 1);
+      t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    }
+    range(a, b) {
+      return a + (b - a) * this.next();
+    }
+    int(a, b) {
+      return Math.floor(this.range(a, b + 1));
+    }
+    pick(arr) {
+      return arr[Math.floor(this.next() * arr.length)];
+    }
+  };
+
+  // src/sim/dirt.ts
+  var SINK = 0.115;
+  var BY_LOAD = 0.7;
+  var SETTLE = 0.12;
+  var STILL = 0.2;
+  var DIG = 0.035;
+  var SCUFF = 1.5;
+  var REACH = 0.27;
+  var HEAP = 0.15;
+  var KEPT = 0.75;
+  var BANKS = 0.45;
+  var REPOSE = 0.65;
+  var FIRM = 4e3;
+  var LEAD = 0.35;
+  var FEEL = 0.4;
+  var EASY = 0.03;
+  var CATCH = 0.17;
+  var SLOW = 8;
+  var FAST = 16;
+  var PLOT = 16;
+  var SoftGround = class extends Terrain {
+    constructor(x0, y0, nx, ny, cell, softness) {
+      super(x0, y0, nx, ny, cell, () => 0);
+      this.softness = softness;
+      /** the part changed since the renderer last asked: least and most column and row */
+      this.fresh = null;
+      this.give = new Float32Array(nx * ny);
+      this.plots = [Math.ceil((nx - 1) / PLOT), Math.ceil((ny - 1) / PLOT)];
+      this.worked = new Uint8Array(this.plots[0] * this.plots[1]);
+      this.known = new Uint8Array(this.worked.length);
+    }
+    /** the squares that hold these columns and rows, with the lines between two of them belonging to both */
+    squares(i0, i1, j0, j1, f) {
+      const [w, h] = this.plots;
+      for (let j = Math.floor((j0 - 1) / PLOT); j <= Math.min(h - 1, Math.floor(j1 / PLOT)); j++) for (let i = Math.floor((i0 - 1) / PLOT); i <= Math.min(w - 1, Math.floor(i1 / PLOT)); i++) f(j * w + i, i, j);
+    }
+    /** how soft a square is, worked out when something first drives on it */
+    learn(at, i, j) {
+      if (this.known[at]) return;
+      this.known[at] = 1;
+      for (let b = j * PLOT; b <= Math.min(this.ny - 1, (j + 1) * PLOT); b++) for (let a = i * PLOT; a <= Math.min(this.nx - 1, (i + 1) * PLOT); a++) this.give[b * this.nx + a] = this.softness(this.x0 + a * this.cell, this.y0 + b * this.cell);
+    }
+    /** is all of it within `r` of here untouched? */
+    level(x, y, r) {
+      const s = this.cell * PLOT, [w, h] = this.plots;
+      for (let j = Math.max(0, Math.floor((y - r - this.y0) / s)); j <= Math.min(h - 1, Math.floor((y + r - this.y0) / s)); j++)
+        for (let i = Math.max(0, Math.floor((x - r - this.x0) / s)); i <= Math.min(w - 1, Math.floor((x + r - this.x0) / s)); i++) if (this.worked[j * w + i]) return false;
+      return true;
+    }
+    /**
+     * Straight out of the ground as a whole tyre feels it: `ax`, `ay` is the way its axle lies and `slide` how fast it is
+     * going sideways, m/s. Loose dirt leans away from a gentle push and packs up against a hard one, so an ordinary corner
+     * rides over a rut that catches a truck thrown at it sideways.
+     */
+    lie(x, y, width, radius, ax, ay, slide) {
+      const s = this.slope(x, y, Math.max(0.15, width * FEEL)), l = Math.hypot(ax, ay) || 1, X = ax / l, Y = ay / l, most = EASY + (CATCH / radius - EASY) * clamp((Math.abs(slide) - SLOW) / (FAST - SLOW), 0, 1);
+      const across = clamp(s.x * X + s.y * Y, -most, most), along2 = clamp(s.y * X - s.x * Y, -EASY, EASY);
+      return unit3([-(across * X - along2 * Y), -(across * Y + along2 * X), 1]);
+    }
+    changes() {
+      const f = this.fresh;
+      this.fresh = null;
+      return f;
+    }
+    /** Press, dig and heap up the ground under one tyre. Returns how hard the dirt it is pushing aside pushes back, N */
+    press(t) {
+      const { h, give, nx, ny, cell } = this, tons = t.load / 1e4, slip = Math.max(0, Math.hypot(t.spin, t.slide) - SCUFF);
+      const most = t.radius * REACH, sink = Math.min(most, SINK * Math.pow(tons, BY_LOAD)), k = 1 - Math.exp(-(t.moved + slip * t.dt) / SETTLE), dig = DIG * slip * Math.min(2.5, tons) * t.dt;
+      if (t.moved < STILL * t.dt && !slip) return 0;
+      const half = t.width / 2, long = Math.max(0.16, Math.sqrt(2 * t.radius * sink)), out = Math.hypot(long + BANKS, half + BANKS) + cell;
+      const i0 = Math.max(1, Math.ceil((t.x - out - this.x0) / cell)), i1 = Math.min(nx - 2, Math.floor((t.x + out - this.x0) / cell)), j0 = Math.max(1, Math.ceil((t.y - out - this.y0) / cell)), j1 = Math.min(ny - 2, Math.floor((t.y + out - this.y0) / cell));
+      if (i0 > i1 || j0 > j1) return 0;
+      this.squares(i0, i1, j0, j1, (at, i, j) => this.learn(at, i, j));
+      const lead = Math.sign(t.rolled) * Math.min(LEAD, Math.abs(t.rolled) + cell);
+      let pressed = 0, dug = 0;
+      const heaps = [];
+      let sum = 0;
+      const back = -t.spin / (Math.abs(t.spin) + 3), ahead3 = t.slide / (Math.abs(t.slide) + 2);
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const at = j * nx + i, g = give[at];
+        if (!g) continue;
+        const X = this.x0 + i * cell - t.x, Y = this.y0 + j * cell - t.y, a = X * t.dx + Y * t.dy, b = Y * t.dx - X * t.dy, u = Math.abs(a) - long, v = Math.abs(b) - half;
+        const under = clamp(0.5 - v / cell, 0, 1);
+        if (u < 0 && under > 0) {
+          const was = h[at], to = -sink * g * under + Math.max(0, a * a - (a * lead > 0 ? lead * lead * 2 : 0)) / (2 * t.radius);
+          let now = was > to ? was + (to - was) * k : was;
+          pressed += was - now;
+          const deep = Math.max(-most * g, now - dig * g * under * (1 - (a / long) ** 2));
+          if (deep < now) {
+            dug += now - deep;
+            now = deep;
+          }
+          h[at] = now;
+        }
+        if (under >= 1) {
+          if (u < 0) continue;
+        }
+        const side = u < 0 && v > 0 && v < BANKS ? (1 - v / BANKS) * Math.max(0, 1 + 1.6 * ahead3 * Math.sign(b)) : 0;
+        const tail = u >= 0 && u < BANKS && v < BANKS ? (1 - u / BANKS) * Math.max(0, back * Math.sign(a)) * 2 * (v > 0 ? 1 - v / BANKS : 1) : 0;
+        const w = (side + tail) * g * Math.max(0, 1 - h[at] / HEAP);
+        if (w > 0) {
+          heaps.push(at, w);
+          sum += w;
+        }
+      }
+      const moved = pressed + dug;
+      if (moved < 1e-7) return 0;
+      if (sum > 0) for (let q = 0; q < heaps.length; q += 2) h[heaps[q]] = Math.min(HEAP, h[heaps[q]] + moved * KEPT * heaps[q + 1] / sum);
+      const steep = REPOSE * cell;
+      const slump = (a, b) => {
+        const d = h[a] - h[b], over = Math.abs(d) - steep;
+        if (over > 0 && give[a] && give[b]) {
+          const m = Math.sign(d) * over * 0.25;
+          h[a] -= m;
+          h[b] += m;
+        }
+      };
+      for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
+        const a = j * nx + i;
+        slump(a, a + 1);
+        slump(a, a + nx);
+      }
+      this.squares(i0, i1, j0, j1, (at) => {
+        this.worked[at] = 1;
+      });
+      const f = this.fresh;
+      this.fresh = f ? [Math.min(f[0], i0), Math.max(f[1], i1), Math.min(f[2], j0), Math.max(f[3], j1)] : [i0, i1, j0, j1];
+      return t.moved > 1e-4 ? FIRM * pressed * cell * cell / Math.max(t.moved, 0.01) : 0;
+    }
+  };
+
   // src/sim/arena.ts
   var POST_HEIGHT = { tyres: 1.1, pillar: 2.2, rock: 40 };
   var postTop = (q) => ({ poly: ellipse(q.p.x, q.p.y, q.r, q.r, 12), height: POST_HEIGHT[q.kind], sheer: q.kind === "rock" });
@@ -269,6 +546,27 @@
     }
     return { minX, minY, maxX, maxY };
   }
+  function softFloor(floor, jumps, soft, cell = 0.2) {
+    const b = boundsOf(floor), nx = Math.ceil((b.maxX - b.minX) / cell) + 1, ny = Math.ceil((b.maxY - b.minY) / cell) + 1;
+    const edges = floor.map((p, i) => {
+      const q = floor[(i + 1) % floor.length], l = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+      return { p, x: (q.x - p.x) / l, y: (q.y - p.y) / l, l };
+    });
+    return new SoftGround(b.minX, b.minY, nx, ny, cell, (x, y) => {
+      if (!pointInPoly({ x, y }, floor)) return 0;
+      let clear = 1;
+      for (const e of edges) {
+        const u = Math.max(0, Math.min(e.l, (x - e.p.x) * e.x + (y - e.p.y) * e.y));
+        clear = Math.min(clear, Math.hypot(e.p.x + e.x * u - x, e.p.y + e.y * u - y) - 0.2);
+      }
+      for (const j of jumps) {
+        const s = (x - j.p.x) * j.dir.x + (y - j.p.y) * j.dir.y, q = Math.abs((y - j.p.y) * j.dir.x - (x - j.p.x) * j.dir.y) - j.width / 2, end = (j.flat ?? 0) + j.down;
+        const wing = j.side ? humpAt(j, { x: j.p.x + j.dir.x * s, y: j.p.y + j.dir.y * s }) / j.side : 0;
+        clear = Math.min(clear, Math.hypot(Math.max(0, -j.up - s, s - end), Math.max(0, q - wing)) - 0.2);
+      }
+      return soft * Math.max(0, clear);
+    });
+  }
   var BARRIER = ["#cfc8b8", "#b8342a"];
   function testYard() {
     const outer = roundedRect(110, 80, 14, 5);
@@ -332,7 +630,7 @@
       inside: (p, m) => pointInPoly(p, outer) && Math.abs(p.x) < 68 - m && Math.abs(p.y) < 46 - m
     };
   }
-  function stadium(size = 1) {
+  function stadium(size = 1, soft = 0) {
     const outer = roundedRect(156, 100, 18, 6);
     const up = Math.PI / 2, E = { x: 1, y: 0 }, W = { x: -1, y: 0 }, N = { x: 0, y: -1 }, d = Math.SQRT1_2;
     const hump2 = (name, x, y, dir, width, ups, flat, down, height2, bend = 1) => ({ name, p: { x, y }, dir, width, up: ups, flat, down, height: height2 * size, side: 1, bend });
@@ -367,6 +665,7 @@
       jumps,
       tiers: 7,
       pads: [{ p: { x: 63, y: 31 }, r: 8 }],
+      terrain: soft ? softFloor(outer, jumps, soft) : void 0,
       spawns: [{ p: { x: -66, y: 0 }, angle: 0 }],
       floor: outer,
       bounds: boundsOf(outer),
@@ -773,60 +1072,6 @@
       tarmac: [[near(-58, -28), near(18, -34)], [near(-4, -12), near(-10, 14)]]
     });
   }
-
-  // src/sim/terrain.ts
-  var Terrain = class {
-    /** `nx` by `ny` points, `cell` metres apart, the first at (x0, y0) */
-    constructor(x0, y0, nx, ny, cell, height2) {
-      this.x0 = x0;
-      this.y0 = y0;
-      this.nx = nx;
-      this.ny = ny;
-      this.cell = cell;
-      this.h = new Float32Array(nx * ny);
-      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) this.h[j * nx + i] = height2(x0 + i * cell, y0 + j * cell);
-    }
-    /** height of the ground; off the edge of the grid it is level */
-    at(x, y) {
-      const u = (x - this.x0) / this.cell, v = (y - this.y0) / this.cell, i = Math.floor(u), j = Math.floor(v);
-      if (i < 0 || j < 0 || i >= this.nx - 1 || j >= this.ny - 1) return 0;
-      const a = u - i, b = v - j, k = j * this.nx + i, h = this.h, h00 = h[k], h11 = h[k + this.nx + 1];
-      return a > b ? h00 + (h[k + 1] - h00) * a + (h11 - h[k + 1]) * b : h00 + (h[k + this.nx] - h00) * b + (h11 - h[k + this.nx]) * a;
-    }
-    /** which way is uphill and how steeply, rise over run, evened out over about a tyre's width */
-    slope(x, y, e = 0.35) {
-      return { x: (this.at(x + e, y) - this.at(x - e, y)) / (2 * e), y: (this.at(x, y + e) - this.at(x, y - e)) / (2 * e) };
-    }
-  };
-
-  // src/sim/vec.ts
-  var clamp = (x, lo, hi) => x < lo ? lo : x > hi ? hi : x;
-  var wrapAngle = (a) => {
-    while (a > Math.PI) a -= Math.PI * 2;
-    while (a < -Math.PI) a += Math.PI * 2;
-    return a;
-  };
-  var lerp = (a, b, t) => a + (b - a) * t;
-  var Rng = class {
-    constructor(seed) {
-      this.s = seed >>> 0;
-    }
-    next() {
-      let t = this.s = this.s + 1831565813 >>> 0;
-      t = Math.imul(t ^ t >>> 15, t | 1);
-      t ^= t + Math.imul(t ^ t >>> 7, t | 61);
-      return ((t ^ t >>> 14) >>> 0) / 4294967296;
-    }
-    range(a, b) {
-      return a + (b - a) * this.next();
-    }
-    int(a, b) {
-      return Math.floor(this.range(a, b + 1));
-    }
-    pick(arr) {
-      return arr[Math.floor(this.next() * arr.length)];
-    }
-  };
 
   // src/sim/desert.ts
   var LOOP = { x: 125, y: 32, width: 16 };
@@ -1961,94 +2206,6 @@
     }
   };
 
-  // src/sim/body.ts
-  var dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  var cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-  var unit3 = (a) => {
-    const l = Math.hypot(a[0], a[1], a[2]) || 1;
-    return [a[0] / l, a[1] / l, a[2] / l];
-  };
-  var UP = [0, 0, 1];
-  var Body = class {
-    constructor() {
-      /** centre of mass */
-      this.p = [0, 0, 0];
-      this.v = [0, 0, 0];
-      /** spin, world space, rad/s */
-      this.w = [0, 0, 0];
-      /** its own forward, right and up, in world space */
-      this.F = [1, 0, 0];
-      this.Y = [0, 1, 0];
-      this.Z = [0, 0, 1];
-      this.invMass = 1;
-      /** one over the inertia about forward (roll), right (pitch) and up (yaw) */
-      this.invI = [1, 1, 1];
-    }
-    /** heading, nose-up pitch and roll (right side up), rad */
-    aim(angle, pitch, roll) {
-      const c = Math.cos(angle), s = Math.sin(angle), cp = Math.cos(pitch), sp = Math.sin(pitch), cr = Math.cos(roll), sr = Math.sin(roll);
-      this.F = [c * cp, s * cp, sp];
-      this.Y = [-s * cr - c * sp * sr, c * cr - s * sp * sr, cp * sr];
-      this.Z = cross3(this.F, this.Y);
-    }
-    /** a direction or offset in its own frame, in world space */
-    out(x, y, z) {
-      const { F, Y, Z } = this;
-      return [F[0] * x + Y[0] * y + Z[0] * z, F[1] * x + Y[1] * y + Z[1] * z, F[2] * x + Y[2] * y + Z[2] * z];
-    }
-    /** and back again */
-    into(r) {
-      return [dot3(r, this.F), dot3(r, this.Y), dot3(r, this.Z)];
-    }
-    /** how fast the part of it at offset `r` is moving */
-    at(r) {
-      const w = this.w, v = this.v;
-      return [v[0] + w[1] * r[2] - w[2] * r[1], v[1] + w[2] * r[0] - w[0] * r[2], v[2] + w[0] * r[1] - w[1] * r[0]];
-    }
-    /** change of spin from a twisting impulse */
-    spun(q) {
-      const { F, Y, Z, invI } = this, a = dot3(q, F) * invI[0], b = dot3(q, Y) * invI[1], c = dot3(q, Z) * invI[2];
-      return [F[0] * a + Y[0] * b + Z[0] * c, F[1] * a + Y[1] * b + Z[1] * c, F[2] * a + Y[2] * b + Z[2] * c];
-    }
-    twist(q) {
-      const d = this.spun(q);
-      this.w[0] += d[0];
-      this.w[1] += d[1];
-      this.w[2] += d[2];
-    }
-    /** hit it with impulse `j` (N s) at offset `r` */
-    push(j, r) {
-      for (let k = 0; k < 3; k++) this.v[k] += j[k] * this.invMass;
-      this.twist(cross3(r, j));
-    }
-    /** speed gained at offset `r` along `n` for each N s along `n` there */
-    give(r, n) {
-      return this.invMass + dot3(cross3(this.spun(cross3(r, n)), r), n);
-    }
-    move(dt) {
-      const { p, v, invI } = this;
-      for (let k = 0; k < 3; k++) p[k] += v[k] * dt;
-      const a = this.into(this.w), I = invI.map((q) => 1 / q);
-      const g = cross3(a, [a[0] * I[0], a[1] * I[1], a[2] * I[2]]);
-      const held = a[0] * a[0] * I[0] + a[1] * a[1] * I[1] + a[2] * a[2] * I[2];
-      for (let k = 0; k < 3; k++) a[k] -= g[k] * invI[k] * dt;
-      const same = Math.sqrt(held / (a[0] * a[0] * I[0] + a[1] * a[1] * I[1] + a[2] * a[2] * I[2] || 1));
-      for (let k = 0; k < 3; k++) a[k] = Math.max(-12, Math.min(12, a[k] * same));
-      this.w = this.out(a[0], a[1], a[2]);
-      const w = this.w, l = Math.hypot(w[0], w[1], w[2]), t = l * dt;
-      if (t < 1e-12) return;
-      const u = [w[0] / l, w[1] / l, w[2] / l], c = Math.cos(t), s = Math.sin(t);
-      const turn = (q) => {
-        const x = cross3(u, q), d2 = dot3(u, q) * (1 - c);
-        return [q[0] * c + x[0] * s + u[0] * d2, q[1] * c + x[1] * s + u[1] * d2, q[2] * c + x[2] * s + u[2] * d2];
-      };
-      const F = unit3(turn(this.F)), Y = turn(this.Y), d = dot3(F, Y);
-      this.F = F;
-      this.Y = unit3([Y[0] - F[0] * d, Y[1] - F[1] * d, Y[2] - F[2] * d]);
-      this.Z = cross3(this.F, this.Y);
-    }
-  };
-
   // src/sim/balance.ts
   var RISE = 0.5;
   var DROP = 0.7;
@@ -2128,6 +2285,7 @@
   var CATCH_UP = 0.1;
   var TYRE_OUT = 0.115;
   var LEANT = 0.14;
+  var SKIMS = 0.35;
   var treadOf = (n, axle, side = SIDEWALL) => lerp(1, side, clamp((Math.abs(dot3(n, axle)) - 0.6) / 0.35, 0, 1));
   var SIDEWALL = 0.35;
   var STEP_UP = 0.18;
@@ -2267,7 +2425,7 @@
       if (vF > 3 && h.counterSteer > 0 && Z[2] > 0.5) target += clamp(Math.atan2(vR, vF) * h.counterSteer * 1.6, -lock, lock);
       target = clamp(target, -h.steerMax, h.steerMax) + (1 - d.steering) * d.steerPull * 0.07;
       c.steerAngle += clamp(target - c.steerAngle, -h.steerSpeed * dt, h.steerSpeed * dt);
-      const at = [], norm = [], on = this.on = [], fade = [], rate = [], free = [], roll = [], step = new Array(n).fill(0), was = [...this.comp];
+      const at = [], mid = [], norm = [], on = this.on = [], fade = [], rate = [], free = [], roll = [], step = new Array(n).fill(0), was = [...this.comp];
       for (let i = 0; i < n; i++) {
         const ax = axles[i >> 1], s = i % 2 ? 1 : -1, shove = d.wheelShift[i] ?? { x: 0, y: 0 };
         const R = ax.radius - (d.wheelOff[i] ? 0.12 : 0), W = d.wheelOff[i] ? 0.1 : ax.width;
@@ -2307,6 +2465,7 @@
         fade.push(best ? clamp((face - 0.35) / 0.25, 0, 1) : 0);
         const lifted = best && face > 0.1 ? Math.min(most, rubber < Infinity ? lerp(droop - ax.load / ax.spring, droop + bump, fade[i]) : droop + bump) : 0, r = best ? [best[0] + Z[0] * lifted, best[1] + Z[1] * lifted, best[2] + Z[2] * lifted] : hub;
         at.push(r);
+        mid.push({ x: body.p[0] + hub[0] + low[0] * R + Lw[0] * out, y: body.p[1] + hub[1] + low[1] * R + Lw[1] * out });
         norm.push(bn);
         on.push(bo);
         roll.push(Fw);
@@ -2479,6 +2638,27 @@
             o.body.push([-j[0], -j[1], -j[2]], [or[0] * k, or[1] * k, or[2] * k]);
           }
           const along2 = Math.hypot(v[0], v[1]);
+          if (under.press && !o && Math.abs(across[2]) < SKIMS) {
+            const l = Math.hypot(D[0], D[1]) || 1, edge = clamp((Math.abs(across[2]) - LEANT) / (SKIMS - LEANT), 0, 1);
+            const drag2 = under.press({
+              x: lerp(mid[i].x, body.p[0] + r[0], edge),
+              y: lerp(mid[i].y, body.p[1] + r[1], edge),
+              dx: D[0] / l,
+              dy: D[1] / l,
+              width: ax.width * lerp(1, 0.4, edge),
+              radius: ax.radius,
+              load: N + this.pressed[i],
+              moved: (along2 + Math.abs(rate[i])) * dt,
+              rolled: vl * dt,
+              spin: this.tread[i] - vl,
+              slide: vs,
+              dt
+            }, body.p[2] + r[2]);
+            if (drag2 > 0 && along2 > 0.1) {
+              const f = -Math.min(drag2 * dt, along2 / body.give(r, unit3([v[0], v[1], 0]))) / along2;
+              body.push([v[0] * f, v[1] * f, 0], r);
+            }
+          }
           if (step[i] > 0 && along2 > 0.1) {
             const f = -Math.min(N * step[i] / along2, along2 / body.give(r, unit3([v[0], v[1], 0]))) / along2;
             body.push([v[0] * f, v[1] * f, 0], r);
@@ -2992,7 +3172,7 @@
   var TIP_PITCH = 0.78;
   var LEVEL = 0.42;
   var NONE = /* @__PURE__ */ new Set();
-  var SCUFF = 0.12;
+  var SCUFF2 = 0.12;
   var Rig = class {
     constructor(car) {
       this.car = car;
@@ -3067,7 +3247,7 @@
     /** stand it upright on whatever ground is where the car says it is */
     set(land) {
       this.fit();
-      this.place(land.arena.terrain ? this.highest(land) + 0.05 : 0);
+      this.place(land.arena.terrain && !land.arena.terrain.level(this.car.pos.x, this.car.pos.y, this.reach) ? this.highest(land) + 0.05 : 0);
       this.placed = true;
     }
     /** the highest bit of ground under its wheels */
@@ -3159,13 +3339,16 @@
       const below = others.filter((o) => o !== this && Math.hypot(o.body.p[0] - p[0], o.body.p[1] - p[1]) < o.reach + this.reach);
       const flat = !below.length && near.bare;
       for (const o of this.aboard.keys()) if (!below.includes(o)) this.aboard.delete(o);
-      let decks = [], up = NONE, lift = 0.5;
+      let decks = [], up = NONE, lift = 0.5, wide = 0, tall = 1, axle = [0, 1, 0];
       const under = {
         on: null,
         tyre: (i, foot, along2, across, radius, width) => {
           decks = below.filter((o) => this.standsOn(o, i, foot, along2, across, radius, width));
           up = this.follows(i);
           lift = Math.max(0.5, radius * 1.5);
+          wide = width;
+          tall = radius;
+          axle = across;
         },
         height(x, y, z) {
           this.on = null;
@@ -3182,6 +3365,12 @@
         },
         slope: (x, y, z, on) => on ? on.lid : land.slope(x, y, z, near, up)
       };
+      const dirt = land.arena.terrain;
+      if (dirt instanceof SoftGround) {
+        under.press = (t, z) => land.under(t.x, t.y, z + 0.3, near).b ? 0 : dirt.press(t);
+        const firm = under.slope;
+        under.slope = (x, y, z, on) => flat || on || land.under(x, y, z, near, up).b ? firm(x, y, z, on) : dirt.lie(x, y, wide, tall, axle[0], axle[1], dot3(b.v, axle));
+      }
       if (land.arena.terrain) {
         const g = [0, 1, 2, 3].map((i) => land.floor(c.wheels[i].x, c.wheels[i].y));
         this.slope = { pitch: Math.atan((g[0] + g[1] - g[2] - g[3]) / 2 / h.wheelbase), roll: Math.atan((g[1] + g[3] - g[0] - g[2]) / 2 / this.gear.spec.track) };
@@ -3241,7 +3430,7 @@
       if (was[i] === void 0) {
         const x = clamp(l.x, RIM2 - e.rear, e.front - RIM2), y = clamp(l.y, RIM2 - e.left, e.right - RIM2), m = c.model;
         const top = this.tyres.length ? Math.min(carTop(c, x, y), c.z + (m.rideHeight + m.bodyHeight) * (c.damage.squash?.bodyAt(x, y) ?? 1) + 0.1) : carTop(c, x, y);
-        was[i] = top - foot[2] < SCUFF + radius * (this.tyres.length ? GRAB : 1) * Math.abs(dot3(face, along2));
+        was[i] = top - foot[2] < SCUFF2 + radius * (this.tyres.length ? GRAB : 1) * Math.abs(dot3(face, along2));
       }
       return was[i];
     }
@@ -3262,7 +3451,7 @@
       if (was !== void 0) return was;
       const face = o.edges(x, y).reduce((q, r) => r.in < q.in ? r : q).a;
       const top = Math.max(...o.boxes.flatMap((q) => [0, 1, 2, 3, 4, 5, 6, 7].map((k) => b.p[2] + b.out(k & 1 ? q.hi[0] : q.lo[0], k & 2 ? q.hi[1] : q.lo[1], k & 4 ? q.hi[2] : q.lo[2])[2])));
-      return top - foot[2] < SCUFF + radius * CLAW * Math.abs(dot3(face, along2));
+      return top - foot[2] < SCUFF2 + radius * CLAW * Math.abs(dot3(face, along2));
     }
     /** lying over, the two of its axes that are flat on the ground, and how far in from the nearer end of each a point is */
     edges(x, y) {
@@ -3762,7 +3951,7 @@
           return Math.hypot(p[0] + ex * u - x, p[1] + ey * u - y) < r;
         });
       });
-      return { blocks, bare: !this.arena.terrain && !blocks.length };
+      return { blocks, bare: !blocks.length && (!this.arena.terrain || this.arena.terrain.level(x, y, r)) };
     }
     /** walls without a top that are within reach */
     nearSheer(x, y, r) {
@@ -5648,7 +5837,7 @@
       this.others = [];
       this.invincible = false;
       /** freestyle set-up: how long a run is and how big the dirt is */
-      this.show = { secs: 120, size: 1, ...(() => {
+      this.show = { secs: 120, size: 1, soft: 1, ...(() => {
         try {
           return JSON.parse(localStorage.getItem("demoderby.show.v1") || "{}");
         } catch {
@@ -5712,7 +5901,7 @@
       html += `<label>Drive<select id="tDrive" style="grid-column: span 2">${["RWD", "FWD", "AWD"].map((d) => `<option ${h.drive === d ? "selected" : ""}>${d}</option>`).join("")}</select></label>`;
       if (this.inShow) {
         html += `<h3>Truck events</h3><div class="hint">Takes effect on the next run.</div>`;
-        for (const [k, label, lo, hi, step] of [["secs", "Freestyle run (s)", 45, 240, 5], ["size", "Ramp height", 0.6, 1.4, 0.05]])
+        for (const [k, label, lo, hi, step] of [["secs", "Freestyle run (s)", 45, 240, 5], ["size", "Ramp height", 0.6, 1.4, 0.05], ["soft", "Dome dirt (0 = hard)", 0, 1.5, 0.1]])
           html += `<label>${label}<input type="range" data-show="${k}" min="${lo}" max="${hi}" step="${step}" value="${this.show[k]}"><span class="v">${this.show[k]}</span></label>`;
       }
       for (const [g, ranges] of GROUPS) {
@@ -7221,10 +7410,21 @@ void main() {
   vPos = w.xyz; vCol = aCol; vAux = aAux;
   gl_Position = uVP * w;
 }`;
-  var SOLID_FS = `
+  var DIRT_VS = `
+in vec3 aPos; in vec4 aCol; in vec3 aAux;
+uniform mat4 uVP; uniform sampler2D uHeights; uniform vec4 uGrid; uniform vec3 uPlot;
+out vec3 vPos; out vec4 vCol; out vec3 vAux; out vec2 vCell;
+void main() {
+  vec2 c = min(aPos.xy * vec2(uPlot.z, 1.0) + uPlot.xy, vec2(textureSize(uHeights, 0) - 1));
+  vPos = vec3(uGrid.xy + c * uGrid.z, texelFetch(uHeights, ivec2(c), 0).r);
+  vCell = c; vCol = aCol; vAux = aAux;
+  gl_Position = uVP * vec4(vPos, 1.0);
+}`;
+  var solidFs = (soft) => `
 in vec3 vPos; in vec4 vCol; in vec3 vAux;
 uniform sampler2D uFloor, uMarks, uDigits; uniform sampler2DShadow uShadow;
 uniform mat4 uSunVP; uniform vec3 uSun, uEye, uFwd; uniform vec4 uArea; uniform float uPersp, uSoft; uniform vec4 uHaze;
+${soft ? "in vec2 vCell; uniform sampler2D uHeights; uniform vec4 uGrid;" : ""}
 out vec4 o;
 void main() {
   // each face is lit from its own slope, turned to face the viewer
@@ -7241,6 +7441,14 @@ void main() {
   else {
     if (k == ${FLOOR}.0) c *= texture(uFloor, g).rgb;
     if (k <= ${DIRT}.0) { vec4 m = texture(uMarks, g); c = c * (1.0 - m.a) + m.rgb; }
+    ${soft ? `
+    // the sun is nearly overhead and shows no shape, so ruts are shaded as if by a low one: the side facing it catches the light
+    vec2 t = 1.0 / vec2(textureSize(uHeights, 0)), q = (vCell + 0.5) * t;
+    float h = texture(uHeights, q).r, e = 0.7;
+    vec2 d = vec2(texture(uHeights, q + vec2(t.x * e, 0)).r - texture(uHeights, q - vec2(t.x * e, 0)).r, texture(uHeights, q + vec2(0, t.y * e)).r - texture(uHeights, q - vec2(0, t.y * e)).r) / (2.0 * e * uGrid.z);
+    n = normalize(vec3(-d * 0.4, 1.0));
+    // turned earth is dark and damp at the bottom, and dries pale where it is heaped up
+    c *= clamp(1.0 + d.x * 0.75 - d.y * 0.45, 0.5, 1.45) * mix(vec3(1.0), vec3(0.62, 0.56, 0.52), smoothstep(0.01, 0.17, -h)) * (1.0 + 0.9 * clamp(h, 0.0, 0.2));` : ""}
     if (k == ${GLOW}.0) { o = vec4(c, 1.0); return; }
   }
   float light = 0.66 + 0.1556 * (n.x - n.y) * (1.0 - abs(n.z)) + 0.34 * n.z;
@@ -7313,13 +7521,15 @@ void main() {
       this.gl = gl;
       this.models.clear();
       this.tyres.clear();
-      this.solid = new Program(gl, SOLID_VS, SOLID_FS);
+      this.solid = new Program(gl, SOLID_VS, solidFs(false));
+      this.ruts = new Program(gl, DIRT_VS, solidFs(true));
       this.depth = new Program(gl, SOLID_VS, DEPTH_FS);
       this.puffs = new Program(gl, PUFF_VS, PUFF_FS);
-      [this.live, this.air, this.world3, this.groundMesh, this.seats] = Array.from({ length: 5 }, () => new Mesh(gl));
+      [this.live, this.air, this.world3, this.groundMesh, this.seats, this.plot] = Array.from({ length: 6 }, () => new Mesh(gl));
       this.floorTex = gl.createTexture();
       this.marksTex = gl.createTexture();
       this.digits = gl.createTexture();
+      this.heights = gl.createTexture();
       this.marksFbo = gl.createFramebuffer();
       this.sunTex = gl.createTexture();
       this.sunFbo = gl.createFramebuffer();
@@ -7403,7 +7613,14 @@ void main() {
       const t = this.tris, [x, y, aw, ah] = this.area;
       t.reset();
       const land = arena.terrain, sheet2 = (x0, y0, x1, y1, k) => t.quad([x0, y0, 0], [x1, y0, 0], [x1, y1, 0], [x0, y1, 0], pack3([255, 255, 255], k), FLOOR);
-      if (land) {
+      if (land instanceof SoftGround) {
+        const x1 = land.x0 + (land.nx - 1) * land.cell, y1 = land.y0 + (land.ny - 1) * land.cell;
+        sheet2(x, y, x + aw, land.y0, 1);
+        sheet2(x, y1, x + aw, y + ah, 1);
+        sheet2(x, land.y0, land.x0, y1, 1);
+        sheet2(x1, land.y0, x + aw, y1, 1);
+        this.loadDirt(land);
+      } else if (land) {
         const x1 = land.x0 + (land.nx - 1) * land.cell, y1 = land.y0 + (land.ny - 1) * land.cell;
         buildTerrain(t, land, FLOOR);
         sheet2(x, y, x + aw, land.y0, LEVEL2);
@@ -7425,6 +7642,40 @@ void main() {
       this.world3.set(t);
       this.buildSeats(t);
       this.seats.set(t);
+    }
+    /** heights of soft ground as a texture, and one square of its grid as a mesh, cut into the same triangles the wheels feel */
+    loadDirt(land) {
+      const gl = this.gl, t = new Tris(), white = pack3([255, 255, 255]);
+      gl.bindTexture(gl.TEXTURE_2D, this.heights);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, land.nx, land.ny, 0, gl.RED, gl.FLOAT, land.h);
+      this.clampTex(gl.LINEAR);
+      land.changes();
+      for (let j = 0; j < PLOT; j++) for (let i = 0; i < PLOT; i++) t.quad([i, j, 0], [i + 1, j, 0], [i + 1, j + 1, 0], [i, j + 1, 0], white, FLOOR);
+      t.quad([0, 0, 0], [PLOT, 0, 0], [PLOT, PLOT, 0], [0, PLOT, 0], white, FLOOR);
+      this.plot.set(t);
+    }
+    drawDirt(land, set) {
+      const gl = this.gl, f = land.changes(), u = this.ruts.use(), [w, h] = land.plots, whole = 6 * PLOT * PLOT;
+      gl.activeTexture(gl.TEXTURE4);
+      gl.bindTexture(gl.TEXTURE_2D, this.heights);
+      if (f) {
+        gl.pixelStorei(gl.UNPACK_ROW_LENGTH, land.nx);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, f[0], f[2], f[1] - f[0] + 1, f[3] - f[2] + 1, gl.RED, gl.FLOAT, land.h, f[2] * land.nx + f[0]);
+        gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+      }
+      gl.activeTexture(gl.TEXTURE0);
+      set(u);
+      gl.uniform1i(u.uHeights, 4);
+      gl.uniform4f(u.uGrid, land.x0, land.y0, land.cell, 0);
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; ) {
+        const mark = land.worked[j * w + i];
+        let n = 1;
+        if (!mark) while (i + n < w && !land.worked[j * w + i + n]) n++;
+        gl.uniform3f(u.uPlot, i * PLOT, j * PLOT, n);
+        if (mark) this.plot.draw(0, whole);
+        else this.plot.draw(whole, 6);
+        i += n;
+      }
     }
     /** the tops of walls trucks can land on: packed dirt behind the fence, or all over an island */
     buildBanks(t) {
@@ -7828,22 +8079,25 @@ void main() {
         gl.bindTexture(gl.TEXTURE_2D, t);
       });
       gl.activeTexture(gl.TEXTURE0);
-      gl.uniform1i(s.uFloor, 0);
-      gl.uniform1i(s.uMarks, 1);
-      gl.uniform1i(s.uDigits, 2);
-      gl.uniform1i(s.uShadow, 3);
-      gl.uniformMatrix4fv(s.uVP, false, this.view);
-      gl.uniformMatrix4fv(s.uSunVP, false, sunVP);
-      gl.uniformMatrix4fv(s.uM, false, IDENTITY);
-      gl.uniform3fv(s.uSun, SUN);
-      gl.uniform3fv(s.uEye, eye.p);
-      gl.uniform3fv(s.uFwd, eye.fwd);
-      gl.uniform4fv(s.uArea, this.area);
-      gl.uniform4f(s.uHaze, sky[0] / 255, sky[1] / 255, sky[2] / 255, this.arena.desert && this.chase ? 28e-4 : 0);
-      gl.uniform1f(s.uPersp, this.chase ? 1 : 0);
-      gl.uniform1f(s.uSoft, 0.7 / SHADOW_RES);
-      gl.uniform1f(s.uTime, time2);
-      gl.uniform1f(s.uCheer, this.excitement > 0.1 ? this.excitement : 0);
+      const set = (s2) => {
+        gl.uniform1i(s2.uFloor, 0);
+        gl.uniform1i(s2.uMarks, 1);
+        gl.uniform1i(s2.uDigits, 2);
+        gl.uniform1i(s2.uShadow, 3);
+        gl.uniformMatrix4fv(s2.uVP, false, this.view);
+        gl.uniformMatrix4fv(s2.uSunVP, false, sunVP);
+        gl.uniformMatrix4fv(s2.uM, false, IDENTITY);
+        gl.uniform3fv(s2.uSun, SUN);
+        gl.uniform3fv(s2.uEye, eye.p);
+        gl.uniform3fv(s2.uFwd, eye.fwd);
+        gl.uniform4fv(s2.uArea, this.area);
+        gl.uniform4f(s2.uHaze, sky[0] / 255, sky[1] / 255, sky[2] / 255, this.arena.desert && this.chase ? 28e-4 : 0);
+        gl.uniform1f(s2.uPersp, this.chase ? 1 : 0);
+        gl.uniform1f(s2.uSoft, 0.7 / SHADOW_RES);
+        gl.uniform1f(s2.uTime, time2);
+        gl.uniform1f(s2.uCheer, this.excitement > 0.1 ? this.excitement : 0);
+      };
+      set(s);
       this.world3.draw();
       for (const t of things) {
         gl.uniformMatrix4fv(s.uM, false, t.at);
@@ -7855,6 +8109,7 @@ void main() {
         if (inFront) this.seats.draw(q2.from, q2.n);
       }
       this.groundMesh.draw();
+      if (this.arena.terrain instanceof SoftGround) this.drawDirt(this.arena.terrain, set);
       this.drawPuffs(eye);
       const ctx = this.ctx;
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -8541,7 +8796,7 @@ void main() {
     carEntrant.clear();
     const mode = venue === "yard" || venue === "crush" || inDesert(venue) && venue !== "baja" ? "sandbox" : venue === "pit" ? "lcs" : venue === "stadium" ? "freestyle" : venue === "jump" || venue === "sprint" ? "event" : "track";
     audio.init();
-    const arena = venue === "yard" ? testYard() : venue === "crush" ? crushYard() : venue === "desert" ? desertLoop() : venue === "rattlesnake" || venue === "baja" ? rattlesnakeRun() : venue === "stadium" ? stadium(tune.show.size) : venue === "jump" ? bigJump(jump.cars, tune.show.size) : venue === "sprint" ? sprintTrack(tune.show.size) : venue === "circuit" ? testCircuit() : venue === "figure8" ? figureEight() : venue === "oval" ? oval() : venue === "rallycross" ? rallycross() : bowl();
+    const arena = venue === "yard" ? testYard() : venue === "crush" ? crushYard() : venue === "desert" ? desertLoop() : venue === "rattlesnake" || venue === "baja" ? rattlesnakeRun() : venue === "stadium" ? stadium(tune.show.size, tune.show.soft) : venue === "jump" ? bigJump(jump.cars, tune.show.size) : venue === "sprint" ? sprintTrack(tune.show.size) : venue === "circuit" ? testCircuit() : venue === "figure8" ? figureEight() : venue === "oval" ? oval() : venue === "rallycross" ? rallycross() : bowl();
     const seed = Math.random() * 1e9 | 0;
     const w = new World(arena, mode, seed, venue === "stadium" ? practice ? Infinity : tune.show.secs : void 0);
     const rng = new Rng(seed);

@@ -8,10 +8,10 @@ import { World } from '../src/sim/world';
 /**
  * Hunts for moments when the physics freaks out. A truck is thrown round each venue by a driver mashing keys, and
  * every frame is checked against what its engine, gravity and the ground could really have done to it.
- * node checks/go.mjs freak [doris|dustdevil] [dome|crush|sprint|desert] [minutes]
+ * node checks/go.mjs freak [doris|dustdevil] [dome|ruts|crush|sprint|desert] [minutes]
  */
 const model = process.argv[2] === 'dustdevil' ? TROPHY_TRUCK : MONSTER_TRUCK, only = process.argv[3] ?? 'all', minutes = +(process.argv[4] ?? 6);
-const VENUES = { dome: () => stadium(), crush: crushYard, sprint: () => sprintTrack(), desert: desertLoop };
+const VENUES = { dome: () => stadium(), ruts: () => stadium(1, 1), crush: crushYard, sprint: () => sprintTrack(), desert: desertLoop };
 let bad = false;
 for (const [name, make] of Object.entries(VENUES)) {
   if (only !== 'all' && only !== name) continue;

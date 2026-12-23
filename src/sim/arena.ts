@@ -1,4 +1,5 @@
 import type { CarClass } from './data';
+import { SoftGround } from './dirt';
 import type { Terrain } from './terrain';
 import { Vec } from './vec';
 
@@ -200,6 +201,24 @@ export function boundsOf(pts: Vec[]) {
   return { minX, minY, maxX, maxY };
 }
 
+/** Soft dirt from wall to wall. Ramps are packed hard, and it firms up towards their feet and the walls so nothing is undermined. */
+export function softFloor(floor: Vec[], jumps: Jump[], soft: number, cell = 0.2): SoftGround {
+  const b = boundsOf(floor), nx = Math.ceil((b.maxX - b.minX) / cell) + 1, ny = Math.ceil((b.maxY - b.minY) / cell) + 1;
+  const edges = floor.map((p, i) => { const q = floor[(i + 1) % floor.length], l = Math.hypot(q.x - p.x, q.y - p.y) || 1; return { p, x: (q.x - p.x) / l, y: (q.y - p.y) / l, l }; });
+  return new SoftGround(b.minX, b.minY, nx, ny, cell, (x, y) => {
+    if (!pointInPoly({ x, y }, floor)) return 0;
+    let clear = 1;
+    for (const e of edges) { const u = Math.max(0, Math.min(e.l, (x - e.p.x) * e.x + (y - e.p.y) * e.y)); clear = Math.min(clear, Math.hypot(e.p.x + e.x * u - x, e.p.y + e.y * u - y) - 0.2); }
+    for (const j of jumps) {
+      const s = (x - j.p.x) * j.dir.x + (y - j.p.y) * j.dir.y, q = Math.abs((y - j.p.y) * j.dir.x - (x - j.p.x) * j.dir.y) - j.width / 2, end = (j.flat ?? 0) + j.down;
+      // how wide its sloping sides are here
+      const wing = j.side ? humpAt(j, { x: j.p.x + j.dir.x * s, y: j.p.y + j.dir.y * s }) / j.side : 0;
+      clear = Math.min(clear, Math.hypot(Math.max(0, -j.up - s, s - end), Math.max(0, q - wing)) - 0.2);
+    }
+    return soft * Math.max(0, clear);
+  });
+}
+
 const BARRIER = ['#cfc8b8', '#b8342a'];
 
 /** Driving sandbox: big yard, concrete island, tyre stacks to practise on, a ramp and a crest along the fences. */
@@ -258,9 +277,10 @@ export function crushYard(): Arena {
 
 /**
  * Stadium floor for monster truck freestyle: a big table in the middle, a flip ramp, gaps over cars and coaches,
- * a stair stack, whoops and kickers. Everything can be hit from more than one side. `size` scales the dirt.
+ * a stair stack, whoops and kickers. Everything can be hit from more than one side. `size` scales the dirt,
+ * `soft` is how readily tyres rut the floor (0 for one packed hard).
  */
-export function stadium(size = 1): Arena {
+export function stadium(size = 1, soft = 0): Arena {
   const outer = roundedRect(156, 100, 18, 6);
   const up = Math.PI / 2, E = { x: 1, y: 0 }, W = { x: -1, y: 0 }, N = { x: 0, y: -1 }, d = Math.SQRT1_2;
   const hump = (name: string, x: number, y: number, dir: Vec, width: number, ups: number, flat: number, down: number, height: number, bend = 1): Jump =>
@@ -286,7 +306,7 @@ export function stadium(size = 1): Arena {
   parked.push({ p: { x: -39, y: -44 }, angle: 0, kind: 'coach' }, { p: { x: -70, y: 20 }, angle: 1.4 }, { p: { x: -67, y: 20.5 }, angle: 1.7, kind: 'van' });
   return {
     id: 'stadium', name: 'Dirt Dome', walls: loop(outer, true, 1.1, BARRIER), tops: [{ poly: outer, height: 1.1, bank: BANK }], posts: [], parked, jumps, tiers: 7,
-    pads: [{ p: { x: 63, y: 31 }, r: 8 }],
+    pads: [{ p: { x: 63, y: 31 }, r: 8 }], terrain: soft ? softFloor(outer, jumps, soft) : undefined,
     spawns: [{ p: { x: -66, y: 0 }, angle: 0 }],
     floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.88, floorColor: '#86613f',
     inside: (p, m) => pointInPoly(p, outer) && Math.abs(p.x) < 78 - m && Math.abs(p.y) < 50 - m,

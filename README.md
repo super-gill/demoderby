@@ -41,6 +41,12 @@ Rivals on rolling ground are `RoughProfile` in `src/game/ai/rough.ts`. It reads 
 
 `stadium()` in `src/sim/arena.ts` lays out the dirt and scrap: humps can have flat tops, sloped sides and curved run-ups. `src/sim/freestyle.ts` watches the truck and scores the run; every value is in `TRICKS`. A truck with `stunts` can be turned over by its driver off a steep enough ramp, on any map. Run length and ramp height are in the tuning panel (T).
 
+## Soft ground
+
+`SoftGround` in `src/sim/dirt.ts` is a `Terrain` that tyres change: it is only heights, so a rut is felt and drawn like any other shape. Every wheel of every vehicle works it (`press`), by its weight, its tyres and how much they slip, pushing dirt up at the sides, out behind a spinning tyre and ahead of a sliding one. Any arena can have it: give it `terrain: softFloor(floor, jumps, soft)`, as `stadium()` does. Ramps are packed hard, and the floor firms up towards them and the walls. No tyre digs deeper than a share of its own radius (`REACH`), so nothing can bury itself. `lie` is how a rut catches a tyre from the side: hardly at all in an ordinary corner, hard when thrown at it sideways (`EASY`, `CATCH`, `SLOW`, `FAST`). Ground nothing has touched counts as level, so it drives as a hard floor does and costs next to nothing.
+
+Only the Dirt Dome has it so far. How soft it is is in the tuning panel (T), and 0 is the old hard floor.
+
 ## Big jump and sprint
 
 `src/sim/events.ts` holds both. Big jump: clear the row of cars and touch down between the painted lines on the landing ramp, more cars after each clean one, three misses and it is over. Sprint: mirrored lanes out, round the tyres and back, a three round knockout against `src/game/ai/truck.ts`, which eases off for the cars and humps ahead of it (`PACE`). Its `skill` sets how quick it is, and how often it arrives at something too fast.
@@ -76,6 +82,7 @@ Nothing in it may depend on the game mode or the venue. Put differences in the v
 - `node checks/go.mjs show 20` crooked ramp hits in the Dirt Dome, scored: tips, saves, crash flips.
 - `node checks/go.mjs events` rivals in the sprint and the desert race, and the big jump at five speeds (`events sprint 6` for one of them).
 - `node checks/go.mjs freak doris dome 5` minutes of a truck thrown about at random, flagging any frame where speed, spin, place or energy changes by more than something real could do.
+- `node checks/go.mjs ruts` soft ground: how deep each vehicle digs, how it drives there against hard ground, whether anything gets stuck in a hole, and whether the same run comes out the same twice. Slow; name a part, such as `ruts driven`. The dome is hard in the other checks unless asked: `freak doris ruts`, `show 40 0 1 1`, `truck doris wheelie soft`.
 - `node checks/go.mjs night 3` whole banger nights with the damage and pit work carried through (`night 3 duchess` with the coach in them).
 
 ## Controls

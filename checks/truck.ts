@@ -1,4 +1,4 @@
-import { stadium } from '../src/sim/arena';
+import { softFloor, stadium } from '../src/sim/arena';
 import { Car } from '../src/sim/car';
 import { MONSTER_TRUCK, TROPHY_TRUCK } from '../src/sim/data';
 import { poseOf } from '../src/sim/pose';
@@ -8,14 +8,15 @@ import { openGround } from './drives';
 
 /**
  * What a truck is loved for: wheelies, nose stands, saving a roll on the edges of the
- * tyres, and crash flips. node checks/go.mjs truck [doris|dustdevil]
+ * tyres, and crash flips. node checks/go.mjs truck [doris|dustdevil] [part of a test's name] [soft: on ground that ruts]
  */
 const model = process.argv[2] === 'dustdevil' ? TROPHY_TRUCK : MONSTER_TRUCK;
+const ground = () => { const a = openGround(), q = 400; if (process.argv[4] === 'soft') a.terrain = softFloor([{ x: -q, y: -90 }, { x: q, y: -90 }, { x: q, y: 90 }, { x: -q, y: 90 }], [], 1, 0.2); return a; };
 type Start = { v: number; pitch?: number; roll?: number; z?: number; vz?: number; slide?: number; rollRate?: number; pitchRate?: number };
 type Keys = (c: Car, t: number) => Partial<ControlInput>;
 
 function go(s: Start, secs: number, keys: Keys, each?: (c: Car, t: number, w: World) => void) {
-  const w = new World(openGround(), 'sandbox', 5), c = new Car(model, 'Truck', '#fff', 1, { x: 0, y: 0 }, 0);
+  const w = new World(ground(), 'sandbox', 5), c = new Car(model, 'Truck', '#fff', 1, { x: 0, y: 0 }, 0);
   w.cars.push(c); c.isPlayer = true;
   c.vel = { x: s.v, y: s.slide ?? 0 };
   w.stand();

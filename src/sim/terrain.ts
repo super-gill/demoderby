@@ -22,6 +22,9 @@ export class Terrain {
     return a > b ? h00 + (h[k + 1] - h00) * a + (h11 - h[k + 1]) * b : h00 + (h[k + this.nx] - h00) * b + (h11 - h[k + this.nx]) * a;
   }
 
+  /** is all of it within `r` of here dead level at 0? Only ground that keeps track can say so */
+  level(_x: number, _y: number, _r: number) { return false; }
+
   /** which way is uphill and how steeply, rise over run, evened out over about a tyre's width */
   slope(x: number, y: number, e = 0.35): Vec {
     return { x: (this.at(x + e, y) - this.at(x - e, y)) / (2 * e), y: (this.at(x, y + e) - this.at(x, y - e)) / (2 * e) };

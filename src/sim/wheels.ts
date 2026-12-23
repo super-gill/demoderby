@@ -1,9 +1,10 @@
 import { Body, V3, cross3, dot3, unit3 } from './body';
 import type { Car } from './car';
 import { OFF_ROAD } from './data';
+import type { Tread } from './dirt';
 import type { Solid } from './solid';
 import { Handling } from './types';
-import { clamp, lerp } from './vec';
+import { Vec, clamp, lerp } from './vec';
 
 const G = 9.81, DEG = Math.PI / 180;
 
@@ -64,6 +65,8 @@ const CATCH_UP = 0.1;
 export const TYRE_OUT = 0.115;
 /** sine of the lean past which a tall vehicle starts to brace itself, all of it at twice that. None corners at so much */
 const LEANT = 0.14;
+/** and past which a tyre is up on its edge and skims over soft ground instead of working it, so that it can still be driven back down */
+const SKIMS = 0.35;
 /**
  * Which part of a tyre is touching, from the way straight out of whatever it touches and the way its axle lies. All of
  * its grip is in the tread. Past about 35 degrees round towards the sidewall it fades, down to a scrape of bare rubber
@@ -135,6 +138,8 @@ export interface Under {
   /** about the last point asked for */
   on: Solid | null;
   slope(x: number, y: number, z: number, on: Solid | null): V3;
+  /** on ground that gives: a tyre working it, and how high its foot is. Returns how hard the dirt pushes back, N */
+  press?(t: Tread, z: number): number;
 }
 
 /** What a driver balancing it on two wheels does: diffs locked so those two get all of the engine, a share of each pedal, the speed it is really going along at, whichever way it is pointing, the most of its grip that power may use, and a touch of brake of the driver's own */
@@ -212,7 +217,7 @@ export class Wheels implements Gear {
     c.steerAngle += clamp(target - c.steerAngle, -h.steerSpeed * dt, h.steerSpeed * dt);
 
     // --- how far each wheel is pushed up, and what is holding it there ---
-    const at: V3[] = [], norm: V3[] = [], on: (Solid | null)[] = (this.on = []), fade: number[] = [], rate: number[] = [], free: boolean[] = [], roll: V3[] = [], step = new Array<number>(n).fill(0), was = [...this.comp];
+    const at: V3[] = [], mid: Vec[] = [], norm: V3[] = [], on: (Solid | null)[] = (this.on = []), fade: number[] = [], rate: number[] = [], free: boolean[] = [], roll: V3[] = [], step = new Array<number>(n).fill(0), was = [...this.comp];
     for (let i = 0; i < n; i++) {
       const ax = axles[i >> 1], s = i % 2 ? 1 : -1, shove = d.wheelShift[i] ?? { x: 0, y: 0 };
       // a corner with its wheel gone drags on the hub
@@ -243,7 +248,7 @@ export class Wheels implements Gear {
       fade.push(best ? clamp((face - 0.35) / 0.25, 0, 1) : 0);
       // too far over for the springs to work it goes back to hanging free, and is just something solid
       const lifted = best && face > 0.1 ? Math.min(most, rubber < Infinity ? lerp(droop - ax.load / ax.spring, droop + bump, fade[i]) : droop + bump) : 0, r: V3 = best ? [best[0] + Z[0] * lifted, best[1] + Z[1] * lifted, best[2] + Z[2] * lifted] : hub;
-      at.push(r); norm.push(bn); on.push(bo); roll.push(Fw);
+      at.push(r); mid.push({ x: body.p[0] + hub[0] + low[0] * R + Lw[0] * out, y: body.p[1] + hub[1] + low[1] * R + Lw[1] * out }); norm.push(bn); on.push(bo); roll.push(Fw);
       const v = body.at(r);
       if (bo) { const u = (bo as Solid).body.at([body.p[0] + r[0] - (bo as Solid).body.p[0], body.p[1] + r[1] - (bo as Solid).body.p[1], body.p[2] + r[2] - (bo as Solid).body.p[2]]); for (let k = 0; k < 3; k++) v[k] -= u[k]; }
       rate.push(best ? clamp(-dot3(v, bn) / Math.max(0.3, face), -6, 6) : 0);
@@ -402,6 +407,15 @@ export class Wheels implements Gear {
           o.body.push([-j[0], -j[1], -j[2]], [or![0] * k, or![1] * k, or![2] * k]);
         }
         const along = Math.hypot(v[0], v[1]);
+        if (under.press && !o && Math.abs(across[2]) < SKIMS) {
+          // leaning over, it digs in with one edge of its tread
+          const l = Math.hypot(D[0], D[1]) || 1, edge = clamp((Math.abs(across[2]) - LEANT) / (SKIMS - LEANT), 0, 1);
+          const drag = under.press({
+            x: lerp(mid[i].x, body.p[0] + r[0], edge), y: lerp(mid[i].y, body.p[1] + r[1], edge), dx: D[0] / l, dy: D[1] / l, width: ax.width * lerp(1, 0.4, edge), radius: ax.radius,
+            load: N + this.pressed[i], moved: (along + Math.abs(rate[i])) * dt, rolled: vl * dt, spin: this.tread[i] - vl, slide: vs, dt,
+          }, body.p[2] + r[2]);
+          if (drag > 0 && along > 0.1) { const f = -Math.min(drag * dt, along / body.give(r, unit3([v[0], v[1], 0]))) / along; body.push([v[0] * f, v[1] * f, 0], r); }
+        }
         if (step[i] > 0 && along > 0.1) { const f = -Math.min((N * step[i]) / along, along / body.give(r, unit3([v[0], v[1], 0]))) / along; body.push([v[0] * f, v[1] * f, 0], r); }
       } else this.side[i] = 0;
       // what the ground did not take goes into spinning the wheel, and the brakes take it out again
