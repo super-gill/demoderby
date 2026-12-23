@@ -31,8 +31,6 @@ export const PANEL_NAMES: Record<PanelId, string> = {
   bonnet: 'BONNET', boot: 'BOOT LID', wingL: 'LEFT WING', wingR: 'RIGHT WING', doorL: 'LEFT DOOR', doorR: 'RIGHT DOOR', bumperF: 'FRONT BUMPER', bumperR: 'REAR BUMPER', roof: 'ROOF',
 };
 export const panelName = (p: PanelId, bus?: boolean, truck?: boolean) => (p === 'boot' && bus ? 'ENGINE COVER' : p === 'boot' && truck ? 'REAR BODYWORK' : PANEL_NAMES[p]);
-/** how much deeper dents look than what they do to the car underneath */
-const SHOW = 1.2;
 /** how much crush a panel takes before its hinges or bolts let go (bigger = tougher) */
 const PANEL_TOUGH: Record<PanelId, number> = { bonnet: 3.2, boot: 2.8, wingL: 2.0, wingR: 2.0, doorL: 3.0, doorR: 3.0, bumperF: 2.3, bumperR: 2.3, roof: 3 };
 
@@ -185,13 +183,13 @@ export class Damage {
     const df = this.deform;
     const zone: Zone = Math.abs(lx) / df.hl >= Math.abs(ly) / df.hw ? (lx > 0 ? 'front' : 'rear') : ly > 0 ? 'right' : 'left';
     const L = this.loadout;
-    let blow = 0.77 * scale * Math.pow(over, 1.3) * massFactor;
+    let blow = 0.71 * scale * Math.pow(over, 1.3) * massFactor;
     if (zone === 'front' && L.bullBar) blow *= 0.6;
     // a missing bumper leaves nothing to soak up the first few centimetres
     if ((zone === 'front' && !this.attached('bumperF')) || (zone === 'rear' && !this.attached('bumperR'))) blow *= 1.15;
     // the outside dents by what it is made of, and what is underneath is hurt by how strong the structure is there
-    const st = this.structure, share = lx / df.hl, skin = st.dent(share), d = blow / st.side(share), sheltered = skin / st.side(share) / SHOW;
-    const crease = (blow * SHOW) / skin;
+    const st = this.structure, share = lx / df.hl, skin = st.dent(share), d = blow / st.side(share), sheltered = skin / st.side(share);
+    const crease = blow / skin;
     const added = df.dent({ x: lx, y: ly }, { x: dx, y: dy }, crease * 0.03, 0.55 + Math.min(0.9, crease * 0.025));
     this.chassis -= (d / 100) * 0.5;
     // once a zone is folded up to the frame, the energy goes into the frame instead of the crumple zone

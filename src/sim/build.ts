@@ -50,7 +50,7 @@ const TUBES: Tubes = { dents: 0.35, skin: 0.15, give: 260, slide: 0.35 };
 
 export const CONSTRUCTIONS = {
   /** road car: the shell is the structure. Ends made to fold, a stiff cell round the driver */
-  unibody: { name: 'Unibody', strength: { nose: 0.95, middle: 1.15, tail: 0.9, roof: 1 }, skin: SKINS.steel },
+  unibody: { name: 'Unibody', strength: { nose: 0.95, middle: 1.05, tail: 0.93, roof: 1 }, skin: SKINS.steel },
   /** body bolted to two steel rails: tough end to end, but the cab only sits on top */
   ladder: { name: 'Ladder chassis', strength: { nose: 1.15, middle: 1.05, tail: 1.15, roof: 0.9 }, skin: SKINS.steel },
   /** a light skeleton of thin posts and a great deal of weight for it to hold up */

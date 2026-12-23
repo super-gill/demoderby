@@ -98,7 +98,7 @@ export const CAR_MODELS: CarModel[] = [
     length: 3.9, width: 1.72, rideHeight: 0.3, bodyHeight: 0.52, shoulder: 0.12, noseDrop: 0.14, tailDrop: 0.04,
     cabinFront: 0.85, cabinRear: -1.7, cabinInset: 0.12, cabinHeight: 0.62, rakeFront: 0.75, rakeRear: 0.14, tumble: 0.1, wheelRadius: 0.31,
     pillars: [0.44], doorFrom: 0.44, grille: 0.45, bumper: 'black',
-    build: 'unibody', gauge: 0.8, handling: { mass: 1000, wheelbase: 2.45, enginePower: 110, drive: 'FWD', gripFront: 1.05, gripRear: 1.0, slideGrip: 0.85, cgFront: 0.6, cgHeight: 0.5, inertiaScale: 0.85, rollGain: 4, rollFreq: 1.7, rollBalance: 0.6 },
+    build: 'unibody', gauge: 0.72, handling: { mass: 1000, wheelbase: 2.45, enginePower: 110, drive: 'FWD', gripFront: 1.05, gripRear: 1.0, slideGrip: 0.85, cgFront: 0.6, cgHeight: 0.5, inertiaScale: 0.85, rollGain: 4, rollFreq: 1.7, rollBalance: 0.6 },
   },
   {
     id: 'longhorn', cls: 'sedan', name: 'Longhorn', blurb: 'Full-size rear-drive sedan. Soft, heavy and hard to kill.',
@@ -112,7 +112,7 @@ export const CAR_MODELS: CarModel[] = [
     length: 5.25, width: 1.98, rideHeight: 0.32, bodyHeight: 0.58, shoulder: 0.12, noseDrop: 0.1, tailDrop: 0.02,
     cabinFront: 1.0, cabinRear: -2.4, cabinInset: 0.13, cabinHeight: 0.58, rakeFront: 0.62, rakeRear: 0.08, tumble: 0.1, wheelRadius: 0.34,
     pillars: [0.68, 0.36], doorFrom: 0.36, roofRails: true, grille: 0.6, bumper: 'chrome',
-    build: 'unibody', gauge: 1.05, handling: { mass: 1800, wheelbase: 3.05, enginePower: 160, gripFront: 0.98, gripRear: 1.04, inertiaScale: 1.2, slideGrip: 0.85, rollGain: 6, rollFreq: 1.3, rollBalance: 0.64, diffRear: 0.1 },
+    build: 'unibody', gauge: 1.12, handling: { mass: 1800, wheelbase: 3.05, enginePower: 160, gripFront: 0.98, gripRear: 1.04, inertiaScale: 1.2, slideGrip: 0.85, rollGain: 6, rollFreq: 1.3, rollBalance: 0.64, diffRear: 0.1 },
   },
   {
     id: 'ox', cls: 'pickup', name: 'Ox', blurb: 'Pickup truck. Heavy nose, light empty bed, so the tail steps out.',
@@ -133,7 +133,7 @@ export const CAR_MODELS: CarModel[] = [
     length: 5.0, width: 2.0, rideHeight: 0.38, bodyHeight: 0.62, shoulder: 0.08, noseDrop: 0.08, tailDrop: 0,
     cabinFront: 1.6, cabinRear: -2.45, cabinInset: 0.06, cabinHeight: 0.98, rakeFront: 0.6, rakeRear: 0.02, tumble: 0.05, wheelRadius: 0.36,
     glassFrom: 0.78, doorFrom: 0.72, grille: 0.6, bumper: 'black',
-    build: 'unibody', gauge: 0.9, handling: { mass: 1950, wheelbase: 3.1, enginePower: 150, cgFront: 0.55, cgHeight: 0.9, gripFront: 0.98, gripRear: 1.02, slideGrip: 0.84, inertiaScale: 1.2, rollGain: 8, rollFreq: 1.2, rollDamping: 0.32, rollBalance: 0.63, pitchGain: 5, diffRear: 0.1, brace: 0.5 },
+    build: 'unibody', gauge: 1, handling: { mass: 1950, wheelbase: 3.1, enginePower: 150, cgFront: 0.55, cgHeight: 0.9, gripFront: 0.98, gripRear: 1.02, slideGrip: 0.84, inertiaScale: 1.2, rollGain: 8, rollFreq: 1.2, rollDamping: 0.32, rollBalance: 0.63, pitchGain: 5, diffRear: 0.1, brace: 0.5 },
   },
   {
     id: 'jackal', cls: 'coupe', name: 'Jackal', blurb: 'Muscle coupe. Long bonnet, big engine, tail-happy, crumples easily.',
