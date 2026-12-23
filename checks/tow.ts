@@ -33,7 +33,7 @@ for (const m of [...PLAYER_MODELS, MONSTER_TRUCK].filter((q, i, all) => all.inde
   out.push(`nose ${(p.b.pitch * 57.3).toFixed(1)}°`);
   p.run(8, 1, 0, 0, () => { peak = Math.max(peak, Math.abs(p.bend())); });
   const v = p.a.speed; out.push(`8 s to ${v.toFixed(1)} m/s, straying ${peak.toFixed(1)}°`);
-  let t = 0; p.run(8, 0, 1, 0, () => { if (p.a.speed > 0.5 && p.a.vel.x > 0) t += 1 / 60; }); out.push(`stops in ${t.toFixed(1)} s at ${Math.abs(p.bend()).toFixed(0)}°`);
+  let t = 0; while (p.a.speed > 0.5 && t < 8) { p.run(1 / 60, 0, 1, 0); t += 1 / 60; } out.push(`stops in ${t.toFixed(1)} s at ${Math.abs(p.bend()).toFixed(0)}°`);
   if (!p.a.rig.tow) fail(`${m.id}: lost it just driving`);
   // a steady bend, and then flicked the other way
   p = pair(m); p.run(4, 0.8, 0, 0); let most = 0, over = 0;

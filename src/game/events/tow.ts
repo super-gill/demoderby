@@ -27,7 +27,7 @@ export const TOW_BIG: EventDef = { ...TOW, id: 'towbig', label: 'BIG DORIS WITH 
 /** Towing races: bring your caravan home, or whatever is left of it. Lose it and you can go on, but behind everyone who has not */
 const CARAVANS = {
   mode: 'track', rivals: { count: 5, driver: (i) => ({ aggression: [0.95, 0.6, 0.9, 0.7, 0.85][i], caution: [0.1, 0.4, 0.2, 0.3, 0.15][i] }) }, tow: CARAVAN, reset: 'track', spectate: true, chase: true, results: caravanResults,
-  hint: 'R back on track · V camera · T tune · Esc menu',
+  hint: 'R back on track · T tune · Esc menu',
   setup: ({ w }) => { w.mustTow = true; },
   intro: ({ w, say }) => { say.push(`CARAVAN RACE: ${w.raceLaps} LAPS. THE CHASSIS IS ENOUGH, BUT BRING IT HOME`, WHITE); say.push('Lose the hitch and you rank behind everyone still towing', YELLOW); },
 } satisfies Partial<EventDef>;
