@@ -96,6 +96,8 @@ export const STEP_UP = 0.18;
 const FOLDS = 2600;
 /** rubber bump stops are this many times as stiff as the springs */
 const RUBBER = 7;
+/** a wheel is shoved up out of the way no faster than this, over and above how fast the body is coming down, m/s */
+const LIVELY = 0.5;
 /** how far a tyre bulges down to stay on ground falling away from it, m */
 const BULGE = 0.05;
 /** how far from the middle of a tyre's footprint its rubber is on average, as a share of its width */
@@ -283,6 +285,14 @@ export class Wheels implements Gear {
     this.stops = [];
   }
 
+  /** how hard the spring of a wheel pushes back when it is up by `comp`, bump stop and all, N */
+  private pushes(i: number, comp: number) {
+    const { axles, rubber } = this.spec, ax = axles[i >> 1];
+    return Math.max(0, ax.load + ax.spring * (comp + RUBBER * Math.max(0, comp - rubber)));
+  }
+  /** the most that something giving way under a wheel can push it up with, while the body comes down on it at `speed`: past that the wheel just goes up, N */
+  bears(i: number, speed: number) { return this.pushes(i, this.comp[i]) + this.spec.axles[i >> 1].damp * (Math.max(0, speed) + LIVELY); }
+
   step(c: Car, body: Body, dt: number, under: Under, flat: boolean, surface: number, pedals?: Pedals) {
     const { axles, droop, bump, rubber, back, blow, closing, opening, unsprung } = this.spec, h = c.handling, d = c.damage, H = h.cgHeight, { F, Y, Z } = body, m = c.mass;
     const ctl = c.wrecked ? { throttle: 0, brake: 0, steer: 0, handbrake: false } : pedals ? { ...c.controls, throttle: c.controls.throttle * pedals.throttle, brake: c.controls.brake * pedals.brake } : c.controls;
@@ -367,7 +377,7 @@ export class Wheels implements Gear {
       const buoy = this.buoy[i];
       if (buoy > 0 && Z[2] > 0.3) {
         // Its spring gives until it holds as much as the liquid under the wheel does, no faster than the damper lets it
-        const pushed = Math.max(0, ax.load + ax.spring * was[i]), rise = clamp(was[i] + ((buoy - pushed) * dt) / (ax.damp + ax.spring * dt), -droop, bump);
+        const rise = clamp(was[i] + ((buoy - this.pushes(i, was[i])) * dt) / (ax.damp + ax.spring * dt), -droop, bump);
         if (rise > this.comp[i]) {
           // clear of the bottom: the liquid is all there is under it
           this.comp[i] = rise; fade[i] = 0; on[i] = null; rate[i] = 0;
