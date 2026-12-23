@@ -1,4 +1,4 @@
-import { Arena, BANK, Post, boundsOf, distToLine, loop, offsetLine, postTop, resample, roundedRect } from './arena';
+import { Arena, BANK, Post, boundsOf, distToLine, loop, offsetLine, postTop, resample, roundedRect, softSand } from './arena';
 import { ease, hills, kicker, swell } from './desert';
 import { Terrain } from './terrain';
 import { Rng, Vec, clamp, lerp } from './vec';
@@ -103,7 +103,7 @@ function along(leg: number, p: Vec) {
 const START = -128;
 
 /** The full course: about 2.3 km, each stretch with its own beat to learn. */
-export function rattlesnakeRun(): Arena {
+export function rattlesnakeRun(soft = 0): Arena {
   const marks = survey(), n = marks.length, outer = roundedRect(HALF_X * 2, HALF_Y * 2, CORNER, 8), few = marks.filter((_, i) => i % 6 === 0);
   const depth = (x: number, y: number) => { const qx = Math.abs(x) - (HALF_X - CORNER), qy = Math.abs(y) - (HALF_Y - CORNER); return CORNER - (Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0)); };
   const height = (x: number, y: number) => {
@@ -141,7 +141,7 @@ export function rattlesnakeRun(): Arena {
   marks.forEach((q, i) => { const name = COURSE[q.leg][4]?.name; if (name && !sections.some((s) => s.name === name)) sections.push({ name, from: sections.length ? i : 0 }); });
   return {
     id: 'rattlesnake', name: 'Rattlesnake Run', walls: loop(outer, true, 1.1, ['#a9774a', '#a17044']), tops: [{ poly: outer, height: 1.1, bank: BANK }, ...posts.map(postTop)], posts, parked: [],
-    terrain, desert: true, course: true, sections, centerline: line, trackWidth: WIDTH,
+    terrain: softSand(terrain, line, WIDTH, soft, (x, y) => posts.reduce((d, q) => Math.min(d, Math.hypot(q.p.x - x, q.p.y - y) - q.r - 0.2), depth(x, y) - 0.2)), desert: true, course: true, sections, centerline: line, trackWidth: WIDTH,
     flags: [WIDTH / 2 + 1, -WIDTH / 2 - 1].flatMap((d) => offsetLine(line, d).filter((_, i) => i % 6 === 4)),
     spawns: [{ p: { x: START - 6, y: COURSE[0][1] }, angle: 0 }],
     floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.8, floorColor: '#bd8452',

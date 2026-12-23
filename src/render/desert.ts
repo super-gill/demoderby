@@ -1,4 +1,5 @@
 import { Arena, distToLine, groundAt, offsetLine } from '../sim/arena';
+import { SoftGround } from '../sim/dirt';
 import type { Terrain } from '../sim/terrain';
 import { Rng, Vec } from '../sim/vec';
 import { css, mix, rgb, RGB } from './color';
@@ -8,24 +9,34 @@ const pack = Tris.pack;
 /** how bright level sand is: what faces the light has room to be brighter than that, and the far side of a crest darker */
 export const LEVEL = 0.84;
 
+const tint = (k: number) => pack([255 * k, 255 * k * (0.97 + 0.03 * k), 255 * k * (0.9 + 0.1 * k)]);
 /**
- * Rolling ground as a mesh, exactly the triangles the wheels feel. The real sun is nearly overhead and shows no shape,
- * so slopes are shaded as if by a low one: crests catch it and the far sides and hollows are dark, to be read at speed.
+ * How bright each point of rolling ground is. The real sun is nearly overhead and shows no shape, so slopes are shaded as
+ * if by a low one: crests catch it and the far sides and hollows are dark, to be read at speed.
  */
-export function buildTerrain(t: Tris, g: Terrain, kind: number) {
-  const { nx, ny, cell, x0, y0, h } = g, col = new Uint32Array(nx * ny);
+export function shadeTerrain(g: Terrain) {
+  const { nx, ny, cell, h } = g, out = new Float32Array(nx * ny);
   const at = (i: number, j: number) => h[Math.max(0, Math.min(ny - 1, j)) * nx + Math.max(0, Math.min(nx - 1, i))];
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const gx = (at(i + 1, j) - at(i - 1, j)) / (2 * cell), gy = (at(i, j + 1) - at(i, j - 1)) / (2 * cell);
     const hollow = (at(i + 3, j) + at(i - 3, j) + at(i, j + 3) + at(i, j - 3)) / 4 - at(i, j);
-    const k = Math.max(0.42, Math.min(1, LEVEL + gx * 0.85 - gy * 0.45 - Math.max(-0.4, hollow) * 0.3));
-    col[j * nx + i] = pack([255 * k, 255 * k * (0.97 + 0.03 * k), 255 * k * (0.9 + 0.1 * k)]);
+    out[j * nx + i] = Math.max(0.42, Math.min(1, LEVEL + gx * 0.85 - gy * 0.45 - Math.max(-0.4, hollow) * 0.3));
   }
-  const put = (i: number, j: number) => t.vert([x0 + i * cell, y0 + j * cell, h[j * nx + i]], col[j * nx + i], kind);
-  for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
-    put(i, j); put(i + 1, j); put(i + 1, j + 1);
-    put(i, j); put(i + 1, j + 1); put(i, j + 1);
+  return out;
+}
+
+/** Rolling ground as a mesh, exactly the triangles the wheels feel, laid out in blocks `side` squares across. Returns where in the mesh each block starts, and where the last one ends */
+export function buildTerrain(t: Tris, g: Terrain, kind: number, side = Math.max(g.nx, g.ny)): number[] {
+  const { nx, ny, cell, x0, y0, h } = g, col = shadeTerrain(g), from: number[] = [], start = t.n;
+  const put = (i: number, j: number) => t.vert([x0 + i * cell, y0 + j * cell, h[j * nx + i]], tint(col[j * nx + i]), kind);
+  for (let b = 0; b < ny - 1; b += side) for (let a = 0; a < nx - 1; a += side) {
+    from.push(t.n - start);
+    for (let j = b; j < Math.min(ny - 1, b + side); j++) for (let i = a; i < Math.min(nx - 1, a + side); i++) {
+      put(i, j); put(i + 1, j); put(i + 1, j + 1);
+      put(i, j); put(i + 1, j + 1); put(i, j + 1);
+    }
   }
+  return [...from, t.n - start];
 }
 
 /** sand, scrub and the worn line of the course; `g` is already scaled to metres */
@@ -49,8 +60,8 @@ export function paintDesert(g: CanvasRenderingContext2D, a: Arena, x0: number, y
   // the course: darker, packed down, soft at its edges
   const worn = a.course ? 1.5 : 1; // a long course has to be told from the desert round it at a glance
   for (const [extra, alpha] of [[3, 0.2], [1, 0.3], [-1.5, 0.35]]) { g.lineWidth = width + extra; g.strokeStyle = css(mix(sand, [120, 74, 42], 0.55), 1, alpha * worn); g.stroke(path); }
-  for (let k = 0; k < 26; k++) {
-    // ruts, thickest where everyone drives
+  for (let k = 0; k < (a.terrain instanceof SoftGround ? 0 : 26); k++) {
+    // ruts, thickest where everyone drives. Only painted on, so not where there can be real ones
     const d = (rng.next() + rng.next() - 1) * (width / 2 - 0.8), from = rng.int(0, line.length - 1), n = rng.int(30, 160), off = offsetLine(line, d);
     g.lineWidth = 0.3 + rng.next() * 0.25;
     g.strokeStyle = css(sand, rng.next() < 0.3 ? 1.2 : 0.55, 0.22);

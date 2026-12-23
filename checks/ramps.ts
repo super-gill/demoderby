@@ -32,6 +32,8 @@ for (const m of [MONSTER_TRUCK, TROPHY_TRUCK, DRIVEN_COACH, ...CAR_MODELS].filte
         c.isPlayer = true; c.vel = { x: X * v, y: Y * v }; w.cars = [c]; w.invincible.add(c.id); w.stand(); passes++;
         const b = c.rig.body, hist: string[] = []; let top = 0, low = 99;
         for (let i = 0; i < 240; i++) {
+          // that is the arena's own fence it is coming to, not the ramp
+          if (c.rig.near?.blocks.some((q) => q.fence !== undefined)) break;
           const was = b.v[0] * dx + b.v[1] * dy;
           w.step(1 / 60, new Map([[c.id, { ...NO_INPUT, throttle: 1 }]])); w.events = [];
           const s = (b.p[0] - mid.x) * dx + (b.p[1] - mid.y) * dy + (line === 'at' ? foot : -run), go = b.v[0] * dx + b.v[1] * dy, g = c.rig.gear;

@@ -1,6 +1,6 @@
 import type { CarClass } from './data';
 import { SoftGround } from './dirt';
-import type { Terrain } from './terrain';
+import { Terrain } from './terrain';
 import { Vec } from './vec';
 
 export interface Wall { a: Vec; b: Vec; n: Vec; /** visual */ height: number; color: string; kind: 'barrier' | 'tyres'; /** perimeter fence (grandstands may go behind it) */ outer?: boolean }
@@ -214,6 +214,20 @@ function softDirt(b: Arena['bounds'], jumps: Jump[], soft: number, clear: (x: nu
     }
     return soft * Math.max(0, c);
   });
+}
+/** how far off the course the sand is at its softest, m, and how soft the course itself is beside that, being driven on all the time */
+const VERGE = 3, PACKED = 0.5;
+/** Soft sand laid over ground with a shape of its own, on a grid that fits inside that one's so that both have the same corners. `clear`: how far in from anything hard, m */
+export function softSand(base: Terrain, line: Vec[], width: number, soft: number, clear: (x: number, y: number) => number): Terrain {
+  if (!soft) return base;
+  const { x0, y0, nx, ny, cell } = base, fine = 4, far = width / 2 + VERGE;
+  // how far each point is from the middle of the course, no more than `far`
+  const off = new Terrain(x0, y0, nx, ny, cell, () => far);
+  for (const p of line) {
+    for (let j = Math.max(0, Math.ceil((p.y - far - y0) / cell)); j <= Math.min(ny - 1, (p.y + far - y0) / cell); j++)
+      for (let i = Math.max(0, Math.ceil((p.x - far - x0) / cell)); i <= Math.min(nx - 1, (p.x + far - x0) / cell); i++) off.h[j * nx + i] = Math.min(off.h[j * nx + i], Math.hypot(x0 + i * cell - p.x, y0 + j * cell - p.y));
+  }
+  return new SoftGround(x0, y0, (nx - 1) * fine + 1, (ny - 1) * fine + 1, cell / fine, (x, y) => soft * Math.max(0, Math.min(1, clear(x, y), PACKED + (1 - PACKED) * Math.max(0, (off.at(x, y) - width / 2) / VERGE))), base);
 }
 /** a floor that is soft from wall to wall, round any solid islands and posts. None if `soft` is 0: packed hard */
 export function softFloor(floor: Vec[], jumps: Jump[], soft: number, islands: Vec[][] = [], posts: Post[] = []): SoftGround | undefined {

@@ -107,7 +107,7 @@ function start(venue: Venue, nightEvent = false, truck = false, free = false) {
   const mode: Mode = venue === 'yard' || venue === 'crush' || (inDesert(venue) && venue !== 'baja') ? 'sandbox' : venue === 'pit' ? 'lcs' : venue === 'stadium' ? 'freestyle' : venue === 'jump' || venue === 'sprint' ? 'event' : 'track';
   audio.init();
   const { size } = tune.show, soft = 1;
-  const arena: Arena = venue === 'yard' ? testYard(soft) : venue === 'crush' ? crushYard(soft) : venue === 'desert' ? desertLoop() : venue === 'rattlesnake' || venue === 'baja' ? rattlesnakeRun() : venue === 'stadium' ? stadium(size, soft) : venue === 'jump' ? bigJump(jump.cars, size, soft) : venue === 'sprint' ? sprintTrack(size, soft) : venue === 'circuit' ? testCircuit(soft) : venue === 'figure8' ? figureEight(soft) : venue === 'oval' ? oval(soft) : venue === 'rallycross' ? rallycross(soft) : bowl(soft);
+  const arena: Arena = venue === 'yard' ? testYard(soft) : venue === 'crush' ? crushYard(soft) : venue === 'desert' ? desertLoop(soft) : venue === 'rattlesnake' || venue === 'baja' ? rattlesnakeRun(soft) : venue === 'stadium' ? stadium(size, soft) : venue === 'jump' ? bigJump(jump.cars, size, soft) : venue === 'sprint' ? sprintTrack(size, soft) : venue === 'circuit' ? testCircuit(soft) : venue === 'figure8' ? figureEight(soft) : venue === 'oval' ? oval(soft) : venue === 'rallycross' ? rallycross(soft) : bowl(soft);
   if (arena.terrain instanceof SoftGround) arena.terrain.feel = tune.dirt;
   const seed = (Math.random() * 1e9) | 0;
   const w = new World(arena, mode, seed, venue === 'stadium' ? (practice ? Infinity : tune.show.secs) : undefined);
@@ -569,7 +569,7 @@ function frame(now: number) {
       if ((w.show || w.event) && !c.truck) continue; // scrap is there to be wrecked
       if (e.why === 'over') hud.push(`${c.name.toUpperCase()} OUT: LEFT ON ITS ROOF`, c.isPlayer ? '#ff4a32' : '#ffd23a');
       else if (e.why === 'nohit') hud.push(`${c.name.toUpperCase()} OUT: NO CONTACT`, c.isPlayer ? '#ff4a32' : '#ffd23a');
-      else hud.push(`${c.name.toUpperCase()} WRECKED${by ? ' BY ' + by.name.toUpperCase() : ''}`, c.isPlayer ? '#ff4a32' : '#ffd23a');
+      else hud.push(`${c.name.toUpperCase()} ${by ? 'WRECKED BY ' + by.name.toUpperCase() : c.damage.engine <= 0 ? 'OUT: ENGINE BLEW' : 'OUT: FRAME GAVE WAY'}`, c.isPlayer ? '#ff4a32' : '#ffd23a');
       if (c.isPlayer) hud.flash(e.why === 'nohit' ? 'OUT: NO CONTACT' : e.why === 'over' ? 'OUT: STUCK ON ITS ROOF' : 'WRECKED', 2, '#ff4a32');
       if (c.isPlayer && w.arena.desert && !w.raceLaps) hud.push('Press R for a fresh truck', '#e8e2d0');
     } else if (e.t === 'points' && e.car === player.id) hud.push(`${e.reason} +${e.pts}`);

@@ -148,8 +148,8 @@ export interface Under {
   /** about the last point asked for */
   on: Solid | null;
   slope(x: number, y: number, z: number, on: Solid | null): V3;
-  /** is this spot ground that gives? */
-  gives?(x: number, y: number, z: number): boolean;
+  /** if this spot is ground that gives: straight out of the firm ground beneath, whatever has been dug into it */
+  gives?(x: number, y: number, z: number): V3 | null;
   /** on ground that gives: a tyre working it, and how high its foot is. Returns how hard the dirt pushes back, N */
   press?(t: Tread, z: number): number;
 }
@@ -241,7 +241,7 @@ export class Wheels implements Gear {
       // the way down, in the plane of the wheel
       const low = unit3([Lw[0] * Lw[2], Lw[1] * Lw[2], Lw[2] * Lw[2] - 1]), fore = cross3(low, Lw);
       const all: { r: V3; up: number }[] = [];
-      let most = 0, pen = 0, soft = false, best: V3 | null = null, bn: V3 = [0, 0, 1], bo: Solid | null = null;
+      let most = 0, pen = 0, soft: V3 | null = null, best: V3 | null = null, bn: V3 = [0, 0, 1], bo: Solid | null = null;
       // the tyre stands a little outside the line its weight is carried on
       const out = s * (ax.out - wider), reach = droop + Math.min(bump, Math.max(0, was[i]) + STEP_UP);
       if (!flat) { const up = droop + was[i]; under.tyre(i, [body.p[0] + hub[0] + low[0] * R + Lw[0] * out + Z[0] * up, body.p[1] + hub[1] + low[1] * R + Lw[1] * out + Z[1] * up, body.p[2] + hub[2] + low[2] * R + Z[2] * up], Fw, Lw, R, W); }
@@ -257,17 +257,18 @@ export class Wheels implements Gear {
       // on the level the lowest point of the tyre is the only one that matters, and its edge once it leans
       if (flat) { feel(0, 0); if (Math.abs(Lw[2]) > LEANT) feel(0, (Lw[2] > 0 ? -W : W) / 2); }
       else for (const a of [0, -0.35, 0.35, -0.75, 0.75, -1.15, 1.15]) for (const y of [0, -W * 0.5, W * 0.5]) feel(a, y);
-      if (best && !bo && under.gives?.((best as V3)[0] + body.p[0] + Lw[0] * out, (best as V3)[1] + body.p[1] + Lw[1] * out, (best as V3)[2] + body.p[2] + reach)) {
+      const firm = best && !bo && under.gives?.((best as V3)[0] + body.p[0] + Lw[0] * out, (best as V3)[1] + body.p[1] + Lw[1] * out, (best as V3)[2] + body.p[2] + reach);
+      if (firm) {
         // It beds into soft ground: its weight is spread over every part of it that is about as deep in as the deepest,
         // and does not jump from one edge of the tyre to the other as the lie of the ground changes by a hair
         let sum = 0, x = 0, y = 0;
         for (const q of all) { const w = Math.max(0, q.up - most + BED); sum += w; x += q.r[0] * w; y += q.r[1] * w; }
-        soft = true;
-        if (sum) best = [x / sum, y / sum, (best as V3)[2]];
+        soft = firm;
+        if (sum) best = [x / sum, y / sum, (best as unknown as V3)[2]];
       }
       if (best) { const b = best as V3; bn = under.slope(body.p[0] + b[0] + Lw[0] * out, body.p[1] + b[1] + Lw[1] * out, body.p[2] + b[2] + reach, bo); pen = most * bn[2]; most = pen / Math.max(0.3, dot3(bn, Z)); }
       // (only while its springs carry it: up on its end or its side it stands on the tyres themselves)
-      soft &&= dot3(bn, Z) > 0.6;
+      if (soft && dot3(bn, Z) <= 0.6) soft = null;
       if (soft) {
         // a bank of loose dirt does not throw it up like a kerb: it rides up gently and ploughs through the rest
         const v = body.at(best!), f = Math.max(0.3, dot3(bn, Z)), up = droop + Math.max(-droop, was[i]) + (Math.max(0, -dot3(v, bn) / f) + Math.hypot(v[0], v[1]) * PLOUGH) * dt + 0.001;
@@ -301,7 +302,7 @@ export class Wheels implements Gear {
       this.foot[i] = body.p[2] + r[2] - (best ? 0 : ax.radius) + (free[i] ? this.comp[i] + droop - lifted : 0);
       if (best && !free[i] && (most > droop + bump || fade[i] < 1)) {
         // run out of spring against a bank of dirt, the bank gives before the truck does: all it stops is coming down
-        this.stops.push({ r, n: soft ? UP : bn, deep: Math.max(0, pen - lifted * face), wheel: i, on: bo });
+        this.stops.push({ r, n: soft ?? bn, deep: Math.max(0, pen - lifted * face), wheel: i, on: bo });
       }
       c.wheels[i].x = body.p[0] + r[0]; c.wheels[i].y = body.p[1] + r[1];
     }
@@ -397,7 +398,7 @@ export class Wheels implements Gear {
         // up on two side wheels the power is fed in gently, to leave them grip to steer back under it with
         if (pedals?.feather) feed[i] = clamp(feed[i], -most * pedals.feather, most * pedals.feather);
         // at a crawl it sits down in the hollow it has made, instead of rolling to and fro in it
-        const sat = under.press && !o ? N * SITS * clamp(1 - Math.hypot(vl, vs), 0, 1) : 0;
+        const sat = under.press && !o && !want ? N * SITS * clamp(1 - Math.hypot(vl, vs), 0, 1) : 0;
         let Fx = feed[i] * flank - Math.sign(vl) * Math.min(hold, slow);
         const slip = Math.atan2(vs, Math.max(Math.abs(vl), 1.5)), q = Math.abs(slip) / h.peakSlip;
         const curve = q < 1 ? Math.sin((q * Math.PI) / 2) : Math.max(h.slideGrip, 1 - (1 - h.slideGrip) * Math.min(1, (q - 1) / 1.5));

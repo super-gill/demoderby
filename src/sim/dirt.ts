@@ -1,6 +1,6 @@
 import { Terrain } from './terrain';
 import { V3, unit3 } from './body';
-import { clamp } from './vec';
+import { Vec, clamp } from './vec';
 
 /** One tyre working the ground for one step. */
 export interface Tread {
@@ -66,6 +66,9 @@ const STRENGTH = 90000, SCOUR = 0.45;
 const DENT = 0.2, BITE = 0.03;
 /** cells along the side of the squares it keeps track of */
 export const PLOT = 16;
+/** and of the ones it tells the renderer about */
+const TILE = 64;
+const LEVEL: Vec = { x: 0, y: 0 };
 
 /**
  * Soft ground: a terrain that tyres press ruts into, throwing up loose edges either side. It is only heights, so wheels,
@@ -77,13 +80,14 @@ export class SoftGround extends Terrain {
   readonly worked: Uint8Array;
   readonly plots: [number, number];
   readonly give: Float32Array;
-  /** the part changed since the renderer last asked: least and most column and row */
-  private fresh: [number, number, number, number] | null = null;
+  /** which tiles have changed since the renderer last asked */
+  private fresh = new Set<number>();
 
   private known: Uint8Array;
   feel = DIRT;
 
-  constructor(x0: number, y0: number, nx: number, ny: number, cell: number, private softness: (x: number, y: number) => number) {
+  /** `base` is the shape the ground was laid in, level if there is none. `h` is only what has been done to it since, up or down from that */
+  constructor(x0: number, y0: number, nx: number, ny: number, cell: number, private softness: (x: number, y: number) => number, readonly base?: Terrain) {
     super(x0, y0, nx, ny, cell, () => 0);
     this.give = new Float32Array(nx * ny);
     this.plots = [Math.ceil((nx - 1) / PLOT), Math.ceil((ny - 1) / PLOT)];
@@ -107,8 +111,21 @@ export class SoftGround extends Terrain {
   /** does this spot give enough to show a rut, or is it packed hard? */
   ruts(x: number, y: number) { return this.feel.depth > 0 && this.softness(x, y) > 0.25; }
 
-  /** is all of it within `r` of here untouched? */
+  /** height it was laid at */
+  laid(x: number, y: number) { return this.base ? this.base.at(x, y) : 0; }
+  at(x: number, y: number) { return this.base ? this.base.at(x, y) + super.at(x, y) : super.at(x, y); }
+  /** uphill on it as it was laid, rise over run */
+  private hill(x: number, y: number): Vec { return this.base ? this.base.slope(x, y, 0.12) : LEVEL; }
+  /** and straight out of that */
+  firm(x: number, y: number): V3 { if (!this.base) return [0, 0, 1]; const s = this.hill(x, y); return unit3([-s.x, -s.y, 1]); }
+  /** which way the marks in it slope, whatever the hill under them does */
+  private marks(x: number, y: number, e: number): Vec {
+    return { x: (super.at(x + e, y) - super.at(x - e, y)) / (2 * e), y: (super.at(x, y + e) - super.at(x, y - e)) / (2 * e) };
+  }
+
+  /** is all of it within `r` of here untouched, and level? */
   level(x: number, y: number, r: number) {
+    if (this.base) return false;
     const s = this.cell * PLOT, [w, h] = this.plots;
     for (let j = Math.max(0, Math.floor((y - r - this.y0) / s)); j <= Math.min(h - 1, Math.floor((y + r - this.y0) / s)); j++)
       for (let i = Math.max(0, Math.floor((x - r - this.x0) / s)); i <= Math.min(w - 1, Math.floor((x + r - this.x0) / s)); i++) if (this.worked[j * w + i]) return false;
@@ -121,9 +138,9 @@ export class SoftGround extends Terrain {
    * rides over a rut that catches a truck thrown at it sideways.
    */
   lie(x: number, y: number, width: number, radius: number, ax: number, ay: number, packed: number): V3 {
-    const s = this.slope(x, y, Math.max(0.15, width * FEEL)), l = Math.hypot(ax, ay) || 1, X = ax / l, Y = ay / l, most = EASY + (CATCH / radius - EASY) * packed;
+    const s = this.marks(x, y, Math.max(0.15, width * FEEL)), up = this.hill(x, y), l = Math.hypot(ax, ay) || 1, X = ax / l, Y = ay / l, most = EASY + (CATCH / radius - EASY) * packed;
     const across = clamp(s.x * X + s.y * Y, -most, most), along = clamp(s.y * X - s.x * Y, -EASY, EASY);
-    return unit3([-(across * X - along * Y), -(across * Y + along * X), 1]);
+    return unit3([-(across * X - along * Y) - up.x, -(across * Y + along * X) - up.y, 1]);
   }
 
   /** how much is packed up against a tyre going sideways at `slide` m/s, `dt` after it was `was` */
@@ -137,19 +154,21 @@ export class SoftGround extends Terrain {
    * rides on the general lie of the ground and not on every ridge.
    */
   bed(x: number, y: number, z: number) {
-    if (z > HEAP) return 0;
+    const laid = this.laid(x, y);
+    if (z - laid > HEAP) return laid;
     let sum = 0;
-    for (const a of [-SPAN, 0, SPAN]) for (const b of [-SPAN, 0, SPAN]) sum += this.at(x + a, y + b);
-    return sum / 9;
+    for (const a of [-SPAN, 0, SPAN]) for (const b of [-SPAN, 0, SPAN]) sum += super.at(x + a, y + b);
+    return laid + sum / 9;
   }
   /** and straight out of it there: loose dirt never stands up to a panel like a kerb */
   skin(x: number, y: number): V3 {
-    const s = this.slope(x, y, SPAN), k = Math.min(1, GIVES / (Math.hypot(s.x, s.y) || 1));
-    return unit3([-s.x * k, -s.y * k, 1]);
+    const s = this.marks(x, y, SPAN), up = this.hill(x, y), k = Math.min(1, GIVES / (Math.hypot(s.x, s.y) || 1));
+    return unit3([-s.x * k - up.x, -s.y * k - up.y, 1]);
   }
   /** bodywork moving at `vx`, `vy` through loose dirt at height `z` planes the heaps off, and pushes them along */
   scrape(x: number, y: number, z: number, vx: number, vy: number) {
-    const to = Math.max(0, z);
+    const over = z - this.laid(x, y), to = Math.max(0, over);
+    if (over >= HEAP) return;
     this.shift(x, y, vx, vy, (h) => (h - to > 0.005 ? (h - to) * SCRAPE : 0));
   }
   /**
@@ -183,11 +202,15 @@ export class SoftGround extends Terrain {
   }
 
   private mark(i0: number, i1: number, j0: number, j1: number) {
-    const f = this.fresh;
-    this.fresh = f ? [Math.min(f[0], i0), Math.max(f[1], i1), Math.min(f[2], j0), Math.max(f[3], j1)] : [i0, i1, j0, j1];
+    for (let j = Math.floor(j0 / TILE); j <= Math.floor(j1 / TILE); j++) for (let i = Math.floor(i0 / TILE); i <= Math.floor(i1 / TILE); i++) this.fresh.add(j * 4096 + i);
   }
 
-  changes() { const f = this.fresh; this.fresh = null; return f; }
+  /** the parts of the grid changed since this was last asked, each as its first column and row, and how many of each */
+  changes(): [number, number, number, number][] {
+    const out = [...this.fresh].map((q): [number, number, number, number] => { const i = (q % 4096) * TILE, j = Math.floor(q / 4096) * TILE; return [i, j, Math.min(TILE, this.nx - i), Math.min(TILE, this.ny - j)]; });
+    this.fresh.clear();
+    return out;
+  }
 
   /** Press, dig and heap up the ground under one tyre. Returns how hard the dirt it is pushing aside pushes back, N */
   press(t: Tread): number {

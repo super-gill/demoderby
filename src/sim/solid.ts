@@ -1,6 +1,6 @@
 import { Body, V3, cross3, dot3 } from './body';
 import type { Car } from './car';
-import { HEAP, SoftGround } from './dirt';
+import { SoftGround } from './dirt';
 import type { Block, Exit, Land, Patch } from './land';
 import { STEP_UP, Stop, TYRE_OUT, treadOf } from './wheels';
 import { Vec, clamp } from './vec';
@@ -271,7 +271,7 @@ export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], ou
   if (big) tyreWalls(s, near, side); else tyreSides(s, near, side);
   pts.forEach(({ p, wheel }, i) => {
     const { h, b } = floor[i], under = h - p[2];
-    if (dirt && !b && p[2] < HEAP) { const v = body.at([p[0] - mid[0], p[1] - mid[1], p[2] - mid[2]]); dirt.scrape(p[0], p[1], p[2], v[0], v[1]); }
+    if (dirt && !b) { const v = body.at([p[0] - mid[0], p[1] - mid[1], p[2] - mid[2]]); dirt.scrape(p[0], p[1], p[2], v[0], v[1]); }
     if (under <= 0 || p[2] > 45) return;
     const n = b ? b.up(p[0], p[1]) : dirt ? dirt.skin(p[0], p[1]) : land.lie(p[0], p[1]);
     out.push({ a: s, b: null, p, n, ground: !b, deep: under * n[2], gives: frame && wheel === undefined && under * n[2] < frame.skin ? frame.give : undefined, grip: wheel === undefined ? slide : 0.7 * treadOf(n, body.Y, s.car.rig!.gear.spec.side), bounce: big ? (frame && wheel === undefined ? BOUNCY / 2 : BOUNCY) : 0.12, wheel, hit: 0, rub: 0, push: 0 });
@@ -298,9 +298,10 @@ function tyreSides(s: Solid, near: Patch, side: (p: V3, n: Vec, deep: number) =>
     const R = ax.radius, foot = at(0, 0, -R)[2], climb = bump - gear.comp[i] + 0.05;
     for (const b of near.blocks) {
       let deep = 0, n: Vec | null = null;
+      // (a height of 0 is not being over it at all, which a foot down in a rut must not take for a wall)
       for (const y of [-0.13, 0.13]) for (const [x, z] of [[0, -1], [-0.7, -0.7], [0.7, -0.7]]) {
         const p = at(x * R, y, z * R), h = b.top(p[0], p[1]);
-        if (h <= p[2] || h - foot < climb) continue;
+        if (!h || h <= p[2] || h - foot < climb) continue;
         for (const e of b.out(p[0], p[1], p[2])) if (Math.abs(e.n.x * body.Y[0] + e.n.y * body.Y[1]) > 0.7 && e.d > deep && e.d < 0.25) { deep = e.d; n = e.n; }
       }
       if (n) side(at(0, 0, 0), n, deep);
@@ -322,7 +323,7 @@ function tyreWalls(s: Solid, near: Patch, side: (p: V3, n: Vec, deep: number, gi
       let deep = 0, n: Vec | null = null, where: V3 | null = null;
       for (const y of [-ax.width / 2, ax.width / 2]) for (const [x, z] of [[0, -1], [-0.7, -0.7], [0.7, -0.7], [-1, 0], [1, 0]]) {
         const p = at(x * R, y, z * R), h = b.top(p[0], p[1]);
-        if (h <= p[2]) continue;
+        if (!h || h <= p[2]) continue;
         const out = b.out(p[0], p[1], p[2]).filter((o) => o.d > 0), gap = h - p[2] - reach;
         if (!out.length || (!b.tall && (gap <= 0 || !out.some((o) => o.d < gap)))) continue;
         const e = out.reduce((q, o) => (o.d < q.d ? o : q));

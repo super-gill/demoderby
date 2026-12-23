@@ -360,7 +360,7 @@ export abstract class Scene {
         // sand takes a track from every tyre that is on it, and the back wheels throw it up behind
         const w = c.wheels[i];
         if (c.speed < 1 || footOf(c, i) - groundAt(this.arena, w) > 0.1) continue;
-        this.skid(prev[i], cur[i], c.model.monster!.tyreWidth * 0.9, [96, 62, 36], 0.13);
+        if (!dirt?.ruts(w.x, w.y)) this.skid(prev[i], cur[i], c.model.monster!.tyreWidth * 0.9, [96, 62, 36], 0.13);
         const side = i % 2 ? 1 : -1, r = c.right;
         if (i > 1 && Math.random() < dt * Math.min(45, c.speed * 1.6))
           this.emit('dust', w.x, w.y, 0.2 + footOf(c, i), c.vel.x * 0.12 + r.x * side + (Math.random() - 0.5) * 2, c.vel.y * 0.12 + r.y * side + (Math.random() - 0.5) * 2, 1 + Math.random() * 1.2, 0.9 + Math.random() * 1.3, 0.8 + c.speed * 0.02, this.dirt);

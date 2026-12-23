@@ -53,7 +53,7 @@ on('jump', () => [6, 10, 14].map((cars) => `${cars} cars ` + [14, 18, 22, 26, 40
 on('baja', () => {
   const t = { best: [] as number[], home: 0, wrecked: 0, over: 0, chassis: 0, win: 0, ms: 0, n: 0 }, runs = many || 1;
   for (let seed = 1; seed <= runs; seed++) {
-    const arena = rattlesnakeRun(), w = new World(arena, 'track', seed), rng = new Rng(seed * 31), ai: AIDriver[] = [];
+    const arena = rattlesnakeRun(soft), w = new World(arena, 'track', seed), rng = new Rng(seed * 31), ai: AIDriver[] = [];
     arena.spawns = grid(arena.centerline!, arena.trackWidth!);
     w.raceLaps = 2;
     [0.95, 0.8, 0.6, 0.4, 0.2].forEach((skill, i) => {

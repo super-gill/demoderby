@@ -198,7 +198,7 @@ export class Rig implements Solid {
     if (dirt instanceof SoftGround) {
       // up on a ramp or a wall it is on something packed hard
       under.press = (t, z) => (land.under(t.x, t.y, z + 0.3, near).b ? 0 : dirt.press(t));
-      under.gives = (x, y, z) => !land.under(x, y, z, near, up).b;
+      under.gives = (x, y, z) => (land.under(x, y, z, near, up).b ? null : dirt.firm(x, y));
       const firm = under.slope;
       this.packed = c.wheels.map((_, i) => (this.gear.load[i] > 0 ? dirt.pack(this.packed[i] ?? 0, dot3(b.v, b.Y), dt) : 0));
       under.slope = (x, y, z, on) => (flat || on || !under.gives!(x, y, z) ? firm(x, y, z, on) : dirt.lie(x, y, wide, tall, axle[0], axle[1], this.packed[wheel]));

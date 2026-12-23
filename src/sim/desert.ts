@@ -1,4 +1,4 @@
-import { Arena, BANK, boundsOf, loop, offsetLine, resample, roundedRect } from './arena';
+import { Arena, BANK, boundsOf, loop, offsetLine, resample, roundedRect, softSand } from './arena';
 import { Terrain } from './terrain';
 import { Vec, clamp, lerp } from './vec';
 
@@ -57,7 +57,7 @@ function height(x: number, y: number): number {
 }
 
 /** Test loop for the trophy truck: a bit of everything rough, once round in under a minute. */
-export function desertLoop(): Arena {
+export function desertLoop(soft = 0): Arena {
   const outer = roundedRect(HALF_X * 2, HALF_Y * 2, CORNER, 8), { x: X, y: Y, width } = LOOP;
   const pts: Vec[] = [];
   for (let x = -110; x < X; x++) pts.push({ x, y: -Y });
@@ -67,12 +67,13 @@ export function desertLoop(): Arena {
   for (let x = -X; x < -110; x++) pts.push({ x, y: -Y });
   const line = resample(pts, 2), cell = 0.8;
   const terrain = new Terrain(-HALF_X, -HALF_Y, Math.ceil((HALF_X * 2) / cell) + 1, Math.ceil((HALF_Y * 2) / cell) + 1, cell, height);
+  const depth = (p: Vec) => { const qx = Math.abs(p.x) - (HALF_X - CORNER), qy = Math.abs(p.y) - (HALF_Y - CORNER); return CORNER - (Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0)); };
   return {
     id: 'desert', name: 'Desert Loop', walls: loop(outer, true, 1.1, ['#a9774a', '#a17044']), tops: [{ poly: outer, height: 1.1, bank: BANK }], posts: [], parked: [],
-    terrain, desert: true, centerline: line, trackWidth: width,
+    terrain: softSand(terrain, line, width, soft, (x, y) => depth({ x, y }) - 0.2), desert: true, centerline: line, trackWidth: width,
     flags: [width / 2 + 1, -width / 2 - 1].flatMap((d) => offsetLine(line, d).filter((_, i) => i % 9 === 4)),
     spawns: [{ p: { x: -120, y: -Y }, angle: 0 }],
     floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.8, floorColor: '#b98a58',
-    inside: (p, m) => { const qx = Math.abs(p.x) - (HALF_X - CORNER), qy = Math.abs(p.y) - (HALF_Y - CORNER); return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) < CORNER - m; },
+    inside: (p, m) => depth(p) > m,
   };
 }
