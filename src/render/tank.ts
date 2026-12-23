@@ -1,6 +1,7 @@
 import type { Car } from '../sim/car';
 import { mix, rgb, RGB } from './color';
 import { GLOW, NONE, P3, Tris } from './gl';
+import { GEAR } from './pairs';
 
 const pack = Tris.pack;
 export type Put = (x: number, y: number, z: number) => P3;
@@ -137,6 +138,7 @@ export function drawTracks(T: Tris, c: Car, W: Put) {
   const { gear } = c.rig, { axles } = gear.spec, o = c.model.monster!, half = o.tyreWidth / 2, wreck = c.wrecked, last = axles.length - 1;
   const link = pack(wreck ? [40, 37, 35] : [82, 78, 74]), edge = pack(wreck ? [30, 28, 26] : [52, 49, 47]), cleat = pack(wreck ? [48, 44, 42] : [112, 106, 100]), inner = pack([34, 32, 31]);
   const rubber = pack([32, 32, 34]), face = pack(mix(paintOf(c), [28, 25, 22], wreck ? 0.7 : 0.25)), hub = pack(wreck ? [54, 50, 48] : [132, 130, 126]);
+  const look = c.model.make && GEAR[c.model.make];
   for (const side of [0, 1]) {
     const s = side ? 1 : -1, y = s * o.wheelY;
     const at = axles.map((ax, k) => ({ x: ax.x, z: ax.radius + (ax.up ?? 0) + Math.max(-0.12, Math.min(0.42, gear.comp[k * 2 + side])), r: ax.radius })).filter((_, k) => k === 0 || k === last || !c.damage.wheelOff[k * 2 + side]);
@@ -148,6 +150,7 @@ export function drawTracks(T: Tris, c: Car, W: Put) {
       const outer = ring(s * w, r), rim = ring(s * w, r * 0.78), dish = ring(s * (w - 0.07), r * 0.34);
       T.loft(outer, rim, () => (end ? hub : rubber)); T.loft(rim, dish, (k) => (end && k % 2 ? inner : face)); T.fan(ring(s * (w - 0.02), r * 0.3), hub);
       if (end) for (let k = 0; k < 12; k += 2) { const a = k * 0.5236 + t, p = (R: number) => W(q.x + Math.cos(a) * R, y + s * w, q.z + Math.sin(a) * R); T.rod(p(r * 0.85), p(r + 0.07), 0.07, hub); }
+      else if (look?.spokes) for (let k = 0; k < look.spokes; k++) { const a = (k * 2 * Math.PI) / look.spokes + t, p = (R: number) => W(q.x + Math.cos(a) * R, y + s * w, q.z + Math.sin(a) * R); T.rod(p(r * 0.24), p(r * 0.8), 0.085, face); }
       else T.rod(W(q.x - C * r * 0.62, y + s * (w - 0.02), q.z - S * r * 0.62), W(q.x + C * r * 0.62, y + s * (w - 0.02), q.z + S * r * 0.62), 0.05, hub);
     }
     // --- the path: along the top from the back, down round the front, and back along the ground ---
@@ -159,7 +162,9 @@ export function drawTracks(T: Tris, c: Car, W: Put) {
     const tf = wrap(top, Math.PI / 2), df = wrap(down, -Math.PI / 4), ub = wrap(up, (-3 * Math.PI) / 4);
     // (the top run hangs a little between the two)
     const a0: [number, number] = [B.x + Math.cos(tf) * B.r, B.z + Math.sin(tf) * B.r], a1: [number, number] = [F.x + Math.cos(tf) * F.r, F.z + Math.sin(tf) * F.r];
-    for (let k = 0; k < 6; k++) { const u = k / 6; path.push([a0[0] + (a1[0] - a0[0]) * u, a0[1] + (a1[1] - a0[1]) * u - Math.abs(Math.sin(u * Math.PI)) * 0.05]); }
+    for (let k = 0; k < 6; k++) { const u = k / 6; path.push([a0[0] + (a1[0] - a0[0]) * u, a0[1] + (a1[1] - a0[1]) * u - Math.abs(Math.sin(u * Math.PI)) * (look?.sag ?? 0.05)]); }
+    // (and on some it runs over little wheels of its own)
+    for (let k = 1; k <= (look?.idlers ?? 0); k++) { const u = k / (look!.idlers + 1), x = a0[0] + (a1[0] - a0[0]) * u, z = a0[1] + (a1[1] - a0[1]) * u - 0.16; T.rod(W(x, y - half * 0.4, z), W(x, y + half * 0.4, z), 0.2, hub); }
     arc(F, tf, df, 7);
     low.forEach((q, k) => arc(q, k ? -Math.PI / 2 : df, k < low.length - 1 ? -Math.PI / 2 : ub, k === 0 || k === low.length - 1 ? 3 : 1));
     arc(B, ub, tf - 2 * Math.PI, 7);

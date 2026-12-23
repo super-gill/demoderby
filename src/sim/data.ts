@@ -50,6 +50,8 @@ export interface OffRoad {
 export interface Tracks {
   /** wheels on each side that carry the weight */
   rollers: number;
+  /** where each of those is, as a share of the way from the first to the last. Left out, they are evenly spaced */
+  at?: number[];
   /** the wheel at each end that the track goes round, front then rear: how far beyond the last of those it is, and how much higher, m */
   ends: [{ out: number; up: number }, { out: number; up: number }];
   /** quickest that it turns, rad/s: on the spot, and with a pedal down as well, so that it drives round instead. And how hard it turns at speed, m/s2 sideways */
@@ -127,6 +129,8 @@ export interface CarModel {
   monster?: OffRoad;
   /** a coach somebody drives: engine and radiator in the tail, and long enough that walls and ramps are felt along its length */
   bus?: boolean;
+  /** which make of tank it is drawn as (render/pairs.ts). A full tank and the racer cut down from it share one, and so a hull, wheels and what is left of the turret */
+  make?: 'mabel' | 'olga' | 'colette';
   /** its driver sits out in the open inside a roll cage, where another of its kind has a cab or a turret */
   open?: boolean;
   /** open exhausts, straight off the engine: where each ends. They are loud and spit flame */
@@ -263,6 +267,122 @@ export const RACING_TANK: CarModel = {
   },
 };
 
+/**
+ * Three more pairs, each a full tank and what is left once somebody has gone racing in it. The first is tall, soft and heavy with a cast
+ * hull like a boat, the second low, flat and loose on five big wheels, the third small and quick with its engine in the nose.
+ */
+export const MABEL: CarModel = {
+  id: 'mabel', cls: 'tank', make: 'mabel', name: 'Mabel', blurb: 'Thirty four tonnes and tall with it. Soft, steady, slow to turn, and nothing on the ground slows her down.',
+  length: 6.3, width: 1.9, rideHeight: 0.52, bodyHeight: 0.98, shoulder: 0.1, noseDrop: 0, tailDrop: 0,
+  cabinFront: 1.45, cabinRear: -1.2, cabinInset: -0.12, cabinHeight: 0.92, rakeFront: 0.8, rakeRear: 0.35, tumble: 0.34, wheelRadius: 0.36,
+  doorFrom: 0, grille: 0, bumper: 'black',
+  build: 'hull', gauge: 1.15, layout: 'tail',
+  monster: {
+    wheelY: 1.36, tyreWidth: 0.72, halfL: 3.36, halfW: 1.72,
+    droop: 0.16, travel: 0.52, spread: [4, 1.35], rearSteer: 0, bar: 0, bounce: 0.1, flywheel: 0.02, edge: 0.5, stunts: false,
+    bow: { rise: 0.92, run: 1.35 }, tracks: { rollers: 6, ends: [{ out: 0.74, up: 0.42 }, { out: 0.72, up: 0.36 }], spin: 0.85, arc: 0.6, corner: 4, effort: 190000, scrub: 0.75, bite: 2.2 },
+  },
+  handling: {
+    mass: 34000, wheelbase: 4.3, enginePower: 950, maxDriveForce: 230000, drag: 210, rolling: 16000, brakeForce: 240000, reverseForce: 130000, drive: 'AWD',
+    cgFront: 0.5, cgHeight: 1.05, gripFront: 0.98, gripRear: 0.98, peakSlip: 0.2, slideGrip: 0.9, handbrakeGrip: 0.9, loadSensitivity: 0.05, relaxLength: 0.5,
+    inertiaScale: 1.35, steerMax: 0.5, steerSpeed: 2.2, steerHighSpeed: 1, counterSteer: 0, pitchFreq: 1.25, pitchDamping: 0.34, revs: 6, restitution: 0.05,
+  },
+};
+export const RACING_MABEL: CarModel = {
+  id: 'maisie', cls: 'tank', make: 'mabel', name: 'Maisie', blurb: 'Mabel with twenty one tonnes cut off. The fastest thing on tracks, once it is pointing the right way.',
+  length: 5.7, width: 1.75, rideHeight: 0.52, bodyHeight: 0.74, shoulder: 0.08, noseDrop: 0, tailDrop: 0,
+  cabinFront: 1.05, cabinRear: -0.6, cabinInset: 0.1, cabinHeight: 0.86, rakeFront: 0.46, rakeRear: 0.16, tumble: 0.16, wheelRadius: 0.36,
+  doorFrom: 0, grille: 0, bumper: 'black',
+  build: 'hull', gauge: 0.8, layout: 'tail', open: true,
+  pipes: [-1, 1].flatMap((s) => [0, 1, 2, 3, 4, 5].map((k): [number, number, number] => [-1 - k * 0.24, s * 0.72, 1.98])),
+  monster: {
+    wheelY: 1.24, tyreWidth: 0.54, halfL: 3.08, halfW: 1.51,
+    droop: 0.22, travel: 0.64, spread: [3.2, 1.1], rearSteer: 0, bar: 0, bounce: 0.08, flywheel: 0.03, edge: 0.5, stunts: false,
+    bow: { rise: 0.78, run: 1.25 }, tracks: { rollers: 6, ends: [{ out: 0.7, up: 0.38 }, { out: 0.68, up: 0.32 }], spin: 1.7, arc: 1.05, corner: 9, effort: 82000, scrub: 0.5, bite: 2.2 },
+  },
+  handling: {
+    mass: 13000, wheelbase: 3.9, enginePower: 1550, maxDriveForce: 92000, drag: 19, rolling: 4600, brakeForce: 105000, reverseForce: 55000, drive: 'AWD',
+    cgFront: 0.5, cgHeight: 0.82, gripFront: 1.02, gripRear: 1.02, peakSlip: 0.2, slideGrip: 0.92, handbrakeGrip: 0.8, loadSensitivity: 0.05, relaxLength: 0.6,
+    inertiaScale: 1.25, steerMax: 0.5, steerSpeed: 2.4, steerHighSpeed: 1, counterSteer: 0.26, pitchFreq: 1.22, pitchDamping: 0.32, revs: 8, restitution: 0.06,
+  },
+};
+
+export const OLGA: CarModel = {
+  id: 'olga', cls: 'tank', make: 'olga', name: 'Olga', blurb: 'Low, flat, and built by the thousand. Rides like a shed, and hangs its tail out when it turns.',
+  length: 5.5, width: 1.8, rideHeight: 0.44, bodyHeight: 0.76, shoulder: 0.1, noseDrop: 0, tailDrop: 0,
+  cabinFront: 1.15, cabinRear: -0.95, cabinInset: -0.1, cabinHeight: 0.66, rakeFront: 0.72, rakeRear: 0.62, tumble: 0.55, wheelRadius: 0.41,
+  doorFrom: 0, grille: 0, bumper: 'black',
+  build: 'hull', layout: 'tail',
+  monster: {
+    wheelY: 1.25, tyreWidth: 0.66, halfL: 3.05, halfW: 1.58,
+    droop: 0.08, travel: 0.3, spread: [3.1, 1.05], rearSteer: 0, bar: 0, bounce: 0.12, flywheel: 0.02, edge: 0.5, stunts: false,
+    bow: { rise: 0.62, run: 1 }, tracks: { rollers: 5, at: [0, 0.31, 0.54, 0.77, 1], ends: [{ out: 0.74, up: 0.24 }, { out: 0.74, up: 0.18 }], spin: 1.05, arc: 0.95, corner: 7.5, effort: 125000, scrub: 0.52, bite: 1.8 },
+  },
+  handling: {
+    mass: 22000, wheelbase: 3.8, enginePower: 640, maxDriveForce: 150000, drag: 82, rolling: 9500, brakeForce: 150000, reverseForce: 80000, drive: 'AWD',
+    cgFront: 0.5, cgHeight: 0.78, gripFront: 0.92, gripRear: 0.92, peakSlip: 0.2, slideGrip: 0.88, handbrakeGrip: 0.85, loadSensitivity: 0.05, relaxLength: 0.5,
+    inertiaScale: 1.2, steerMax: 0.5, steerSpeed: 3.2, steerHighSpeed: 1, counterSteer: 0.05, pitchFreq: 1.95, pitchDamping: 0.3, revs: 6, restitution: 0.06,
+  },
+};
+export const RACING_OLGA: CarModel = {
+  id: 'katya', cls: 'tank', make: 'olga', name: 'Katya', blurb: 'Olga from the knees down. Flat on the floor, stiff as a door, and happiest going sideways.',
+  length: 4.9, width: 1.6, rideHeight: 0.42, bodyHeight: 0.6, shoulder: 0.08, noseDrop: 0, tailDrop: 0,
+  cabinFront: 0.95, cabinRear: -0.5, cabinInset: 0.08, cabinHeight: 0.8, rakeFront: 0.44, rakeRear: 0.16, tumble: 0.16, wheelRadius: 0.4,
+  doorFrom: 0, grille: 0, bumper: 'black',
+  build: 'hull', gauge: 0.7, layout: 'tail', open: true,
+  pipes: [-1, 1].flatMap((s) => [0, 1, 2, 3, 4, 5].map((k): [number, number, number] => [-0.92 - k * 0.2, s * 1.16, 1.2])),
+  monster: {
+    wheelY: 1.14, tyreWidth: 0.5, halfL: 2.74, halfW: 1.39,
+    droop: 0.12, travel: 0.4, spread: [2.3, 0.9], rearSteer: 0, bar: 0, bounce: 0.12, flywheel: 0.03, edge: 0.5, stunts: false,
+    bow: { rise: 0.52, run: 0.95 }, tracks: { rollers: 5, at: [0, 0.31, 0.54, 0.77, 1], ends: [{ out: 0.7, up: 0.24 }, { out: 0.7, up: 0.18 }], spin: 2.1, arc: 1.6, corner: 12, effort: 64000, scrub: 0.4, bite: 1.9 },
+  },
+  handling: {
+    mass: 9500, wheelbase: 3.4, enginePower: 980, maxDriveForce: 68000, drag: 20, rolling: 3700, brakeForce: 80000, reverseForce: 42000, drive: 'AWD',
+    cgFront: 0.5, cgHeight: 0.62, gripFront: 1.04, gripRear: 1.04, peakSlip: 0.22, slideGrip: 0.88, handbrakeGrip: 0.78, loadSensitivity: 0.05, relaxLength: 0.6,
+    inertiaScale: 1.1, steerMax: 0.5, steerSpeed: 3.4, steerHighSpeed: 1, counterSteer: 0.18, pitchFreq: 1.8, pitchDamping: 0.34, revs: 8, restitution: 0.08,
+  },
+};
+
+export const COLETTE: CarModel = {
+  id: 'colette', cls: 'tank', make: 'colette', name: 'Colette', blurb: 'Thirteen tonnes, engine in the nose, turret at the back. Darts about, and minds what it hits.',
+  length: 4.7, width: 1.5, rideHeight: 0.4, bodyHeight: 0.72, shoulder: 0.08, noseDrop: 0, tailDrop: 0,
+  cabinFront: 0.45, cabinRear: -1.75, cabinInset: -0.05, cabinHeight: 0.78, rakeFront: 0.5, rakeRear: 0.12, tumble: 0.2, wheelRadius: 0.31,
+  doorFrom: 0, grille: 0, bumper: 'black',
+  build: 'hull', gauge: 0.75, layout: 'nose',
+  monster: {
+    wheelY: 1.06, tyreWidth: 0.42, halfL: 2.5, halfW: 1.27,
+    droop: 0.12, travel: 0.42, spread: [2.3, 0.85], rearSteer: 0, bar: 0, bounce: 0.12, flywheel: 0.02, edge: 0.5, stunts: false,
+    bow: { rise: 0.56, run: 0.9 }, tracks: { rollers: 5, ends: [{ out: 0.6, up: 0.4 }, { out: 0.5, up: 0.12 }], spin: 1.9, arc: 1.35, corner: 8.5, effort: 82000, scrub: 0.78, bite: 1.9 },
+  },
+  handling: {
+    mass: 13000, wheelbase: 3, enginePower: 480, maxDriveForce: 90000, drag: 45, rolling: 5000, brakeForce: 100000, reverseForce: 60000, drive: 'AWD',
+    cgFront: 0.51, cgHeight: 0.8, gripFront: 0.96, gripRear: 0.96, peakSlip: 0.2, slideGrip: 0.9, handbrakeGrip: 0.85, loadSensitivity: 0.05, relaxLength: 0.45,
+    inertiaScale: 1.15, steerMax: 0.5, steerSpeed: 4, steerHighSpeed: 1, counterSteer: 0.05, pitchFreq: 1.75, pitchDamping: 0.36, revs: 6, restitution: 0.07,
+  },
+};
+export const RACING_COLETTE: CarModel = {
+  id: 'fifi', cls: 'tank', make: 'colette', name: 'Fifi', blurb: 'What is left of Colette. Under six tonnes, turns like a dropped cat, and weighs nothing in an argument.',
+  length: 4.2, width: 1.4, rideHeight: 0.4, bodyHeight: 0.58, shoulder: 0.08, noseDrop: 0, tailDrop: 0,
+  cabinFront: 0.05, cabinRear: -1.4, cabinInset: 0.04, cabinHeight: 0.82, rakeFront: 0.4, rakeRear: 0.14, tumble: 0.14, wheelRadius: 0.31,
+  doorFrom: 0, grille: 0, bumper: 'black',
+  build: 'hull', gauge: 0.6, layout: 'nose', open: true,
+  pipes: [-1, 1].flatMap((s) => [0, 1, 2, 3].map((k): [number, number, number] => [0.98 - k * 0.21, s * 0.98, 1.24])),
+  monster: {
+    wheelY: 1, tyreWidth: 0.36, halfL: 2.26, halfW: 1.18,
+    droop: 0.16, travel: 0.5, spread: [1.8, 0.75], rearSteer: 0, bar: 0, bounce: 0.1, flywheel: 0.03, edge: 0.5, stunts: false,
+    bow: { rise: 0.48, run: 0.85 }, tracks: { rollers: 5, ends: [{ out: 0.56, up: 0.36 }, { out: 0.46, up: 0.12 }], spin: 3.2, arc: 2.2, corner: 13, effort: 48000, scrub: 0.74, bite: 2 },
+  },
+  handling: {
+    mass: 5800, wheelbase: 2.65, enginePower: 640, maxDriveForce: 48000, drag: 15, rolling: 2300, brakeForce: 54000, reverseForce: 28000, drive: 'AWD',
+    cgFront: 0.51, cgHeight: 0.68, gripFront: 1.08, gripRear: 1.08, peakSlip: 0.2, slideGrip: 0.92, handbrakeGrip: 0.8, loadSensitivity: 0.05, relaxLength: 0.5,
+    inertiaScale: 1.05, steerMax: 0.5, steerSpeed: 4.4, steerHighSpeed: 1, counterSteer: 0.2, pitchFreq: 1.6, pitchDamping: 0.36, revs: 8, restitution: 0.1,
+  },
+};
+
+/** every tank, and every racing one, in the order they are offered. The nth racer is the nth tank cut down */
+export const TANKS: CarModel[] = [TANK, MABEL, OLGA, COLETTE];
+export const RACING_TANKS: CarModel[] = [RACING_TANK, RACING_MABEL, RACING_OLGA, RACING_COLETTE];
+
 /** Old coach, only ever scenery to land on. */
 export const COACH: CarModel = {
   id: 'coach', cls: 'coach', name: 'Coach', blurb: 'Retired. Waiting for something heavy.',
@@ -308,7 +428,7 @@ export function axlesAt(m: CarModel, h: { wheelbase: number; cgFront: number }):
   if (m.trailer) return m.trailer.axles;
   const a = h.wheelbase * (1 - h.cgFront), b = h.wheelbase * h.cgFront, t = m.monster?.tracks;
   if (!t) return [a, -b];
-  return [a + t.ends[0].out, ...Array.from({ length: t.rollers }, (_, k) => a - (h.wheelbase * k) / (t.rollers - 1)), -b - t.ends[1].out];
+  return [a + t.ends[0].out, ...Array.from({ length: t.rollers }, (_, k) => a - h.wheelbase * (t.at?.[k] ?? k / (t.rollers - 1))), -b - t.ends[1].out];
 }
 /** how many wheels it has altogether, left then right on each axle */
 export const wheelCount = (m: CarModel) => (m.trailer ? 2 * m.trailer.axles.length : m.monster?.tracks ? 2 * (m.monster.tracks.rollers + 2) : 4);
