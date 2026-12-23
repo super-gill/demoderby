@@ -7,11 +7,11 @@ import { CAR_MODELS } from '../src/sim/data';
 import { Rng } from '../src/sim/vec';
 import { World } from '../src/sim/world';
 
-/** Whole rounds in The Pit driven by the rivals: node checks/go.mjs derby [rounds] */
-const rounds = +(process.argv[2] ?? 6);
+/** Whole rounds in The Pit driven by the rivals: node checks/go.mjs derby [rounds] [soft: 1 for ground that ruts] */
+const rounds = +(process.argv[2] ?? 6), soft = +(process.argv[3] ?? 0);
 const t = { secs: 0, hits: 0, big: 0, over: 0, left: 0, first: 0, speed: 0, wheels: 0, chassis: 0, ms: 0, frames: 0 };
 for (let seed = 1; seed <= rounds; seed++) {
-  const arena = bowl(), w = new World(arena, 'lcs', seed), rng = new Rng(seed * 31), ai: AIDriver[] = [];
+  const arena = bowl(soft), w = new World(arena, 'lcs', seed), rng = new Rng(seed * 31), ai: AIDriver[] = [];
   for (let i = 0; i < 8; i++) {
     const s = arena.spawns[i], c = new Car(rng.pick(CAR_MODELS), 'D' + i, '#fff', i, s.p, s.angle);
     w.cars.push(c); ai.push(new AIDriver(c.id, seed + i * 77, rollPersonality(rng, {}), DerbyProfile));

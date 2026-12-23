@@ -11,7 +11,7 @@ import { openGround } from './drives';
  * tyres, and crash flips. node checks/go.mjs truck [doris|dustdevil] [part of a test's name] [soft: on ground that ruts]
  */
 const model = process.argv[2] === 'dustdevil' ? TROPHY_TRUCK : MONSTER_TRUCK;
-const ground = () => { const a = openGround(), q = 400; if (process.argv[4] === 'soft') a.terrain = softFloor([{ x: -q, y: -90 }, { x: q, y: -90 }, { x: q, y: 90 }, { x: -q, y: 90 }], [], 1, 0.2); return a; };
+const ground = () => { const a = openGround(), q = 400; if (process.argv[4] === 'soft') a.terrain = softFloor([{ x: -q, y: -90 }, { x: q, y: -90 }, { x: q, y: 90 }, { x: -q, y: 90 }], [], 1); return a; };
 type Start = { v: number; pitch?: number; roll?: number; z?: number; vz?: number; slide?: number; rollRate?: number; pitchRate?: number };
 type Keys = (c: Car, t: number) => Partial<ControlInput>;
 

@@ -1,6 +1,7 @@
 import { Car } from '../sim/car';
 import { CarModel, HANDLING_PRESETS, modelHandling } from '../sim/data';
 import { Loadout } from '../sim/damage';
+import { DIRT, DirtFeel } from '../sim/dirt';
 import { DriveType, Handling } from '../sim/types';
 
 type Range = [keyof Handling, string, number, number, number, string];
@@ -57,7 +58,13 @@ const GROUPS: [string, Range[]][] = [
   ]],
 ];
 
-const STORE = 'demoderby.handling.v1';
+const DIRT_RANGES: [keyof DirtFeel, string, number, number, number, string][] = [
+  ['depth', 'How deep tyres sink', 0, 2, 0.05, '0 is packed hard, 2 is twice as deep. A tyre can only go so far down for its size, so cars stop getting deeper first'],
+  ['weight', 'How much weight matters', 0, 1.5, 0.05, '0: every vehicle sinks about the same. 1.5: cars barely mark it and Big Doris goes a little deeper'],
+  ['drag', 'How much the dirt drags', 0, 12, 0.5, 'How hard fresh dirt slows a tyre ploughing through it. Old ruts drag less'],
+];
+
+const STORE = 'demoderby.handling.v1', DIRT_STORE = 'demoderby.dirt.v1';
 
 /** Defaults a car used to have. The panel once saved every value, not just the ones that were changed, so these are how to tell them apart */
 const PAST: Record<string, Partial<Handling>[]> = {
@@ -75,9 +82,13 @@ export class TunePanel {
   others: Car[] = [];
   invincible = false;
 
-  /** freestyle set-up: how long a run is and how big the dirt is */
-  show = { secs: 120, size: 1, soft: 1, ...(() => { try { return JSON.parse(localStorage.getItem('demoderby.show.v1') || '{}'); } catch { return {}; } })() };
+  /** freestyle set-up: how long a run is and how big the ramps are */
+  show = { secs: 120, size: 1, ...(() => { try { return JSON.parse(localStorage.getItem('demoderby.show.v1') || '{}'); } catch { return {}; } })() };
   inShow = false;
+  /** what the dirt is like. One object for good: the ground reads it as it is driven on */
+  readonly dirt: DirtFeel = { ...DIRT, ...(() => { try { return JSON.parse(localStorage.getItem(DIRT_STORE) || '{}'); } catch { return {}; } })() };
+  /** on ground that can rut */
+  inDirt = false;
 
   get visible() { return !this.el.classList.contains('hidden'); }
   toggle() { this.el.classList.toggle('hidden'); if (this.visible) this.build(); }
@@ -116,10 +127,16 @@ export class TunePanel {
     let html = `<h3>HANDLING: ${c.model.name.toUpperCase()}</h3><div class="hint">Changes apply live and are saved per car.</div>`;
     html += `<label>Preset<select id="tPreset" style="grid-column: span 2">${Object.keys(HANDLING_PRESETS).map((p) => `<option>${p}</option>`).join('')}</select></label>`;
     html += `<label>Drive<select id="tDrive" style="grid-column: span 2">${['RWD', 'FWD', 'AWD'].map((d) => `<option ${h.drive === d ? 'selected' : ''}>${d}</option>`).join('')}</select></label>`;
+    const slider = (of: 'show' | 'dirt', k: string, label: string, lo: number, hi: number, step: number, value: number, hint = '') =>
+      `<label title="${hint}">${label}<input type="range" data-${of}="${k}" min="${lo}" max="${hi}" step="${step}" value="${value}"><span class="v">${value}</span></label>`;
     if (this.inShow) {
       html += `<h3>Truck events</h3><div class="hint">Takes effect on the next run.</div>`;
-      for (const [k, label, lo, hi, step] of [['secs', 'Freestyle run (s)', 45, 240, 5], ['size', 'Ramp height', 0.6, 1.4, 0.05], ['soft', 'Dome dirt (0 = hard)', 0, 1.5, 0.1]] as const)
-        html += `<label>${label}<input type="range" data-show="${k}" min="${lo}" max="${hi}" step="${step}" value="${this.show[k]}"><span class="v">${this.show[k]}</span></label>`;
+      for (const [k, label, lo, hi, step] of [['secs', 'Freestyle run (s)', 45, 240, 5], ['size', 'Ramp height', 0.6, 1.4, 0.05]] as const) html += slider('show', k, label, lo, hi, step, this.show[k]);
+    }
+    if (this.inDirt) {
+      html += `<h3>Dirt</h3><div class="hint">The same in every arena. Changes what you dig from now on; restart for fresh ground.</div>`;
+      for (const [k, label, lo, hi, step, hint] of DIRT_RANGES) html += slider('dirt', k, label, lo, hi, step, this.dirt[k], hint) + `<div class="hint">${hint}</div>`;
+      html += `<button id="tDirt">Dirt defaults</button>`;
     }
     for (const [g, ranges] of GROUPS) {
       html += `<h3>${g}</h3>`;
@@ -145,11 +162,18 @@ export class TunePanel {
 
     this.el.querySelectorAll<HTMLInputElement>('input[data-show]').forEach((inp) => {
       inp.oninput = () => {
-        this.show[inp.dataset.show as 'secs' | 'size' | 'soft'] = parseFloat(inp.value);
+        this.show[inp.dataset.show as 'secs' | 'size'] = parseFloat(inp.value);
         inp.nextElementSibling!.textContent = inp.value;
         try { localStorage.setItem('demoderby.show.v1', JSON.stringify(this.show)); } catch { /* ignore */ }
       };
     });
+    // only what was changed is kept, so that the rest follows the game's own defaults
+    const keepDirt = () => { try { localStorage.setItem(DIRT_STORE, JSON.stringify(Object.fromEntries(Object.entries(this.dirt).filter(([k, v]) => v !== DIRT[k as keyof DirtFeel])))); } catch { /* ignore */ } };
+    this.el.querySelectorAll<HTMLInputElement>('input[data-dirt]').forEach((inp) => {
+      inp.oninput = () => { this.dirt[inp.dataset.dirt as keyof DirtFeel] = parseFloat(inp.value); inp.nextElementSibling!.textContent = inp.value; keepDirt(); };
+    });
+    const plain = document.getElementById('tDirt');
+    if (plain) plain.onclick = () => { Object.assign(this.dirt, DIRT); keepDirt(); this.build(); };
     this.el.querySelectorAll<HTMLInputElement>('input[data-k]').forEach((inp) => {
       inp.oninput = () => {
         const k = inp.dataset.k as keyof Handling;
@@ -182,7 +206,7 @@ export class TunePanel {
       for (const k of Object.keys(base) as (keyof Handling)[]) this.set(k, base[k] as never);
       this.build();
     };
-    document.getElementById('tCopy')!.onclick = () => navigator.clipboard?.writeText(JSON.stringify({ model: c.model.id, handling: c.handling, loadout: c.damage.loadout }, null, 2));
+    document.getElementById('tCopy')!.onclick = () => navigator.clipboard?.writeText(JSON.stringify({ model: c.model.id, handling: c.handling, loadout: c.damage.loadout, dirt: this.dirt }, null, 2));
     // keep keyboard driving working while sliders have focus
     this.el.querySelectorAll('input,select').forEach((x) => x.addEventListener('keydown', (e) => { const k = (e as KeyboardEvent).code; if (k.startsWith('Arrow') || k === 'Space') (e.target as HTMLElement).blur(); }));
   }

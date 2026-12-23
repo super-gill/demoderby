@@ -10,15 +10,15 @@ import { Damage, Loadout } from '../src/sim/damage';
 import { Rng } from '../src/sim/vec';
 import { World } from '../src/sim/world';
 
-/** Whole banger nights, damage and pit work carried through, with a rival's brain in the player's seat: node checks/go.mjs night [nights] [duchess] */
-const nights = +(process.argv[2] ?? 3), coach = process.argv[3] === 'duchess';
+/** Whole banger nights, damage and pit work carried through, with a rival's brain in the player's seat: node checks/go.mjs night [nights] [duchess] [soft: 1 for ground that ruts] */
+const nights = +(process.argv[2] ?? 3), coach = process.argv[3] === 'duchess', soft = +(process.argv[4] ?? 0);
 const plain = { bullBar: false, radiator: 'stock', cage: 'none', tyres: 'street', engineTune: 'stock', fuelCell: false } as Loadout;
 const sums = [0, 1, 2].map(() => ({ out: 0, chassis: 0, over: 0, secs: 0, mine: 0, place: 0 }));
 for (let seed = 1; seed <= nights; seed++) {
   const rng = new Rng(seed * 7), night = new Night({ model: coach ? DRIVEN_COACH : CAR_MODELS[1], color: '#fff', loadout: plain }, seed);
   const me = rollPersonality(rng, {});
   while (!night.done) {
-    const ev = night.event, arena = ev.venue === 'pit' ? bowl() : ev.venue === 'oval' ? oval() : figureEight(), w = new World(arena, ev.venue === 'pit' ? 'lcs' : 'track', seed + night.idx), ai: AIDriver[] = [];
+    const ev = night.event, arena = ev.venue === 'pit' ? bowl(soft) : ev.venue === 'oval' ? oval(soft) : figureEight(soft), w = new World(arena, ev.venue === 'pit' ? 'lcs' : 'track', seed + night.idx), ai: AIDriver[] = [];
     if (coach && arena.centerline) arena.spawns = grid(arena.centerline, arena.trackWidth!, 0);
     night.entrants.forEach((e, i) => {
       restBetweenEvents(e.damage);

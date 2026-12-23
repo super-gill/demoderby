@@ -18,14 +18,26 @@ export interface Tread {
   dt: number;
 }
 
-/** how deep a tyre carrying 10 kN rolls itself in, m, and how that grows with weight */
-const SINK = 0.115, BY_LOAD = 0.7;
+/** What the dirt is like, everywhere there is any */
+export interface DirtFeel {
+  /** how deep tyres press and dig, as a share of what SINK and DIG say. 0 is packed hard */
+  depth: number;
+  /** how much of that is down to the weight on the tyre: at 0 every vehicle sinks alike, at 1 twice the weight goes twice as deep. A tyre carrying 10 kN stays the same */
+  weight: number;
+  /** how hard the dirt a tyre pushes out of its way holds it back, as a share of what FIRM says */
+  drag: number;
+}
+export const DIRT: DirtFeel = { depth: 1, weight: 0.7, drag: 1 };
+/** how deep a tyre carrying 10 kN rolls itself in, m */
+const SINK = 0.115;
 /** m a tyre has to move to press the ground most of the way down, and the m/s under which it is standing still and does not sink at all */
 const SETTLE = 0.12, STILL = 0.2;
 /** m/s that a tyre carrying 10 kN digs down for each m/s its tread slips, and the slip that only scuffs */
 const DIG = 0.035, SCUFF = 1.5;
 /** no tyre digs deeper than this share of its own radius, so that it can always climb out again */
 const REACH = 0.27;
+/** and how much more of it for dirt set deeper than usual */
+const DEEPER = 0.4;
 /** highest that loose dirt heaps up, how much of what is pushed out stays as a heap, and how wide that is, m */
 export const HEAP = 0.15;
 const KEPT = 0.75, BANKS = 0.45;
@@ -69,6 +81,7 @@ export class SoftGround extends Terrain {
   private fresh: [number, number, number, number] | null = null;
 
   private known: Uint8Array;
+  feel = DIRT;
 
   constructor(x0: number, y0: number, nx: number, ny: number, cell: number, private softness: (x: number, y: number) => number) {
     super(x0, y0, nx, ny, cell, () => 0);
@@ -92,7 +105,7 @@ export class SoftGround extends Terrain {
   }
 
   /** does this spot give enough to show a rut, or is it packed hard? */
-  ruts(x: number, y: number) { return this.softness(x, y) > 0.25; }
+  ruts(x: number, y: number) { return this.feel.depth > 0 && this.softness(x, y) > 0.25; }
 
   /** is all of it within `r` of here untouched? */
   level(x: number, y: number, r: number) {
@@ -145,8 +158,8 @@ export class SoftGround extends Terrain {
    */
   gouge(x: number, y: number, vx: number, vy: number, slid: number, down: number, push: number) {
     // lying still it works nothing loose
-    const volume = (push * (Math.max(0, slid - STILL) * SCOUR + Math.max(0, down - STILL))) / STRENGTH, deep = Math.min(BITE, volume / (BLADE * BLADE * 2));
-    if (deep > 1e-5) this.shift(x, y, vx, vy, (h, near, g) => Math.max(0, Math.min(deep * near * g, h + DENT * g)));
+    const volume = (this.feel.depth * push * (Math.max(0, slid - STILL) * SCOUR + Math.max(0, down - STILL))) / STRENGTH, deep = Math.min(BITE, volume / (BLADE * BLADE * 2));
+    if (deep > 1e-5) this.shift(x, y, vx, vy, (h, near, g) => Math.max(0, Math.min(deep * near * g, h + DENT * Math.min(1, this.feel.depth) * g)));
   }
   /** take dirt from around a point, by how high it is there, how near and how soft, and heap it up in front of what took it */
   private shift(x: number, y: number, vx: number, vy: number, take: (h: number, near: number, g: number) => number) {
@@ -178,10 +191,10 @@ export class SoftGround extends Terrain {
 
   /** Press, dig and heap up the ground under one tyre. Returns how hard the dirt it is pushing aside pushes back, N */
   press(t: Tread): number {
-    const { h, give, nx, ny, cell } = this, tons = t.load / 10000, slip = Math.max(0, Math.hypot(t.spin, t.slide) - SCUFF);
-    const most = t.radius * REACH, sink = Math.min(most, SINK * Math.pow(tons, BY_LOAD)), k = 1 - Math.exp(-(t.moved + slip * t.dt) / SETTLE), dig = DIG * slip * Math.min(2.5, tons) * t.dt;
+    const { h, give, nx, ny, cell } = this, { depth, weight, drag } = this.feel, tons = t.load / 10000, slip = Math.max(0, Math.hypot(t.spin, t.slide) - SCUFF);
+    const most = t.radius * REACH * (1 + Math.max(0, depth - 1) * DEEPER), sink = Math.min(most, SINK * depth * Math.pow(tons, weight)), k = 1 - Math.exp(-(t.moved + slip * t.dt) / SETTLE), dig = DIG * depth * slip * Math.min(2.5, Math.pow(tons, weight / DIRT.weight)) * t.dt;
     // a parked car rocking on its springs does not count
-    if (t.moved < STILL * t.dt && !slip) return 0;
+    if (!depth || (t.moved < STILL * t.dt && !slip)) return 0;
     const half = t.width / 2, long = Math.max(0.16, Math.sqrt(2 * t.radius * sink)), out = Math.hypot(long + BANKS, half + BANKS) + cell;
     const i0 = Math.max(1, Math.ceil((t.x - out - this.x0) / cell)), i1 = Math.min(nx - 2, Math.floor((t.x + out - this.x0) / cell)), j0 = Math.max(1, Math.ceil((t.y - out - this.y0) / cell)), j1 = Math.min(ny - 2, Math.floor((t.y + out - this.y0) / cell));
     if (i0 > i1 || j0 > j1) return 0;
@@ -222,6 +235,6 @@ export class SoftGround extends Terrain {
     for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) { const a = j * nx + i; slump(a, a + 1); slump(a, a + nx); }
     this.squares(i0, i1, j0, j1, (at) => { this.worked[at] = 1; });
     this.mark(i0, i1, j0, j1);
-    return t.moved > 1e-4 ? (FIRM * pressed * cell * cell) / Math.max(t.moved, 0.01) : 0;
+    return t.moved > 1e-4 ? (FIRM * drag * pressed * cell * cell) / Math.max(t.moved, 0.01) : 0;
   }
 }

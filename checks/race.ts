@@ -7,14 +7,14 @@ import { CAR_MODELS } from '../src/sim/data';
 import { Rng } from '../src/sim/vec';
 import { World } from '../src/sim/world';
 
-/** Whole races between rivals: node checks/go.mjs race [track] [races] */
-const only = process.argv[2] ?? 'all', races = +(process.argv[3] ?? 3);
-const TRACKS: Record<string, [() => Arena, number]> = { oval: [oval, 6], figure8: [figureEight, 5], circuit: [testCircuit, 6], rallycross: [rallycross, 4] };
+/** Whole races between rivals: node checks/go.mjs race [track] [races] [soft: 1 for ground that ruts] */
+const only = process.argv[2] ?? 'all', races = +(process.argv[3] ?? 3), soft = +(process.argv[4] ?? 0);
+const TRACKS: Record<string, [(soft: number) => Arena, number]> = { oval: [oval, 6], figure8: [figureEight, 5], circuit: [testCircuit, 6], rallycross: [rallycross, 4] };
 for (const [name, [make, laps]] of Object.entries(TRACKS)) {
   if (only !== 'all' && only !== name) continue;
   const t = { win: 0, best: 0, done: 0, wrecked: 0, hits: 0, over: 0, out: 0, longest: 0, chassis: 0, ms: 0, frames: 0 };
   for (let seed = 1; seed <= races; seed++) {
-    const arena = make(), w = new World(arena, 'track', seed), rng = new Rng(seed * 31), ai: AIDriver[] = [];
+    const arena = make(soft), w = new World(arena, 'track', seed), rng = new Rng(seed * 31), ai: AIDriver[] = [];
     w.raceLaps = laps;
     for (let i = 0; i < 8; i++) {
       const s = arena.spawns[i], c = new Car(rng.pick(CAR_MODELS), 'D' + i, '#fff', i, s.p, s.angle);

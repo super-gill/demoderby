@@ -6,6 +6,7 @@ import { CAR_MODELS, COACH, PLAYER_MODELS, MONSTER_TRUCK, TROPHY_TRUCK, DRIVER_N
 import { Damage, DEFAULT_LOADOUT, Loadout, panelName } from './sim/damage';
 import { PREP_BUDGET, prepSlots, prepCost, prepSummary, setPrep } from './game/prep';
 import { JumpTry, Sprint } from './sim/events';
+import { SoftGround } from './sim/dirt';
 import { landOf } from './sim/land';
 import { poseOf, rolling, setUpright } from './sim/pose';
 import { LapTimer } from './game/laptimer';
@@ -96,7 +97,7 @@ let round = 0;
 const RIVALS = [0.95, 0.8, 0.6, 0.4, 0.2];
 /** which AI brain each kind of event uses */
 const profileFor = (arena: Arena, mode: Mode): AIProfile =>
-  mode === 'lcs' || mode === 'sandbox' ? DerbyProfile : arena.terrain ? RoughProfile : arena.crossings?.length ? Figure8Profile : RaceProfile;
+  mode === 'lcs' || mode === 'sandbox' ? DerbyProfile : arena.desert ? RoughProfile : arena.crossings?.length ? Figure8Profile : RaceProfile;
 
 function start(venue: Venue, nightEvent = false, truck = false, free = false) {
   practice = free;
@@ -105,7 +106,9 @@ function start(venue: Venue, nightEvent = false, truck = false, free = false) {
   carEntrant.clear();
   const mode: Mode = venue === 'yard' || venue === 'crush' || (inDesert(venue) && venue !== 'baja') ? 'sandbox' : venue === 'pit' ? 'lcs' : venue === 'stadium' ? 'freestyle' : venue === 'jump' || venue === 'sprint' ? 'event' : 'track';
   audio.init();
-  const arena: Arena = venue === 'yard' ? testYard() : venue === 'crush' ? crushYard() : venue === 'desert' ? desertLoop() : venue === 'rattlesnake' || venue === 'baja' ? rattlesnakeRun() : venue === 'stadium' ? stadium(tune.show.size, tune.show.soft) : venue === 'jump' ? bigJump(jump.cars, tune.show.size) : venue === 'sprint' ? sprintTrack(tune.show.size) : venue === 'circuit' ? testCircuit() : venue === 'figure8' ? figureEight() : venue === 'oval' ? oval() : venue === 'rallycross' ? rallycross() : bowl();
+  const { size } = tune.show, soft = 1;
+  const arena: Arena = venue === 'yard' ? testYard(soft) : venue === 'crush' ? crushYard(soft) : venue === 'desert' ? desertLoop() : venue === 'rattlesnake' || venue === 'baja' ? rattlesnakeRun() : venue === 'stadium' ? stadium(size, soft) : venue === 'jump' ? bigJump(jump.cars, size, soft) : venue === 'sprint' ? sprintTrack(size, soft) : venue === 'circuit' ? testCircuit(soft) : venue === 'figure8' ? figureEight(soft) : venue === 'oval' ? oval(soft) : venue === 'rallycross' ? rallycross(soft) : bowl(soft);
+  if (arena.terrain instanceof SoftGround) arena.terrain.feel = tune.dirt;
   const seed = (Math.random() * 1e9) | 0;
   const w = new World(arena, mode, seed, venue === 'stadium' ? (practice ? Infinity : tune.show.secs) : undefined);
   const rng = new Rng(seed);
@@ -184,6 +187,7 @@ function start(venue: Venue, nightEvent = false, truck = false, free = false) {
   renderer.cam = { ...me.pos, z: me.z };
   if (inDesert(venue) && !renderer.chase) renderer.chase = lentChase = true;
   else if (!inDesert(venue) && lentChase) renderer.chase = lentChase = false;
+  tune.inDirt = arena.terrain instanceof SoftGround;
   tune.inShow = !!w.show || !!w.event;
   tune.attach(me, w.cars.filter((c) => c !== me));
   if (tune.invincible) w.invincible.add(me.id);
@@ -600,7 +604,7 @@ function frame(now: number) {
     ? 'R rights it once it stops, or back to the start if stuck · 1 fresh cars · T tune · Z/X zoom · Esc menu'
     : w.event
     ? 'R rights it once it stops · T tune · Z/X zoom · Esc menu'
-    : w.arena.terrain
+    : w.arena.desert
     ? 'R flip it upright, or back on course if stuck · T tune · Z/X zoom · Esc menu'
     : w.arena.parked
     ? 'R repair and reset · 1 fresh cars · T tune · Z/X zoom · Esc menu'

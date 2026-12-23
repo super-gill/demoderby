@@ -250,7 +250,7 @@ export class World {
     const line = this.arena.centerline;
     for (const c of this.cars) {
       const r = c.rig;
-      if (c.isPlayer || c.wrecked || this.arena.parked || this.arena.terrain) continue;
+      if (c.isPlayer || c.wrecked || this.arena.parked || this.arena.desert) continue;
       // up on the bank beside a track: nothing to race on up there
       r.lost = line && !this.arena.inside(c.pos, 0) ? r.lost + dt : 0;
       // or wedged in a heap that nobody in it can drive out of
