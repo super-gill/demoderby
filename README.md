@@ -83,7 +83,9 @@ Nothing in it may depend on the game mode or the venue. Put differences in the v
 - `node checks/go.mjs events` rivals in the sprint and the desert race, and the big jump at five speeds (`events sprint 6` for one of them).
 - `node checks/go.mjs freak doris dome 5` minutes of a truck thrown about at random, flagging any frame where speed, spin, place or energy changes by more than something real could do.
 - `node checks/go.mjs ruts` soft ground: how deep each vehicle digs, how it drives there against hard ground, whether anything gets stuck in a hole, and whether the same run comes out the same twice. Slow; name a part, such as `ruts driven`. The dome is hard in the other checks unless asked: `freak doris ruts`, `show 40 0 1 1`, `truck doris wheelie soft`.
-- `node checks/go.mjs rest` soft ground against hard: does everything come fully to rest in its own ruts (`rest still`), does bodywork slide over them without digging in (`rest slide`), and do tyres cross them without a jolt (`rest tyres`)? Add part of a vehicle's name to run just that. Fails if anything rocks.
+- `node checks/go.mjs rest` soft ground against hard: does everything come fully to rest in its own ruts (`rest still`), does bodywork slide over them without digging in (`rest slide`), and do tyres cross them without a jolt (`rest tyres`)? Add part of a vehicle's name to run just that. Fails if anything rocks, or is stopped short or tipped over driving straight.
+- `node checks/go.mjs idle Doris` lets go of everything at random moments on a churned dome floor and waits: no pedals, so nothing may set it moving.
+- `node checks/go.mjs ramps Longhorn` round every ramp of the dome as the ground there gets churned: nothing may knock it back that does not on a hard floor.
 - `node checks/go.mjs long 1 1` five minutes on one dome floor as the ruts build up (soft or hard, then a seed).
 - `node checks/go.mjs night 3` whole banger nights with the damage and pit work carried through (`night 3 duchess` with the coach in them).
 

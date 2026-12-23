@@ -61,7 +61,7 @@ if ('slide'.includes(part)) for (const m of ALL) for (const [name, roll] of [['r
   console.log(`${m.name} ${name}:`.padEnd(20), out.join('  |  '));
 }
 if ('tyres'.includes(part)) for (const m of ALL) for (const [name, skid] of [['rolling', 0], ['sliding', 1]] as const) {
-  // over old ruts at every angle, on its wheels: the most that one frame takes off its speed along the ground
+  // over old ruts at every angle, on its wheels, coasting, on the power and braking: the most that one frame takes off its speed along the ground
   const out = [0, 1, 2].map((k) => {
     let worst = 0, sum = 0, hard = 0, count = 0, over = 0;
     for (let q = 0; q < 16; q++) {
@@ -69,8 +69,9 @@ if ('tyres'.includes(part)) for (const m of ALL) for (const [name, skid] of [['r
       const a = q * 0.39, v = 8 + (q % 4) * 4, c = put(w, m, -Math.cos(a) * 14 - 5, -Math.sin(a) * 14, a, v), b = c.rig.body;
       if (skid) { b.aim(a + [1.2, -1.2, 1.57, 0.8][q >> 2], 0, 0); b.v = [Math.cos(a) * v, Math.sin(a) * v, 0]; }
       let was = [...b.v], top = 0;
-      run(w, c, 3, () => ({}), () => { if (!c.rig.over && !c.rig.scraping) top = Math.max(top, Math.hypot(b.v[0] - was[0], b.v[1] - was[1])); was = [...b.v]; });
+      run(w, c, 3, () => (skid ? {} : [{}, { throttle: 1 }, { brake: 1 }][q % 3]), () => { if (!c.rig.over && !c.rig.scraping) top = Math.max(top, Math.hypot(b.v[0] - was[0], b.v[1] - was[1])); was = [...b.v]; });
       worst = Math.max(worst, top); sum += top; count++; if (top > 0.7) hard++; if (c.rig.over) over++;
+      if (k && !skid && (c.rig.over || top > 0.7)) bad = true;
     }
     return `worst jolt ${n(worst, 2)} m/s, usual ${n(sum / count, 2)}, ${hard} hard, ${over} over`;
   });

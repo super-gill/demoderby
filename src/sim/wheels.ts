@@ -89,8 +89,10 @@ const BED = 0.12;
 const PLOUGH = 0.25;
 /** what it takes to roll a tyre out of the hollow it stands in on soft ground, as a share of the weight on it */
 const SITS = 0.12;
+/** the most that dirt it is pushing aside holds it back, the same way */
+const PLOUGHS = 0.3;
 /** and what digging takes out of a wheel that is still spinning after the driver has lifted off, the same way */
-const SPENDS = 0.3;
+const SPENDS = 0.8;
 /** steepest that a tyre climbs an edge, rise over run */
 const CLIMB = 1.2;
 
@@ -449,7 +451,7 @@ export class Wheels implements Gear {
             x: lerp(mid[i].x, body.p[0] + r[0], edge), y: lerp(mid[i].y, body.p[1] + r[1], edge), dx: D[0] / l, dy: D[1] / l, width: ax.width * lerp(1, 0.4, edge), radius: ax.radius,
             load: N + this.pressed[i], moved: (along + Math.abs(rate[i])) * dt, rolled: vl * dt, spin: this.tread[i] - vl, slide: vs, dt,
           }, body.p[2] + r[2]);
-          if (drag > 0 && along > 0.1) { const f = -Math.min(drag * dt, along / body.give(r, unit3([v[0], v[1], 0]))) / along; body.push([v[0] * f, v[1] * f, 0], r); }
+          if (drag > 0 && along > 0.1) { const f = -Math.min(Math.min(drag, N * PLOUGHS) * dt, along / body.give(r, unit3([v[0], v[1], 0]))) / along; body.push([v[0] * f, v[1] * f, 0], r); }
         }
         if (step[i] > 0 && along > 0.1) { const f = -Math.min((N * step[i]) / along, along / body.give(r, unit3([v[0], v[1], 0]))) / along; body.push([v[0] * f, v[1] * f, 0], r); }
       } else this.side[i] = 0;

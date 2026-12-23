@@ -140,7 +140,8 @@ export class Land {
     for (const q of near.blocks) {
       if (q.tall) continue;
       const t = q.top(x, y);
-      if (t <= h) continue;
+      // (0 is not being over it at all, which is not the same as being over it at the level of a rut)
+      if (!t || t <= h) continue;
       if (t > z && !up?.has(q) && q.out(x, y, z).some((o) => o.d < t - z)) continue;
       h = t; b = q;
     }

@@ -2375,7 +2375,8 @@
   var BED = 0.12;
   var PLOUGH = 0.25;
   var SITS = 0.12;
-  var SPENDS = 0.3;
+  var PLOUGHS = 0.3;
+  var SPENDS = 0.8;
   var CLIMB = 1.2;
   function chassisOf(c) {
     if (c.model.monster) return truckOf(c);
@@ -2764,7 +2765,7 @@
               dt
             }, body.p[2] + r[2]);
             if (drag2 > 0 && along2 > 0.1) {
-              const f = -Math.min(drag2 * dt, along2 / body.give(r, unit3([v[0], v[1], 0]))) / along2;
+              const f = -Math.min(Math.min(drag2, N * PLOUGHS) * dt, along2 / body.give(r, unit3([v[0], v[1], 0]))) / along2;
               body.push([v[0] * f, v[1] * f, 0], r);
             }
           }
@@ -4096,7 +4097,7 @@
       for (const q of near.blocks) {
         if (q.tall) continue;
         const t = q.top(x, y);
-        if (t <= h) continue;
+        if (!t || t <= h) continue;
         if (t > z && !up?.has(q) && q.out(x, y, z).some((o) => o.d < t - z)) continue;
         h = t;
         b = q;
