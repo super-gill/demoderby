@@ -27,5 +27,5 @@ export const RACER_OVAL = inRacer(OVAL, 'racerOval', 'OVAL');
 export const RACER_RALLYCROSS = inRacer(RALLYCROSS, 'racerRallycross', 'RALLYCROSS');
 export const RACER_CRUSH = inRacer(CRUSH_YARD, 'racerCrush', 'CRUSH YARD');
 export const RACER_DESERT = inRacer(RATTLESNAKE, 'racerDesert', 'RATTLESNAKE RUN');
-export const RACER_PROVING: EventDef = { ...inRacer(PROVING, 'racerProving', 'RACING TANK: PROVING GROUND'), tone: 'main' };
+export const RACER_PROVING = inRacer(PROVING, 'racerProving', 'PROVING GROUND');
 export const TANK_PROVING = inTank(PROVING, 'tankProving', 'PROVING GROUND');

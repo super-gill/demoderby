@@ -2197,7 +2197,7 @@
     if (Math.hypot(out[out.length - 1].x - out[0].x, out[out.length - 1].y - out[0].y) < step * 0.5) out.pop();
     return out;
   }
-  function grid(line, width, long = Infinity, gap2 = 4) {
+  function grid(line, width, long = Infinity, gap2 = 4, apart = 3.2) {
     const n = line.length;
     return Array.from({ length: 8 }, (_, i) => {
       const row3 = Math.floor(i / 2), col = i % 2 ? 1 : -1, back = i === long ? 1 : row3 > Math.floor(long / 2) ? 2 : 0;
@@ -2205,7 +2205,7 @@
       const base = line[bi], nxt = line[(bi + 1) % n];
       const dir = Math.atan2(nxt.y - base.y, nxt.x - base.x);
       const px = -Math.sin(dir), py = Math.cos(dir);
-      return { p: { x: base.x + px * col * Math.min(3.2, width / 4), y: base.y + py * col * Math.min(3.2, width / 4) }, angle: dir };
+      return { p: { x: base.x + px * col * Math.min(apart, width / 4), y: base.y + py * col * Math.min(apart, width / 4) }, angle: dir };
     });
   }
   function buildTrack(id, name, line, width, opts = {}) {
@@ -5440,14 +5440,67 @@
     return { line, terrain, depth, sections, pools, flags: [width / 2 + 1, -width / 2 - 1].flatMap((d) => offsetLine(line, d).filter((_, i) => i % 6 === 4)) };
   }
 
+  // src/sim/proving.ts
+  var HALF_X2 = 215;
+  var HALF_Y2 = 152;
+  var ROUND3 = 60;
+  var WIDTH = 22;
+  var DRY = 0.2;
+  var COURSE = [
+    // a straight long enough to be skimming by the time the water starts, and a jump to spend it on
+    [-180, -114, 42, 0.5, { name: "THE MILL POND", dips: [{ of: "water", from: -62, to: -6, deep: 0.95 }], bumps: (x) => table(x, 76, 1, 20, 10, 30, 3.2, 1.6) }],
+    [180, -114, 38, 1],
+    // the big one: everything the bend will let you carry, and out over the top
+    [180, -38, 38, 1, { name: "THE LONG DROP", bumps: (x) => table(x, 58, -1, 26, 12, 38, 4.8, 1.6) + swell(x, -28, 26) }],
+    [-90, -38, 38, 0.7],
+    // the thickest of it, straight out of a bend
+    [-90, 38, 38, 0.6, { name: "THE GLUE POT", dips: [{ of: "mud", from: -38, to: 14, deep: 0.85 }], bumps: (x) => row2(x, 42, 15, 5, () => 0.8) }],
+    [180, 38, 38, 0.9],
+    // off the lip and down into the water
+    [180, 114, 38, 0.9, { name: "THE PLUNGE", dips: [{ of: "water", from: 18, to: 68, deep: 1, ramp: 7 }, { of: "mud", from: -134, to: -74, deep: 0.65 }], bumps: (x) => kicker(x, 80, -1, 18, 10, 2.7, 1.6) + table(x, -14, -1, 18, 8, 26, 2.6, 1.6) }],
+    [-180, 114, 42, 0.5, { name: "THE FORD", dips: [{ of: "water", from: -6, to: 18, deep: 0.6, ramp: 6 }], bumps: (y) => 1.2 * swell(y, 44, 26) + 1.2 * swell(y, -34, 26) }]
+  ];
+  function provingGround(soft = 0) {
+    const { line, terrain, depth, sections, flags, pools } = layCourse({ corners: COURSE, start: -126, half: [HALF_X2, HALF_Y2], round: ROUND3, width: WIDTH }), outer = roundedRect(HALF_X2 * 2, HALF_Y2 * 2, ROUND3, 8);
+    const posts = [], rng = new Rng(11);
+    for (let k = 0; k < 900 && posts.length < 16; k++) {
+      const p = { x: (rng.next() * 2 - 1) * (HALF_X2 - 14), y: (rng.next() * 2 - 1) * (HALF_Y2 - 14) }, r = 1.2 + rng.next() * 1.8;
+      if (depth(p.x, p.y) > 18 && distToLine(line, p).d > WIDTH / 2 + 9 + r && posts.every((o) => Math.hypot(o.p.x - p.x, o.p.y - p.y) > o.r + r + 14)) posts.push({ p, r, kind: "rock" });
+    }
+    const clear = (x, y) => pools.some((q) => q.of === "water" && inPool(q, x, y)) ? 0 : posts.reduce((d, q) => Math.min(d, Math.hypot(q.p.x - x, q.p.y - y) - q.r - DRY), depth(x, y) - DRY);
+    return {
+      id: "proving",
+      name: "The Proving Ground",
+      walls: loop(outer, true, 1.1, ["#6b6558", "#5f5a4e"]),
+      tops: [{ poly: outer, height: 1.1, bank: BANK }, ...posts.map(postTop)],
+      posts,
+      parked: [],
+      terrain: softSand(terrain, line, WIDTH, soft, clear),
+      pools,
+      desert: true,
+      moor: true,
+      course: true,
+      sections,
+      centerline: line,
+      trackWidth: WIDTH,
+      flags,
+      spawns: [{ p: { x: -134, y: COURSE[0][1] }, angle: 0 }],
+      floor: outer,
+      bounds: boundsOf(outer),
+      surfaceGrip: 0.8,
+      floorColor: "#7b7a52",
+      inside: (p, m) => depth(p.x, p.y) > m
+    };
+  }
+
   // src/sim/rattlesnake.ts
-  var HALF_X2 = 230;
-  var HALF_Y2 = 150;
+  var HALF_X3 = 230;
+  var HALF_Y3 = 150;
   var CORNER2 = 60;
-  var WIDTH = 16;
+  var WIDTH2 = 16;
   var START = -128;
   var MESA = 6.5;
-  var COURSE = [
+  var COURSE2 = [
     // whoops that start gently and get deeper, down the longest straight
     [-200, -122, 35, 0.35, { name: "WASHBOARD", bumps: (x) => row2(x, -62, 7.5, 14, (i) => 0.4 + 0.035 * i) + 1.3 * swell(x, 82, 30) }],
     // two tables: roll the first or clear it, and the second wants everything the straight can give
@@ -5474,11 +5527,11 @@
     [-200, 28, 30, 0.4, { bumps: (y) => -0.8 * swell(y, -28, 18) - 0.8 * swell(y, -50, 18) }]
   ];
   function rattlesnakeRun(soft = 0) {
-    const { line, terrain, depth, sections, flags } = layCourse({ corners: COURSE, start: START, half: [HALF_X2, HALF_Y2], round: CORNER2, width: WIDTH }), outer = roundedRect(HALF_X2 * 2, HALF_Y2 * 2, CORNER2, 8);
+    const { line, terrain, depth, sections, flags } = layCourse({ corners: COURSE2, start: START, half: [HALF_X3, HALF_Y3], round: CORNER2, width: WIDTH2 }), outer = roundedRect(HALF_X3 * 2, HALF_Y3 * 2, CORNER2, 8);
     const posts = [{ p: { x: 163, y: 50 }, r: 12, kind: "rock" }, { p: { x: -160, y: -44 }, r: 10, kind: "rock" }], rng = new Rng(5);
     for (let k = 0; k < 900 && posts.length < 26; k++) {
-      const p = { x: (rng.next() * 2 - 1) * (HALF_X2 - 14), y: (rng.next() * 2 - 1) * (HALF_Y2 - 14) }, r = 1.4 + rng.next() * 2;
-      if (depth(p.x, p.y) > 22 && distToLine(line, p).d > WIDTH / 2 + 9 + r && posts.every((o) => Math.hypot(o.p.x - p.x, o.p.y - p.y) > o.r + r + 16)) posts.push({ p, r, kind: "rock" });
+      const p = { x: (rng.next() * 2 - 1) * (HALF_X3 - 14), y: (rng.next() * 2 - 1) * (HALF_Y3 - 14) }, r = 1.4 + rng.next() * 2;
+      if (depth(p.x, p.y) > 22 && distToLine(line, p).d > WIDTH2 / 2 + 9 + r && posts.every((o) => Math.hypot(o.p.x - p.x, o.p.y - p.y) > o.r + r + 16)) posts.push({ p, r, kind: "rock" });
     }
     return {
       id: "rattlesnake",
@@ -5487,14 +5540,14 @@
       tops: [{ poly: outer, height: 1.1, bank: BANK }, ...posts.map(postTop)],
       posts,
       parked: [],
-      terrain: softSand(terrain, line, WIDTH, soft, (x, y) => posts.reduce((d, q) => Math.min(d, Math.hypot(q.p.x - x, q.p.y - y) - q.r - 0.2), depth(x, y) - 0.2)),
+      terrain: softSand(terrain, line, WIDTH2, soft, (x, y) => posts.reduce((d, q) => Math.min(d, Math.hypot(q.p.x - x, q.p.y - y) - q.r - 0.2), depth(x, y) - 0.2)),
       desert: true,
       course: true,
       sections,
       centerline: line,
-      trackWidth: WIDTH,
+      trackWidth: WIDTH2,
       flags,
-      spawns: [{ p: { x: START - 6, y: COURSE[0][1] }, angle: 0 }],
+      spawns: [{ p: { x: START - 6, y: COURSE2[0][1] }, angle: 0 }],
       floor: outer,
       bounds: boundsOf(outer),
       surfaceGrip: 0.8,
@@ -5717,6 +5770,9 @@
   var STEP2 = 2;
   var TOP = 34;
   var SLOWEST = 9;
+  var WHEELS = { nerve: 1, slow: 1, loose: 0.3, gather: 1, settle: 1.8 };
+  var TRACKS = { nerve: 1.3, slow: 0.8, loose: 0.9, gather: 0.5, settle: 0.6 };
+  var mannerOf = (c) => c.model.monster?.tracks ? TRACKS : WHEELS;
   var FINE = 4;
   var courses = /* @__PURE__ */ new WeakMap();
   var plans2 = /* @__PURE__ */ new WeakMap();
@@ -5766,7 +5822,7 @@
   }
   function plan(arena, me, skill) {
     const c = survey2(arena), n = c.n, mu = Math.min(me.handling.gripFront, me.handling.gripRear) * arena.surfaceGrip;
-    const lateral2 = mu * lerp(0.42, 0.68, skill), nerve = lerp(3.2, 6.4, skill), top = lerp(21, TOP, skill), slow = mu * G5 * lerp(0.35, 0.55, skill);
+    const t = mannerOf(me), lateral2 = mu * lerp(0.42, 0.68, skill), nerve = lerp(3.2, 6.4, skill) * t.nerve, top = lerp(21, TOP, skill), slow = mu * G5 * lerp(0.35, 0.55, skill) * t.slow;
     const dare = new Float32Array(n), land = [];
     for (let i = 0; i < n; i++) {
       dare[i] = Math.min(top, Math.sqrt(lateral2 * G5 / Math.max(Math.abs(c.bend[i]), 1e-4)));
@@ -5824,18 +5880,19 @@
         return idle;
       }
       if (over) return idle;
+      const tracks = !!me.model.monster?.tracks, t = mannerOf(me);
       const f = me.forward, vF = me.vel.x * f.x + me.vel.y * f.y, speed = me.speed;
       const facing = wrapAngle(Math.atan2(c.ty[i], c.tx[i]) - me.angle);
       if (me.air > 0.05) {
         const on = (i * FINE + Math.round(speed * 0.35 / (STEP2 / FINE))) % c.ground.length, k = c.ground.length;
         const lie = Math.atan((c.ground[(on + 4) % k] - c.ground[(on + k - 4) % k]) / (8 * (STEP2 / FINE))), err = me.pitch + me.pitchRate * 0.3 - lie;
-        return { throttle: err < 0.05 ? 1 : 0, brake: err > 0.22 ? 1 : 0, steer: 0, handbrake: false };
+        return { throttle: err < 0.05 || tracks ? 1 : 0, brake: err > 0.22 && !tracks ? 1 : 0, steer: 0, handbrake: false };
       }
       if ((m.back ?? 0) > 0) {
         m.back -= dt;
         return { ...idle, brake: 1, steer: facing > 0 ? -1 : 1 };
       }
-      if (d.stuckCheck(me, dt, 1.2) || Math.abs(facing) > 2 && speed < 6) m.back = 1.4;
+      if (d.stuckCheck(me, dt, 1.2) || Math.abs(facing) > 2 && speed < 6) m.back = tracks && w.cars.some((o2) => o2 !== me && Math.hypot(o2.pos.x - me.pos.x, o2.pos.y - me.pos.y) < 7) ? 1.4 + d.rng.next() * 1.4 : 1.4;
       const at = (o2) => (o2.pos.x - line[o2.trackIdx].x) * -c.ty[o2.trackIdx] + (o2.pos.y - line[o2.trackIdx].y) * c.tx[o2.trackIdx];
       const half = w.arena.trackWidth / 2 - 1.8, here = at(me);
       let cap = Infinity, shift = 0, nudge = 0;
@@ -5852,11 +5909,12 @@
         shift = clamp(lat + side * 4 - c.off[(i + Math.round(lon / STEP2)) % n], -half * 1.5, half * 1.5);
         if (Math.abs(gap2) < 2.8) cap = Math.min(cap, Math.max(5, theirs + (lon - 6.5 - p.caution * 5) * 0.6));
       }
-      m.lane = (m.lane ?? 0) + (shift + nudge - (m.lane ?? 0)) * Math.min(1, dt * 1.8);
+      if (tracks) m.lane ?? (m.lane = here - c.off[i]);
+      m.lane = (m.lane ?? 0) + (shift + nudge - (m.lane ?? 0)) * Math.min(1, dt * (shift || nudge ? 1.8 : t.settle));
       const j = (i + Math.max(2, Math.round((5 + speed * 0.4) / STEP2))) % n, o = clamp(c.off[j] + m.lane, -half, half);
-      let steer = wrapAngle(Math.atan2(line[j].y + c.tx[j] * o - me.pos.y, line[j].x - c.ty[j] * o - me.pos.x) - me.angle) * (1.7 + p.skill * 0.6);
+      let steer = wrapAngle(Math.atan2(line[j].y + c.tx[j] * o - me.pos.y, line[j].x - c.ty[j] * o - me.pos.x) - me.angle) * (1.7 + p.skill * 0.6) * (tracks ? clamp(speed / 6, 0.35, 1) : 1);
       const slide = Math.atan2(me.vel.y * f.x - me.vel.x * f.y, Math.max(Math.abs(vF), 1));
-      if (Math.abs(slide) > 0.22 && speed > 5) steer = lerp(steer, slide * 1.8, clamp((Math.abs(slide) - 0.22) / 0.4, 0, 1) * (0.4 + 0.4 * p.skill));
+      if (Math.abs(slide) > 0.22 && speed > 5) steer = lerp(steer, slide * 1.8, clamp((Math.abs(slide) - 0.22) / 0.4, 0, 1) * (0.4 + 0.4 * p.skill) * t.gather);
       if ((m.judge ?? -1) !== Math.floor(i / 60)) {
         m.judge = Math.floor(i / 60);
         m.pace = 1 + (d.rng.next() - 0.55) * 0.24 * (1.15 - p.consistency) + (d.rng.next() < 0.03 + 0.1 * (1 - p.consistency) ? 0.28 : 0);
@@ -5866,7 +5924,7 @@
       want = Math.min(want * m.pace, cap) * (1 - (1 - me.damage.condition) * p.caution * 0.3);
       const fast = speed - want;
       let throttle = fast < -0.7 ? 1 : fast < 0.6 ? 0.45 : 0;
-      if (Math.abs(slide) > 0.3) throttle *= 0.5;
+      if (Math.abs(slide) > t.loose) throttle *= 0.5;
       const hot = me.damage.temp - 104;
       if (hot > 0) throttle *= clamp(1 - hot / 18, 0.3, 1);
       return { throttle, brake: fast > 1.5 ? clamp(fast / 6, 0.2, 1) : 0, steer: clamp(steer, -1, 1), handbrake: false };
@@ -5909,6 +5967,19 @@
     tick: ({ w, me }) => {
       if (me.finished && w.time - me.finishTime > 5) w.finished = true;
     }
+  };
+  var TANK_RACE = {
+    ...DESERT_RACE,
+    id: "tankRace",
+    label: "RACING TANKS: RACE FIVE RIVALS",
+    arena: () => {
+      const a = provingGround(1);
+      a.spawns = grid(a.centerline, a.trackWidth, Infinity, 6, 5.5);
+      return a;
+    },
+    laps: 3,
+    vehicle: RACING_TANK,
+    rivals: { count: SKILL.length, model: RACING_TANK, driver: (i) => ({ skill: SKILL[i] }), playerSlot: 3 }
   };
 
   // src/sim/freestyle.ts
@@ -7693,59 +7764,6 @@
     }
   };
 
-  // src/sim/proving.ts
-  var HALF_X3 = 215;
-  var HALF_Y3 = 152;
-  var ROUND3 = 60;
-  var WIDTH2 = 22;
-  var DRY = 0.2;
-  var COURSE2 = [
-    // a straight long enough to be skimming by the time the water starts, and a jump to spend it on
-    [-180, -114, 42, 0.5, { name: "THE MILL POND", dips: [{ of: "water", from: -62, to: -6, deep: 0.95 }], bumps: (x) => table(x, 76, 1, 20, 10, 30, 3.2, 1.6) }],
-    [180, -114, 38, 1],
-    // the big one: everything the bend will let you carry, and out over the top
-    [180, -38, 38, 1, { name: "THE LONG DROP", bumps: (x) => table(x, 58, -1, 26, 12, 38, 4.8, 1.6) + swell(x, -28, 26) }],
-    [-90, -38, 38, 0.7],
-    // the thickest of it, straight out of a bend
-    [-90, 38, 38, 0.6, { name: "THE GLUE POT", dips: [{ of: "mud", from: -38, to: 14, deep: 0.85 }], bumps: (x) => row2(x, 42, 15, 5, () => 0.8) }],
-    [180, 38, 38, 0.9],
-    // off the lip and down into the water
-    [180, 114, 38, 0.9, { name: "THE PLUNGE", dips: [{ of: "water", from: 18, to: 68, deep: 1, ramp: 7 }, { of: "mud", from: -134, to: -74, deep: 0.65 }], bumps: (x) => kicker(x, 80, -1, 18, 10, 2.7, 1.6) + table(x, -14, -1, 18, 8, 26, 2.6, 1.6) }],
-    [-180, 114, 42, 0.5, { name: "THE FORD", dips: [{ of: "water", from: -6, to: 18, deep: 0.6, ramp: 6 }], bumps: (y) => 1.2 * swell(y, 44, 26) + 1.2 * swell(y, -34, 26) }]
-  ];
-  function provingGround(soft = 0) {
-    const { line, terrain, depth, sections, flags, pools } = layCourse({ corners: COURSE2, start: -126, half: [HALF_X3, HALF_Y3], round: ROUND3, width: WIDTH2 }), outer = roundedRect(HALF_X3 * 2, HALF_Y3 * 2, ROUND3, 8);
-    const posts = [], rng = new Rng(11);
-    for (let k = 0; k < 900 && posts.length < 16; k++) {
-      const p = { x: (rng.next() * 2 - 1) * (HALF_X3 - 14), y: (rng.next() * 2 - 1) * (HALF_Y3 - 14) }, r = 1.2 + rng.next() * 1.8;
-      if (depth(p.x, p.y) > 18 && distToLine(line, p).d > WIDTH2 / 2 + 9 + r && posts.every((o) => Math.hypot(o.p.x - p.x, o.p.y - p.y) > o.r + r + 14)) posts.push({ p, r, kind: "rock" });
-    }
-    const clear = (x, y) => pools.some((q) => q.of === "water" && inPool(q, x, y)) ? 0 : posts.reduce((d, q) => Math.min(d, Math.hypot(q.p.x - x, q.p.y - y) - q.r - DRY), depth(x, y) - DRY);
-    return {
-      id: "proving",
-      name: "The Proving Ground",
-      walls: loop(outer, true, 1.1, ["#6b6558", "#5f5a4e"]),
-      tops: [{ poly: outer, height: 1.1, bank: BANK }, ...posts.map(postTop)],
-      posts,
-      parked: [],
-      terrain: softSand(terrain, line, WIDTH2, soft, clear),
-      pools,
-      desert: true,
-      moor: true,
-      course: true,
-      sections,
-      centerline: line,
-      trackWidth: WIDTH2,
-      flags,
-      spawns: [{ p: { x: -134, y: COURSE2[0][1] }, angle: 0 }],
-      floor: outer,
-      bounds: boundsOf(outer),
-      surfaceGrip: 0.8,
-      floorColor: "#7b7a52",
-      inside: (p, m) => depth(p.x, p.y) > m
-    };
-  }
-
   // src/game/events/yards.ts
   var YARD = { mode: "sandbox", ai: DerbyProfile, reset: "repair" };
   var TEST_YARD = {
@@ -7813,6 +7831,7 @@
       say.push(camera, GREEN);
     }
   };
+  var TRUCK_PROVING = { ...PROVING, id: "truckProving", vehicle: MONSTER_TRUCK };
 
   // src/game/events/tank.ts
   var inTank = (def, id, label, vehicle = TANK, how = "Steer with no pedal to turn on the spot. SPACE with steer stops the inside track") => ({
@@ -7839,7 +7858,7 @@
   var RACER_RALLYCROSS = inRacer(RALLYCROSS, "racerRallycross", "RALLYCROSS");
   var RACER_CRUSH = inRacer(CRUSH_YARD, "racerCrush", "CRUSH YARD");
   var RACER_DESERT = inRacer(RATTLESNAKE, "racerDesert", "RATTLESNAKE RUN");
-  var RACER_PROVING = { ...inRacer(PROVING, "racerProving", "RACING TANK: PROVING GROUND"), tone: "main" };
+  var RACER_PROVING = inRacer(PROVING, "racerProving", "PROVING GROUND");
   var TANK_PROVING = inTank(PROVING, "tankProving", "PROVING GROUND");
 
   // src/game/events/tow.ts
@@ -7894,10 +7913,10 @@
 
   // src/game/events/index.ts
   var MENU = [
-    [FREESTYLE, FREESTYLE_PRACTICE, BIG_JUMP, TRUCK_SPRINT, CRUSH_YARD, TRUCK_PIT],
+    [FREESTYLE, FREESTYLE_PRACTICE, BIG_JUMP, TRUCK_SPRINT, CRUSH_YARD, TRUCK_PIT, TRUCK_PROVING],
     [CARAVAN_8, CARAVAN_OVAL, TOW_YARD, TOW_BIG],
     [TANK_CRUSH, TANK_YARD, TANK_SHOW, TANK_PIT, TANK_8, TANK_DESERT, TANK_PROVING],
-    [RACER_PROVING, RACER_YARD, RACER_CIRCUIT, RACER_OVAL, RACER_RALLYCROSS, RACER_CRUSH, RACER_DESERT],
+    [TANK_RACE, RACER_PROVING, RACER_YARD, RACER_CIRCUIT, RACER_OVAL, RACER_RALLYCROSS, RACER_CRUSH, RACER_DESERT],
     [RATTLESNAKE, DESERT_RACE, DESERT_LOOP, PROVING],
     [TEST_YARD, CIRCUIT, FIGURE8, OVAL, RALLYCROSS, PIT]
   ];

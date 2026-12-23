@@ -39,3 +39,6 @@ export const PROVING: EventDef = {
   ...DESERT, id: 'proving', label: 'PROVING GROUND', tone: 'practice', arena: () => provingGround(1),
   intro: ({ say }) => { say.push('Hit the water flat out and it holds you up. Slow down in it and you sink', YELLOW); say.push(camera, GREEN); },
 };
+
+/** The same course in Big Doris */
+export const TRUCK_PROVING: EventDef = { ...PROVING, id: 'truckProving', vehicle: MONSTER_TRUCK };

@@ -486,8 +486,8 @@ export function resample(pts: Vec[], step: number): Vec[] {
   return out;
 }
 
-/** Start grid in pairs behind the line. `long` is the slot of a coach, if there is one: it and the rows behind it sit further back. */
-export function grid(line: Vec[], width: number, long = Infinity, gap = 4): Spawn[] {
+/** Start grid in pairs behind the line. `long` is the slot of a coach, if there is one: it and the rows behind it sit further back. `gap` is from row to row in points of the line, `apart` how far each column is from the middle, m. */
+export function grid(line: Vec[], width: number, long = Infinity, gap = 4, apart = 3.2): Spawn[] {
   const n = line.length;
   return Array.from({ length: 8 }, (_, i) => {
     const row = Math.floor(i / 2), col = i % 2 ? 1 : -1, back = i === long ? 1 : row > Math.floor(long / 2) ? 2 : 0;
@@ -495,7 +495,7 @@ export function grid(line: Vec[], width: number, long = Infinity, gap = 4): Spaw
     const base = line[bi], nxt = line[(bi + 1) % n];
     const dir = Math.atan2(nxt.y - base.y, nxt.x - base.x);
     const px = -Math.sin(dir), py = Math.cos(dir);
-    return { p: { x: base.x + px * col * Math.min(3.2, width / 4), y: base.y + py * col * Math.min(3.2, width / 4) }, angle: dir };
+    return { p: { x: base.x + px * col * Math.min(apart, width / 4), y: base.y + py * col * Math.min(apart, width / 4) }, angle: dir };
   });
 }
 
