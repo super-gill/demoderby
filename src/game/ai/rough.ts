@@ -2,10 +2,14 @@ import type { Car } from '../../sim/car';
 import { Arena, distToLine } from '../../sim/arena';
 import { poseOf, setUpright } from '../../sim/pose';
 import type { ControlInput } from '../../sim/types';
-import { clamp, lerp, wrapAngle } from '../../sim/vec';
+import { Vec, clamp, lerp, wrapAngle } from '../../sim/vec';
 import type { World } from '../../sim/world';
 import type { AIDriver, AIProfile } from './driver';
 
+/** how much of the road a racing line leaves at each edge, m */
+const EDGE = 3.5;
+/** the hardest a sliding tank can count on being pulled sideways, g */
+const MOST = 0.7;
 const G = 9.81, STEP = 2, TOP = 34, SLOWEST = 9;
 
 /** How a kind of vehicle likes to be driven. */
@@ -16,10 +20,12 @@ interface Manner {
   loose: number; gather: number;
   /** how quickly it goes back to the line it would like, with nobody in the way: a share of the way each second */
   settle: number;
+  /** it goes round bends sideways with the power on, using all of the road (`slideTo`): how hard the least and the most skilled dare to be pulled round, g */
+  slides?: [number, number];
 }
 const WHEELS: Manner = { nerve: 1, slow: 1, loose: 0.3, gather: 1, settle: 1.8 };
 /** Tracks go round bends sideways with the power on, so a slide is only trouble once it is nearly broadside. */
-const TRACKS: Manner = { nerve: 1.3, slow: 0.8, loose: 0.9, gather: 0.5, settle: 0.6 };
+const TRACKS: Manner = { nerve: 1.3, slow: 0.8, loose: 0.9, gather: 0.5, settle: 0.6, slides: [0.27, 0.6] };
 const mannerOf = (c: Car) => (c.model.monster?.tracks ? TRACKS : WHEELS);
 
 /** What the course is like, the same for every driver: the line to take and the shape of the ground along it. */
@@ -34,12 +40,26 @@ interface Course {
   ground: Float32Array;
 }
 const FINE = 4; // ground samples per centre-line point
-const courses = new WeakMap<Arena, Course>();
+const courses = new WeakMap<Arena, Course>(), swept = new WeakMap<Arena, Course>();
 /** fastest each driver dares to go at each point */
 const plans = new WeakMap<AIDriver, { arena: Arena; dare: Float32Array }>();
 
-function survey(arena: Arena): Course {
-  const known = courses.get(arena);
+/**
+ * The line with the gentlest bends that fits between `half` either side of the middle: wide going in, close at the middle of the bend
+ * and wide coming out. Every point is moved to where the curve through its neighbours would put it, far ones first.
+ */
+function sweep(line: Vec[], tx: Float32Array, ty: Float32Array, half: number): Float32Array {
+  const n = line.length, off = new Float32Array(n), at = (i: number): [number, number] => { const k = (i + 4 * n) % n; return [line[k].x - ty[k] * off[k], line[k].y + tx[k] * off[k]]; };
+  for (const [far, times] of [[16, 150], [8, 150], [4, 150], [2, 100], [1, 40]]) for (let q = 0; q < times; q++) for (let i = 0; i < n; i++) {
+    const a = at(i - 2 * far), b = at(i - far), c = at(i + far), d = at(i + 2 * far);
+    const x = (4 * (b[0] + c[0]) - a[0] - d[0]) / 6 - line[i].x, y = (4 * (b[1] + c[1]) - a[1] - d[1]) / 6 - line[i].y;
+    off[i] = clamp(lerp(off[i], y * tx[i] - x * ty[i], 0.6), -half, half);
+  }
+  return off;
+}
+
+function survey(arena: Arena, wide = false): Course {
+  const kept = wide ? swept : courses, known = kept.get(arena);
   if (known) return known;
   const line = arena.centerline!, n = line.length, tx = new Float32Array(n), ty = new Float32Array(n), turn = new Float32Array(n);
   for (let i = 0; i < n; i++) {
@@ -51,7 +71,13 @@ function survey(arena: Arena): Course {
     turn[i] = wrapAngle(Math.atan2(ty[b], tx[b]) - Math.atan2(ty[a], tx[a])) / (6 * STEP);
   }
   const smooth = (v: Float32Array, r: number) => v.map((_, i) => { let s = 0; for (let k = -r; k <= r; k++) s += v[(i + k + n) % n]; return s / (2 * r + 1); });
-  const bend = smooth(turn, 4), off = smooth(bend.map((k) => clamp(k * 60, -1, 1) * 3), 8);
+  let bend = smooth(turn, 4);
+  const off = wide ? sweep(line, tx, ty, arena.trackWidth! / 2 - EDGE) : smooth(bend.map((k) => clamp(k * 60, -1, 1) * 3), 8);
+  if (wide) {
+    // from here on it is that line that counts, not the middle of the road
+    const p = line.map((q, i): [number, number] => [q.x - ty[i] * off[i], q.y + tx[i] * off[i]]), way = p.map((_, i) => { const a = p[(i + n - 1) % n], b = p[(i + 1) % n]; return Math.atan2(b[1] - a[1], b[0] - a[0]); });
+    bend = smooth(new Float32Array(way.map((_, i) => { const a = (i + n - 2) % n, b = (i + 2) % n; let l = 0; for (let k = -2; k < 2; k++) { const u = p[(i + k + n) % n], v = p[(i + k + 1 + n) % n]; l += Math.hypot(v[0] - u[0], v[1] - u[1]); } return wrapAngle(way[b] - way[a]) / l; })), 2);
+  }
   const m = n * FINE, raw = new Float32Array(m);
   for (let k = 0; k < m; k++) {
     const i = Math.floor(k / FINE), j = (i + 1) % n, u = (k % FINE) / FINE, o = lerp(off[i], off[j], u);
@@ -59,7 +85,7 @@ function survey(arena: Arena): Course {
   }
   const ground = raw.map((_, k) => { let s = 0; for (let q = -3; q <= 3; q++) s += raw[(k + q + m) % m]; return s / 7; });
   const course = { n, tx, ty, bend, off, ground };
-  courses.set(arena, course);
+  kept.set(arena, course);
   return course;
 }
 
@@ -78,8 +104,8 @@ function flight(c: Course, k: number, v: number): { hit: number; on: number } | 
 
 /** Reads the whole course once: corners by grip, crests by how hard the landing would be, then the braking for both. */
 function plan(arena: Arena, me: Car, skill: number): Float32Array {
-  const c = survey(arena), n = c.n, mu = Math.min(me.handling.gripFront, me.handling.gripRear) * arena.surfaceGrip;
-  const t = mannerOf(me), lateral = mu * lerp(0.42, 0.68, skill), nerve = lerp(3.2, 6.4, skill) * t.nerve, top = lerp(21, TOP, skill), slow = mu * G * lerp(0.35, 0.55, skill) * t.slow;
+  const c = survey(arena, !!mannerOf(me).slides), n = c.n, mu = Math.min(me.handling.gripFront, me.handling.gripRear) * arena.surfaceGrip;
+  const t = mannerOf(me), lateral = t.slides ? lerp(t.slides[0], t.slides[1], skill) : mu * lerp(0.42, 0.68, skill), nerve = lerp(3.2, 6.4, skill) * t.nerve, top = lerp(21, TOP, skill), slow = t.slides ? G * lerp(0.3, 0.6, skill) : mu * G * lerp(0.35, 0.55, skill) * t.slow;
   const dare = new Float32Array(n), land: { i: number; to: number }[] = [];
   for (let i = 0; i < n; i++) {
     dare[i] = Math.min(top, Math.sqrt((lateral * G) / Math.max(Math.abs(c.bend[i]), 1e-4)));
@@ -101,6 +127,27 @@ function plan(arena: Arena, me: Car, skill: number): Float32Array {
 const ahead = (a: number, b: number, n: number) => ((((b - a) % n) + n) % n) * STEP;
 
 /**
+ * Round a bend sideways. On tracks the way to pull harder towards the inside is to point the nose there and keep the power on, so it
+ * works out how far across the road it needs to be pointing to be pulled round at this speed, and steers for that. Off the power
+ * it would lose a third of that pull and run wide, so it is slowed down before the bend, not in it.
+ */
+function slideTo(me: Car, c: Course, i: number, lane: number, half: number, want: number, close: boolean, line: Vec[]): ControlInput {
+  const n = c.n, v = me.speed;
+  const go = (k: number): [number, number] => { const j = (i + k + n) % n, o = clamp(c.off[j] + lane, -half, half); return [line[j].x - c.ty[j] * o, line[j].y + c.tx[j] * o]; };
+  const near = Math.max(1, Math.round((v * 0.35) / STEP)), a = go(near), b = go(near + 2), way = Math.atan2(b[1] - a[1], b[0] - a[0]), [px, py] = go(0);
+  // + is out to the left normal of where it should be
+  const wide = (me.pos.y - py) * Math.cos(way) - (me.pos.x - px) * Math.sin(way), bend = c.bend[(i + near) % n], moving = Math.atan2(me.vel.y, me.vel.x);
+  // how hard it has to be pulled round: the bend itself, and back to the line if it has strayed
+  const drift = v > 4 ? wrapAngle(moving - way) : 0, pull = clamp((v * v * bend) / G - wide * 0.015 - drift * 1.4, -MOST, MOST), hard = Math.abs(pull);
+  const lean = Math.sign(pull) * (0.33 * hard + 11 * Math.max(0, hard - 0.4) ** 2);
+  const nose = wrapAngle((v > 4 ? moving : way - clamp(wide * 0.1, -0.6, 0.6)) + lean - me.angle), steer = nose * 2.5 + (v * bend - me.angVel) * 0.3 + pull * 0.5;
+  // (in water and mud there is less to push against, and what goes into steering does not go into getting out)
+  const most = me.rig.soak ? 0.4 : v < 5 ? 0.6 : 1;
+  const fast = v - want, round = hard > 0.35 && !close;
+  return { throttle: fast < 1 ? 1 : round ? 0.8 : 0, brake: fast > 1 + (round ? 2 : 0.5) ? clamp(fast / 5, 0.25, 1) : 0, steer: clamp(steer, -most, most), handbrake: false };
+}
+
+/**
  * Racing over rolling ground. The plan reads whoops and jumps off the terrain itself, so it works on any course.
  * Skill sets how close to the limit it is, consistency how often that is misjudged.
  */
@@ -110,7 +157,7 @@ export const RoughProfile: AIProfile = {
     const idle = { throttle: 0, brake: 0, steer: 0, handbrake: false }, line = w.arena.centerline;
     if (!line || !me.truck || !w.arena.terrain) return idle;
     if (w.countdown > 0) return idle;
-    const { p, mem: m } = d, c = survey(w.arena), n = c.n, i = me.trackIdx;
+    const { p, mem: m } = d, c = survey(w.arena, !!mannerOf(me).slides), n = c.n, i = me.trackIdx;
     let mine = plans.get(d);
     if (mine?.arena !== w.arena) plans.set(d, mine = { arena: w.arena, dare: plan(w.arena, me, p.skill) });
 
@@ -172,10 +219,10 @@ export const RoughProfile: AIProfile = {
     for (let k = 1; k < 5; k++) want = Math.min(want, mine.dare[(i + k) % n]);
     want = Math.min(want * m.pace, cap) * (1 - (1 - me.damage.condition) * p.caution * 0.3);
     const fast = speed - want;
+    const hot = me.damage.temp - 104, ease = hot > 0 ? clamp(1 - hot / 18, 0.3, 1) : 1;
+    if (t.slides) { const k = slideTo(me, c, i, m.lane, half, want, cap < speed, line); return { ...k, throttle: k.throttle * ease }; }
     let throttle = fast < -0.7 ? 1 : fast < 0.6 ? 0.45 : 0;
     if (Math.abs(slide) > t.loose) throttle *= 0.5;
-    const hot = me.damage.temp - 104;
-    if (hot > 0) throttle *= clamp(1 - hot / 18, 0.3, 1);
-    return { throttle, brake: fast > 1.5 ? clamp(fast / 6, 0.2, 1) : 0, steer: clamp(steer, -1, 1), handbrake: false };
+    return { throttle: throttle * ease, brake: fast > 1.5 ? clamp(fast / 6, 0.2, 1) : 0, steer: clamp(steer, -1, 1), handbrake: false };
   },
 };
