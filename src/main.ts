@@ -1,5 +1,5 @@
 import { Car } from './sim/car';
-import { CarModel, PLAYER_MODELS, PAINTS, modelHandling } from './sim/data';
+import { CarModel, PAINTS, PLAYER_MODELS, modelHandling, steersAllRound } from './sim/data';
 import { Damage, DEFAULT_LOADOUT, Loadout, panelName } from './sim/damage';
 import { SoftGround } from './sim/dirt';
 import { EVERYTHING, GARAGE } from './sim/garage';
@@ -51,7 +51,7 @@ let timer: LapTimer | null = null;
 /** what else is picked in the menu. `game` is what they last asked for: somewhere it cannot be played they just drive, and it is back when they move on */
 const kept = (() => { try { return JSON.parse(store.get('demoderby.arcade.v1') || '{}'); } catch { return {}; } })();
 let at: Place = ALL_PLACES.find((p) => p.id === kept.at) ?? YARD, game: Game = GAMES.find((g) => g.id === kept.game) ?? DRIVE;
-let towing = !!kept.towing, crowd: Crowd | null = (['cars', 'same', 'any'] as const).find((c) => c === kept.crowd) ?? null;
+let towing = !!kept.towing, crowd: Crowd | null = (['cars', 'same', 'kind', 'any'] as const).find((c) => c === kept.crowd) ?? null;
 const choice = (): Choice => ({ model, at, game: game.needs?.(at) ? DRIVE : game, crowd: crowd ?? usualCrowd(model), towing });
 
 const el = (tag: string, cls = '', html = '') => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; return e; };
@@ -88,7 +88,7 @@ function buildMenu() {
   $('modes').replaceChildren(...GAMES.filter((g) => !g.home || g.home === at).map((g) => { const no = g.needs?.(at); return line('mode-' + g.id, g.title, no ?? '', g.blurb, g === now.game, no ? null : () => { game = g; }); }));
   const alone = now.game.alone || (now.game === DRIVE && !!at.chase);
   const option = (id: string, text: string, on: boolean, ok: boolean, pick: () => void) => { const b = el('button', 'opt' + (on ? ' sel' : ''), text) as HTMLButtonElement; b.id = id; b.disabled = !ok; b.setAttribute('aria-pressed', String(on)); b.onclick = () => { pick(); choose(); $(id).focus(); }; return b; };
-  $('crowd').replaceChildren(...([['cars', 'BANGERS'], ['same', 'SAME AS MINE'], ['any', 'ANYTHING']] as [Crowd, string][]).map(([c, text]) => option('crowd-' + c, text, !alone && now.crowd === c, !alone, () => { crowd = c; })));
+  $('crowd').replaceChildren(...([['cars', 'BANGERS'], ['same', 'SAME AS MINE'], ['kind', 'SAME SORT'], ['any', 'ANYTHING']] as [Crowd, string][]).map(([c, text]) => option('crowd-' + c, text, !alone && now.crowd === c, !alone, () => { crowd = c; })));
   $('towing').replaceChildren(option('tow', towing ? 'CARAVANS ON' : 'NO CARAVANS', towing && !!now.game.tows, !!now.game.tows, () => { towing = !towing; }));
   $('paints').replaceChildren(...PAINTS.map((p) => { const b = el('button', 'swatch' + (p === paint ? ' sel' : '')); b.style.background = p; b.setAttribute('aria-label', 'Paint ' + p); b.onclick = () => { paint = p; store.set('demoderby.paint', p); buildMenu(); }; return b; }));
   $('picked').textContent = [model.name, at.title, now.game.title].join(' · ').toUpperCase() + (towing && now.game.tows ? ' · CARAVANS' : '');
@@ -173,6 +173,14 @@ function nextDiff(c: Car) {
   const end = c.handling.drive === 'FWD' ? 'diffFront' : 'diffRear';
   c.handling[end] = DIFFS[diff][1] ?? modelHandling(c.model)[end];
   hud.push(`${end === 'diffFront' ? 'FRONT' : 'BACK'} DIFF ${DIFFS[diff][0]}`, '#58d16a');
+}
+
+/** C: on something that steers with all four wheels, only the front ones, and back again. It stays that way from one go to the next */
+let frontOnly = false;
+function toggleRearSteer(c: Car) {
+  if (!steersAllRound(c.model)) { hud.push('Only the front wheels steer on this one', WHITE); return; }
+  frontOnly = !frontOnly;
+  hud.push(frontOnly ? 'FOUR-WHEEL STEERING OFF: front wheels only' : 'FOUR-WHEEL STEERING ON', GREEN);
 }
 
 /** R: back on its wheels if it is over, otherwise whatever the event has it do */
@@ -276,6 +284,8 @@ function frame(now: number) {
   if (paused || tune.visible || !renderer.chase) mouse.release();
   if (kb.hit('KeyR')) pressR(r);
   if (kb.hit('KeyL')) nextDiff(me);
+  if (kb.hit('KeyC')) toggleRearSteer(me);
+  for (const c of r.controllers) if (c instanceof PlayerController) c.frontOnly = frontOnly;
   if (kb.hit('Digit1')) pressOne(r);
   if (tune.invincible) w.invincible.add(me.id); else w.invincible.delete(me.id);
 
@@ -311,7 +321,7 @@ function frame(now: number) {
   audio.update(w.car(renderer.followId), renderer.excitement);
   const hint = typeof def.hint === 'string' ? def.hint : def.hint(me);
   const views = 'V camera' + (renderer.chase ? ' · Mouse look, click to hold it' : ' · Q/E turn view') + ' · ';
-  hud.draw(renderer.ctx, renderer.W, renderer.H, w, me, paused ? 0 : dt, time, views + hint, tune.visible ? 300 : 0, timer);
+  hud.draw(renderer.ctx, renderer.W, renderer.H, w, me, paused ? 0 : dt, time, views + (steersAllRound(me.model) ? 'C four-wheel steering · ' : '') + hint, tune.visible ? 300 : 0, timer);
   tune.telemetry(me);
 
   def.tick?.(r);

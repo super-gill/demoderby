@@ -9,7 +9,7 @@ import { Rng } from '../src/sim/vec';
 
 /**
  * Whole races and derbies in any vehicle at any place, everybody driven by the computer: do they get round, or get at each other?
- * node checks/go.mjs field [race or derby] [place, or all] [part of a vehicle's name, or all] [same, cars or any] [how many] [tow]
+ * node checks/go.mjs field [race or derby] [place, or all] [part of a vehicle's name, or all] [same, kind, cars or any] [how many] [tow]
  */
 const [, , what = 'race', where = 'all', who = 'all', crowd = 'same', many = '1', tow] = process.argv, game = GAMES.find((g) => g.id === what)!;
 for (const at of ALL_PLACES) for (const model of EVERYTHING) {

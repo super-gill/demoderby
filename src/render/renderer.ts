@@ -1,4 +1,5 @@
 import { TYRE_OUT } from '../sim/wheels';
+import { pairAt } from '../sim/data';
 import { Arena, Jump, groundAt, profileOf, wallTopAt } from '../sim/arena';
 import { Car } from '../sim/car';
 import { PLOT, SoftGround } from '../sim/dirt';
@@ -524,17 +525,17 @@ export class Renderer extends Scene {
     return m;
   }
 
-  private tyre(c: Car, smear: number) {
-    const s = Math.round(smear * 6) / 6, key = `${c.color}|${c.wrecked}|${s}|${c.model.id}`;
+  private tyre(c: Car, smear: number, axle: number) {
+    const s = Math.round(smear * 6) / 6, key = `${c.color}|${c.wrecked}|${s}|${c.model.id}|${axle}`;
     let m = this.tyres.get(key);
-    if (!m) { this.tris.reset(); buildBigTyre(this.tris, c, s); this.tyres.set(key, m = new Mesh(this.gl).set(this.tris)); }
+    if (!m) { this.tris.reset(); buildBigTyre(this.tris, c, s, axle); this.tyres.set(key, m = new Mesh(this.gl).set(this.tris)); }
     return m;
   }
 
-  private wheel(c: Car) {
-    const key = `${c.wrecked}|${c.model.wheelRadius}`;
+  private wheel(c: Car, axle: number) {
+    const key = `${c.wrecked}|${pairAt(c.model, axle).radius}`;
     let m = this.tyres.get(key);
-    if (!m) { this.tris.reset(); buildWheel(this.tris, c); this.tyres.set(key, m = new Mesh(this.gl).set(this.tris)); }
+    if (!m) { this.tris.reset(); buildWheel(this.tris, c, axle); this.tyres.set(key, m = new Mesh(this.gl).set(this.tris)); }
     return m;
   }
 
@@ -552,10 +553,10 @@ export class Renderer extends Scene {
         gear.spec.axles.forEach((ax, k) => [0, 1].forEach((side) => {
           const i = k * 2 + side, s = side ? 1 : -1, sh = c.damage.wheelShift[i];
           if (c.damage.wheelOff[i]) return;
-          const o = body.out(ax.x + sh.x, s * (ax.y + TYRE_OUT) + sh.y, ax.radius - c.handling.cgHeight + gear.comp[i]);
+          const o = body.out(ax.x + sh.x, s * (ax.y + ax.out) + sh.y, ax.radius - c.handling.cgHeight + gear.comp[i]);
           const ca = Math.cos(gear.steered[i]), sa = Math.sin(gear.steered[i]), sc = Math.cos(gear.turned[i]), ss = Math.sin(gear.turned[i]);
           const f = F.map((q, j) => q * ca + Y[j] * sa), y = Y.map((q, j) => q * ca - F[j] * sa);
-          out.push({ m: this.wheel(c), at: frame(f.map((q, j) => q * sc - Z[j] * ss), y, f.map((q, j) => q * ss + Z[j] * sc), o.map((q, j) => q + body.p[j])), muck });
+          out.push({ m: this.wheel(c, k), at: frame(f.map((q, j) => q * sc - Z[j] * ss), y, f.map((q, j) => q * ss + Z[j] * sc), o.map((q, j) => q + body.p[j])), muck });
         }));
         continue;
       }
@@ -565,10 +566,10 @@ export class Renderer extends Scene {
       this.undercarriage(c, W, axles);
       const rate = this.rigs.get(c.id)!.rate;
       for (let i = 0; i < 4; i++) {
-        const ax = axles.length > 2 ? axles[i] : axles[i >> 1], a = c.rig.gear.steered[i], ca = Math.cos(a), sa = Math.sin(a), wy = c.model.monster!.wheelY * (i % 2 ? 1 : -1);
+        const ax = axles.length > 2 ? axles[i] : axles[i >> 1], a = c.rig.gear.steered[i], ca = Math.cos(a), sa = Math.sin(a), wy = pairAt(c.model, i >> 1).y * (i % 2 ? 1 : -1);
         const F = ax.F.map((q, k) => q * ca + ax.L[k] * sa), L = ax.L.map((q, k) => q * ca - ax.F[k] * sa);
         const turn = c.rig.gear.turned[i], sc = Math.cos(turn), ss = Math.sin(turn);
-        out.push({ m: this.tyre(c, Math.max(0, Math.min(1, (rate[i] - 6) / 6))), at: frame(F.map((q, k) => q * sc - ax.U[k] * ss), L, F.map((q, k) => q * ss + ax.U[k] * sc), ax.o.map((q, k) => q + ax.L[k] * wy)), muck });
+        out.push({ m: this.tyre(c, Math.max(0, Math.min(1, (rate[i] - 6) / 6)), i >> 1), at: frame(F.map((q, k) => q * sc - ax.U[k] * ss), L, F.map((q, k) => q * ss + ax.U[k] * sc), ax.o.map((q, k) => q + ax.L[k] * wy)), muck });
       }
     }
     for (const [id, m] of this.models) if (!seen.has(id)) { m.body.free(); this.models.delete(id); }

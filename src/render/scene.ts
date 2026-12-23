@@ -1,6 +1,6 @@
 import { Arena, Jump, Wall, distToLine, groundAt, wallTopAt } from '../sim/arena';
 import { Car } from '../sim/car';
-import { OFF_ROAD } from '../sim/data';
+import { OFF_ROAD, pairAt } from '../sim/data';
 import { SoftGround } from '../sim/dirt';
 import { footOf, rolling } from '../sim/pose';
 import { Rng, Vec } from '../sim/vec';
@@ -436,13 +436,13 @@ export abstract class Scene {
         const mark = Math.max(w.slip * 0.6, w.spin);
         const up = c.truck ? footOf(c, i) : c.rig.gear.load[i] ? 0 : 9;
         if ((mark > 0.12 || off) && c.speed > 1 && !(up > 0.1 && up - Math.max(groundAt(this.arena, w), wallTopAt(this.arena, w)) > 0.1))
-          this.skid(prev[i], cur[i], off ? 0.12 : c.truck ? c.model.monster!.tyreWidth * 0.93 : 0.28, off ? [200, 190, 170] : [35, 25, 15], off ? 0.35 : Math.min(0.32, mark * 0.3));
+          this.skid(prev[i], cur[i], off ? 0.12 : c.truck ? pairAt(c.model, i >> 1).width * 0.93 : 0.28, off ? [200, 190, 170] : [35, 25, 15], off ? 0.35 : Math.min(0.32, mark * 0.3));
       }
       if (this.arena.desert && c.truck && !rolling(c)) for (const i of ends) {
         // sand takes a track from every tyre that is on it, and the back wheels throw it up behind
         const w = c.wheels[i];
         if (c.speed < 1 || footOf(c, i) - groundAt(this.arena, w) > 0.1) continue;
-        if (!dirt?.ruts(w.x, w.y)) this.skid(prev[i], cur[i], c.model.monster!.tyreWidth * 0.9, [96, 62, 36], 0.13);
+        if (!dirt?.ruts(w.x, w.y)) this.skid(prev[i], cur[i], pairAt(c.model, i >> 1).width * 0.9, [96, 62, 36], 0.13);
         const side = i % 2 ? 1 : -1, r = c.right;
         if (i >= ends[2] && Math.random() < dt * Math.min(45, c.speed * 1.6) * (this.arena.moor ? 0.25 : 1))
           this.emit('dust', w.x, w.y, 0.2 + footOf(c, i), c.vel.x * 0.12 + r.x * side + (Math.random() - 0.5) * 2, c.vel.y * 0.12 + r.y * side + (Math.random() - 0.5) * 2, 1 + Math.random() * 1.2, 0.9 + Math.random() * 1.3, 0.8 + c.speed * 0.02, this.dirt);
@@ -545,18 +545,18 @@ export abstract class Scene {
    * stays its own length and under its own end of the truck.
    */
   protected axles(c: Car, W: (x: number, y: number, z: number) => number[]): Axle[] {
-    const { gear } = c.rig, R = c.model.wheelRadius, wy = c.model.monster!.wheelY;
+    const { gear } = c.rig, pairs = [pairAt(c.model, 0), pairAt(c.model, 1)], radii = pairs.map((p) => p.radius);
     let rig = this.rigs.get(c.id);
     const fresh = !rig;
-    if (!rig) this.rigs.set(c.id, rig = { travel: [R, R], tilt: [0, 0], hub: [R, R, R, R], rate: [0, 0, 0, 0] });
+    if (!rig) this.rigs.set(c.id, rig = { travel: [...radii], tilt: [0, 0], hub: [radii[0], radii[0], radii[1], radii[1]], rate: [0, 0, 0, 0] });
     const dt = this.frameDt, ease = fresh ? 1 : 1 - Math.exp(-dt * 22);
-    if (dt > 0) for (let i = 0; i < 4; i++) rig.rate[i] += (Math.abs(gear.tread[i]) / R - rig.rate[i]) * Math.min(1, dt * 10);
+    if (dt > 0) for (let i = 0; i < 4; i++) rig.rate[i] += (Math.abs(gear.tread[i]) / radii[i >> 1] - rig.rate[i]) * Math.min(1, dt * 10);
     const o0 = W(0, 0, 0);
     const unit = (p: number[]) => p.map((q, k) => q - o0[k]);
     const F = unit(W(1, 0, 0)), Y = unit(W(0, 1, 0)), Z = unit(W(0, 0, 1));
     const lim = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
     return [0, 1].map((a) => {
-      const base = W(c.wheelBase(a * 2).x, 0, 0), l = gear.comp[a * 2], r = gear.comp[a * 2 + 1];
+      const { radius: R, y: wy } = pairs[a], base = W(c.wheelBase(a * 2).x, 0, 0), l = gear.comp[a * 2], r = gear.comp[a * 2 + 1];
       const travel = lim(R + (l + r) / 2, R - 0.42, R + 0.55);
       const tilt = lim(Math.asin(lim((r - l) / (2 * wy), -0.9, 0.9)), -0.42, 0.42);
       rig!.travel[a] += (travel - rig!.travel[a]) * ease;
@@ -571,38 +571,45 @@ export abstract class Scene {
    * share a solid axle.
    */
   protected hubs(c: Car, W: (x: number, y: number, z: number) => number[]): Axle[] {
-    const R = c.model.wheelRadius, { wheelY: wy, droop, travel } = { ...OFF_ROAD, ...c.model.monster! };
+    // (with the engine in the tail there is no axle across there, and each back wheel goes its own way too)
+    const { droop, travel } = { ...OFF_ROAD, ...c.model.monster! }, apart = c.model.layout === 'tail';
     this.axles(c, W); // keeps the wheels' spin rate
     const rig = this.rigs.get(c.id)!, o = W(0, 0, 0), dir = (p: number[]) => p.map((q, k) => q - o[k]);
     const F = dir(W(1, 0, 0)), Y = dir(W(0, 1, 0)), Z = dir(W(0, 0, 1)), ease = 1 - Math.exp(-this.frameDt * 40);
     for (let i = 0; i < 4; i++) {
+      const { radius: R } = pairAt(c.model, i >> 1);
       rig.hub[i] += (Math.max(R - droop, Math.min(R + travel - droop, R + c.rig.gear.comp[i])) - rig.hub[i]) * ease;
     }
     return [0, 1, 2, 3].map((i) => {
-      const base = W(c.wheelBase(i).x, 0, 0), h = i < 2 ? rig.hub[i] : (rig.hub[2] + rig.hub[3]) / 2;
-      const t = i < 2 ? 0 : Math.asin(Math.max(-0.5, Math.min(0.5, (rig.hub[3] - rig.hub[2]) / (2 * wy)))), ca = Math.cos(t), sa = Math.sin(t);
+      const base = W(c.wheelBase(i).x, 0, 0), own = i < 2 || apart, h = own ? rig.hub[i] : (rig.hub[2] + rig.hub[3]) / 2;
+      const t = own ? 0 : Math.asin(Math.max(-0.5, Math.min(0.5, (rig.hub[3] - rig.hub[2]) / (2 * pairAt(c.model, 1).y)))), ca = Math.cos(t), sa = Math.sin(t);
       return { o: base.map((q, k) => q + Z[k] * h), L: Y.map((q, k) => q * ca + Z[k] * sa), U: Z.map((q, k) => q * ca - Y[k] * sa), F };
     });
   }
 
   /** a trophy truck's arms, back axle and long shocks */
   private linkage(c: Car, W: (x: number, y: number, z: number) => number[], hubs: Axle[]) {
-    const wy = c.model.monster!.wheelY, z0 = c.model.rideHeight, x = c.wheelBase(0).x, xr = c.wheelBase(2).x;
+    const m = c.model, z0 = m.rideHeight, zt = z0 + m.bodyHeight, x = c.wheelBase(0).x, xr = c.wheelBase(2).x, wide = m.width / 1.6, back = pairAt(m, 1).y, apart = m.layout === 'tail', tucked = apart || (m.monster!.travel ?? 1) < 0.4; // short springs stay under the bodywork
     const steel: RGB = [98, 98, 104], shock: RGB = [235, 235, 238], coil: RGB = c.wrecked ? [60, 50, 46] : [250, 196, 40];
     const at = (i: number, y: number) => hubs[i].o.map((q, k) => q + hubs[i].L[k] * y);
     const spring = (top: number[], low: number[]) => {
       const p = (t: number) => top.map((q, k) => q + (low[k] - q) * t);
       this.bar(top, low, shock, 0.07); this.bar(p(0.08), p(0.62), coil, 0.16);
     };
-    this.bar(at(2, -wy), at(2, wy), [52, 52, 56], 0.2); this.bar(at(2, 0), at(2, 0), [74, 74, 80], 0.42);
+    if (!apart) { this.bar(at(2, -back), at(2, back), [52, 52, 56], 0.2); this.bar(at(2, 0), at(2, 0), [74, 74, 80], 0.42); }
     for (let i = 0; i < 4; i++) {
-      const s = i % 2 ? 1 : -1, hub = at(i, s * (wy - 0.2));
+      const s = i % 2 ? 1 : -1, wy = pairAt(m, i >> 1).y, hub = at(i, s * (wy - 0.2 * wide));
       if (i < 2) {
-        for (const d of [-0.35, 0.35]) this.bar(W(x + d, s * 0.28, z0 - 0.02), hub, steel, 0.08);
-        spring(W(x - 0.25, s * 0.55, z0 + 0.62), at(i, s * (wy - 0.38)));
+        for (const d of [-0.35, 0.35]) this.bar(W(x + d * wide, s * 0.28 * wide, z0 - 0.02), hub, steel, 0.08);
+        spring(W(x - 0.25, s * 0.55 * wide, zt + (tucked ? -0.14 : 0.1)), at(i, s * (wy - 0.38 * wide)));
+      } else if (apart) {
+        // a boxed arm trailing back from under the seat to each hub, and the drive to it out of the gearbox
+        this.bar(W(xr + 0.95 * wide, s * 0.4 * wide, z0 + 0.04), hub, steel, 0.11);
+        this.bar(W(xr + 0.05, s * 0.12, z0 + 0.12), hub, [52, 52, 56], 0.07);
+        spring(W(xr + 0.32, s * 0.5 * wide, zt - 0.04), at(i, s * (wy - 0.3 * wide)));
       } else {
-        this.bar(W(xr + 1.35, s * 0.5, z0 + 0.02), at(i, s * 0.62), steel, 0.1);
-        spring(W(xr + 0.35, s * 0.62, z0 + 0.78), at(i, s * 0.66));
+        this.bar(W(xr + Math.min(1.35, m.handling.wheelbase! * 0.42), s * 0.5 * wide, z0 + 0.02), at(i, s * 0.62 * wide), steel, 0.1);
+        spring(W(xr + 0.35, s * 0.62 * wide, zt + (tucked ? -0.1 : 0.26)), at(i, s * 0.66 * wide));
       }
     }
   }
@@ -615,15 +622,17 @@ export abstract class Scene {
     const tube: RGB = c.wrecked ? [40, 38, 36] : [214, 176, 52];
     const steel: RGB = [92, 92, 98];
     for (const a of [1, 0]) { this.bar(on(a, -wy), on(a, wy), [48, 48, 52], 0.3); this.bar(on(a, 0), on(a, 0), [70, 70, 76], 0.52); }
+    // rails under the body, a lower pair under those, and how much longer or shorter it all is than on Big Doris
+    const z0 = c.model.rideHeight, high = z0 - 0.1, low = z0 - 0.57, k = c.model.length / 5;
     for (const y of [-0.5, 0.5]) {
-      this.bar(W(2.1, y, 1.52), W(-2.2, y, 1.52), tube, 0.12);
-      this.bar(W(1.3, y, 1.05), W(-1.4, y, 1.05), tube, 0.12);
-      for (const x of [1.3, 0, -1.4]) this.bar(W(x, y, 1.05), W(x + (x > 1 ? 0.5 : x < -1 ? -0.5 : 0), y, 1.52), tube, 0.1);
+      this.bar(W(2.1 * k, y, high), W(-2.2 * k, y, high), tube, 0.12);
+      this.bar(W(1.3 * k, y, low), W(-1.4 * k, y, low), tube, 0.12);
+      for (const x of [1.3 * k, 0, -1.4 * k]) this.bar(W(x, y, low), W(x + Math.sign(x) * 0.5 * k, y, high), tube, 0.1);
     }
     for (let i = 0; i < 4; i++) {
       const s = i % 2 ? 1 : -1, a = i < 2 ? 0 : 1, h = on(a, s * wy * 0.55);
-      this.bar(W(a ? -0.45 : 0.35, s * 0.5, 1.05), h, steel, 0.1);
-      const top = W(c.wheelBase(i).x + (a ? 0.35 : -0.35), s * 0.72, 1.75);
+      this.bar(W((a ? -0.45 : 0.35) * k, s * 0.5, low), h, steel, 0.1);
+      const top = W(c.wheelBase(i).x + (a ? 0.35 : -0.35), s * 0.35 * c.model.width, z0 + 0.13);
       this.bar(top, h, [225, 225, 228], 0.08);
       const at = (t: number) => [0, 1, 2].map((q) => top[q] + (h[q] - top[q]) * t);
       this.bar(at(0.1), at(0.6), c.wrecked ? [60, 50, 46] : [214, 52, 40], 0.18);

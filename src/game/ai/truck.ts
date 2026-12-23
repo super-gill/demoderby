@@ -10,6 +10,8 @@ import { Controller } from '../controllers';
 const PACE = { cars: 11, hump: 13, ramp: 13 }, SMALL = 1;
 /** braking it plans on, m/s2 */
 const EASE = 5;
+/** the way round a row of cars, for anything that cannot drive over one: how far to the open side, how far ahead it pulls out and how far past it cuts back in, m */
+const ROUND = { out: 7.5, from: 20, past: 5 };
 
 /**
  * Drives anything down its lane, round the tyres and home. It eases off for whatever is in its way.
@@ -49,6 +51,14 @@ export class TruckRacer implements Controller {
     return want;
   }
 
+  /** is there something ahead in the lane at `lane` that this is better off driving round? */
+  private avoid(w: World, x: number, lane: number, way: number) {
+    const m = w.car(this.carId)!.model.monster;
+    if (m && !m.light) return false;
+    const near = (p: { x: number; y: number }) => { const d = (p.x - x) * way; return Math.abs(p.y * this.side - lane) < 5 && d > -ROUND.past && d < ROUND.from; };
+    return w.cars.some((o) => o.scrap && near(o.pos)) || !!w.arena.jumps?.some((j) => j.height < SMALL && near(j.p));
+  }
+
   update(w: World, dt: number): ControlInput {
     const c = w.car(this.carId), race = w.event as Sprint | null;
     if (!c || c.wrecked || !race || w.countdown > 0 || w.time < this.react) return NO_INPUT;
@@ -59,8 +69,8 @@ export class TruckRacer implements Controller {
     this.wobble += (this.rng.range(-1, 1) * 1.2 * (1 - this.skill) - this.wobble) * dt;
     // where to aim: down the lane, then round the outside of the tyres
     let tx: number, ty: number;
-    if (homeward && x < postX - 1) { tx = x - 14; ty = backY; }
-    else if (x < postX - 9 && !homeward) { tx = Math.min(x + 14, postX + 2); ty = outY; }
+    if (homeward && x < postX - 1) { tx = x - 14; ty = backY - (this.avoid(w, x, backY, -1) ? ROUND.out : 0); }
+    else if (x < postX - 9 && !homeward) { tx = Math.min(x + 14, postX + 2); ty = outY + (this.avoid(w, x, outY, 1) ? ROUND.out : 0); }
     else {
       const a = Math.atan2(y - postY, x - postX) + 0.75, r = 8.5;
       tx = postX + Math.cos(a) * r; ty = postY + Math.sin(a) * r;

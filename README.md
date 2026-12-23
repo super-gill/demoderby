@@ -100,6 +100,14 @@ Ground that can be dug goes below 0, and a block's `top` is 0 where the block is
 
 How deep it goes, how much weight matters to that and how hard it drags are one setting for every arena (`DIRT`), with sliders in the tuning panel (T).
 
+## Every other vehicle
+
+`src/sim/garage.ts` lists everything the player can drive, by kind (`EVERYTHING`, `kindOf`). A new vehicle is a `CarModel` in `src/sim/data.ts` and a place in there; the menu, events and checks read the list. `cls` or `id` picks what is bolted on over the plain body, in `TRIMS` in `src/render/offroad.ts`.
+
+On a model, `pairs` is what differs between the front and back wheels (how far out, how big, how fat), and `y: 0` is a single wheel in the middle, which does nothing against leaning. `without` is bodywork it never had, `dome` rounds the roof, `tip` is said when it is first driven. An `OffRoad` spec with `light: true` is anything too light to climb over cars; `layout: 'tail'` on one also gives each back wheel its own arm.
+
+Something with `rearSteer` steers with all four wheels until its driver presses C (`ControlInput.frontOnly`). The back wheels ease across over `ASTERN` in `src/sim/wheels.ts`.
+
 ## Big jump and sprint
 
 `src/sim/events.ts` holds both. Big jump: clear the row of cars and touch down between the painted lines on the landing ramp, more cars after each clean one, three misses and it is over. Sprint: mirrored lanes out, round the tyres and back, a three round knockout against `src/game/ai/truck.ts`, which eases off for the cars and humps ahead of it (`PACE`). Its `skill` sets how quick it is, and how often it arrives at something too fast.
@@ -139,6 +147,8 @@ Nothing in it may depend on the game mode or the venue. Put differences in the v
 - `node checks/go.mjs hits` every car driven badly into every ramp face, wall, edge and corner, from all round. No hit may add energy or move a car out of nowhere. Name a car to run just that one.
 - `node checks/go.mjs edges` every car half on and half off ramps, walls and fences: no shove sideways, nothing solid showing through the bodywork or tyres.
 - `node checks/go.mjs sound` rolls, landings, resting and eight cars at once on every kind of map. Slow; name a part, such as `sound ramp`, to run just that.
+- `node checks/go.mjs feel Gnat` what each vehicle is like in a few numbers, side by side: speed, how it turns and slides, how often it rolls.
+- `node checks/go.mjs anywhere Gnat 25` one vehicle on every map: does it get about, stay inside, and last?
 - `node checks/go.mjs derby 6` rounds of The Pit between rivals.
 - `node checks/go.mjs race oval 3` whole races between rivals (`oval`, `figure8`, `circuit`, `rallycross` or `all`).
 - `node checks/go.mjs truck doris` what the trucks are loved for: wheelies, nose stands, saving a roll on the tyre edges, landings, and crawling over a crest (`dustdevil` for the trophy truck; add part of a test's name to run just that).
@@ -149,7 +159,7 @@ Nothing in it may depend on the game mode or the venue. Put differences in the v
 - `node checks/go.mjs events` rivals in the sprint and the desert race, and the big jump at five speeds (`events sprint 6` for one of them).
 - `node checks/go.mjs freak doris dome 5` minutes of a truck thrown about at random, flagging any frame where speed, spin, place or energy changes by more than something real could do.
 - `node checks/go.mjs beached` both tanks set down on top of a car at every sort of angle: do both tracks turn, and do they get themselves off?
-- `node checks/go.mjs field race proving Gladys same 3` whole races or derbies between rivals in any vehicle on any map: who gets home, lap times, and how often they go over, are fetched back or stand still. `same`, `cars` or `any` is who they are up against, then how many, then `tow` for caravans. `all` for every map or vehicle, which takes an hour or so.
+- `node checks/go.mjs field race proving Gladys same 3` whole races or derbies between rivals in any vehicle on any map: who gets home, lap times, and how often they go over, are fetched back or stand still. `same`, `kind`, `cars` or `any` is who they are up against, then how many, then `tow` for caravans. `all` for every map or vehicle, which takes an hour or so.
 - `node checks/go.mjs wade` every vehicle through a trough of water and one of mud, at different speeds: how much of its weight is still on the ground, what it comes out doing, whether it sticks or rolls. `wade gladys 0.5` is one vehicle, half a metre deep.
 - `node checks/go.mjs ruts` soft ground: how deep each vehicle digs, how it drives there against hard ground, whether anything gets stuck in a hole, and whether the same run comes out the same twice. Slow; name a part, such as `ruts driven`. The ground is hard in the other checks unless asked: `freak doris ruts` (or `softcrush`, `pit`, `oval` and others), `show 40 0 1 1`, `truck doris wheelie soft`, `derby 6 1`, `race oval 3 1`, `events sprint 6 1`, `night 3 me 1`.
 - `node checks/go.mjs rest` soft ground against hard: does everything come fully to rest in its own ruts (`rest still`), does bodywork slide over them without digging in (`rest slide`), and do tyres cross them without a jolt (`rest tyres`)? Add part of a vehicle's name to run just that. Fails if anything rocks, or is stopped short or tipped over driving straight.
@@ -163,6 +173,6 @@ Nothing in it may depend on the game mode or the venue. Put differences in the v
 
 ## Controls
 
-Arrows or WASD to drive, Space handbrake, T tuning panel, R repair (test modes), 1 wake/park the other cars, Z/X zoom, M mute, Esc menu. In the test yard L changes the diff. R also flips a vehicle back over once it has stopped.
+Arrows or WASD to drive, Space handbrake, T tuning panel, R repair (test modes), 1 wake/park the other cars, Z/X zoom, C four-wheel steering on and off (monster trucks), M mute, Esc menu. In the test yard L changes the diff. R also flips a vehicle back over once it has stopped.
 
 Commit `bba2a0f` is the last version with the old flat renderer, `da8560e` the last with the old car and truck physics.

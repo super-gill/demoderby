@@ -1,3 +1,4 @@
+import { steersAllRound } from '../sim/data';
 import type { LapTimer } from '../game/laptimer';
 import { Car } from '../sim/car';
 import { PanelId, WALLS } from '../sim/damage';
@@ -299,6 +300,12 @@ export class Hud {
     ctx.textAlign = 'right';
     ctx.fillText(`${Math.round(t)}°C`, bx + bw, 199);
     ctx.textAlign = 'left';
+    // which wheels steer, for a driver with the choice
+    if (steersAllRound(c.model)) {
+      const on = !c.controls.frontOnly;
+      ctx.fillStyle = on ? '#58d16a' : '#f2b630';
+      ctx.fillText('4-WHEEL STEER', 18, 212); ctx.fillText(on ? 'ON (C)' : 'OFF (C)', 18, 225);
+    }
     // speed
     ctx.font = 'bold 30px Impact, sans-serif';
     ctx.fillStyle = '#ffd23a';

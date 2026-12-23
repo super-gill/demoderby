@@ -122,7 +122,7 @@ export class World {
     this.stand();
     if (this.countdown > 0) {
       this.countdown -= dt;
-      for (const c of this.cars) c.controls = { throttle: 0, brake: 0, steer: inputs.get(c.id)?.steer ?? 0, handbrake: true };
+      for (const c of this.cars) { const i = inputs.get(c.id); c.controls = { throttle: 0, brake: 0, steer: i?.steer ?? 0, handbrake: true, frontOnly: i?.frontOnly }; }
     } else {
       for (const c of this.cars) {
         const i = inputs.get(c.id);
@@ -309,7 +309,7 @@ export class World {
     const line = this.arena.centerline;
     for (const c of this.cars) {
       const r = c.rig;
-      if (c.isPlayer || c.model.trailer || c.wrecked || c.scrap || this.event || (this.arena.desert && this.raceLaps)) continue;
+      if (c.isPlayer || c.model.trailer || c.wrecked || c.scrap || this.event || (this.arena.desert && this.raceLaps) || (this.mode === 'sandbox' && (this.arena.parked || this.arena.desert))) continue;
       // up on the bank beside a track: nothing to race on up there
       r.lost = line && !this.arena.inside(c.pos, 0) ? r.lost + dt : 0;
       // or wedged in a heap that nobody in it can drive out of

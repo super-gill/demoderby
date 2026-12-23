@@ -1,5 +1,5 @@
 import { CARAVAN, CarModel, MONSTER_TRUCK, PLAYER_MODELS, RACING_TANK, TROPHY_TRUCK } from '../../sim/data';
-import { EVERYTHING, kindOf } from '../../sim/garage';
+import { EVERYTHING, Kind, kindOf } from '../../sim/garage';
 import { DERBY } from './derby';
 import { drive } from './drive';
 import type { EventDef } from './event';
@@ -10,7 +10,7 @@ import { caravanRace, race } from './race';
 import { SPRINT_RACE } from './sprint';
 
 /** Who turns up against you */
-export type Crowd = 'cars' | 'same' | 'any';
+export type Crowd = 'cars' | 'same' | 'kind' | 'any';
 
 /** Something to do, once there is somewhere to do it. New ones go in `GAMES` */
 export interface Game {
@@ -40,12 +40,14 @@ export const GAMES: Game[] = [DRIVE, RACE, LAST, SHOW, LEAP, DASH];
 
 export interface Choice { model: CarModel; at: Place; game: Game; crowd: Crowd; towing: boolean }
 
-/** what fills in the crowd until somebody chooses: bangers race bangers, and anything odder meets its own kind */
-export const usualCrowd = (m: CarModel): Crowd => (kindOf(m) === 'car' ? 'cars' : 'same');
+/** what fills in the crowd until somebody chooses: bangers for bangers and oddities, a mixed field of its own sort for a truck, and for a tank more of the same, since they are so far apart */
+const USUAL: Record<Kind, Crowd> = { car: 'cars', odd: 'cars', offroad: 'kind', monster: 'kind', tank: 'same' };
+export const usualCrowd = (m: CarModel): Crowd => USUAL[kindOf(m)];
+const fieldOf = (crowd: Crowd, m: CarModel) => ({ cars: undefined, same: [m], kind: EVERYTHING.filter((o) => kindOf(o) === kindOf(m)), any: EVERYTHING })[crowd];
 
 /** The event that a choice comes to */
 export function eventFor({ model, at, game, crowd, towing }: Choice): EventDef {
-  const tow = towing && !!game.tows, def = game.event(at, tow), models = crowd === 'same' ? [model] : crowd === 'any' ? EVERYTHING : undefined;
+  const tow = towing && !!game.tows, def = game.event(at, tow), models = fieldOf(crowd, model);
   return { ...def, tow: tow ? CARAVAN : undefined, rivals: def.rivals && { ...def.rivals, models } };
 }
 

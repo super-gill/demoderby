@@ -27,6 +27,8 @@ export class Keyboard {
 
 export class PlayerController implements Controller {
   private steer = 0;
+  /** the back wheels are to stay straight, on something that steers with those too */
+  frontOnly = false;
   constructor(public carId: number, private kb: Keyboard) {}
   update(_w: World, dt: number): ControlInput {
     const k = this.kb;
@@ -40,6 +42,7 @@ export class PlayerController implements Controller {
       brake: k.has('ArrowDown', 'KeyS') ? 1 : 0,
       steer: this.steer,
       handbrake: k.has('Space'),
+      frontOnly: this.frontOnly,
     };
   }
 }

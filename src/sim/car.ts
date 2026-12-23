@@ -1,4 +1,4 @@
-import { CarModel, axlesAt, modelHandling, wheelCount } from './data';
+import { CarModel, axlesAt, modelHandling, pairAt, wheelCount } from './data';
 import { Damage, Loadout, DEFAULT_LOADOUT, WALLS, loadoutMass } from './damage';
 import { Rig } from './rig';
 import { ControlInput, Handling, NO_INPUT } from './types';
@@ -173,7 +173,7 @@ export class Car {
   /** where the wheel is mounted on an undamaged frame */
   wheelBase(i: number): Vec {
     const x = axlesAt(this.model, this.handling)[i >> 1];
-    const y = (i % 2 === 0 ? -1 : 1) * (this.model.monster?.wheelY ?? this.halfW - 0.22);
+    const y = (i % 2 === 0 ? -1 : 1) * pairAt(this.model, i >> 1).y;
     return { x, y };
   }
 }
