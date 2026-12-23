@@ -6,16 +6,47 @@ import { Rng, clamp, wrapAngle } from '../../sim/vec';
 import { World } from '../../sim/world';
 import { Controller } from '../controllers';
 
-/** Drives a monster truck down its lane, round the tyres and home. `skill` 0..1 sets how brave it is over the jumps. */
+/** the speeds a good driver reaches things at, m/s: a row of cars, small humps, big ones. Any faster and it lands on its side, any slower and it bogs down */
+const PACE = { cars: 11, hump: 13, ramp: 13 }, SMALL = 1;
+/** braking it plans on, m/s2 */
+const EASE = 5;
+
+/**
+ * Drives a monster truck down its lane, round the tyres and home. It eases off for whatever is in its way.
+ * `skill` 0..1 sets how quick it is overall, and how often it misjudges that.
+ */
 export class TruckRacer implements Controller {
   private rng: Rng;
   private react: number;
   private wobble = 0;
   private stuck = 0;
   private back = 0;
+  /** what it is coming up to, and how far out it is about the speed for it */
+  private next = NaN;
+  private judge = 1;
   constructor(public carId: number, seed: number, private skill: number, private side: number) {
     this.rng = new Rng(seed);
     this.react = this.rng.range(0.1, 0.3) + (1 - skill) * 0.5;
+  }
+
+  /** the fastest it should be going now, to reach what is ahead at a speed that suits it */
+  private ease(w: World, x: number, y: number, way: number) {
+    let want = Infinity, near = Infinity, id = NaN;
+    const reach = (at: number, pace: number, to: number, past: number) => {
+      const d = (at - x) * way;
+      if (d < -past) return;
+      if (d < near) { near = d; id = at; }
+      want = Math.min(want, Math.sqrt((pace * this.judge) ** 2 + 2 * EASE * Math.max(0, d - to)));
+    };
+    for (const o of w.cars) if (!o.truck && Math.abs(o.pos.y - y) < 5) reach(o.pos.x, PACE.cars, 5, 4);
+    for (const j of w.arena.jumps ?? []) if (Math.abs(j.p.y - y) < 5) reach(j.p.x, j.height < SMALL ? PACE.hump : PACE.ramp, 1, 1 + (j.flat ?? 0));
+    // a fresh guess for each group of things, not for every car in a row
+    if (Math.abs(id - this.next) > 8 || Number.isNaN(this.next)) {
+      const slack = 1 - this.skill, tooFast = this.rng.next() < 0.25 * slack ** 2;
+      this.judge = tooFast ? 1 + this.rng.range(0.2, 0.5) : 1 - slack * this.rng.range(0, 0.35);
+    }
+    this.next = id;
+    return want;
   }
 
   update(w: World, dt: number): ControlInput {
@@ -37,15 +68,16 @@ export class TruckRacer implements Controller {
     ty = side * (ty + this.wobble);
     const err = wrapAngle(Math.atan2(ty - c.pos.y, tx - x) - c.angle);
     // how fast it dares: slow for the turn, and over each hump no faster than it can land
-    let want = 13 + this.skill * 9;
+    let want = (13 + this.skill * 9) * Math.max(1, this.judge);
     const toTurn = homeward ? Infinity : postX - 6 - x;
     if (x > postX - 9 && !(homeward && x < postX - 1 && Math.abs(err) < 0.5)) want = 6.5 + this.skill * 2;
     else if (toTurn < 60) want = Math.min(want, Math.sqrt((7 + this.skill * 2) ** 2 + 2 * (3.5 + this.skill * 1.5) * Math.max(0, toTurn - 2)));
+    if (x < postX - 6) want = Math.min(want, this.ease(w, x, c.pos.y, homeward ? -1 : 1));
     if (c.air > 0) return { throttle: c.pitch < -0.12 ? 1 : 0, brake: c.pitch > 0.35 ? 1 : 0, steer: 0, handbrake: false };
     if (this.back > 0) { this.back -= Math.abs(err) < 0.6 ? dt * 4 : dt; return { throttle: 0, brake: 1, steer: -Math.sign(err), handbrake: false }; }
     this.stuck = c.speed < 1 && !poseOf(c).tipped ? this.stuck + dt : 0;
     if (this.stuck > 0.9) { this.back = 2.4; this.stuck = 0; }
     const over = c.speed - want;
-    return { throttle: over < 0 ? 1 : 0, brake: over > 1.5 ? 1 : 0, steer: clamp(err * 2.2 - c.angVel * 0.25, -1, 1), handbrake: false };
+    return { throttle: clamp(0.1 - over * 0.6, 0, 1), brake: over > 1.5 ? clamp(over / 5, 0.2, 1) : 0, steer: clamp(err * 2.2 - c.angVel * 0.25, -1, 1), handbrake: false };
   }
 }

@@ -3963,6 +3963,9 @@
   };
 
   // src/game/ai/truck.ts
+  var PACE = { cars: 11, hump: 13, ramp: 13 };
+  var SMALL = 1;
+  var EASE = 5;
   var TruckRacer = class {
     constructor(carId, seed, skill, side) {
       this.carId = carId;
@@ -3971,8 +3974,32 @@
       this.wobble = 0;
       this.stuck = 0;
       this.back = 0;
+      /** what it is coming up to, and how far out it is about the speed for it */
+      this.next = NaN;
+      this.judge = 1;
       this.rng = new Rng(seed);
       this.react = this.rng.range(0.1, 0.3) + (1 - skill) * 0.5;
+    }
+    /** the fastest it should be going now, to reach what is ahead at a speed that suits it */
+    ease(w, x, y, way) {
+      let want = Infinity, near = Infinity, id = NaN;
+      const reach = (at, pace, to, past) => {
+        const d = (at - x) * way;
+        if (d < -past) return;
+        if (d < near) {
+          near = d;
+          id = at;
+        }
+        want = Math.min(want, Math.sqrt((pace * this.judge) ** 2 + 2 * EASE * Math.max(0, d - to)));
+      };
+      for (const o of w.cars) if (!o.truck && Math.abs(o.pos.y - y) < 5) reach(o.pos.x, PACE.cars, 5, 4);
+      for (const j of w.arena.jumps ?? []) if (Math.abs(j.p.y - y) < 5) reach(j.p.x, j.height < SMALL ? PACE.hump : PACE.ramp, 1, 1 + (j.flat ?? 0));
+      if (Math.abs(id - this.next) > 8 || Number.isNaN(this.next)) {
+        const slack = 1 - this.skill, tooFast = this.rng.next() < 0.25 * slack;
+        this.judge = tooFast ? 1 + this.rng.range(0.2, 0.5) : 1 - slack * this.rng.range(0, 0.35);
+      }
+      this.next = id;
+      return want;
     }
     update(w, dt) {
       const c = w.car(this.carId), race = w.event;
@@ -4000,6 +4027,7 @@
       const toTurn = homeward2 ? Infinity : postX - 6 - x;
       if (x > postX - 9 && !(homeward2 && x < postX - 1 && Math.abs(err) < 0.5)) want = 6.5 + this.skill * 2;
       else if (toTurn < 60) want = Math.min(want, Math.sqrt((7 + this.skill * 2) ** 2 + 2 * (3.5 + this.skill * 1.5) * Math.max(0, toTurn - 2)));
+      if (x < postX - 6) want = Math.min(want, this.ease(w, x, c.pos.y, homeward2 ? -1 : 1));
       if (c.air > 0) return { throttle: c.pitch < -0.12 ? 1 : 0, brake: c.pitch > 0.35 ? 1 : 0, steer: 0, handbrake: false };
       if (this.back > 0) {
         this.back -= Math.abs(err) < 0.6 ? dt * 4 : dt;
@@ -4011,7 +4039,7 @@
         this.stuck = 0;
       }
       const over = c.speed - want;
-      return { throttle: over < 0 ? 1 : 0, brake: over > 1.5 ? 1 : 0, steer: clamp(err * 2.2 - c.angVel * 0.25, -1, 1), handbrake: false };
+      return { throttle: clamp(0.1 - over * 0.6, 0, 1), brake: over > 1.5 ? clamp(over / 5, 0.2, 1) : 0, steer: clamp(err * 2.2 - c.angVel * 0.25, -1, 1), handbrake: false };
     }
   };
 
