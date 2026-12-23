@@ -54,6 +54,8 @@ An arena can carry a `Terrain` (`src/sim/terrain.ts`), a grid of heights read by
 
 Rivals on rolling ground are `RoughProfile` in `src/game/ai/rough.ts`. It reads the terrain along the course once: corner speed from grip, and over every crest the fastest take-off whose landing is not too hard, then the braking for both. Skill moves those limits, consistency sets how often one is misjudged. It rights itself after a roll and is put back on the course if lost, no quicker than a driver with an R key. The race on Rattlesnake Run is two laps against five of them (`race` in `src/game/events/race.ts`). How each kind of vehicle likes to be driven is a `Manner`: on tracks they keep the power on in a slide, take harder landings and ease the steering at a crawl, so they can pull themselves out of a bog.
 
+On tracks they go round bends sideways (`slideTo`). `sweep` finds the line with the gentlest bends that fits on the road. From the speed and the bend it works out how hard the tank has to be pulled round, points the nose that far inside with the power on, and slows before the bend, not in it. `Manner.slides` is how hard the least and the most skilled dare to be pulled, in g.
+
 ## Tank
 
 `TANK` in `src/sim/data.ts` (Beryl) is kept out of `CAR_MODELS`. It has no working gun. Nothing in the physics knows it is a tank: it is an `OffRoad` vehicle whose spec has two more things in it, which any vehicle can have.
@@ -86,9 +88,11 @@ Both tracks are joined by a diff locked solid, so they turn together until the d
 
 An arena can have `pools`: hollows with water or mud standing in them (`src/sim/pool.ts`). `wade` pushes on every wheel, stretch of track and piece of belly that is under the surface: it floats a little, is held back by the front it shows, is lifted by what it skims on, and is paddled along by its treads. Nothing in it knows one vehicle from another. Whether something skims, ploughs or bogs down is its weight against the size of what it rides on, and grip goes because the weight has come off the wheels. Every number is in `WATER` and `MUD`. Any vehicle can meet a pool on any map.
 
+What pushes up on a wheel goes through its spring (`Wheels.buoy`), so the suspension carries it, works over the chop and throws the body back up after a landing. A tyre is round and full of air. It floats on what it holds (`SEALED`), and until it is in up to its axle its front slopes, so what it hits is thrown down as much as forwards: it rides up and skips instead of digging in. Its push is felt at the axle. Steered wheels paddle and drag the way they point, so a truck that floats can be driven: Big Doris floats in about 1.2 m. `Soak.slap` is how hard it is being hit, and `Rig.splash` turns each hit into one splash with a size.
+
 The surface is only for show (`src/render/pools.ts`): a sheet of points with waves in water and slow-closing furrows in mud. Splashes, clods and mud sticking to paintwork are in `scene.ts`.
 
-Courses over rolling country are laid out by `layCourse` (`src/sim/course.ts`) from a table of corners and what lies between them: Rattlesnake Run, and the Proving Ground (`src/sim/proving.ts`), which has the water, the bogs and the big jumps. A leg's `dips` are its pools.
+Courses over rolling country are laid out by `layCourse` (`src/sim/course.ts`) from a table of corners and what lies between them: Rattlesnake Run, and the Proving Ground (`src/sim/proving.ts`), which has the water, the bogs and the big jumps. A leg's `dips` are its pools. `lakes` lie away from the course: the one inside the first bend is 1.9 m deep, enough to float Big Doris. Anything put back on the track is put back on dry ground, not in the middle of a bog it needed a run at.
 
 ## Soft ground
 
@@ -161,6 +165,7 @@ Nothing in it may depend on the game mode or the venue. Put differences in the v
 - `node checks/go.mjs beached` both tanks set down on top of a car at every sort of angle: do both tracks turn, and do they get themselves off?
 - `node checks/go.mjs field race proving Gladys same 3` whole races or derbies between rivals in any vehicle on any map: who gets home, lap times, and how often they go over, are fetched back or stand still. `same`, `kind`, `cars` or `any` is who they are up against, then how many, then `tow` for caravans. `all` for every map or vehicle, which takes an hour or so.
 - `node checks/go.mjs wade` every vehicle through a trough of water and one of mud, at different speeds: how much of its weight is still on the ground, what it comes out doing, whether it sticks or rolls. `wade gladys 0.5` is one vehicle, half a metre deep.
+- `node checks/go.mjs skip` the big ones driven and dropped into deep water and mud at speed: whether they skip, how hard the springs work, how they pitch, and how much of each floats at rest.
 - `node checks/go.mjs ruts` soft ground: how deep each vehicle digs, how it drives there against hard ground, whether anything gets stuck in a hole, and whether the same run comes out the same twice. Slow; name a part, such as `ruts driven`. The ground is hard in the other checks unless asked: `freak doris ruts` (or `softcrush`, `pit`, `oval` and others), `show 40 0 1 1`, `truck doris wheelie soft`, `derby 6 1`, `race oval 3 1`, `events sprint 6 1`, `night 3 me 1`.
 - `node checks/go.mjs rest` soft ground against hard: does everything come fully to rest in its own ruts (`rest still`), does bodywork slide over them without digging in (`rest slide`), and do tyres cross them without a jolt (`rest tyres`)? Add part of a vehicle's name to run just that. Fails if anything rocks, or is stopped short or tipped over driving straight.
 - `node checks/go.mjs idle Doris` lets go of everything at random moments on a churned dome floor and waits: no pedals, so nothing may set it moving.

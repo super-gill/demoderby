@@ -48,7 +48,7 @@ export function buildTerrain(t: Tris, g: Terrain, kind: number, side = Math.max(
 function soaked(g: CanvasRenderingContext2D, a: Arena, rng: Rng) {
   for (const q of a.pools ?? []) {
     const [x0, y0, x1, y1] = q.box, w = x1 - x0, h = y1 - y0, dark = q.of === 'mud' ? '52,36,24' : '44,38,30';
-    for (const [out, alpha] of [[7, 0.12], [4.5, 0.18], [2.5, 0.25], [0.5, 0.35]]) { g.fillStyle = `rgba(${dark},${alpha})`; g.beginPath(); g.roundRect(x0 - out, y0 - out, w + out * 2, h + out * 2, 5); g.fill(); }
+    for (const [out, alpha] of [[7, 0.12], [4.5, 0.18], [2.5, 0.25], [0.5, 0.35]]) { g.fillStyle = `rgba(${dark},${alpha})`; g.beginPath(); g.roundRect(x0 - out, y0 - out, w + out * 2, h + out * 2, q.poly.length > 4 ? Math.min(w, h) / 2 + out : 5); g.fill(); }
     for (let i = 0; i < 500; i++) {
       const r = 0.15 + rng.next() ** 2 * 1.1, far = 14;
       g.fillStyle = `rgba(${dark},${0.12 + rng.next() * 0.25})`;

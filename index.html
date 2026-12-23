@@ -28,6 +28,7 @@
   .tabs { display: flex; gap: 4px; border-bottom: 2px solid #ffd23a; margin-bottom: 10px; }
   #menu .tabs button { background: #2b2b30; border-radius: 3px 3px 0 0; color: #8a8578; }
   #menu .tabs button.sel { background: #ffd23a; color: #1a1408; cursor: default; }
+  #build { margin-left: auto; align-self: center; font-size: 13px; color: #ffd23a; }
   #games { display: grid; grid-template-columns: repeat(auto-fit, minmax(122px, 1fr)); gap: 8px; margin-bottom: 12px; }
   #menu .game { background: #c9881a; text-align: left; font-size: 16px; }
   #menu .game:hover { background: #e09c28; }
@@ -100,7 +101,7 @@
         </g>
       </svg>
     </div>
-    <div class="tabs"><button id="arcade" class="sel">ARCADE</button><button id="career" disabled>CAREER: LATER</button></div>
+    <div class="tabs"><button id="arcade" class="sel">ARCADE</button><button id="career" disabled>CAREER: LATER</button><span id="build"></span></div>
     <div id="games"></div>
     <div class="cols">
       <section><h3>VEHICLE</h3><div class="list" id="cars"></div></section>
@@ -3821,6 +3822,7 @@
   var STEP_UP = 0.18;
   var FOLDS = 2600;
   var RUBBER = 7;
+  var LIVELY = 0.5;
   var BULGE = 0.05;
   var SCRUB = 0.35;
   var BED = 0.12;
@@ -4028,6 +4030,8 @@
       this.fall = [];
       /** how much of their steering the back wheels are doing, for a driver who can switch it off, 0 to 1 */
       this.astern = 1;
+      /** what water or mud pushes each wheel up with, N. The body feels it through the spring, which it squeezes as the ground would */
+      this.buoy = [];
       /** how hard the slopes it is climbing push back on it, N */
       this.shove = 0;
       /** whose bodywork each wheel is on, if anybody's */
@@ -4049,7 +4053,7 @@
     }
     reset() {
       const n = this.spec.axles.length;
-      for (const k of ["comp", "tread", "steered", "load", "side", "pressed", "foot", "fall"]) this[k] = new Array(n * 2).fill(0);
+      for (const k of ["comp", "tread", "steered", "load", "side", "pressed", "foot", "fall", "buoy"]) this[k] = new Array(n * 2).fill(0);
       if (this.turned.length !== n * 2) this.turned = new Array(n * 2).fill(0);
       this.wind = new Array(n).fill(0);
       this.shaft = new Array(n).fill(0);
@@ -4058,6 +4062,15 @@
       this.way = 1;
       this.over = [0, 0];
       this.stops = [];
+    }
+    /** how hard the spring of a wheel pushes back when it is up by `comp`, bump stop and all, N */
+    pushes(i, comp) {
+      const { axles, rubber } = this.spec, ax = axles[i >> 1];
+      return Math.max(0, ax.load + ax.spring * (comp + RUBBER * Math.max(0, comp - rubber)));
+    }
+    /** the most that something giving way under a wheel can push it up with, while the body comes down on it at `speed`: past that the wheel just goes up, N */
+    bears(i, speed) {
+      return this.pushes(i, this.comp[i]) + this.spec.axles[i >> 1].damp * (Math.max(0, speed) + LIVELY);
     }
     step(c, body, dt, under, flat, surface, pedals) {
       const { axles, droop, bump, rubber, back, blow, closing, opening, unsprung } = this.spec, h = c.handling, d = c.damage, H = h.cgHeight, { F, Y, Z } = body, m = c.mass;
@@ -4158,7 +4171,19 @@
           }
         }
         free.push(false);
-        if (unsprung) {
+        let afloat = false;
+        const buoy = this.buoy[i];
+        if (buoy > 0 && Z[2] > 0.3) {
+          const rise = clamp(was[i] + (buoy - this.pushes(i, was[i])) * dt / (ax.damp + ax.spring * dt), -droop, bump);
+          if (rise > this.comp[i]) {
+            this.comp[i] = rise;
+            fade[i] = 0;
+            on[i] = null;
+            rate[i] = 0;
+            afloat = true;
+          }
+          this.fall[i] = body.at(r)[2] + (this.comp[i] - was[i]) / dt;
+        } else if (unsprung) {
           const hung = body.at(r)[2], drop = was[i] + (this.fall[i] - G * dt - Math.max(0, ax.load + ax.spring * was[i]) / unsprung * dt - hung) * dt;
           if (Z[2] > 0.5 && drop > this.comp[i] + (best ? BULGE : 0)) {
             this.comp[i] = Math.min(drop, bump);
@@ -4171,8 +4196,8 @@
           this.fall[i] = this.comp[i] <= -droop ? hung : hung + (this.comp[i] - was[i]) / dt;
         }
         if (this.comp[i] > rubber && was[i] <= rubber && rate[i] > 0) this.slams.push({ wheel: i, speed: rate[i] });
-        this.foot[i] = body.p[2] + r[2] - (best ? 0 : ax.radius) + (free[i] ? this.comp[i] + droop - lifted : 0);
-        if (best && !free[i] && (most > droop + bump || fade[i] < 1)) {
+        this.foot[i] = body.p[2] + r[2] - (best ? 0 : ax.radius) + (free[i] || afloat ? this.comp[i] + droop - lifted : 0);
+        if (best && !free[i] && !afloat && (most > droop + bump || fade[i] < 1)) {
           this.stops.push({ r, n: soft ?? bn, deep: Math.max(0, pen - lifted * face), wheel: i, on: bo });
         }
         c.wheels[i].x = body.p[0] + r[0];
@@ -4194,11 +4219,13 @@
           continue;
         }
         this.load[i] = clamp(push + ax.damp * (v > 0 ? closing : opening) * v + ax.barDamp * (v - u), 0, m * G * this.spec.most) * fade[i];
+        const buoy = free[i] ? 0 : this.buoy[i];
+        if (buoy) this.load[i] = Math.max(0, this.load[i] - buoy);
         if (free[i]) continue;
         if (this.load[i] > 0) {
           this.down++;
           borne += this.load[i];
-          sprung += bite[i] = Math.max(0, push) * fade[i];
+          sprung += bite[i] = Math.max(0, push - buoy) * fade[i];
         }
       }
       for (let i = 0; i < n; i++) {
@@ -4891,8 +4918,8 @@
   var OUT = 0.012;
 
   // src/sim/pool.ts
-  var WATER = { heavy: 1e3, stiff: 0, drag: 0.55, lift: 0.13, slick: 0.85, paddle: 0.5 };
-  var MUD = { heavy: 1500, stiff: 9e3, drag: 0.5, lift: 0.06, slick: 0.75, paddle: 0.45 };
+  var WATER = { heavy: 1e3, stiff: 0, drag: 0.55, lift: 0.13, slick: 0.85, paddle: 0.5, chop: 0.08 };
+  var MUD = { heavy: 1500, stiff: 9e3, drag: 0.5, lift: 0.06, slick: 0.75, paddle: 0.45, chop: 0.12 };
   var pool = (of, poly, level) => ({ of, poly, level, box: [Math.min(...poly.map((p) => p.x)), Math.min(...poly.map((p) => p.y)), Math.max(...poly.map((p) => p.x)), Math.max(...poly.map((p) => p.y))] });
   var LIQUIDS = { water: WATER, mud: MUD };
   var inPool = (q, x, y) => {
@@ -4910,57 +4937,69 @@
   var SLAM = 3;
   var SUCK = 0.3;
   var TIGHT = 0.35;
+  var SEALED = 0.75;
   var BLUFF = 0.3;
   var MOST = 0.4;
+  var UNDER = 0.6;
+  var lumps = (x, y) => (Math.sin(x * 0.95 + Math.sin(y * 0.6)) + Math.sin(y * 0.95 + Math.sin(x * 0.6))) / 2;
   function partsOf(c, gear) {
     const m = c.model, H = c.handling.cgHeight, axles = gear.spec.axles, belt = !!gear.spec.belt, parts = [];
     const span2 = belt ? (Math.max(...axles.map((a) => a.x)) - Math.min(...axles.map((a) => a.x))) / (axles.length - 1) : 0;
     axles.forEach((ax, k) => [-1, 1].forEach((s, j) => {
       const i = k * 2 + j;
       if (c.damage.wheelOff[i]) return;
-      parts.push({ x: ax.x, y: s * (ax.y + ax.out), z: (ax.up ?? 0) - H + (gear.comp[i] ?? 0), long: belt ? span2 : ax.radius * 1.4, wide: ax.width, tall: ax.radius * 2, front: belt ? 1 / axles.length : k ? 0.5 : 1, rides: 1, tread: i });
+      parts.push({ x: ax.x, y: s * (ax.y + ax.out), z: (ax.up ?? 0) - H + (gear.comp[i] ?? 0), long: belt ? span2 : ax.radius * 1.4, wide: ax.width, tall: ax.radius * 2, front: belt ? 1 / axles.length : k ? 0.5 : 1, rides: 1, tread: i, round: belt ? 0 : ax.radius });
     }));
     const out = belt ? (axles[0].y + axles[0].out - axles[0].width / 2) * 2 : m.width, rides = m.monster?.bow ? 1 : BLUFF;
-    for (const x of [0.33, 0, -0.33]) for (const y of [-0.25, 0.25]) parts.push({ x: x * m.length, y: y * out, z: m.rideHeight - H, long: m.length / 3, wide: out / 2, tall: m.bodyHeight, front: 1 / 3, rides, tread: -1 });
+    for (const x of [0.33, 0, -0.33]) for (const y of [-0.25, 0.25]) parts.push({ x: x * m.length, y: y * out, z: m.rideHeight - H, long: m.length / 3, wide: out / 2, tall: m.bodyHeight, front: 1 / 3, rides, tread: -1, round: 0 });
     return parts;
   }
   function wade(c, body, gear, pools, reach, dt) {
+    gear.buoy.fill(0);
     const { p } = body, near = pools.filter((q) => p[0] > q.box[0] - reach && p[1] > q.box[1] - reach && p[0] < q.box[2] + reach && p[1] < q.box[3] + reach && p[2] - reach < q.level);
     if (!near.length) return null;
     let soak = null;
-    const flat = Math.hypot(body.F[0], body.F[1]) || 1, fx = body.F[0] / flat, fy = body.F[1] / flat, rows = gear.spec.axles.length * 2;
+    const flat = Math.hypot(body.F[0], body.F[1]) || 1, ahead3 = body.F[0] / flat, across = body.F[1] / flat, rows = gear.spec.axles.length * 2;
     for (const q of partsOf(c, gear)) {
       const r = body.out(q.x, q.y, q.z), x = p[0] + r[0], y = p[1] + r[1], on = near.find((o) => inPool(o, x, y));
       if (!on) continue;
-      const deep = on.level - (p[2] + r[2]) + (body.Z[2] < 0 ? q.tall * -body.Z[2] : 0);
+      const deep = on.level + LIQUIDS[on.of].chop * lumps(x, y) - (p[2] + r[2]) + (body.Z[2] < 0 ? q.tall * -body.Z[2] : 0);
       if (deep <= 0) continue;
+      const st = q.tread >= 0 ? gear.steered[q.tread] : 0, cs = Math.cos(st), sn = Math.sin(st), fx = ahead3 * cs - across * sn, fy = across * cs + ahead3 * sn;
       const { heavy, stiff, drag, lift, paddle } = LIQUIDS[on.of], v = body.at(r), along2 = v[0] * fx + v[1] * fy, side = v[1] * fx - v[0] * fy, fast = Math.hypot(along2, side);
       const area = q.long * q.wide, under = Math.min(deep, q.tall), wet = Math.min(1, deep / FULL), press = 0.5 * heavy;
-      soak ?? (soak = { pool: on, deep: 0, borne: 0, held: 0, work: 0 });
+      soak ?? (soak = { pool: on, deep: 0, borne: 0, held: 0, slap: 0, work: 0 });
       if (deep > soak.deep) {
         soak.deep = deep;
         soak.pool = on;
       }
       const skim = press * fast * fast * lift * q.rides * area * wet * Math.max(0, body.Z[2]), slam = press * v[2] * v[2] * (v[2] < 0 ? SLAM : -SLAM * SUCK) * area * wet;
-      const up = heavy * G2 * area * under * TIGHT + skim + slam;
-      const lifted = Math.min(up * dt, (Math.max(0, -v[2]) + G2 * dt * 2) / body.give(r, [0, 0, 1]));
-      body.push([0, 0, lifted], r);
-      const back = (speed, front) => {
+      const cos = q.round ? clamp(1 - under / q.round, -1, 1) : 0, face = press * drag * along2 * along2 * q.round * q.wide * q.front;
+      const ride = UNDER * face * (1 - cos * cos) ** 1.5 * Math.max(0, body.Z[2]) / 3, plough = face * (2 / 3 - cos + cos ** 3 / 3);
+      const space = q.round ? q.round ** 2 * (Math.acos(cos) - cos * Math.sqrt(1 - cos * cos)) * q.wide * SEALED : area * under * TIGHT;
+      const up = heavy * G2 * space + skim + slam + ride;
+      const lifted = Math.min(up * dt, q.tread >= 0 ? gear.bears(q.tread, -v[2]) * dt : (Math.max(0, -v[2]) + G2 * dt * 2) / body.give(r, [0, 0, 1]));
+      const { Z } = body, rise = q.round || Math.max(0, -q.z), mid = [r[0] + Z[0] * rise, r[1] + Z[1] * rise, r[2] + Z[2] * rise];
+      body.push([0, 0, lifted], mid);
+      if (q.tread >= 0) gear.buoy[q.tread] = lifted / dt;
+      const back = (speed, front2) => {
         const s2 = Math.abs(speed);
-        return s2 < 1e-3 ? 0 : front * (press * drag * s2 * s2 + stiff * Math.min(1, s2));
+        return s2 < 1e-3 ? 0 : front2 * (press * drag * s2 * s2 + stiff * Math.min(1, s2));
       };
+      const front = q.round ? plough + q.front * q.wide * under * stiff * Math.min(1, Math.abs(along2)) : back(along2, q.wide * under * q.front * (q.rides < 1 ? 1 : 0.7));
       const n = [fx, fy, 0], l = [-fy, fx, 0];
-      const f = Math.min(back(along2, q.wide * under * q.front * (q.rides < 1 ? 1 : 0.7)) + skim * CLIMB2, Math.abs(along2) * MOST / dt / body.give(r, n)), g = Math.min(back(side, q.long * under * 0.3), Math.abs(side) * MOST / dt / body.give(r, l));
+      const f = Math.min(front + skim * CLIMB2, Math.abs(along2) * MOST / dt / body.give(r, n)), g = Math.min(back(side, q.long * under * 0.3), Math.abs(side) * MOST / dt / body.give(r, l));
       let push = -Math.sign(along2) * f;
       if (q.tread >= 0) {
         const slip = gear.tread[q.tread] - along2, most = c.handling.enginePower * 1e3 * Math.max(0.1, c.controls.throttle, c.controls.brake) / rows / Math.max(3, Math.abs(gear.tread[q.tread]));
         push += clamp(Math.sign(slip) * press * paddle * slip * slip * area * 0.4 * wet, -most, most);
       }
       const s = -Math.sign(side) * g;
-      body.push([(fx * push - fy * s) * dt, (fy * push + fx * s) * dt, 0], [r[0], r[1], r[2] + under / 2]);
+      body.push([(fx * push - fy * s) * dt, (fy * push + fx * s) * dt, 0], q.round ? mid : [r[0], r[1], r[2] + under / 2]);
       soak.borne += lifted / dt / (c.mass * G2);
       soak.held += f + g;
-      soak.work += f * Math.abs(along2) + g * Math.abs(side) + Math.max(0, slam) * -Math.min(0, v[2]);
+      soak.slap += Math.min(lifted / dt, Math.max(0, up - heavy * G2 * space)) / (c.mass * G2);
+      soak.work += (f + ride) * Math.abs(along2) + g * Math.abs(side) + Math.max(0, slam) * -Math.min(0, v[2]);
     }
     return soak;
   }
@@ -5070,6 +5109,7 @@
   var LEVEL2 = 0.42;
   var NONE = /* @__PURE__ */ new Set();
   var SPLASH = 4e4;
+  var SLAP = 1.2;
   var SCUFF2 = 0.12;
   var Rig = class {
     constructor(car) {
@@ -5129,6 +5169,11 @@
       this.soak = null;
       /** how hard it has been throwing it about lately, W, and how long until another splash is worth calling one */
       this.stirred = 0;
+      /** the same for how hard it has been slapping down on it, as a share of its weight */
+      this.slapped = 0;
+      /** the splash it is in the middle of making, and for how long, s */
+      this.brewing = 0;
+      this.brewed = 0;
       this.calm = 0;
       this.near = { blocks: [], bare: true };
       /** how fast it was coming down on the ground beneath it before anything touched, m/s */
@@ -5453,10 +5498,18 @@
     }
     /** how big a splash it has just made, 0 for none: going in, or coming down much harder than it was a moment ago */
     splash(dt) {
-      const work = this.soak?.work ?? 0, big = work > SPLASH && work > this.stirred * 2 && this.calm <= 0;
+      const work = this.soak?.work ?? 0, slap = this.soak?.slap ?? 0, size = Math.min(2, Math.max(Math.sqrt(work / (SPLASH * 12)), slap > SLAP ? slap / 2 : 0));
+      const hit = slap > SLAP && slap > this.slapped * 1.5 || work > SPLASH && work > this.stirred * 2;
       this.stirred += (work - this.stirred) * Math.min(1, dt * 8);
-      this.calm = big ? 0.5 : this.calm - dt;
-      return big ? Math.min(2, Math.sqrt(work / (SPLASH * 12))) : 0;
+      this.slapped += (slap - this.slapped) * Math.min(1, dt * 6);
+      this.calm -= dt;
+      if (!this.brewing && !(hit && this.calm <= 0)) return 0;
+      this.brewing = Math.max(this.brewing, size);
+      if (size > this.brewing * 0.85 && (this.brewed += dt) < 0.15) return 0;
+      const big = this.brewing;
+      this.brewing = this.brewed = 0;
+      this.calm = 0.5;
+      return big;
     }
     /** after everything has pushed on it: move, and bring the car's flat view up to date */
     move(dt) {
@@ -6164,19 +6217,35 @@
   var Figure8Profile = makeRaceProfile({ crossover: true });
 
   // src/game/ai/rough.ts
+  var EDGE = 3.5;
+  var MOST2 = 0.7;
   var G5 = 9.81;
   var STEP = 2;
   var TOP = 34;
   var SLOWEST = 9;
-  var WHEELS = { nerve: 1, slow: 1, loose: 0.3, gather: 1, settle: 1.8 };
-  var TRACKS = { nerve: 1.3, slow: 0.8, loose: 0.9, gather: 0.5, settle: 0.6 };
+  var WHEELS = { nerve: 1, slow: 1, loose: 0.3, gather: 1, settle: 1.8, sees: 30, closes: 0.6 };
+  var TRACKS = { nerve: 1.3, slow: 0.8, loose: 0.9, gather: 0.5, settle: 0.6, sees: 45, closes: 0.45, slides: [0.27, 0.6] };
+  var INDOORS = { ...TRACKS, slides: void 0, sees: WHEELS.sees, closes: WHEELS.closes };
   var walled = (width) => lerp(0.4, 1, clamp((width - 15) / 3, 0, 1));
-  var mannerOf = (c) => c.model.monster?.tracks ? TRACKS : WHEELS;
+  var mannerOf = (c, arena) => !c.model.monster?.tracks ? WHEELS : arena.desert ? TRACKS : INDOORS;
   var FINE = 4;
   var courses = /* @__PURE__ */ new WeakMap();
+  var swept = /* @__PURE__ */ new WeakMap();
   var plans2 = /* @__PURE__ */ new WeakMap();
-  function survey(arena) {
-    const known = courses.get(arena);
+  function sweep(line2, tx, ty, half) {
+    const n = line2.length, off = new Float32Array(n), at2 = (i) => {
+      const k = (i + 4 * n) % n;
+      return [line2[k].x - ty[k] * off[k], line2[k].y + tx[k] * off[k]];
+    };
+    for (const [far, times] of [[16, 150], [8, 150], [4, 150], [2, 100], [1, 40]]) for (let q = 0; q < times; q++) for (let i = 0; i < n; i++) {
+      const a = at2(i - 2 * far), b = at2(i - far), c = at2(i + far), d = at2(i + 2 * far);
+      const x = (4 * (b[0] + c[0]) - a[0] - d[0]) / 6 - line2[i].x, y = (4 * (b[1] + c[1]) - a[1] - d[1]) / 6 - line2[i].y;
+      off[i] = clamp(lerp(off[i], y * tx[i] - x * ty[i], 0.6), -half, half);
+    }
+    return off;
+  }
+  function survey(arena, wide = false) {
+    const kept2 = wide ? swept : courses, known = kept2.get(arena);
     if (known) return known;
     const line2 = arena.centerline, n = line2.length, tx = new Float32Array(n), ty = new Float32Array(n), turn = new Float32Array(n);
     for (let i = 0; i < n; i++) {
@@ -6193,7 +6262,23 @@
       for (let k = -r; k <= r; k++) s += v[(i + k + n) % n];
       return s / (2 * r + 1);
     });
-    const bend = smooth(turn, 4), off = smooth(bend.map((k) => clamp(k * 60, -1, 1) * 3), 8);
+    let bend = smooth(turn, 4);
+    const off = wide ? sweep(line2, tx, ty, arena.trackWidth / 2 - EDGE) : smooth(bend.map((k) => clamp(k * 60, -1, 1) * 3), 8);
+    if (wide) {
+      const p = line2.map((q, i) => [q.x - ty[i] * off[i], q.y + tx[i] * off[i]]), way = p.map((_, i) => {
+        const a = p[(i + n - 1) % n], b = p[(i + 1) % n];
+        return Math.atan2(b[1] - a[1], b[0] - a[0]);
+      });
+      bend = smooth(new Float32Array(way.map((_, i) => {
+        const a = (i + n - 2) % n, b = (i + 2) % n;
+        let l = 0;
+        for (let k = -2; k < 2; k++) {
+          const u = p[(i + k + n) % n], v = p[(i + k + 1 + n) % n];
+          l += Math.hypot(v[0] - u[0], v[1] - u[1]);
+        }
+        return wrapAngle(way[b] - way[a]) / l;
+      })), 2);
+    }
     const m = n * FINE, raw = new Float32Array(m);
     for (let k = 0; k < m; k++) {
       const i = Math.floor(k / FINE), j = (i + 1) % n, u = k % FINE / FINE, o = lerp(off[i], off[j], u);
@@ -6205,7 +6290,7 @@
       return s / 7;
     });
     const course = { n, tx, ty, bend, off, ground };
-    courses.set(arena, course);
+    kept2.set(arena, course);
     return course;
   }
   function flight(c, k, v) {
@@ -6220,8 +6305,8 @@
     return null;
   }
   function plan(arena, me, skill) {
-    const c = survey(arena), n = c.n, mu = Math.min(me.handling.gripFront, me.handling.gripRear) * arena.surfaceGrip;
-    const t = mannerOf(me), tight = arena.desert || t !== TRACKS ? 1 : walled(arena.trackWidth), lateral2 = mu * lerp(0.42, 0.68, skill) * tight, nerve = lerp(3.2, 6.4, skill) * t.nerve, top = lerp(21, TOP, skill) * tight, slow = mu * G5 * lerp(0.35, 0.55, skill) * t.slow;
+    const t = mannerOf(me, arena), c = survey(arena, !!t.slides), n = c.n, mu = Math.min(me.handling.gripFront, me.handling.gripRear) * arena.surfaceGrip, tight = t === INDOORS ? walled(arena.trackWidth) : 1;
+    const lateral2 = t.slides ? lerp(t.slides[0], t.slides[1], skill) : mu * lerp(0.42, 0.68, skill) * tight, nerve = lerp(3.2, 6.4, skill) * t.nerve, top = lerp(21, TOP, skill) * tight, slow = t.slides ? G5 * lerp(0.3, 0.6, skill) : mu * G5 * lerp(0.35, 0.55, skill) * t.slow;
     const dare = new Float32Array(n), land = [];
     for (let i = 0; i < n; i++) {
       dare[i] = Math.min(top, Math.sqrt(lateral2 * G5 / Math.max(Math.abs(c.bend[i]), 1e-4)));
@@ -6248,13 +6333,28 @@
     return dare;
   }
   var ahead2 = (a, b, n) => ((b - a) % n + n) % n * STEP;
+  function slideTo(me, c, i, lane, half, want, close, line2) {
+    const n = c.n, v = me.speed;
+    const go2 = (k) => {
+      const j = (i + k + n) % n, o = clamp(c.off[j] + lane, -half, half);
+      return [line2[j].x - c.ty[j] * o, line2[j].y + c.tx[j] * o];
+    };
+    const near = Math.max(1, Math.round(v * 0.35 / STEP)), a = go2(near), b = go2(near + 2), way = Math.atan2(b[1] - a[1], b[0] - a[0]), [px, py] = go2(0);
+    const wide = (me.pos.y - py) * Math.cos(way) - (me.pos.x - px) * Math.sin(way), bend = c.bend[(i + near) % n], moving = Math.atan2(me.vel.y, me.vel.x);
+    const drift = v > 4 ? wrapAngle(moving - way) : 0, pull = clamp(v * v * bend / G5 - wide * 0.015 - drift * 1.4, -MOST2, MOST2), hard = Math.abs(pull);
+    const lean = Math.sign(pull) * (0.33 * hard + 11 * Math.max(0, hard - 0.4) ** 2);
+    const nose = wrapAngle((v > 4 ? moving : way - clamp(wide * 0.1, -0.6, 0.6)) + lean - me.angle), steer = nose * 2.5 + (v * bend - me.angVel) * 0.3 + pull * 0.5;
+    const most = me.rig.soak ? 0.4 : v < 5 ? 0.6 : 1;
+    const fast = v - want, round2 = hard > 0.35 && !close;
+    return { throttle: fast < 1 ? 1 : round2 ? 0.8 : 0, brake: fast > 1 + (round2 ? 2 : 0.5) ? clamp(fast / 5, 0.25, 1) : 0, steer: clamp(steer, -most, most), handbrake: false };
+  }
   var RoughProfile = {
     id: "rough",
     drive(d, w, me, dt) {
       const idle = { throttle: 0, brake: 0, steer: 0, handbrake: false }, line2 = w.arena.centerline;
       if (!line2 || !w.arena.terrain) return idle;
       if (w.countdown > 0) return idle;
-      const { p, mem: m } = d, c = survey(w.arena), n = c.n, i = me.trackIdx;
+      const { p, mem: m } = d, c = survey(w.arena, !!mannerOf(me, w.arena).slides), n = c.n, i = me.trackIdx;
       let mine = plans2.get(d);
       if (mine?.arena !== w.arena) plans2.set(d, mine = { arena: w.arena, dare: plan(w.arena, me, p.skill) });
       const pose = poseOf(me), over = pose.tipped;
@@ -6279,7 +6379,7 @@
         return idle;
       }
       if (over) return idle;
-      const tracks = !!me.model.monster?.tracks, t = mannerOf(me);
+      const tracks = !!me.model.monster?.tracks, t = mannerOf(me, w.arena);
       const f = me.forward, vF = me.vel.x * f.x + me.vel.y * f.y, speed = me.speed;
       const facing = wrapAngle(Math.atan2(c.ty[i], c.tx[i]) - me.angle);
       if (me.air > 0.05) {
@@ -6298,7 +6398,7 @@
       for (const o2 of w.cars) {
         if (o2 === me) continue;
         const fwd = ahead2(i, o2.trackIdx, n), back = ahead2(o2.trackIdx, i, n), lon = fwd <= back ? fwd : -back;
-        if (lon < -7 || lon > 30) continue;
+        if (lon < -7 || lon > t.sees) continue;
         const lat = at2(o2), gap2 = lat - here;
         if (Math.abs(lon) < 7 && Math.abs(gap2) < 3.6) nudge -= Math.sign(gap2 || 1) * (3.6 - Math.abs(gap2)) * (1.1 - p.aggression * 0.6);
         if (lon < 3 || Math.abs(lat - (c.off[(i + Math.round(lon / STEP)) % n] + (m.lane ?? 0))) > 3) continue;
@@ -6306,7 +6406,7 @@
         if (theirs > speed + 1.5) continue;
         const side = lat > 0 ? -1 : 1;
         shift = clamp(lat + side * 4 - c.off[(i + Math.round(lon / STEP)) % n], -half * 1.5, half * 1.5);
-        if (Math.abs(gap2) < 2.8) cap = Math.min(cap, Math.max(5, theirs + (lon - 6.5 - p.caution * 5) * 0.6));
+        if (Math.abs(gap2) < 2.8) cap = Math.min(cap, Math.max(5, theirs + (lon - 6.5 - p.caution * 5) * t.closes));
       }
       if (tracks) m.lane ?? (m.lane = here - c.off[i]);
       m.lane = (m.lane ?? 0) + (shift + nudge - (m.lane ?? 0)) * Math.min(1, dt * (shift || nudge ? 1.8 : t.settle));
@@ -6322,11 +6422,14 @@
       for (let k = 1; k < 5; k++) want = Math.min(want, mine.dare[(i + k) % n]);
       want = Math.min(want * m.pace, cap) * (1 - (1 - me.damage.condition) * p.caution * 0.3);
       const fast = speed - want;
+      const hot = me.damage.temp - 104, ease3 = hot > 0 ? clamp(1 - hot / 18, 0.3, 1) : 1;
+      if (t.slides) {
+        const k = slideTo(me, c, i, m.lane, half, want, cap < speed, line2);
+        return { ...k, throttle: k.throttle * ease3 };
+      }
       let throttle = fast < -0.7 ? 1 : fast < 0.6 ? 0.45 : 0;
       if (Math.abs(slide) > t.loose) throttle *= 0.5;
-      const hot = me.damage.temp - 104;
-      if (hot > 0) throttle *= clamp(1 - hot / 18, 0.3, 1);
-      return { throttle, brake: fast > 1.5 ? clamp(fast / 6, 0.2, 1) : 0, steer: clamp(steer, -1, 1), handbrake: false };
+      return { throttle: throttle * ease3, brake: fast > 1.5 ? clamp(fast / 6, 0.2, 1) : 0, steer: clamp(steer, -1, 1), handbrake: false };
     }
   };
 
@@ -6496,7 +6599,7 @@
   }
   var hollow = (leg, u) => (leg?.dips ?? []).reduce((h, d) => h + d.deep * ease2((u - d.from) / (d.ramp ?? 8)) * ease2((d.to - u) / (d.ramp ?? 8)), 0);
   var brim = (leg, u) => (leg?.dips ?? []).reduce((h, d) => Math.max(h, 0.7 - Math.max(0, d.from - u, u - d.to) * 0.3), -9);
-  function layCourse({ corners, start: start2, half: [X, Y], round: round2, width }) {
+  function layCourse({ corners, start: start2, half: [X, Y], round: round2, width, lakes = [] }) {
     const marks = survey2(corners, start2), n = marks.length, few = marks.filter((_, i) => i % 6 === 0);
     const depth = (x, y) => {
       const qx = Math.abs(x) - (X - round2), qy = Math.abs(y) - (Y - round2);
@@ -6535,7 +6638,12 @@
       const wild = sum / weight + Math.max(1.5 * dunes, brim(leg, u));
       return land * (LAID + lerp(wild, track, Math.max(on, out > 0 ? Math.min(1, bank * 2) * (1 - ease2((d - 14) / 12)) : 0)) + rise);
     };
-    const cell = 0.9, terrain = new Terrain(-X, -Y, Math.ceil(X * 2 / cell) + 1, Math.ceil(Y * 2 / cell) + 1, cell, height2);
+    const full = LAID + 0.6, dug = (x, y) => lakes.reduce((h, l) => {
+      const far = Math.hypot((x - l.x) / l.rx, (y - l.y) / l.ry), out = (far - 1) * Math.min(l.rx, l.ry), rim = full + SHORT;
+      if (out > 14) return h;
+      return out > 0 ? lerp(Math.max(rim, h), h, ease2(out / 14)) : rim - (l.deep + SHORT) * ease2(-out / l.bank);
+    }, height2(x, y));
+    const cell = 0.9, terrain = new Terrain(-X, -Y, Math.ceil(X * 2 / cell) + 1, Math.ceil(Y * 2 / cell) + 1, cell, lakes.length ? dug : height2);
     const line2 = marks.map(({ x, y }) => ({ x, y }));
     const sections = [];
     marks.forEach((q, i) => {
@@ -6549,7 +6657,7 @@
         return terrain.at(p.x, p.y);
       };
       return pool(d.of, poly, Math.min(brink(d.from), brink(d.to)) - SHORT);
-    }));
+    })).concat(lakes.map((l) => pool(l.of, Array.from({ length: 32 }, (_, k) => ({ x: l.x + Math.cos(k / 16 * Math.PI) * l.rx, y: l.y + Math.sin(k / 16 * Math.PI) * l.ry })), full)));
     return { line: line2, terrain, depth, sections, pools, flags: [width / 2 + 1, -width / 2 - 1].flatMap((d) => offsetLine(line2, d).filter((_, i) => i % 6 === 4)) };
   }
 
@@ -6573,12 +6681,13 @@
     [180, 114, 38, 0.9, { name: "THE PLUNGE", dips: [{ of: "water", from: 18, to: 68, deep: 1, ramp: 7 }, { of: "mud", from: -134, to: -74, deep: 0.65 }], bumps: (x) => kicker(x, 80, -1, 18, 10, 2.7, 1.6) + table(x, -14, -1, 18, 8, 26, 2.6, 1.6) }],
     [-180, 114, 42, 0.5, { name: "THE FORD", dips: [{ of: "water", from: -6, to: 18, deep: 0.6, ramp: 6 }], bumps: (y) => 1.2 * swell(y, 44, 26) + 1.2 * swell(y, -34, 26) }]
   ];
+  var LAKE = { of: "water", x: -132, y: 4, rx: 21, ry: 40, deep: 1.9, bank: 11 };
   function provingGround(soft = 0) {
-    const { line: line2, terrain, depth, sections, flags, pools } = layCourse({ corners: COURSE, start: -126, half: [HALF_X2, HALF_Y2], round: ROUND3, width: WIDTH }), outer = roundedRect(HALF_X2 * 2, HALF_Y2 * 2, ROUND3, 8);
+    const { line: line2, terrain, depth, sections, flags, pools } = layCourse({ corners: COURSE, start: -126, half: [HALF_X2, HALF_Y2], round: ROUND3, width: WIDTH, lakes: [LAKE] }), outer = roundedRect(HALF_X2 * 2, HALF_Y2 * 2, ROUND3, 8);
     const posts = [], rng = new Rng(11);
     for (let k = 0; k < 900 && posts.length < 16; k++) {
       const p = { x: (rng.next() * 2 - 1) * (HALF_X2 - 14), y: (rng.next() * 2 - 1) * (HALF_Y2 - 14) }, r = 1.2 + rng.next() * 1.8;
-      if (depth(p.x, p.y) > 18 && distToLine(line2, p).d > WIDTH / 2 + 9 + r && posts.every((o) => Math.hypot(o.p.x - p.x, o.p.y - p.y) > o.r + r + 14)) posts.push({ p, r, kind: "rock" });
+      if (depth(p.x, p.y) > 18 && Math.hypot((p.x - LAKE.x) / (LAKE.rx + 9), (p.y - LAKE.y) / (LAKE.ry + 9)) > 1 && distToLine(line2, p).d > WIDTH / 2 + 9 + r && posts.every((o) => Math.hypot(o.p.x - p.x, o.p.y - p.y) > o.r + r + 14)) posts.push({ p, r, kind: "rock" });
     }
     const clear = (x, y) => pools.some((q) => q.of === "water" && inPool(q, x, y)) ? 0 : posts.reduce((d, q) => Math.min(d, Math.hypot(q.p.x - x, q.p.y - y) - q.r - DRY), depth(x, y) - DRY);
     return {
@@ -7290,17 +7399,17 @@
       if (line2) {
         const n = line2.length, tail = c.towing ? c.model.length / 2 + c.towing.model.length : 0;
         const free = (at2) => !this.cars.some((o) => o !== c && o !== c.towing && Math.hypot(o.pos.x - at2.x, o.pos.y - at2.y) < 6);
+        const dry = (at2) => !this.arena.pools?.some((q) => inPool(q, at2.x, at2.y));
         const room = (i) => {
           const p = line2[i], q = line2[(i + 2) % n], d = Math.hypot(q.x - p.x, q.y - p.y) || 1;
-          return free(p) && (!tail || free({ x: p.x - (q.x - p.x) / d * tail, y: p.y - (q.y - p.y) / d * tail }));
+          return free(p) && dry(p) && (!tail || free({ x: p.x - (q.x - p.x) / d * tail, y: p.y - (q.y - p.y) / d * tail }));
         };
         let idx = c.trackIdx;
         const last2 = c.putBackAt, off = Math.abs(idx - last2.idx), beaten = Math.min(off, n - off) < NEAR && this.time - last2.time > A_GO;
-        const goes = beaten ? last2.goes + 1 : 0, bogged = (i) => this.arena.pools?.some((q) => inPool(q, line2[i].x, line2[i].y));
+        const goes = beaten ? last2.goes + 1 : 0;
         if (beaten) {
           idx = (idx + goes * TOWED) % n;
-          for (let k = 0; k < n && bogged(idx); k++) idx = (idx + 1) % n;
-          while (!room(idx)) idx = (idx + 4) % n;
+          for (let k = 0; k < n && !room(idx); k++) idx = (idx + 1) % n;
           c.trackIdx = idx;
         }
         c.putBackAt = { time: this.time, idx, goes };
@@ -10630,7 +10739,7 @@ mass    ${c.mass.toFixed(0)} kg`;
       for (const [out, alpha] of [[7, 0.12], [4.5, 0.18], [2.5, 0.25], [0.5, 0.35]]) {
         g.fillStyle = `rgba(${dark},${alpha})`;
         g.beginPath();
-        g.roundRect(x0 - out, y0 - out, w + out * 2, h + out * 2, 5);
+        g.roundRect(x0 - out, y0 - out, w + out * 2, h + out * 2, q.poly.length > 4 ? Math.min(w, h) / 2 + out : 5);
         g.fill();
       }
       for (let i = 0; i < 500; i++) {
@@ -10765,7 +10874,7 @@ mass    ${c.mass.toFixed(0)} kg`;
   var LASTS = 0.42;
   var CLOSES = 7;
   var OOZES = 0.05;
-  var MOST2 = 0.6;
+  var MOST3 = 0.6;
   var VS = `
 in vec3 aPos; in vec4 aCol; in vec3 aAux;
 uniform mat4 uVP; uniform sampler2D uSurface; uniform vec4 uPlace;
@@ -10861,6 +10970,7 @@ void main() {
     }
     disturb(s, c, dt) {
       const { pool: pool2, nx, ny, at: at2, v } = s, mud = pool2.of === "mud", { body, gear } = c.rig, H = c.handling.cgHeight, m = c.model, reach = c.halfL + 2.5, f = c.forward, r = c.right, fast = Math.min(1, c.speed / 14);
+      const dent = mud ? 1 : fast, churn = Math.min(1, Math.abs(gear.tread[0] ?? 0) / 14);
       const belly = body.p[2] - H + m.rideHeight - pool2.level, foot = body.p[2] - H - pool2.level, lane = gear.spec.axles[0], [x0, y0] = pool2.box;
       const i0 = Math.max(1, Math.floor((c.pos.x - reach - x0) / CELL)), i1 = Math.min(nx - 2, Math.ceil((c.pos.x + reach - x0) / CELL)), j0 = Math.max(1, Math.floor((c.pos.y - reach - y0) / CELL)), j1 = Math.min(ny - 2, Math.ceil((c.pos.y + reach - y0) / CELL));
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
@@ -10868,13 +10978,13 @@ void main() {
         if (at2[q + 1] < -0.1) continue;
         const beyond = Math.max(Math.abs(a) - c.halfL, b - c.halfW), under = beyond < 0, tread = Math.abs(b - lane.y - lane.out) < lane.width / 2 + 0.15;
         if (under) {
-          const to = clamp(tread ? foot : belly, -Math.min(MOST2, Math.max(0, at2[q + 1]) * 0.9), 0);
+          const to = clamp((tread ? foot : belly) * dent, -Math.min(MOST3, Math.max(0, at2[q + 1]) * 0.9), 0);
           if (to < 0) {
             const was = at2[q];
             at2[q] = Math.min(was, was + (to - was) * Math.min(1, dt * (mud ? 14 : 9)));
             v[k] *= 0.5;
           }
-          at2[q + 2] = Math.min(1, at2[q + 2] + dt * (mud ? 6 : 1 + 7 * fast));
+          at2[q + 2] = Math.min(1, at2[q + 2] + dt * (mud ? 6 : 8 * Math.max(fast, tread ? churn : 0)));
         } else if (beyond < 1.3) {
           const w = (1 - beyond / 1.3) * (a > c.halfL * 0.4 ? 1.5 : 0.8) * Math.min(1, c.speed / 5);
           if (mud) at2[q] = Math.min(0.2, at2[q] + w * dt * 1.4);
@@ -10898,7 +11008,7 @@ void main() {
       }
       for (let k = 0; k < v.length; k++) {
         const q = k * KEPT2;
-        if (v[k] || at2[q]) at2[q] = clamp(mud ? (at2[q] + v[k]) * close : at2[q] + v[k] * dt, -MOST2, 0.45);
+        if (v[k] || at2[q]) at2[q] = clamp(mud ? (at2[q] + v[k]) * close : at2[q] + v[k] * dt, -MOST3, 0.45);
       }
     }
     /** `set` puts in everything it has in common with the rest of the picture. The sun's shadows are on unit 3 */
@@ -10926,7 +11036,7 @@ void main() {
   var FLOOR_RES = 12;
   var FLOOR_RES_BIG = 8;
   var MARGIN = 26;
-  var MOST3 = 3e3;
+  var MOST4 = 3e3;
   var MUDDY = [74, 54, 38];
   var FOAM = [226, 232, 230];
   var MURK = [150, 152, 138];
@@ -11148,7 +11258,7 @@ void main() {
       return this.arena.terrain ? groundAt(this.arena, p) : 0;
     }
     emit(k, x, y, z, vx, vy, vz, life, size, c) {
-      if (this.parts.length > MOST3) this.parts.shift();
+      if (this.parts.length > MOST4) this.parts.shift();
       this.parts.push({ k, x, y, z, vx, vy, vz, life, max: life, size, c });
     }
     handleEvents(world, events, playerId) {

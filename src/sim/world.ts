@@ -7,10 +7,10 @@ import type { EventRules } from './events';
 import { Freestyle } from './freestyle';
 import { Hitch } from './hitch';
 import { landOf } from './land';
-import { inPool } from './pool';
 import { type Rig, stepRigs } from './rig';
 import { SHELL, type Touch } from './solid';
 import { Squash } from './squash';
+import { inPool } from './pool';
 import { type Vec, Rng, clamp } from './vec';
 
 export type SimEvent =
@@ -219,15 +219,16 @@ export class World {
       const n = line.length, tail = c.towing ? c.model.length / 2 + c.towing.model.length : 0;
       // not on top of anything, and nor is whatever it is towing: a little further back until there is room, round behind the start line if need be
       const free = (at: Vec) => !this.cars.some((o) => o !== c && o !== c.towing && Math.hypot(o.pos.x - at.x, o.pos.y - at.y) < 6);
-      const room = (i: number) => { const p = line[i], q = line[(i + 2) % n], d = Math.hypot(q.x - p.x, q.y - p.y) || 1; return free(p) && (!tail || free({ x: p.x - ((q.x - p.x) / d) * tail, y: p.y - ((q.y - p.y) / d) * tail })); };
+      // (nor standing in the middle of a bog that it needed a run at)
+      const dry = (at: Vec) => !this.arena.pools?.some((q) => inPool(q, at.x, at.y));
+      const room = (i: number) => { const p = line[i], q = line[(i + 2) % n], d = Math.hypot(q.x - p.x, q.y - p.y) || 1; return free(p) && dry(p) && (!tail || free({ x: p.x - ((q.x - p.x) / d) * tail, y: p.y - ((q.y - p.y) / d) * tail })); };
       let idx = c.trackIdx;
       // it has had a go at this and got nowhere: towed on past what stopped it, further each time, and right out of a bog
       const last = c.putBackAt, off = Math.abs(idx - last.idx), beaten = Math.min(off, n - off) < NEAR && this.time - last.time > A_GO;
-      const goes = beaten ? last.goes + 1 : 0, bogged = (i: number) => this.arena.pools?.some((q) => inPool(q, line[i].x, line[i].y));
+      const goes = beaten ? last.goes + 1 : 0;
       if (beaten) {
         idx = (idx + goes * TOWED) % n;
-        for (let k = 0; k < n && bogged(idx); k++) idx = (idx + 1) % n;
-        while (!room(idx)) idx = (idx + 4) % n;
+        for (let k = 0; k < n && !room(idx); k++) idx = (idx + 1) % n;
         c.trackIdx = idx;
       }
       c.putBackAt = { time: this.time, idx, goes };

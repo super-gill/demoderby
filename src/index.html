@@ -28,6 +28,7 @@
   .tabs { display: flex; gap: 4px; border-bottom: 2px solid #ffd23a; margin-bottom: 10px; }
   #menu .tabs button { background: #2b2b30; border-radius: 3px 3px 0 0; color: #8a8578; }
   #menu .tabs button.sel { background: #ffd23a; color: #1a1408; cursor: default; }
+  #build { margin-left: auto; align-self: center; font-size: 13px; color: #ffd23a; }
   #games { display: grid; grid-template-columns: repeat(auto-fit, minmax(122px, 1fr)); gap: 8px; margin-bottom: 12px; }
   #menu .game { background: #c9881a; text-align: left; font-size: 16px; }
   #menu .game:hover { background: #e09c28; }
@@ -100,7 +101,7 @@
         </g>
       </svg>
     </div>
-    <div class="tabs"><button id="arcade" class="sel">ARCADE</button><button id="career" disabled>CAREER: LATER</button></div>
+    <div class="tabs"><button id="arcade" class="sel">ARCADE</button><button id="career" disabled>CAREER: LATER</button><span id="build">__BUILD__</span></div>
     <div id="games"></div>
     <div class="cols">
       <section><h3>VEHICLE</h3><div class="list" id="cars"></div></section>
