@@ -5,16 +5,18 @@ import { Rng } from '../sim/vec';
 import { Personality, rollPersonality, describe } from './ai/personality';
 
 /**
- * A banger night: one car, three events, damage carried all the way through.
+ * A banger night: one car, four events, damage carried all the way through.
  * Between events there is only so much time in the pits, so every problem is a choice:
  * fix it properly, bodge it, or leave it and drive round it.
  */
-export type NightVenue = 'oval' | 'figure8' | 'pit';
-export interface NightEvent { venue: NightVenue; title: string; laps: number; mul: number }
+export type NightVenue = 'oval' | 'figure8' | 'caravans' | 'pit';
+export interface NightEvent { venue: NightVenue; title: string; /** what the results call it */ name: string; laps: number; mul: number }
 export const NIGHT_EVENTS: NightEvent[] = [
-  { venue: 'oval', title: 'HEAT: SPEEDWAY OVAL', laps: 4, mul: 1 },
-  { venue: 'figure8', title: 'FIGURE 8', laps: 4, mul: 1 },
-  { venue: 'pit', title: 'FINAL: LAST CAR STANDING', laps: 0, mul: 2 },
+  { venue: 'oval', title: 'HEAT: SPEEDWAY OVAL', name: 'Heat', laps: 4, mul: 1 },
+  { venue: 'figure8', title: 'FIGURE 8', name: 'Figure 8', laps: 4, mul: 1 },
+  // everybody gets a caravan off the scrap pile for this one, and leaves what is left of it behind
+  { venue: 'caravans', title: 'CARAVAN RACE: BRING IT HOME', name: 'Caravans', laps: 3, mul: 1 },
+  { venue: 'pit', title: 'FINAL: LAST CAR STANDING', name: 'Final', laps: 0, mul: 2 },
 ];
 export const PIT_MINUTES = 30;
 export const POINTS = [10, 8, 6, 5, 4, 3, 2, 1];

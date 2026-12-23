@@ -32,7 +32,7 @@ export function lastStandingResults({ w }: Run): Results {
 }
 
 /** how the caravan somebody set off with came out of it */
-function caravanOf(w: World, c: Car) {
+export function caravanOf(w: World, c: Car) {
   const t = w.cars.find((o) => o.model.trailer && o.owner === c), d = t?.damage;
   if (!d || w.short(c)) return c.parted ? `Lost on lap ${Math.min(c.parted, w.raceLaps)}` : 'None';
   const walls = WALLS.filter((p) => d.attached(p)).length, left = t.model.trailer!.aboard.length - d.spilt;
