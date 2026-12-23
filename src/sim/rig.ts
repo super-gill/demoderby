@@ -26,6 +26,8 @@ const TIP_ROLL = 0.6, TIP_PITCH = 0.78, LEVEL = 0.42;
 const NONE: Set<Block> = new Set();
 /** least work done on water in throwing it about for anybody to notice, W */
 const SPLASH = 40000;
+/** and thrown up by this much of its weight it has slapped down on it, however little it has moved */
+const SLAP = 1.2;
 /** a tyre this little below the top of something still came over the top of it, m */
 const SCUFF = 0.12;
 /**
@@ -375,13 +377,26 @@ export class Rig implements Solid {
   soak: Soak | null = null;
   /** how hard it has been throwing it about lately, W, and how long until another splash is worth calling one */
   private stirred = 0;
+  /** the same for how hard it has been slapping down on it, as a share of its weight */
+  private slapped = 0;
+  /** the splash it is in the middle of making, and for how long, s */
+  private brewing = 0;
+  private brewed = 0;
   private calm = 0;
   /** how big a splash it has just made, 0 for none: going in, or coming down much harder than it was a moment ago */
   splash(dt: number) {
-    const work = this.soak?.work ?? 0, big = work > SPLASH && work > this.stirred * 2 && this.calm <= 0;
+    const work = this.soak?.work ?? 0, slap = this.soak?.slap ?? 0, size = Math.min(2, Math.max(Math.sqrt(work / (SPLASH * 12)), slap > SLAP ? slap / 2 : 0));
+    const hit = (slap > SLAP && slap > this.slapped * 1.5) || (work > SPLASH && work > this.stirred * 2);
     this.stirred += (work - this.stirred) * Math.min(1, dt * 8);
-    this.calm = big ? 0.5 : this.calm - dt;
-    return big ? Math.min(2, Math.sqrt(work / (SPLASH * 12))) : 0;
+    this.slapped += (slap - this.slapped) * Math.min(1, dt * 6);
+    this.calm -= dt;
+    if (!this.brewing && !(hit && this.calm <= 0)) return 0;
+    // it takes a moment to go in as hard as it is going to, and there is one splash for that, not one for the first touch
+    this.brewing = Math.max(this.brewing, size);
+    if (size > this.brewing * 0.85 && (this.brewed += dt) < 0.15) return 0;
+    const big = this.brewing;
+    this.brewing = this.brewed = 0; this.calm = 0.5;
+    return big;
   }
   near: Patch = { blocks: [], bare: true };
 
