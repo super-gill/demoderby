@@ -9,6 +9,7 @@ import { bodyLook, buildBigTyre, buildBody, buildWheel } from './carmesh';
 import { mix, rgb, RGB } from './color';
 import { LEVEL, buildCliff, buildRock, buildScenery, buildTerrain, shadeTerrain } from './desert';
 import { CROWD, Eye, GLOW, IDENTITY, Mat, Mesh, P3, Program, Tris, eyeAt, frame, ortho, perspective, toScreen } from './gl';
+import { Pools } from './pools';
 import { Scene } from './scene';
 import { drawTracks } from './tank';
 
@@ -18,16 +19,18 @@ const DIRT = -4, FLOOR = -5;
 /** towards the sun; nearly overhead, so a truck's shadow sits just about under it and shows where it will land */
 const SUN: P3 = [0.26, -0.2, 0.945];
 const SHADOW_RES = 2048;
-const SKY: RGB = [28, 32, 26], DESERT_SKY: RGB = [196, 205, 208];
+const SKY: RGB = [28, 32, 26], DESERT_SKY: RGB = [196, 205, 208], MOOR_SKY: RGB = [164, 172, 176];
+/** the seat, m up a vehicle: mud flung at it thins out above that */
+const CLEAN = 1.6;
 
 const SOLID_VS = `
 in vec3 aPos; in vec4 aCol; in vec3 aAux;
 uniform mat4 uVP, uM; uniform float uTime, uCheer;
-out vec3 vPos; out vec4 vCol; out vec3 vAux;
+out vec3 vOwn; out vec3 vPos; out vec4 vCol; out vec3 vAux;
 void main() {
   vec4 w = uM * vec4(aPos, 1.0);
   if (aAux.x == ${CROWD}.0) w.z += max(0.0, sin(uTime * 14.0 + aAux.y)) * uCheer * 0.35;
-  vPos = w.xyz; vCol = aCol; vAux = aAux;
+  vOwn = aPos; vPos = w.xyz; vCol = aCol; vAux = aAux;
   gl_Position = uVP * w;
 }`;
 /** soft ground: one square of the grid, put in its place and lifted to the heights in a texture, the same ones the wheels feel */
@@ -53,7 +56,12 @@ const solidFs = (soft: boolean) => `
 in vec3 vPos; in vec4 vCol; in vec3 vAux;
 uniform sampler2D uFloor, uMarks, uDigits; uniform sampler2DShadow uShadow;
 uniform mat4 uSunVP; uniform vec3 uSun, uEye, uFwd; uniform vec4 uArea; uniform float uPersp, uSoft; uniform vec4 uHaze;
-${soft ? 'in vec2 vCell; in vec3 vBase; uniform sampler2D uHeights; uniform vec4 uGrid;' : ''}
+${soft ? 'in vec2 vCell; in vec3 vBase; uniform sampler2D uHeights; uniform vec4 uGrid;' : `in vec3 vOwn; uniform float uMuck;
+float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float noise(vec3 p) {
+  vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); vec2 e = vec2(0, 1);
+  return mix(mix(mix(hash(i), hash(i + e.yxx), f.x), mix(hash(i + e.xyx), hash(i + e.yyx), f.x), f.y), mix(mix(hash(i + e.xxy), hash(i + e.yxy), f.x), mix(hash(i + e.xyy), hash(i + 1.0), f.x), f.y), f.z);
+}`}
 out vec4 o;
 void main() {
   // each face is lit from its own slope, turned to face the viewer
@@ -81,6 +89,11 @@ void main() {
     c *= clamp(1.0 + d.x * 0.75 - d.y * 0.45, 0.5, 1.45) * mix(vec3(1.0), vec3(0.62, 0.56, 0.52), smoothstep(0.01, 0.17, -h)) * (1.0 + 0.9 * clamp(h, 0.0, 0.2));` : ''}
     if (k == ${GLOW}.0) { o = vec4(c, 1.0); return; }
   }
+  ${soft ? '' : `// spattered with mud, thickest low down
+  if (uMuck > 0.02) {
+    float m = noise(vOwn * 2.3) * 0.55 + noise(vOwn * 7.0) * 0.3 + noise(vOwn * 19.0) * 0.15;
+    c = mix(c, vec3(0.31, 0.235, 0.165) * (0.75 + 0.5 * noise(vOwn * 9.0)), 0.94 * smoothstep(0.0, 0.07, uMuck * 1.05 - m - max(0.0, vOwn.z) * ${(0.35 / CLEAN).toFixed(3)}));
+  }`}
   float light = 0.66 + 0.1556 * (n.x - n.y) * (1.0 - abs(n.z)) + 0.34 * n.z;
   float facing = smoothstep(0.12, 0.4, dot(n, uSun));
   if (facing > 0.0) {
@@ -136,6 +149,7 @@ export class Renderer extends Scene {
   private squares: number[] = [];
   private plot!: Mesh;
   private puffs!: Program;
+  private pools!: Pools;
   private tris = new Tris();
   private live!: Mesh;
   private air!: Mesh;
@@ -182,6 +196,7 @@ export class Renderer extends Scene {
     this.ruts = new Program(gl, DIRT_VS, solidFs(true));
     this.depth = new Program(gl, SOLID_VS, DEPTH_FS);
     this.puffs = new Program(gl, PUFF_VS, PUFF_FS);
+    this.pools = new Pools(gl);
     [this.live, this.air, this.world3, this.groundMesh, this.seats, this.plot] = Array.from({ length: 6 }, () => new Mesh(gl));
     this.floorTex = gl.createTexture()!; this.marksTex = gl.createTexture()!; this.digits = gl.createTexture()!;
     this.heights = gl.createTexture()!; this.baseTex = gl.createTexture()!;
@@ -275,12 +290,13 @@ export class Renderer extends Scene {
     t.reset();
     for (const { wall, pts } of this.walls) { const c = rgb(wall.color); t.prism(pts, 0, wall.height, pack(c), pack(mix(c, [255, 255, 255], 0.15))); }
     this.buildBanks(t);
-    for (const p of arena.posts) if (p.kind === 'rock') buildRock(t, p.p, p.r, groundAt(arena, p.p)); else this.buildPost(t, p.p, p.r, p.kind);
+    for (const p of arena.posts) if (p.kind === 'rock') buildRock(t, p.p, p.r, groundAt(arena, p.p), arena.moor); else this.buildPost(t, p.p, p.r, p.kind);
     for (const j of arena.jumps ?? []) this.buildHump(t, j);
     if (arena.desert) buildScenery(t, arena);
     this.world3.set(t);
     this.buildSeats(t);
     this.seats.set(t);
+    this.pools.load(arena);
   }
 
   /** heights of soft ground as a texture, and one square of its grid as a mesh, cut into the same triangles the wheels feel */
@@ -405,7 +421,7 @@ export class Renderer extends Scene {
       };
       if (this.arena.desert) {
         const a = (d: number) => back(w.a, before, d), b = (d: number) => back(w.b, after, d);
-        buildCliff(t, (d, u) => { const p = a(d), q = b(d); return { x: p.x + (q.x - p.x) * u, y: p.y + (q.y - p.y) * u }; }, Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y), bank!.height, deep);
+        buildCliff(t, (d, u) => { const p = a(d), q = b(d); return { x: p.x + (q.x - p.x) * u, y: p.y + (q.y - p.y) * u }; }, Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y), bank!.height, deep, this.arena.moor);
         this.seatRuns.push({ from, n: t.n - from, a: w.a, dir: w.n });
         continue;
       }
@@ -524,13 +540,13 @@ export class Renderer extends Scene {
 
   /** everything solid that moves on its own, as model and place pairs; loose bits go straight into `live` */
   private collect(world: World, dt: number) {
-    const out: { m: Mesh; at: Mat }[] = [], bits = this.rods;
+    const out: { m: Mesh; at: Mat; muck?: number }[] = [], bits = this.rods;
     bits.reset();
     const seen = new Set<number>();
     for (const c of world.cars) {
       seen.add(c.id);
-      const m = this.modelOf(c), at = this.place(c);
-      out.push({ m: m.body, at });
+      const m = this.modelOf(c), at = this.place(c), muck = this.muck.get(c.id) ?? 0;
+      out.push({ m: m.body, at, muck });
       if (!c.truck) {
         const { body, gear } = c.rig, { F, Y, Z } = body;
         gear.spec.axles.forEach((ax, k) => [0, 1].forEach((side) => {
@@ -539,7 +555,7 @@ export class Renderer extends Scene {
           const o = body.out(ax.x + sh.x, s * (ax.y + TYRE_OUT) + sh.y, ax.radius - c.handling.cgHeight + gear.comp[i]);
           const ca = Math.cos(gear.steered[i]), sa = Math.sin(gear.steered[i]), sc = Math.cos(gear.turned[i]), ss = Math.sin(gear.turned[i]);
           const f = F.map((q, j) => q * ca + Y[j] * sa), y = Y.map((q, j) => q * ca - F[j] * sa);
-          out.push({ m: this.wheel(c), at: frame(f.map((q, j) => q * sc - Z[j] * ss), y, f.map((q, j) => q * ss + Z[j] * sc), o.map((q, j) => q + body.p[j])) });
+          out.push({ m: this.wheel(c), at: frame(f.map((q, j) => q * sc - Z[j] * ss), y, f.map((q, j) => q * ss + Z[j] * sc), o.map((q, j) => q + body.p[j])), muck });
         }));
         continue;
       }
@@ -552,7 +568,7 @@ export class Renderer extends Scene {
         const ax = axles.length > 2 ? axles[i] : axles[i >> 1], a = c.rig.gear.steered[i], ca = Math.cos(a), sa = Math.sin(a), wy = c.model.monster!.wheelY * (i % 2 ? 1 : -1);
         const F = ax.F.map((q, k) => q * ca + ax.L[k] * sa), L = ax.L.map((q, k) => q * ca - ax.F[k] * sa);
         const turn = c.rig.gear.turned[i], sc = Math.cos(turn), ss = Math.sin(turn);
-        out.push({ m: this.tyre(c, Math.max(0, Math.min(1, (rate[i] - 6) / 6))), at: frame(F.map((q, k) => q * sc - ax.U[k] * ss), L, F.map((q, k) => q * ss + ax.U[k] * sc), ax.o.map((q, k) => q + ax.L[k] * wy)) });
+        out.push({ m: this.tyre(c, Math.max(0, Math.min(1, (rate[i] - 6) / 6))), at: frame(F.map((q, k) => q * sc - ax.U[k] * ss), L, F.map((q, k) => q * ss + ax.U[k] * sc), ax.o.map((q, k) => q + ax.L[k] * wy)), muck });
       }
     }
     for (const [id, m] of this.models) if (!seen.has(id)) { m.body.free(); this.models.delete(id); }
@@ -577,6 +593,11 @@ export class Renderer extends Scene {
       bits.quad([p.x - s, p.y - s * 0.7, z + s + q], [p.x + s, p.y - s * 0.7, z + s - q], [p.x + s, p.y + s * 0.7, z + s - q], [p.x - s, p.y + s * 0.7, z + s + q], pack(p.c));
       if (p.z <= 0.02) for (let k = 1; k <= 6; k++) bits.f[(bits.n - k) * 7 + 2] = z;
     }
+    for (const p of this.parts) if (p.k === 'clod') {
+      const s = p.size / 2, a = p.life * 9 + p.size * 40, c = Math.cos(a) * s, d = Math.sin(a) * s, col = pack(p.c), low = pack(p.c, 0.6), P = (x: number, y: number, z: number) => [p.x + x, p.y + y, p.z + z];
+      const top = P(d * 0.5, 0, s * 1.2), end = P(-d * 0.5, 0, -s * 1.2), ring = [P(c, d, 0), P(-d, c, d * 0.4), P(-c, -d, 0), P(d, -c, -d * 0.4)];
+      for (let i = 0; i < 4; i++) { bits.tri(top, ring[i], ring[(i + 1) % 4], col); bits.tri(end, ring[i], ring[(i + 1) % 4], low); }
+    }
     if (bits.n) out.push({ m: this.live.set(bits), at: IDENTITY });
     return out;
   }
@@ -587,7 +608,7 @@ export class Renderer extends Scene {
     const R = eye.right, U = eye.up;
     for (const p of this.parts) {
       const k = Math.max(0, p.life / p.max);
-      if (p.k === 'debris' || p.k === 'glass') continue;
+      if (p.k === 'debris' || p.k === 'glass' || p.k === 'clod') continue;
       const g = Math.max(groundAt(this.arena, p), wallTopAt(this.arena, p)), at = [p.x, p.y, Math.max(p.z, g)];
       if (p.k === 'spark') {
         // a short streak along the way it is flying, turned flat to the viewer
@@ -595,6 +616,14 @@ export class Renderer extends Scene {
         const side = [0, 1, 2].map((q) => ((U[q] * a - R[q] * b) / l) * 0.035), end = at.map((q, i) => q - v[i]), col = pack([255, 180 + 70 * k, 60 + 120 * k], 1, k);
         const c = [at.map((q, i) => q + side[i]), at.map((q, i) => q - side[i]), end.map((q, i) => q - side[i]), end.map((q, i) => q + side[i])];
         for (const i of [0, 1, 2, 0, 2, 3]) t.vert(c[i], col, 0, 0, -99);
+        continue;
+      }
+      if (p.k === 'spray' || p.k === 'drop') {
+        // thrown water: torn into streaks the way it is going, thinning as it spreads
+        const long = p.k === 'spray' ? 0.035 : 0.022, a = p.vx * R[0] + p.vy * R[1] + p.vz * R[2], b = p.vx * U[0] + p.vy * U[1] + p.vz * U[2], l = Math.hypot(a, b) || 1, w = p.size * (p.k === 'drop' ? 0.35 : 0.5), h = w + l * long;
+        const col = pack(p.c, 1, p.k === 'spray' ? 0.34 * Math.min(1, k * 1.5) : 0.7), e = [0, 1, 2].map((q) => ((R[q] * a + U[q] * b) / l) * h), d = [0, 1, 2].map((q) => ((U[q] * a - R[q] * b) / l) * w);
+        const c = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+        for (const i of [0, 1, 2, 0, 2, 3]) t.vert(at.map((q, j) => q + e[j] * c[i][0] + d[j] * c[i][1]), col, c[i][0], c[i][1], p.k === 'drop' ? -99 : g);
         continue;
       }
       const alpha = p.k === 'steam' ? 0.45 * k : p.k === 'dust' ? 0.3 * k : p.k === 'fire' ? 0.85 * k : 0.55 * k;
@@ -694,6 +723,7 @@ export class Renderer extends Scene {
     const { eye, mid, reach } = this.look(follow, world.cars, dt);
     const things = this.collect(world, dt);
     this.updateParticles(dt);
+    this.pools.step(world, dt);
     this.layMarks();
 
     // --- what the sun can see, for shadows ---
@@ -718,7 +748,7 @@ export class Renderer extends Scene {
 
     // --- the picture ---
     gl.viewport(0, 0, this.glCanvas.width, this.glCanvas.height);
-    const sky = this.arena.desert ? DESERT_SKY : SKY;
+    const sky = this.arena.moor ? MOOR_SKY : this.arena.desert ? DESERT_SKY : SKY;
     gl.clearColor(sky[0] / 255, sky[1] / 255, sky[2] / 255, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const s = this.solid.use();
@@ -728,12 +758,14 @@ export class Renderer extends Scene {
       gl.uniform1i(s.uFloor, 0); gl.uniform1i(s.uMarks, 1); gl.uniform1i(s.uDigits, 2); gl.uniform1i(s.uShadow, 3);
       gl.uniformMatrix4fv(s.uVP, false, this.view); gl.uniformMatrix4fv(s.uSunVP, false, sunVP); gl.uniformMatrix4fv(s.uM, false, IDENTITY);
       gl.uniform3fv(s.uSun, SUN); gl.uniform3fv(s.uEye, eye.p); gl.uniform3fv(s.uFwd, eye.fwd); gl.uniform4fv(s.uArea, this.area);
-      gl.uniform4f(s.uHaze, sky[0] / 255, sky[1] / 255, sky[2] / 255, this.arena.desert && this.chase ? 0.0028 : 0);
+      gl.uniform4f(s.uHaze, sky[0] / 255, sky[1] / 255, sky[2] / 255, this.arena.desert && this.chase ? (this.arena.moor ? 0.0036 : 0.0028) : 0);
       gl.uniform1f(s.uPersp, this.chase ? 1 : 0); gl.uniform1f(s.uSoft, 0.7 / SHADOW_RES); gl.uniform1f(s.uTime, time); gl.uniform1f(s.uCheer, this.excitement > 0.1 ? this.excitement : 0);
     };
     set(s);
+    gl.uniform1f(s.uMuck, 0);
     this.world3.draw();
-    for (const t of things) { gl.uniformMatrix4fv(s.uM, false, t.at); t.m.draw(); }
+    for (const t of things) { gl.uniformMatrix4fv(s.uM, false, t.at); gl.uniform1f(s.uMuck, t.muck ?? 0); t.m.draw(); }
+    gl.uniform1f(s.uMuck, 0);
     gl.uniformMatrix4fv(s.uM, false, IDENTITY);
     for (const q of this.seatRuns) {
       const inFront = this.chase ? (eye.p[0] - q.a.x) * q.dir.x + (eye.p[1] - q.a.y) * q.dir.y > -1.5 : -(q.dir.x * eye.fwd[0] + q.dir.y * eye.fwd[1]) > 0.15;
@@ -750,6 +782,7 @@ export class Renderer extends Scene {
       }
     } else this.groundMesh.draw();
     if (soft) this.drawDirt(soft, set);
+    this.pools.draw(sky, set);
     this.drawPuffs(eye);
 
     // --- the sheet on top: cleared for the HUD, with the marker over the player's truck ---

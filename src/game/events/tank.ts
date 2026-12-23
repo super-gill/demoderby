@@ -3,7 +3,7 @@ import { PIT } from './derby';
 import { EventDef, GREEN, Run } from './event';
 import { FREESTYLE_PRACTICE } from './freestyle';
 import { CIRCUIT, FIGURE8, OVAL, RALLYCROSS } from './race';
-import { CRUSH_YARD, RATTLESNAKE, TEST_YARD } from './yards';
+import { CRUSH_YARD, PROVING, RATTLESNAKE, TEST_YARD } from './yards';
 
 /** Another event with a tank in it, and a word on how it steers */
 const inTank = (def: EventDef, id: string, label: string, vehicle: CarModel = TANK, how = 'Steer with no pedal to turn on the spot. SPACE with steer stops the inside track'): EventDef => ({
@@ -21,9 +21,11 @@ export const TANK_DESERT = inTank(RATTLESNAKE, 'tankDesert', 'RATTLESNAKE RUN');
 const inRacer = (def: EventDef, id: string, label: string) => inTank(def, id, label, RACING_TANK, 'Turn in with the power on and hold the slide. SPACE as well swings it right round');
 
 /** The races are the ordinary ones, against cars */
-export const RACER_YARD: EventDef = { ...inRacer(TEST_YARD, 'racerYard', 'RACING TANK: TEST YARD'), tone: 'main' };
+export const RACER_YARD = inRacer(TEST_YARD, 'racerYard', 'TEST YARD');
 export const RACER_CIRCUIT = inRacer(CIRCUIT, 'racerCircuit', 'TEST CIRCUIT');
 export const RACER_OVAL = inRacer(OVAL, 'racerOval', 'OVAL');
 export const RACER_RALLYCROSS = inRacer(RALLYCROSS, 'racerRallycross', 'RALLYCROSS');
 export const RACER_CRUSH = inRacer(CRUSH_YARD, 'racerCrush', 'CRUSH YARD');
 export const RACER_DESERT = inRacer(RATTLESNAKE, 'racerDesert', 'RATTLESNAKE RUN');
+export const RACER_PROVING: EventDef = { ...inRacer(PROVING, 'racerProving', 'RACING TANK: PROVING GROUND'), tone: 'main' };
+export const TANK_PROVING = inTank(PROVING, 'tankProving', 'PROVING GROUND');

@@ -1,5 +1,6 @@
 import type { CarClass } from './data';
 import { SoftGround } from './dirt';
+import type { Pool } from './pool';
 import { Terrain } from './terrain';
 import { Vec } from './vec';
 
@@ -122,8 +123,12 @@ export interface Arena {
   jumps?: Jump[];
   /** rolling ground, never below 0 and level at 0 along the walls, or level ground that tyres can rut */
   terrain?: Terrain;
+  /** water and mud lying in hollows */
+  pools?: Pool[];
   /** open desert: sand, scrub and cliffs all round in place of stands and fences */
   desert?: boolean;
+  /** the same, somewhere cold and wet: peat, heather and grey rock */
+  moor?: boolean;
   /** a course that has to be followed: cutting across to another part of it does not count, progress waits where it was left */
   course?: boolean;
   /** named stretches of the course, in order, each from a centre-line index to the start of the next */

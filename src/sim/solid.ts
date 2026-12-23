@@ -451,7 +451,8 @@ export function settle(all: Touch[], dt: number, passes = 4, hitches: Hitch[] = 
   // and out of each other a little at a time, without that counting as speed. A deep overlap takes a few steps to undo:
   // correcting it all at once is a jump the driver can see
   const moved = new Map<string, number>(), high = new Map<Body, number>();
-  for (const t of all) { high.set(t.a.body, t.a.body.p[2]); if (t.b) high.set(t.b.body, t.b.body.p[2]); }
+  // (not for what is only resting on something: its own weight sinks it, and charged for being put back it could never drag its belly off)
+  for (const t of all) if (t.tread || t.hit > RESTS) { high.set(t.a.body, t.a.body.p[2]); if (t.b) high.set(t.b.body, t.b.body.p[2]); }
   for (const t of all) {
     if (t.spring || t.folds || (t.gives && t.deep < 0.7)) continue;
     const flat = Math.abs(t.n[2]) < 0.4, key = `${t.a.car.id}|${t.b?.car.id ?? 'w'}|${flat ? Math.round(Math.atan2(t.n[1], t.n[0]) * 4) : 'g'}`;
@@ -469,5 +470,7 @@ export function settle(all: Touch[], dt: number, passes = 4, hitches: Hitch[] = 
     for (let k = 0; k < 3; k++) { b.v[k] *= keep; b.w[k] *= keep; }
   }
 }
+/** touching slower than this is resting, m/s */
+const RESTS = 0.25;
 /** most that an overlap is corrected in one substep, m */
 const OUT = 0.012;

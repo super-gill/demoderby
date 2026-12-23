@@ -1,4 +1,5 @@
 import { bowl, crushYard, figureEight, oval, rallycross, sprintTrack, stadium, testYard } from '../src/sim/arena';
+import { provingGround } from '../src/sim/proving';
 import { desertLoop } from '../src/sim/desert';
 import { Car } from '../src/sim/car';
 import { CAR_MODELS, COACH, MONSTER_TRUCK, RACING_TANK, TANK, TROPHY_TRUCK } from '../src/sim/data';
@@ -8,10 +9,10 @@ import { World } from '../src/sim/world';
 /**
  * Hunts for moments when the physics freaks out. A truck is thrown round each venue by a driver mashing keys, and
  * every frame is checked against what its engine, gravity and the ground could really have done to it.
- * node checks/go.mjs freak [doris|dustdevil|beryl|gladys] [dome|ruts|crush|softcrush|sprint|softsprint|yard|pit|oval|figure8|rallycross|desert|softdesert] [minutes]
+ * node checks/go.mjs freak [doris|dustdevil|beryl|gladys] [proving|dome|ruts|crush|softcrush|sprint|softsprint|yard|pit|oval|figure8|rallycross|desert|softdesert] [minutes]
  */
 const model = [TROPHY_TRUCK, TANK, RACING_TANK].find((m) => m.id === process.argv[2]) ?? MONSTER_TRUCK, only = process.argv[3] ?? 'all', minutes = +(process.argv[4] ?? 6);
-const VENUES = { dome: () => stadium(), ruts: () => stadium(1, 1), crush: () => crushYard(), softcrush: () => crushYard(1), sprint: () => sprintTrack(), softsprint: () => sprintTrack(1, 1), yard: () => testYard(1), pit: () => bowl(1), oval: () => oval(1), figure8: () => figureEight(1), rallycross: () => rallycross(1), desert: () => desertLoop(), softdesert: () => desertLoop(1) };
+const VENUES = { proving: () => provingGround(1), dome: () => stadium(), ruts: () => stadium(1, 1), crush: () => crushYard(), softcrush: () => crushYard(1), sprint: () => sprintTrack(), softsprint: () => sprintTrack(1, 1), yard: () => testYard(1), pit: () => bowl(1), oval: () => oval(1), figure8: () => figureEight(1), rallycross: () => rallycross(1), desert: () => desertLoop(), softdesert: () => desertLoop(1) };
 let bad = false;
 for (const [name, make] of Object.entries(VENUES)) {
   if (only !== 'all' && only !== name) continue;

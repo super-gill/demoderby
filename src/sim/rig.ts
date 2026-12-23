@@ -4,6 +4,7 @@ import { Balance } from './balance';
 import type { Hitch } from './hitch';
 import { Block, Land, Patch } from './land';
 import { Box, Solid, Touch, boxesOf, landTouches, vehicleTouches, settle } from './solid';
+import { Soak, slick, wade } from './pool';
 import { carTop, crush, sinkOf } from './squash';
 import { clamp } from './vec';
 import { SoftGround } from './dirt';
@@ -23,6 +24,8 @@ const RIM = 0.2;
 /** lean past which it is not being driven any more, and how level it has to be again before it is, rad */
 const TIP_ROLL = 0.6, TIP_PITCH = 0.78, LEVEL = 0.42;
 const NONE: Set<Block> = new Set();
+/** least work done on water in throwing it about for anybody to notice, W */
+const SPLASH = 40000;
 /** a tyre this little below the top of something still came over the top of it, m */
 const SCUFF = 0.12;
 /**
@@ -214,6 +217,8 @@ export class Rig implements Solid {
       const g = this.gear.spec.corners.map((i) => land.floor(c.wheels[i].x, c.wheels[i].y));
       this.slope = { pitch: Math.atan((g[0] + g[1] - g[2] - g[3]) / 2 / h.wheelbase), roll: Math.atan((g[1] + g[3] - g[0] - g[2]) / 2 / this.gear.spec.track) };
     }
+    this.soak = land.arena.pools ? wade(c, b, this.gear, land.arena.pools, this.reach, dt) : null;
+    surface *= slick(this.soak);
     const pedals = this.poise?.look(this, dt);
     this.gear.step(c, b, dt, under, flat, surface, pedals);
     this.poise?.act(this, dt);
@@ -366,6 +371,18 @@ export class Rig implements Solid {
     this.crunchT = this.tipped ? 0.35 : 0.12;
     return true;
   }
+  /** what it is wading, skimming or bogged down in */
+  soak: Soak | null = null;
+  /** how hard it has been throwing it about lately, W, and how long until another splash is worth calling one */
+  private stirred = 0;
+  private calm = 0;
+  /** how big a splash it has just made, 0 for none: going in, or coming down much harder than it was a moment ago */
+  splash(dt: number) {
+    const work = this.soak?.work ?? 0, big = work > SPLASH && work > this.stirred * 2 && this.calm <= 0;
+    this.stirred += (work - this.stirred) * Math.min(1, dt * 8);
+    this.calm = big ? 0.5 : this.calm - dt;
+    return big ? Math.min(2, Math.sqrt(work / (SPLASH * 12))) : 0;
+  }
   near: Patch = { blocks: [], bare: true };
 
   /** after everything has pushed on it: move, and bring the car's flat view up to date */
@@ -374,7 +391,7 @@ export class Rig implements Solid {
     b.move(dt);
     // lying on its side it rocks to a stop: panels give, they do not roll like a barrel
     if (this.over && this.touching && Math.hypot(b.w[0], b.w[1], b.w[2]) < 1.5) for (let k = 0; k < 3; k++) b.w[k] *= 1 - 2.5 * dt;
-    const flying = !this.touching && !this.gear.down;
+    const flying = !this.touching && !this.gear.down && !((this.soak?.borne ?? 0) > 0.3);
     if (!flying && c.air > 0.25 && this.poise) this.land(c.air);
     c.air = flying ? c.air + dt : 0;
     if (flying) this.fall = (b.v[0] * Math.cos(c.angle) + b.v[1] * Math.sin(c.angle)) * Math.tan(this.slope.pitch) - b.v[2];

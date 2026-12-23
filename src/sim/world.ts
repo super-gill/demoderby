@@ -25,6 +25,8 @@ export type SimEvent =
   | { t: 'crush'; car: number; by: number; x: number; y: number; s: number }
   | { t: 'flat'; car: number; by: number }
   | { t: 'land'; car: number; x: number; y: number; s: number; air: number; loud: number }
+  /** into water or mud, or hitting it hard once in. `s`: 1 is a big one */
+  | { t: 'splash'; car: number; of: 'water' | 'mud'; x: number; y: number; z: number; s: number }
   | { t: 'misfire'; car: number }
   | { t: 'wreck'; car: number; by: number; why?: 'nohit' | 'over' }
   | { t: 'over'; car: number }
@@ -308,6 +310,8 @@ export class World {
   /** what else a substep did to one vehicle: landings, wheels on their stops, and what it has crushed */
   private after(r: Rig, dt: number, rnd: () => number) {
     const c = r.car;
+    const hit = r.splash(dt);
+    if (hit && r.soak) this.events.push({ t: 'splash', car: c.id, of: r.soak.pool.of, x: c.pos.x, y: c.pos.y, z: r.soak.pool.level, s: hit });
     if (r.landed) {
       this.events.push({ t: 'land', car: c.id, x: c.pos.x, y: c.pos.y, s: r.landed.hit, air: r.landed.air, loud: r.thump(r.landed.hit) || 0.4 });
       r.landed = null;
