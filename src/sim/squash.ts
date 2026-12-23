@@ -79,17 +79,24 @@ export function carTop(c: Car, x: number, y: number) {
   return c.z + waist * b * ease(0.35 + edge / 0.2) + m.cabinHeight * k * cabinShare(c, x, y);
 }
 
+/** how fast metal gives under a steady weight that is twice what it holds, m/s (a little over and it only creeps), and at most */
+const GIVE = 3.5, QUICKEST = 10;
+/** share of what a landing brings with it that goes into folding what it lands on. Springs, tyres and the ground take the rest */
+const INTO = 0.18;
+/** how far something pressed on with force `N` folds in `dt` where it holds `holds`: steadily under a weight, or by the work done stopping something that came down at `v` */
+export const sinkOf = (N: number, v: number, holds: number, dt: number) =>
+  N <= holds ? 0 : v > 1 ? Math.min(0.15, (N * dt * v * INTO) / (2 * holds)) : Math.min(QUICKEST, (N / holds - 1) ** 2 * GIVE) * dt;
+
 /**
- * Weight `N` standing on a car at a point of its own: fold the metal under it for `dt` seconds. Thin pillars go first, then the
- * body shell, which gets harder as it packs down. Returns how much was lost and where on it, or null if it held.
+ * Something pressing on a car with force `N` at a point of its own for `dt` seconds, arriving at `v` m/s: fold the metal under
+ * it. What it holds is a matter of how it is built (build.ts). The cab goes first, then the body, and both get harder as they
+ * pack down. Returns how much was lost and where on it, or null if it held.
  */
-export function crush(u: Car, l: Vec, N: number, dt: number): { cabin: number; body: number; x: number; y: number } | null {
-  if (N < 2600) return null;
-  const sq = u.damage.squash, cage = u.damage.loadout.cage === 'full' ? 2.2 : u.damage.loadout.cage === 'half' ? 1.5 : 1;
+export function crush(u: Car, l: Vec, N: number, dt: number, v = 0): { cabin: number; body: number; x: number; y: number } | null {
+  const sq = u.damage.squash, st = u.damage.structure;
   const left = sq ? sq.cabinAt(l.x, l.y) : 1, inCab = cabinShare(u, l.x, l.y) > 0.08 && left > 0.16;
-  const over = N - (inCab ? 2600 * cage * (1.6 - 0.6 * left) : 4200 * (1 + 2.4 * (1 - (sq ? sq.bodyAt(l.x, l.y) : 1))));
-  if (over <= 0) return null;
-  const sink = Math.min(10, over / 4000) * dt; // m
+  const sink = sinkOf(N, v, inCab ? st.cabHolds * (1 + 1.2 * (1 - left)) : st.bodyHolds * (1 + 2.4 * (1 - (sq ? sq.bodyAt(l.x, l.y) : 1))), dt); // m
+  if (!sink) return null;
   const lost = (u.damage.squash ??= new Squash(u.model.length / 2, u.model.width / 2)).press(l.x, l.y, inCab ? sink / u.model.cabinHeight : sink * 0.4, inCab ? 0 : sink / (u.model.rideHeight + u.model.bodyHeight));
   return lost.cabin + lost.body > 0 ? { ...lost, x: l.x, y: l.y } : null;
 }

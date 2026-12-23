@@ -275,7 +275,7 @@ export function buildBody(T: Tris, c: Car) {
     seg(x0, zs + 0.2, x1, zs + 0.2); seg(x0, zt - 0.12, x1, zt - 0.12);
     if (d.loadout.cage === 'full') { seg(x0, zs + 0.2, x1, zt - 0.12); seg(x0, zt - 0.12, x1, zs + 0.2); }
   }
-  if (bonnetOff) {
+  if (bonnetOff && d.layout === 'nose') {
     // the bay is only as long as what is left of the nose: everything in it gets shoved back toward the firewall
     let nose = hl;
     for (let i = 0; i < n; i++) if (df.base[i].x > 0 && Math.abs(shape[i].y) < 0.6) nose = Math.min(nose, shape[i].x);
@@ -299,7 +299,7 @@ export function buildBody(T: Tris, c: Car) {
 
   // --- cabin: rounded footprint lofted up to a roof pulled in by the screen rakes ---
   const cwh = hw - m.shoulder - m.cabinInset, roofF = cf - m.rakeFront, roofR = cr + m.rakeRear;
-  const caged = d.loadout.cage === 'full' ? 0.85 : d.loadout.cage === 'half' ? 0.75 : 0.62;
+  const caged = Math.max(0.62, d.structure.keeps);
   const zr = zt + m.cabinHeight * (caged + (1 - caged) * Math.max(0, d.chassis));
   const shove = (q: Vec): Vec => {
     let sx = 0, sy = 0, sw = 0;

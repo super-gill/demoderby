@@ -25,7 +25,7 @@ Has its own menu buttons and is kept out of `CAR_MODELS`, so rivals and banger n
 
 ## Coach
 
-`DRIVEN_COACH` in `src/sim/data.ts` is on the car menu through `PLAYER_MODELS`, and out of `CAR_MODELS`, so rivals never pick it. It shares its body with `COACH`, the parked scenery, which is left alone. `bus` marks what is different: engine and radiator in the tail, walls and ramps felt along its whole length, a longer slot on the start grid. `Car.extra` and `Car.nearest` let the AI steer round something that long, and derby drivers go for its tail.
+`DRIVEN_COACH` in `src/sim/data.ts` is on the car menu through `PLAYER_MODELS`, and out of `CAR_MODELS`, so rivals never pick it. It shares its body with `COACH`, the parked scenery, which is left alone. `bus` marks what is different: walls and ramps felt along its whole length, a longer slot on the start grid. `Car.extra` and `Car.nearest` let the AI steer round something that long, and derby drivers go for its tail.
 
 ## Trophy truck and rolling ground
 
@@ -64,7 +64,15 @@ One engine runs every sit-in vehicle on every map. `src/sim/rig.ts` is a vehicle
 - `land.ts` the ground under a point: humps, terrain, and the tops of walls, worked out from the walls themselves on any arena.
 - `balance.ts` what a truck's driver does with the pedals beyond on and off: easing the power to hold a wheelie or a nose stand, and feeding it in gently on two side wheels. It never pushes on the body; grip, power, brakes and weight do the lifting. The one exception is the driver's flips off a steep ramp. In the air a truck is turned only by its own wheels speeding up and slowing down (`flywheel`).
 - `pose.ts` how a vehicle is lying or standing.
-- `solid.ts` body and cab as 3D boxes against the ground, walls and each other. For each thing a vehicle touches there is one decision for the whole vehicle: out over the top, or back out of the side it came in by. Big tyres and tube frames give when they hit a wall (`TYRE`, `FRAME`), so a truck stops over a few frames; cars stop at once. A vehicle can have a `frame` (data.ts): stiff tubes with the bodywork as a skin over them, so dents and rolls hardly change the shape it lands on.
+- `solid.ts` body and cab as 3D boxes against the ground, walls and each other. For each thing a vehicle touches there is one decision for the whole vehicle: out over the top, or back out of the side it came in by. Big tyres and tube frames give when they hit a wall (`TYRE`, `FRAME`), so a truck stops over a few frames; cars stop at once. A tubular construction (`Tubes` in build.ts) is stiff tubes with the bodywork as a skin over them, so dents and rolls hardly change the shape it lands on.
+
+### How vehicles are built
+
+`build.ts` is the one place that says how strong anything is. A model names its construction (`build` in `data.ts`): `unibody`, `ladder` (pickups, big 4x4s), `coach`, `monster` (tubes in a plastic shell) or `tubular` (trophy trucks, and later buggies and truggies). Each has a strength for its nose, middle, tail and roof, for its own weight, and a skin. `gauge` is thicker or thinner metal than others of its kind. Whatever is fitted in the pits multiplies those strengths (`reinforcement`), and `Structure` is the result for one vehicle.
+
+Every kind of hit reads it. A crash (`Damage.applyImpact`) is shared out by weight (`heft`), dents the skin by what that is made of, and hurts the frame and what is inside by the strength of the structure there. Something on top (`crush` in `squash.ts`) folds what is under it once it presses harder than that holds: weight standing there, or the work done stopping something that came down on it. Rolls and landings (`World.knocked`) use the same numbers. Nothing is indestructible, so never put a floor under a strength.
+
+`layout` says where the engine, radiator, tank and steering gear are for damage, smoke and the HUD: `nose`, `tail` (the coach) or `middle` (Big Doris, all of it low down inside the frame). Weight balance is separate, in `handling`.
 
 Getting back up: in a derby R rights a car once it has stopped, `OVER_LIMIT` seconds over and it is out, and rivals right themselves (`World.rightRivals`). In a race R puts it back on the track; rivals that are wedged or up on the bank are fetched.
 
@@ -83,6 +91,7 @@ Nothing in it may depend on the game mode or the venue. Put differences in the v
 - `node checks/go.mjs race oval 3` whole races between rivals (`oval`, `figure8`, `circuit`, `rallycross` or `all`).
 - `node checks/go.mjs truck doris` what the trucks are loved for: wheelies, nose stands, saving a roll on the tyre edges, landings, and crawling over a crest (`dustdevil` for the trophy truck; add part of a test's name to run just that).
 - `node checks/go.mjs crush` Big Doris driven at parked cars from every angle, and at cars on their side or roof: does she get over, and are they flattened? (`crush bison list` for one car, naming the bad ones).
+- `node checks/go.mjs weight` every weight and build of vehicle dropped on every other from three heights: how flat, how hurt and how often wrecked is each? Slow; name some to run just those, such as `weight doris longhorn,full` (the one on top, then the ones underneath; `half` and `full` are a Longhorn with a cage).
 - `node checks/go.mjs show 20` crooked ramp hits in the Dirt Dome, scored: tips, saves, crash flips.
 - `node checks/go.mjs events` rivals in the sprint and the desert race, and the big jump at five speeds (`events sprint 6` for one of them).
 - `node checks/go.mjs freak doris dome 5` minutes of a truck thrown about at random, flagging any frame where speed, spin, place or energy changes by more than something real could do.

@@ -20,8 +20,8 @@ export const PREP_SLOTS: PrepSlot[] = [
   ] },
   { key: 'cage', label: 'CAGE', options: [
     { value: 'none', label: 'No cage', cost: 0, hint: '' },
-    { value: 'half', label: 'Half cage', cost: 110, hint: 'Side hits crush in less. 55 kg.' },
-    { value: 'full', label: 'Full cage', cost: 220, hint: 'Side hits barely reach you. 110 kg, so you are slower to get going.' },
+    { value: 'half', label: 'Half cage', cost: 110, hint: 'Tough: the roof holds half as much again when something lands on you or you roll, and the doors hold better too. 55 kg.' },
+    { value: 'full', label: 'Full cage', cost: 220, hint: 'Very tough: the roof holds twice as much, the doors nearly that, and both ends have something firm behind them. 110 kg, so you are slower to get going.' },
   ] },
   { key: 'tyres', label: 'TYRES', options: [
     { value: 'street', label: 'Street tyres', cost: 0, hint: '' },

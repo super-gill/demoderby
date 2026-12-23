@@ -375,8 +375,8 @@ export abstract class Scene {
     }
     this.prevWheels.set(c.id, cur);
 
-    const front = c.toWorld(c.halfL * (c.model.bus ? -0.85 : 0.65), 0); // where the engine is
-    const rear = c.toWorld(-c.halfL * 0.7, 0), up = this.under(c.pos) && c.z;
+    const mid = d.layout === 'middle', front = c.toWorld(mid ? d.components().engine.x : c.halfL * (d.layout === 'tail' ? -0.85 : 0.65), 0); // where the engine is
+    const rear = c.toWorld(mid ? d.components().fuel.x : -c.halfL * 0.7, 0), up = this.under(c.pos) && c.z;
     if (c.wrecked) {
       if (Math.random() < dt * 12) this.emit('smoke', front.x, front.y, up + 1, (Math.random() - 0.5), (Math.random() - 0.5), 1.8, 3.5, 1.2, [35, 33, 32]);
       return;

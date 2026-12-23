@@ -1,12 +1,13 @@
 import { Arena, distToLine, distToLineNear } from './arena';
 import { Car } from './car';
 import { ControlInput } from './types';
+import { heft } from './build';
 import type { PanelId } from './damage';
 import type { TruckEvent } from './events';
 import { Freestyle } from './freestyle';
 import { landOf } from './land';
 import { type Rig, stepRigs } from './rig';
-import type { Touch } from './solid';
+import { SHELL, type Touch } from './solid';
 import { Squash } from './squash';
 import { Rng, clamp } from './vec';
 
@@ -35,10 +36,12 @@ export const NO_HIT_LIMIT = 60;
 export const OVER_LIMIT = 10;
 
 /** one part of a vehicle hitting something other than side on: how hard, which wheel if it was one, where on it, and which way it was pushed (its own axes) */
-interface Knock { speed: number; wheel?: number; x: number; y: number; n: [number, number, number] }
+interface Knock { speed: number; wheel?: number; x: number; y: number; n: [number, number, number];
+  /** something came down on it there, and has its own way of folding what is under it (`flatten`) */
+  under?: boolean }
 
 /** what a roll or a landing does to a truck that can be hurt by one: speeds below which nothing bends, m/s, and how much is always left */
-const KNOCK = { wheel: 6.5, body: 2.2, dent: 1.7, wheelLeft: 0.4, cage: 0.55, shell: 0.6 };
+const KNOCK = { wheel: 6.5, body: 2.2, dent: 1.7, wheelLeft: 0.4 };
 
 export type Mode = 'sandbox' | 'lcs' | 'track' | 'freestyle' | 'event';
 
@@ -273,7 +276,7 @@ export class World {
     }
     if (c.model.monster?.fragile === 'all') for (const s of r.gear.slams) { const w = c.wheelLocal(s.wheel); this.knocked(c, { speed: s.speed, wheel: s.wheel, x: w.x, y: w.y, n: [0, 0, 1] }, rnd); }
     for (const p of r.presses) {
-      const lost = p.on.squash(p.x, p.y, p.N, dt);
+      const lost = p.on.squash(p.x, p.y, p.N, dt, p.v);
       if (lost) p.on.dent();
       if (lost) this.flatten(c, p.on.car, lost, lost.x, lost.y, rnd);
     }
@@ -303,12 +306,12 @@ export class World {
       // one came down on the other: each takes it on whatever part of it was in the way
       for (const [s, way] of [[t.a, 1], [t.b!, -1]] as const) {
         const q = s.body, r: [number, number, number] = [t.p[0] - q.p[0], t.p[1] - q.p[1], t.p[2] - q.p[2]], l = q.into(r), n = q.into([t.n[0] * way, t.n[1] * way, t.n[2] * way]);
-        if (s.car.rig.bruise(-1)) this.knocked(s.car, { speed: t.hit, x: l[0], y: l[1], n }, rnd);
+        if (s.car.rig.bruise(-1)) { const o = s === t.a ? b : a; this.knocked(s.car, { speed: (t.hit * 2 * o.mass) / (a.mass + b.mass), x: l[0], y: l[1], n, under: t.n[2] * way < 0 }, rnd); }
       }
     } else {
       const n = { x: t.n[0], y: t.n[1] }, p = { x, y };
-      dmg = this.damageCar(a, p, n, t.hit, b ? Math.sqrt(b.mass / a.mass) : 1.15, rnd, b);
-      if (b) dmg += this.damageCar(b, p, { x: -n.x, y: -n.y }, t.hit, Math.sqrt(a.mass / b.mass), rnd, a);
+      dmg = this.damageCar(a, p, n, t.hit, b ? heft(a.mass, b.mass) : 1.15, rnd, b);
+      if (b) dmg += this.damageCar(b, p, { x: -n.x, y: -n.y }, t.hit, heft(b.mass, a.mass), rnd, a);
     }
     const r = rolling(a) ?? rolling(b), loud = r ? r.thump(t.hit * 0.6) : 1;
     if (loud) this.events.push({ t: 'impact', x, y, s: t.hit, a: a.id, b: b ? b.id : -1, dmg, loud });
@@ -317,7 +320,7 @@ export class World {
   /** something standing on a car, folding it up from above */
   private flatten(by: Car, c: Car, lost: { cabin: number; body: number }, lx: number, ly: number, rnd: () => number) {
     if (by.truck) by.sinceContact = c.sinceContact = by.sinceCarHit = c.sinceCarHit = 0;
-    const d = c.damage, hl = c.model.length / 2;
+    const d = c.damage;
     if (by.rig.crunch()) {
       const p = c.toWorld(lx, ly);
       this.events.push({ t: 'crush', car: c.id, by: by.id, x: p.x, y: p.y, s: Math.max(...by.rig.gear.load) / 9000 });
@@ -338,10 +341,15 @@ export class World {
     c.lastHitBy = by.id;
     c.lastHitTime = this.time;
     d.chassis -= lost.cabin * 0.9 + lost.body * 2.4;
-    if (lx > hl * 0.3) { d.engine -= lost.body * 4; d.radiator = Math.max(0, d.radiator - lost.body * 7); d.steering = Math.max(0, d.steering - lost.body * 3); }
-    if (lx < -hl * 0.5) {
-      d.fuelTank = Math.max(0, d.fuelTank - lost.body * 5);
-      if (d.fuelTank < 0.4 && d.fire <= 0 && rnd() < lost.body * 4) { d.fire = 7 + rnd() * 6; this.events.push({ t: 'fire', car: c.id }); }
+    // whatever is under the metal that folded
+    const parts = d.components(), over = (p: { x: number }) => lost.body * clamp(1.6 - Math.abs(lx - p.x), 0, 1);
+    d.engine -= over(parts.engine) * 4;
+    d.radiator = Math.max(0, d.radiator - over(parts.radiator) * 7);
+    d.steering = Math.max(0, d.steering - over(parts.steering) * 3);
+    const tank = over(parts.fuel);
+    if (tank) {
+      d.fuelTank = Math.max(0, d.fuelTank - tank * 5);
+      if (d.fuelTank < 0.4 && d.fire <= 0 && rnd() < tank * 4) { d.fire = 7 + rnd() * 6; this.events.push({ t: 'fire', car: c.id }); }
     }
     if (d.wrecked) this.wreck(c);
   }
@@ -369,7 +377,7 @@ export class World {
     const [nx, ny, nz] = k.n, flat = Math.hypot(nx, ny);
     // bodywork that only looks hurt: it never costs the truck power, steering or a run
     const looks = !!c.model.monster && c.model.monster.fragile !== 'all';
-    if (looks) d.chassis -= Math.max(0, k.speed - 2.5) * 0.012;
+    if (looks) d.chassis -= (Math.max(0, k.speed - 2.5) * 0.036) / d.structure.part.middle;
     if (flat > 0.35 && looks) {
       for (const id of d.dentSkin(k.speed * flat, k.x, k.y, nx / flat, ny / flat)) this.events.push({ t: 'panel', car: c.id, panel: id });
     } else if (flat > 0.35) {
@@ -379,10 +387,11 @@ export class World {
     const down = -nz * (k.speed - KNOCK.body);
     if (down <= 0 || c.wrecked) return;
     const m = c.model, sq = (d.squash ??= new Squash(m.length / 2, m.width / 2)), cab = k.x < m.cabinFront && k.x > m.cabinRear;
-    // the roll cage only gives so far
-    const room = Math.max(0, cab ? sq.cabinAt(k.x, k.y) - (m.frame?.cage ?? KNOCK.cage) : sq.bodyAt(k.x, k.y) - KNOCK.shell), fold = Math.min(room, down * (cab ? 0.13 : 0.06) * (looks ? 2.5 : 1));
-    if (fold > 0) { sq.press(k.x, k.y, cab ? fold : 0, cab ? 0 : fold); c.rig.dent(); }
-    if (!looks) d.chassis -= down * 0.005;
+    // the roof only gives so far under its own weight, and panels over tubes no less for what is beneath them
+    const st = d.structure;
+    const room = Math.max(0, cab ? sq.cabinAt(k.x, k.y) - st.keeps : sq.bodyAt(k.x, k.y) - SHELL), fold = Math.min(room, (down * (cab ? 0.13 : 0.06) * (looks ? 2.5 : 1)) / (st.tubes ? 1 : cab ? st.part.roof : st.part.middle));
+    if (fold > 0 && !k.under) { sq.press(k.x, k.y, cab ? fold : 0, cab ? 0 : fold); c.rig.dent(); }
+    if (!looks) d.chassis -= (down * 0.006) / st.part.middle;
     const id: PanelId = k.x > m.cabinFront ? 'bonnet' : k.x < m.cabinRear ? 'boot' : k.y < 0 ? 'doorL' : 'doorR';
     this.loosen(c, id, down * 0.1 * (looks ? 1 : 0.6 + rnd() * 0.8));
     if (d.wrecked) this.wreck(c);

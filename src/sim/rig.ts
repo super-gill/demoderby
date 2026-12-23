@@ -3,7 +3,7 @@ import type { Car } from './car';
 import { Balance } from './balance';
 import { Block, Land, Patch } from './land';
 import { Box, Solid, Touch, boxesOf, landTouches, vehicleTouches, settle } from './solid';
-import { carTop, crush } from './squash';
+import { carTop, crush, sinkOf } from './squash';
 import { clamp } from './vec';
 import { SoftGround } from './dirt';
 import { Under, Wheels, chassisOf } from './wheels';
@@ -63,8 +63,8 @@ export class Rig implements Solid {
   landed: { hit: number; air: number } | null = null;
   /** it has been reported as over, and not yet as back up */
   said = false;
-  /** weight standing on other vehicles: which, where, N */
-  presses: { on: Rig; x: number; y: number; N: number }[] = [];
+  /** weight standing on other vehicles: which, where, N, and how fast it came down there, m/s */
+  presses: { on: Rig; x: number; y: number; N: number; v?: number }[] = [];
   /** counts down to the next crunch of folding metal */
   private crunchT = 0;
   private tuned = '';
@@ -95,7 +95,7 @@ export class Rig implements Solid {
   }
   dent() {
     // the skin can only be pushed in as far as the frame
-    const f = this.car.model.frame, d = this.car.damage.deform;
+    const f = this.car.damage.structure.tubes, d = this.car.damage.deform;
     if (f) d.limit = d.stock.map((l) => l * f.dents);
     this.boxes = boxesOf(this.car);
   }
@@ -299,12 +299,13 @@ export class Rig implements Solid {
     return [a[0] * s, a[1] * s, a[2] * s];
   }
   /** weight `N` on it at a point, for `dt`: fold whatever is uppermost, or its cab if it is lying on that. What was lost, and where on it */
-  squash(x: number, y: number, N: number, dt: number) {
+  squash(x: number, y: number, N: number, dt: number, v = 0) {
     const { body: b, car: c } = this, l = b.into([x - b.p[0], y - b.p[1], 0]), d = c.damage;
-    if (b.Z[2] >= 0.9 || c.model.frame) return crush(c, c.toLocal({ x, y }), N, dt);
-    if (b.Z[2] < -LYING) return crush(c, { x: l[0], y: l[1] }, N, dt);
-    if (Math.abs(b.Y[2]) < LYING || N < 6000) return null;
-    const side = Math.sign(b.Y[2]), sink = Math.min(6, (N - 6000) / 4000) * dt, was = c.damage.deform.extents();
+    if (b.Z[2] >= 0.9 || d.structure.tubes) return crush(c, c.toLocal({ x, y }), N, dt, v);
+    if (b.Z[2] < -LYING) return crush(c, { x: l[0], y: l[1] }, N, dt, v);
+    if (Math.abs(b.Y[2]) < LYING) return null;
+    const side = Math.sign(b.Y[2]), sink = sinkOf(N, v, d.structure.sideHolds, dt), was = c.damage.deform.extents();
+    if (!sink) return null;
     d.deform.dent({ x: l[0], y: (side * c.model.width) / 2 }, { x: 0, y: -side }, sink, 1.1);
     d.updateCrush(); c.updateExtents();
     const now = d.deform.extents(), lost = side > 0 ? was.right - now.right : was.left - now.left;
@@ -427,7 +428,7 @@ export function stepRigs(rigs: Rig[], dt: number, land: Land, surface: (c: Car) 
     if (Math.abs(t.n[2]) < 0.4 || !t.push) continue;
     if (t.wheel === undefined) { a.scraping = true; if (b) b.scraping = true; }
     // the weight of one on the other
-    if (b) { const [up, low] = t.n[2] > 0 ? [a, b] : [b, a]; up.presses.push({ on: low, x: t.p[0], y: t.p[1], N: t.push / dt }); }
+    if (b) { const [up, low] = t.n[2] > 0 ? [a, b] : [b, a]; up.presses.push({ on: low, x: t.p[0], y: t.p[1], N: t.push / dt, v: t.hit }); }
   }
   for (const r of rigs) r.move(dt);
   return all;

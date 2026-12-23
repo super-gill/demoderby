@@ -41,12 +41,17 @@ export interface Touch {
   push: number;
 }
 
+/** share of the body's height that rolls and knocks can never take, however thin its panels */
+export const SHELL = 0.6;
+
 /** The vehicle as blocks: body and cab, the size its dents have left them. */
 export function boxesOf(c: Car): Box[] {
   const m = c.model, H = c.handling.cgHeight, e = c.truck ? c.damage.deform.extents() : c.ext, sq = c.damage.squash, sill = m.rideHeight + m.bodyHeight;
   // flattened by a truck, it is only as tall as what is left
-  const waist = Math.max(m.rideHeight + 0.15, sill * (sq && !m.frame ? Math.max(...[-0.6, -0.2, 0.2, 0.6].flatMap((x) => [-0.4, 0.4].map((y) => sq.bodyAt(x * e.front, y * e.right)))) : 1));
-  const crushed = (x: number) => (sq ? Math.max(m.frame?.cage ?? 0.12, Math.min(sq.cabinAt(x, -0.3), sq.cabinAt(x, 0.3))) : 1);
+  // (over tubes the first part of that is only bodywork)
+  const slack = c.damage.structure.tubes ? SHELL : 1;
+  const waist = Math.max(m.rideHeight + 0.15, sill * (sq ? Math.min(1, Math.max(...[-0.6, -0.2, 0.2, 0.6].flatMap((x) => [-0.4, 0.4].map((y) => sq.bodyAt(x * e.front, y * e.right)))) / slack) : 1));
+  const crushed = (x: number) => (sq ? Math.max(0.12, Math.min(sq.cabinAt(x, -0.3), sq.cabinAt(x, 0.3))) : 1);
   const rf = m.cabinFront - m.rakeFront * 0.6, rr = m.cabinRear + m.rakeRear * 0.6, y = m.width / 2 - m.shoulder - m.cabinInset - m.tumble * 0.6;
   return [
     { lo: [-e.rear, -e.left, m.rideHeight - 0.06 - H], hi: [e.front, e.right, waist - H] },
@@ -105,8 +110,8 @@ function meet(A: Body, a: Box, B: Body, b: Box): { n: V3; deep: number; pts: V3[
 }
 
 /** is this block the cab of an ordinary car, with some height left to lose, and is what it met built on a stiff frame? */
-const pillars = (s: Solid, q: Box, by: Solid) => !!by.car.model.frame && !s.car.model.frame && q === s.boxes[1] && q.hi[2] - q.lo[2] > s.car.model.cabinHeight * 0.2;
-/** what the pillars of a car hold before they fold, N */
+const pillars = (s: Solid, q: Box, by: Solid) => !!by.car.damage.structure.tubes && !s.car.damage.structure.tubes && q === s.boxes[1] && q.hi[2] - q.lo[2] > s.car.model.cabinHeight * 0.2;
+/** what the pillars of a plain road car hold before they fold, N */
 const PILLARS = 90000;
 
 /** Two vehicles, at any angle to each other. */
@@ -122,7 +127,7 @@ export function vehicleTouches(a: Solid, b: Solid, out: Touch[]) {
     const folds = pillars(b, q, a) ? b : pillars(a, p, b) ? a : undefined;
     if (folds) {
       const at = [0, 1, 2].map((k) => m.pts.reduce((s, r) => s + r[k], 0) / m.pts.length) as V3;
-      if (!pane || m.deep > pane.deep) pane = { a, b, p: at, n: m.n, deep: m.deep, grip: 0.3, bounce: 0, folds, gives: PILLARS * a.body.invMass, hit: 0, rub: 0, push: 0 };
+      if (!pane || m.deep > pane.deep) pane = { a, b, p: at, n: m.n, deep: m.deep, grip: 0.3, bounce: 0, folds, gives: PILLARS * folds.car.damage.structure.part.roof * a.body.invMass, hit: 0, rub: 0, push: 0 };
       continue;
     }
     if (Math.abs(m.n[2]) < 0.4) {
@@ -154,7 +159,7 @@ export function vehicleTouches(a: Solid, b: Solid, out: Touch[]) {
  * side it came in by? Asking it of each corner separately lets one corner climb while another is pushed away.
  */
 export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], out: Touch[]) {
-  const { body, boxes } = s, frame = s.car.model.frame, mid = body.p, [hull, cab] = boxes, bounce = s.car.handling.restitution;
+  const { body, boxes } = s, frame = s.car.damage.structure.tubes, mid = body.p, [hull, cab] = boxes, bounce = s.car.handling.restitution;
   for (const q of stops) out.push({ a: s, b: q.on, p: [mid[0] + q.r[0], mid[1] + q.r[1], mid[2] + q.r[2]], n: q.n, deep: q.deep, grip: s.tyres.length ? 0 : 0.6, tread: true, bounce: s.tyres.length && body.Z[2] < 0.6 ? BOUNCY : 0, ...(s.tyres.length && q.deep < SQUASH && { spring: AIR * s.car.mass, damper: HISS * s.car.mass }), wheel: q.wheel, hit: 0, rub: 0, push: 0 });
   const big = s.tyres.length > 0;
   const sheer = land.nearSheer(mid[0], mid[1], s.reach);
