@@ -53,7 +53,7 @@ export class Audio {
     const dmg = 1 - c.damage.engine;
     if (c.damage.sputter > 0) base *= 0.5;
     if (c.model.monster?.light) base *= c.air > 0.15 && thr ? 1.15 : 0.85; // race V8, spinning up with its wheels off the ground
-    else if (c.mon) base *= 0.62; // big lazy V8
+    else if (c.truck) base *= 0.62; // big lazy V8
     if (c.model.bus) base *= 0.5; // slow-revving diesel
     base *= 1 + (Math.random() - 0.5) * dmg * 0.25; // rough running
     this.eng.o1.frequency.setTargetAtTime(base, t, 0.05);

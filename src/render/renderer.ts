@@ -1,6 +1,7 @@
 import { TYRE_OUT } from '../sim/wheels';
 import { Arena, Jump, groundAt, profileOf, wallTopAt } from '../sim/arena';
 import { Car } from '../sim/car';
+import { rolling } from '../sim/pose';
 import { Rng, Vec } from '../sim/vec';
 import { World } from '../sim/world';
 import { bodyLook, buildBigTyre, buildBody, buildWheel, buildWheels } from './carmesh';
@@ -398,6 +399,10 @@ export class Renderer extends Scene {
   /** where the car's own axes point: x forward, y right, z up from the ground it stands on */
   private place(c: Car): Mat {
     const cs = Math.cos(c.angle), sn = Math.sin(c.angle), z = c.z;
+    if (c.rig && c.truck) {
+      const { F, Y, Z, p } = c.rig.body, H = c.handling.cgHeight;
+      return frame(F, Y, Z, p.map((q, k) => q - Z[k] * H));
+    }
     if (c.rig) {
       // the lean on its springs is drawn larger than life, as it always has been. Slopes and rolls are drawn as they are
       const { F, Y, Z, p } = c.rig.body, H = c.handling.cgHeight, [l, r, rl, rr] = c.rig.gear.comp, down = this.sat(c) * (Scene.ROLL_VIS - 1);
@@ -463,7 +468,7 @@ export class Renderer extends Scene {
       seen.add(c.id);
       const m = this.modelOf(c), at = this.place(c);
       out.push({ m: m.body, at });
-      if (c.rig) {
+      if (c.rig && !c.truck) {
         const { body, gear } = c.rig, { F, Y, Z } = body;
         gear.spec.axles.forEach((ax, k) => [0, 1].forEach((side) => {
           const i = k * 2 + side, s = side ? 1 : -1, sh = c.damage.wheelShift[i];
@@ -483,9 +488,9 @@ export class Renderer extends Scene {
       this.undercarriage(c, W, axles);
       const rate = this.rigs.get(c.id)!.rate;
       for (let i = 0; i < 4; i++) {
-        const ax = axles.length > 2 ? axles[i] : axles[i >> 1], a = i < 2 ? c.steerAngle : c.mon.rearSteer, ca = Math.cos(a), sa = Math.sin(a), wy = c.model.monster!.wheelY * (i % 2 ? 1 : -1);
+        const ax = axles.length > 2 ? axles[i] : axles[i >> 1], a = c.rig ? c.rig.gear.steered[i] : i < 2 ? c.steerAngle : c.mon.rearSteer, ca = Math.cos(a), sa = Math.sin(a), wy = c.model.monster!.wheelY * (i % 2 ? 1 : -1);
         const F = ax.F.map((q, k) => q * ca + ax.L[k] * sa), L = ax.L.map((q, k) => q * ca - ax.F[k] * sa);
-        const sc = Math.cos(c.mon.spin[i]), ss = Math.sin(c.mon.spin[i]);
+        const turn = (c.rig?.gear.turned ?? c.mon.spin)[i], sc = Math.cos(turn), ss = Math.sin(turn);
         out.push({ m: this.tyre(c, Math.max(0, Math.min(1, (rate[i] - 6) / 6))), at: frame(F.map((q, k) => q * sc - ax.U[k] * ss), L, F.map((q, k) => q * ss + ax.U[k] * sc), ax.o.map((q, k) => q + ax.L[k] * wy)) });
       }
     }
@@ -578,7 +583,7 @@ export class Renderer extends Scene {
     }
     // Behind the truck, swinging round after it. Upside down its own heading means nothing, so follow the way it is
     // travelling, and only gently; stopped, stay put.
-    const v = c.vel, over = !!c.mon?.tumble || !!c.rig?.over, going = Math.atan2(v.y, v.x);
+    const v = c.vel, over = rolling(c), going = Math.atan2(v.y, v.x);
     const near = (x: number) => Math.atan2(Math.sin(x), Math.cos(x));
     if (!this.pivot) { this.pivot = [c.pos.x, c.pos.y, c.z]; this.heading = c.angle; }
     // sliding or rolling backwards is no reason to spin round to the front
@@ -673,7 +678,7 @@ export class Renderer extends Scene {
     ctx.clearRect(0, 0, this.W, this.H);
     const me = world.cars.find((c) => c.isPlayer);
     if (!me || me.wrecked || (this.chase && me === follow)) return;
-    const m = me.model, top = me.mon?.tumble || me.rig?.over ? me.handling.cgHeight + 2.3 : m.rideHeight + m.bodyHeight + m.cabinHeight + 1.1;
+    const m = me.model, top = rolling(me) ? me.handling.cgHeight + 2.3 : m.rideHeight + m.bodyHeight + m.cabinHeight + 1.1;
     const q = toScreen(this.view, [me.pos.x, me.pos.y, top + me.z + Math.sin(time * 5) * 0.1]);
     if (!q) return;
     const x = ((q.x + 1) / 2) * this.W, y = ((1 - q.y) / 2) * this.H;

@@ -1,6 +1,7 @@
 import type { LapTimer } from '../game/laptimer';
 import { Car } from '../sim/car';
 import { TRICKS } from '../sim/freestyle';
+import { poseOf, rolling } from '../sim/pose';
 import { World, NO_HIT_LIMIT, OVER_LIMIT } from '../sim/world';
 
 interface Feed { text: string; t: number; color: string }
@@ -144,7 +145,7 @@ export class Hud {
       ctx.fillText(f.text, W / 2, H - 120 - i * 22);
     });
     ctx.globalAlpha = 1;
-    if (timer?.offCourse && !me?.mon?.tumble) {
+    if (timer?.offCourse && !(me && rolling(me))) {
       ctx.font = 'bold 26px Impact, sans-serif';
       ctx.fillStyle = '#ffd23a';
       ctx.fillText('OFF COURSE: R puts you back', W / 2, 96);
@@ -157,7 +158,7 @@ export class Hud {
       ctx.fillText(`HIT SOMEONE OR YOU'RE OUT  ${left}`, W / 2, 96);
     }
     // on its side or roof: R rights it, in a round only once it has stopped and before time runs out
-    const lying = me?.rig?.over ? me.rig : me?.mon?.tumble ? { overFor: me.mon.overFor, settled: me.mon.tumble.settled } : null;
+    const lying = me && rolling(me) ? me.rig && !me.truck ? me.rig : poseOf(me) : null;
     if (me && lying && !me.wrecked && lying.overFor > 0.8) {
       ctx.font = 'bold 26px Impact, sans-serif';
       ctx.fillStyle = Math.floor(time * 3) % 2 ? '#ff4a32' : '#ffd23a';

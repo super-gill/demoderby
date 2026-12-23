@@ -36,6 +36,12 @@ export function poseOf(c: Car): Pose {
   return { ...flat, tipped: false, settled: false, overFor: c.mon?.overFor ?? 0, upright: Math.cos(c.pitch) * Math.cos(c.roll), stand: c.mon?.stand ?? 0, touching: c.grounded ? 4 : 0, load: c.mon?.load ?? [1, 1, 1, 1] };
 }
 
+/** how high the foot of a truck's tyre is */
+export const footOf = (c: Car, i: number) => (c.rig ? c.rig.gear.foot[i] : c.mon!.wz[i]);
+
+/** off its wheels, or on its way over: its own heading and shape say little about it. */
+export const rolling = (c: Car) => (c.truck ? poseOf(c).tipped : !!c.rig?.over);
+
 /** put it back on its wheels where it lies */
 export function setUpright(c: Car, arena: Arena, others: Car[]) {
   if (c.rig) c.rig.right(landOf(arena), others);

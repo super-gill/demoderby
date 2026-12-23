@@ -45,6 +45,8 @@ export class JumpTry implements TruckEvent {
       this.dist = Math.max(this.dist, x - this.x0);
       if (c.air > 0) return;
       this.flying = false;
+      // the back wheels skipping off the lip after the front ones is not a landing
+      if (x < this.lip + 4) { this.dist = 0; return; }
       if (x > this.safe + this.zone) this.end(false, 'WENT TOO FAR');
       else if (x > this.safe) this.landed = 0;
       else this.end(false, 'CAME UP SHORT');
