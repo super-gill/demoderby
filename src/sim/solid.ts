@@ -181,7 +181,7 @@ export function vehicleTouches(a: Solid, b: Solid, out: Touch[]) {
       // one on top of the other: held up at each point
       // (a sloping plate bears on the middle of the edge under it with all it has, which is what folds it)
       const pts: V3[] = m.slick ? [[0, 1, 2].map((k) => m.pts.reduce((q, r) => q + r[k], 0) / m.pts.length) as V3] : m.pts.length > 4 ? m.pts.filter((_, i) => i % 2 === 0) : m.pts;
-      for (const pt of pts) out.push({ a, b, p: pt, n: m.n, deep: m.deep, grip: m.slick ? 0.1 : 0.35, bounce: 0.05, hit: 0, rub: 0, push: 0 });
+      for (const pt of pts) out.push({ a, b, p: pt, n: m.n, deep: m.deep, grip: m.slick ? (a.car.model.monster?.bow && b.car.model.monster?.bow ? 0.5 : 0.1) : 0.35, bounce: 0.05, hit: 0, rub: 0, push: 0 });
     }
   }
   if (pane) out.push(pane);
