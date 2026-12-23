@@ -187,7 +187,7 @@ const PAIRS: Record<NonNullable<Car['model']['make']>, Pair> = {
       { front: 0.9, back: 0.4, wide: 0.52, up: 1, nose: 0.95, tail: 0.7, taper: 0.3 },
     ],
     dress(k) {
-      const { T, W, P, d, hl, hw, zt, nose, cab, cr, w, wreck, steel, solid, both, block, drum, out, inn } = k, z = 1.2, worn = solid(120, 86, 58), h = cab - zt;
+      const { T, W, P, d, hl, hw, zt, nose, cr, steel, solid, both, block, out, inn } = k, z = 1.2, worn = solid(120, 86, 58);
       fenders(k, z, 0.4); grilles(k, -hl + 0.25, cr - 0.05, 0.72, 7);
       // long bins along both sides, which is most of its shape from above, and air cleaners behind them
       both((s) => {
@@ -255,7 +255,7 @@ const PAIRS: Record<NonNullable<Car['model']['make']>, Pair> = {
       { front: 0.72, back: 0.62, wide: 0.38, up: 1, nose: 1, tail: 1 },
     ],
     dress(k) {
-      const { T, W, P, d, hl, hw, zt, nose, cab, cf, cr, w, steel, solid, both, block, drum, out, inn } = k, z = zt - 0.02, h = cab - zt, line = this.hull(k), up = deckOf(line), deck = line[4].x;
+      const { T, W, P, d, hl, hw, zt, nose, cr, steel, solid, both, block, out, inn } = k, z = zt - 0.02, line = this.hull(k), up = deckOf(line), deck = line[4].x;
       fenders(k, z, 0.34); grilles(k, -hl + 0.32, cr - 0.12, 0.7, 5);
       // the board across the nose, in a shallow V, to keep the water off the driver
       if (d.attached('bonnet')) both((s) => { const x = deck + 0.12, a = [x + 0.3, 0], b = [x, s * hw * 0.92]; T.quad(W(a[0], a[1], up(a[0])), W(b[0], b[1], up(b[0])), W(b[0] + 0.03, b[1], up(b[0]) + 0.17), W(a[0] + 0.03, a[1], up(a[0]) + 0.17), P(0.9)); });
@@ -317,7 +317,7 @@ const PAIRS: Record<NonNullable<Car['model']['make']>, Pair> = {
       { front: 0.36, back: 0.46, wide: 0.98, up: 0.3, nose: 1, tail: 1 },
     ],
     dress(k) {
-      const { T, W, P, d, hl, hw, zt, nose, cab, cf, cr, w, wreck, c, steel, solid, both, block, drum, out, inn } = k, z = 1.06, h = cab - zt, up = deckOf(this.hull(k));
+      const { T, W, P, d, hl, hw, zt, nose, cf, steel, solid, both, block, out, inn } = k, z = 1.06, up = deckOf(this.hull(k));
       fenders(k, z, 0.36);
       // spare wheels and bins on the back
       both((s) => {

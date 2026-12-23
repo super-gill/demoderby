@@ -1,6 +1,6 @@
 import { Arena } from '../src/sim/arena';
 import { Car } from '../src/sim/car';
-import { CAR_MODELS, CarModel, DRIVEN_COACH, MONSTER_TRUCK, RACING_TANK, TANK, TROPHY_TRUCK } from '../src/sim/data';
+import { CAR_MODELS, CarModel, DRIVEN_COACH, MONSTER_TRUCK, RACING_TANKS, TANKS, TROPHY_TRUCK } from '../src/sim/data';
 import { ease } from '../src/sim/desert';
 import { pool } from '../src/sim/pool';
 import { Terrain } from '../src/sim/terrain';
@@ -37,7 +37,7 @@ function run(of: 'water' | 'mud', m: CarModel, s: { x: number; v: number; slide?
   }
   return { ground: ground / (steps || 1), out, v: c.speed, slow, over, jolt, x: c.pos.x };
 }
-for (const m of [RACING_TANK, TANK, MONSTER_TRUCK, TROPHY_TRUCK, DRIVEN_COACH, ...CAR_MODELS]) if (m.name.toLowerCase().includes(only)) for (const of of ['water', 'mud'] as const) {
+for (const m of [...RACING_TANKS, ...TANKS, MONSTER_TRUCK, TROPHY_TRUCK, DRIVEN_COACH, ...CAR_MODELS]) if (m.name.toLowerCase().includes(only)) for (const of of ['water', 'mud'] as const) {
   const through = [30, 50, 70, 90, 110].map((k) => { const r = run(of, m, { x: -8, v: k / KMH }, 25); return `${k}: ${r.out ? n(r.v * KMH) : `STUCK at ${n(r.x)} m`}${r.over ? ' OVER' : ''} (${n(r.ground * 100)}%)`; });
   const start = run(of, m, { x: 20, v: 0 }, 25), drop = run(of, m, { x: 12, v: 20, z: 3 }, 15), side = [[15, 6], [15, 12], [24, 12], [24, 16]].map(([v, slide]) => run(of, m, { x: 6, v, slide }, 12));
   console.log(`${m.name.padEnd(10)} ${of.padEnd(5)} in at km/h: out at (on the ground) ${through.join('  ')}`);

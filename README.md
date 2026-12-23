@@ -59,6 +59,8 @@ Its weight does the flattening, through the same `crush` as everything else, and
 
 `RACING_TANK` (Gladys) is a second set of numbers on the same tracks, with its own menu row. What makes it slide where Beryl grips is that `corner` asks for harder turning than `scrub` leaves its tracks able to hold, so with the power on it settles into a drift, and `counterSteer` keeps that from winding up into a spin. More `corner` or less `scrub` is looser. `open` leaves the driver out in a roll cage (`src/render/racingtank.ts`), and `pipes` are open exhausts, which are louder and spit flame on any vehicle that has them. `TANK_RACE` puts five more of them against you for three laps of the Proving Ground; its other races are the ordinary ones, against cars.
 
+There are six pairs, a full tank (`TANKS`) and the racer cut down from it (`RACING_TANKS`): `make` says which, and `PAIRS` in `src/render/pairs.ts` draws both, on the running gear in `GEAR`. A new pair is two entries in `data.ts` and one in `PAIRS`. The shapes are only roughly like the real ones, and the names are made up. `node checks/go.mjs turns` compares how they all drive. Turrets are drawn turned by `Car.aim`, which nothing sets yet.
+
 ## Towing
 
 A trailer is an ordinary `Car` whose model has a `trailer` (`src/sim/data.ts`): no engine, any number of axles, and a drawbar. So it collides, sinks into ruts, rolls and gets damaged like everything else. `World.hook(car, trailer)` joins it to the back of anything else, and `World.racers` is everything that has a driver.

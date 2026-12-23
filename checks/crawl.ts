@@ -1,6 +1,6 @@
 import { crushYard, testYard } from '../src/sim/arena';
 import { Car } from '../src/sim/car';
-import { RACING_TANK, TANK } from '../src/sim/data';
+import { RACING_TANKS, TANKS } from '../src/sim/data';
 import { World } from '../src/sim/world';
 
 /**
@@ -18,7 +18,7 @@ const PLACES: Place[] = [
   { name: 'the box in the test yard', make: testYard, x: 0, y: 0, deg: 90, from: 13, climbs: false },
 ];
 let bad = 0;
-for (const m of [TANK, RACING_TANK]) for (const p of PLACES) {
+for (const m of [...TANKS, ...RACING_TANKS]) for (const p of PLACES) {
   const said: string[] = [];
   for (const soft of [0, 1]) for (const back of [false, true]) {
     const a = (p.deg * Math.PI) / 180, w = new World(p.make(soft), 'sandbox', 5);

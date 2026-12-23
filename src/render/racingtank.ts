@@ -91,7 +91,6 @@ export function buildRacingTank(T: Tris, c: Car, W: Put, cab: number) {
   const m = c.model, d = c.damage, o = m.monster!, wreck = c.wrecked, hl = m.length / 2, hw = m.width / 2, zs = m.rideHeight - 0.06, zt = m.rideHeight + m.bodyHeight, { rise, run } = o.bow!;
   const k = racingPaint(c), { P, dark, solid, cream, black, steel, tube, pit } = k;
   const nose = zs + rise, deck = hl - 0.5, cf = m.cabinFront - 0.12, cr = m.cabinRear + 0.05, well = hw - 0.17;
-  const out = o.wheelY + o.tyreWidth / 2, inn = o.wheelY - o.tyreWidth / 2;
 
   // --- hull: a shallow tub with a sloping belly at each end. The top is laid separately, round the hole the driver sits in ---
   const n = 5, along = (a: [number, number], b: [number, number]) => Array.from({ length: n }, (_, k): [number, number] => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
