@@ -40,9 +40,8 @@ export function startEvent(def: EventDef, entry: Entry, { seed, show, dirt, stor
 /** the player and whoever turns up for a single event */
 function field({ def, w, rng, seed, controllers }: Omit<Run, 'me'>, entry: Entry): Car {
   const { arena } = w, model = def.vehicle ?? entry.model, tuned = entry.tuned(model), r = def.rivals, mine = r?.playerSlot ?? 0;
-  if (model.bus) makeRoom(arena, 0);
-  // and a trailer needs the slot behind it too
-  if (def.tow && arena.centerline) arena.spawns = grid(arena.centerline, arena.trackWidth!, Infinity, TOWING);
+  // a trailer needs the slot behind it too
+  if (model.bus || def.tow) makeRoom(arena, model.bus ? mine : undefined, !!def.tow);
   const at = arena.spawns[mine];
   const me = new Car(model, 'You', entry.paint, 7, at.p, at.angle, entry.loadout, tuned ? { ...modelHandling(model), ...tuned } : undefined);
   me.isPlayer = true;
@@ -83,8 +82,8 @@ export function bring(w: World, c: Car, what: CarModel) {
 export const otherPaints = (mine: string) => PAINTS.filter((p) => p !== mine);
 
 /** a coach on the start grid needs a longer slot than a car */
-export function makeRoom(arena: Arena, slot: number) {
-  if (arena.centerline) arena.spawns = grid(arena.centerline, arena.trackWidth!, slot);
+export function makeRoom(arena: Arena, slot = Infinity, towing = false) {
+  if (arena.centerline) arena.spawns = grid(arena.centerline, arena.trackWidth!, slot, towing ? TOWING : undefined);
 }
 
 /** fill the place with scrap to drive over */

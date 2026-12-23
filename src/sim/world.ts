@@ -10,7 +10,7 @@ import { landOf } from './land';
 import { type Rig, stepRigs } from './rig';
 import { SHELL, type Touch } from './solid';
 import { Squash } from './squash';
-import { Rng, clamp } from './vec';
+import { type Vec, Rng, clamp } from './vec';
 
 export type SimEvent =
   // `loud` 0..1: under 1 is one more thump in a roll that has already had its big hit
@@ -212,10 +212,12 @@ export class World {
     c.roll = c.pitch = c.rollRate = c.pitchRate = 0;
     const line = this.arena.centerline;
     if (line) {
-      const n = line.length;
+      const n = line.length, tail = c.towing ? c.model.length / 2 + c.towing.model.length : 0;
+      // not on top of anything, and nor is whatever it is towing: a little further back until there is room, round behind the start line if need be
+      const free = (at: Vec) => !this.cars.some((o) => o !== c && o !== c.towing && Math.hypot(o.pos.x - at.x, o.pos.y - at.y) < 6);
+      const room = (i: number) => { const p = line[i], q = line[(i + 2) % n], d = Math.hypot(q.x - p.x, q.y - p.y) || 1; return free(p) && (!tail || free({ x: p.x - ((q.x - p.x) / d) * tail, y: p.y - ((q.y - p.y) / d) * tail })); };
       let idx = c.trackIdx;
-      // not on top of another truck: a little further back until there is room
-      for (let k = 0; k < 6 && this.cars.some((o) => o !== c && o !== c.towing && Math.hypot(o.pos.x - line[idx].x, o.pos.y - line[idx].y) < 6); k++) idx = Math.max(0, idx - 4);
+      for (let k = 0; k * 4 < n && !room(idx); k++) idx = (idx - 4 + n) % n;
       const a = line[idx], b = line[(idx + 2) % n];
       c.pos = { ...a };
       c.angle = Math.atan2(b.y - a.y, b.x - a.x);
