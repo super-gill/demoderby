@@ -1,5 +1,6 @@
 import { Body, V3, cross3, dot3 } from './body';
 import type { Car } from './car';
+import { SoftGround } from './dirt';
 import type { Block, Exit, Land, Patch } from './land';
 import { STEP_UP, Stop, TYRE_OUT, treadOf } from './wheels';
 import { Vec, clamp } from './vec';
@@ -23,6 +24,8 @@ export interface Touch {
   wheel?: number;
   /** what it rests on through its tread: the tyre does the gripping, so this only holds it up */
   tread?: boolean;
+  /** bodywork, or a tyre on its side, on the floor itself */
+  ground?: boolean;
   wall?: boolean;
   /** a blow between uprights, from the side: over in an instant, so it is worked out in one go and does not lock them together */
   blow?: boolean;
@@ -194,7 +197,8 @@ export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], ou
 
   const beside = new Set<Block>();
   // the ground, and the tops of what it is on: the highest under each point holds it up
-  const floor = pts.map(({ p }) => ({ h: land.floor(p[0], p[1]), b: null as Block | null }));
+  const dirt = land.arena.terrain instanceof SoftGround && !near.bare ? land.arena.terrain : null;
+  const floor = pts.map(({ p }) => ({ h: dirt ? dirt.bed(p[0], p[1], p[2]) : land.floor(p[0], p[1]), b: null as Block | null }));
   for (const b of near.blocks) {
     const inside: number[] = [], ways: Exit[][] = [];
     let rise = 0, tall = 0;
@@ -267,9 +271,10 @@ export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], ou
   if (big) tyreWalls(s, near, side); else tyreSides(s, near, side);
   pts.forEach(({ p, wheel }, i) => {
     const { h, b } = floor[i], under = h - p[2];
+    if (dirt && !b) { const v = body.at([p[0] - mid[0], p[1] - mid[1], p[2] - mid[2]]); dirt.scrape(p[0], p[1], p[2], v[0], v[1]); }
     if (under <= 0 || p[2] > 45) return;
-    const n = b ? b.up(p[0], p[1]) : land.lie(p[0], p[1]);
-    out.push({ a: s, b: null, p, n, deep: under * n[2], gives: frame && wheel === undefined && under * n[2] < frame.skin ? frame.give : undefined, grip: wheel === undefined ? slide : 0.7 * treadOf(n, body.Y, s.car.rig!.gear.spec.side), bounce: big ? (frame && wheel === undefined ? BOUNCY / 2 : BOUNCY) : 0.12, wheel, hit: 0, rub: 0, push: 0 });
+    const n = b ? b.up(p[0], p[1]) : dirt ? dirt.skin(p[0], p[1]) : land.lie(p[0], p[1]);
+    out.push({ a: s, b: null, p, n, ground: !b, deep: under * n[2], gives: frame && wheel === undefined && under * n[2] < frame.skin ? frame.give : undefined, grip: wheel === undefined ? slide : 0.7 * treadOf(n, body.Y, s.car.rig!.gear.spec.side), bounce: big ? (frame && wheel === undefined ? BOUNCY / 2 : BOUNCY) : 0.12, wheel, hit: 0, rub: 0, push: 0 });
   });
 
   // walls with no top
@@ -293,9 +298,10 @@ function tyreSides(s: Solid, near: Patch, side: (p: V3, n: Vec, deep: number) =>
     const R = ax.radius, foot = at(0, 0, -R)[2], climb = bump - gear.comp[i] + 0.05;
     for (const b of near.blocks) {
       let deep = 0, n: Vec | null = null;
+      // (a height of 0 is not being over it at all, which a foot down in a rut must not take for a wall)
       for (const y of [-0.13, 0.13]) for (const [x, z] of [[0, -1], [-0.7, -0.7], [0.7, -0.7]]) {
         const p = at(x * R, y, z * R), h = b.top(p[0], p[1]);
-        if (h <= p[2] || h - foot < climb) continue;
+        if (!h || h <= p[2] || h - foot < climb) continue;
         for (const e of b.out(p[0], p[1], p[2])) if (Math.abs(e.n.x * body.Y[0] + e.n.y * body.Y[1]) > 0.7 && e.d > deep && e.d < 0.25) { deep = e.d; n = e.n; }
       }
       if (n) side(at(0, 0, 0), n, deep);
@@ -317,7 +323,7 @@ function tyreWalls(s: Solid, near: Patch, side: (p: V3, n: Vec, deep: number, gi
       let deep = 0, n: Vec | null = null, where: V3 | null = null;
       for (const y of [-ax.width / 2, ax.width / 2]) for (const [x, z] of [[0, -1], [-0.7, -0.7], [0.7, -0.7], [-1, 0], [1, 0]]) {
         const p = at(x * R, y, z * R), h = b.top(p[0], p[1]);
-        if (h <= p[2]) continue;
+        if (!h || h <= p[2]) continue;
         const out = b.out(p[0], p[1], p[2]).filter((o) => o.d > 0), gap = h - p[2] - reach;
         if (!out.length || (!b.tall && (gap <= 0 || !out.some((o) => o.d < gap)))) continue;
         const e = out.reduce((q, o) => (o.d < q.d ? o : q));

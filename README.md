@@ -41,6 +41,16 @@ Rivals on rolling ground are `RoughProfile` in `src/game/ai/rough.ts`. It reads 
 
 `stadium()` in `src/sim/arena.ts` lays out the dirt and scrap: humps can have flat tops, sloped sides and curved run-ups. `src/sim/freestyle.ts` watches the truck and scores the run; every value is in `TRICKS`. A truck with `stunts` can be turned over by its driver off a steep enough ramp, on any map. Run length and ramp height are in the tuning panel (T).
 
+## Soft ground
+
+`SoftGround` in `src/sim/dirt.ts` is a `Terrain` that tyres change: it is only heights, so a rut is felt and drawn like any other shape. Every wheel of every vehicle works it (`press`), by its weight, its tyres and how much they slip, pushing dirt up at the sides, out behind a spinning tyre and ahead of a sliding one. Any arena can have it: give it `terrain: softFloor(floor, jumps, soft)`, as `stadium()` does. Ramps are packed hard, and the floor firms up towards them and the walls. No tyre digs deeper than a share of its own radius (`REACH`), so nothing can bury itself. `lie` is how a rut catches a tyre from the side: hardly at all in an ordinary corner, hard when thrown at it sideways (`EASY`, `CATCH`, `SLOW`, `FAST`). It leans on the tyre gently at first and packs up over a quarter of a second (`PACK`), and a tyre beds in over its whole width, so it settles and stays put. Bodywork works the ground too: it rides on the general lie of the dirt (`bed`, `skin`), shoves loose edges along (`scrape`), and digs by the work it does, so landings leave dents and rolls leave a trail (`gouge`, `STRENGTH`). No black tyre marks are drawn where the ground ruts. Ground nothing has touched counts as level, so it drives as a hard floor does and costs next to nothing.
+
+Every dirt arena and track has it; tarmac stays hard. In the desert (`softSand`) the ruts are dug into the shape of the land (`base`), and the course itself is packed firmer than the sand beside it.
+
+Ground that can be dug goes below 0, and a block's `top` is 0 where the block is not over that point. Always test for that 0 before comparing heights, or a wheel down in a rut hits a wall that is not there.
+
+How deep it goes, how much weight matters to that and how hard it drags are one setting for every arena (`DIRT`), with sliders in the tuning panel (T).
+
 ## Big jump and sprint
 
 `src/sim/events.ts` holds both. Big jump: clear the row of cars and touch down between the painted lines on the landing ramp, more cars after each clean one, three misses and it is over. Sprint: mirrored lanes out, round the tyres and back, a three round knockout against `src/game/ai/truck.ts`, which eases off for the cars and humps ahead of it (`PACE`). Its `skill` sets how quick it is, and how often it arrives at something too fast.
@@ -76,6 +86,14 @@ Nothing in it may depend on the game mode or the venue. Put differences in the v
 - `node checks/go.mjs show 20` crooked ramp hits in the Dirt Dome, scored: tips, saves, crash flips.
 - `node checks/go.mjs events` rivals in the sprint and the desert race, and the big jump at five speeds (`events sprint 6` for one of them).
 - `node checks/go.mjs freak doris dome 5` minutes of a truck thrown about at random, flagging any frame where speed, spin, place or energy changes by more than something real could do.
+- `node checks/go.mjs ruts` soft ground: how deep each vehicle digs, how it drives there against hard ground, whether anything gets stuck in a hole, and whether the same run comes out the same twice. Slow; name a part, such as `ruts driven`. The ground is hard in the other checks unless asked: `freak doris ruts` (or `softcrush`, `pit`, `oval` and others), `show 40 0 1 1`, `truck doris wheelie soft`, `derby 6 1`, `race oval 3 1`, `events sprint 6 1`, `night 3 me 1`.
+- `node checks/go.mjs rest` soft ground against hard: does everything come fully to rest in its own ruts (`rest still`), does bodywork slide over them without digging in (`rest slide`), and do tyres cross them without a jolt (`rest tyres`)? Add part of a vehicle's name to run just that. Fails if anything rocks, or is stopped short or tipped over driving straight.
+- `node checks/go.mjs idle Doris` lets go of everything at random moments on a churned dome floor and waits: no pedals, so nothing may set it moving.
+- `node checks/go.mjs limp` cars with a wheel gone, on hard ground and soft: they must still get away, turn and back out of their own ruts.
+- `node checks/go.mjs worn figure8 duchess 4` what the ground alone does to a vehicle driving round by itself, minute by minute, soft next to hard: damage, knocks and jolts.
+- `node checks/go.mjs wrecks figure8 5 1` what wears cars out in whole races (cars, walls, the ground, heat or fire) and what finished off every wreck, on soft ground or hard.
+- `node checks/go.mjs ramps Longhorn` round every ramp of the dome as the ground there gets churned: nothing may knock it back that does not on a hard floor.
+- `node checks/go.mjs long 1 1` five minutes on one dome floor as the ruts build up (soft or hard, then a seed).
 - `node checks/go.mjs night 3` whole banger nights with the damage and pit work carried through (`night 3 duchess` with the coach in them).
 
 ## Controls

@@ -1,5 +1,6 @@
 import type { CarClass } from './data';
-import type { Terrain } from './terrain';
+import { SoftGround } from './dirt';
+import { Terrain } from './terrain';
 import { Vec } from './vec';
 
 export interface Wall { a: Vec; b: Vec; n: Vec; /** visual */ height: number; color: string; kind: 'barrier' | 'tyres'; /** perimeter fence (grandstands may go behind it) */ outer?: boolean }
@@ -119,7 +120,7 @@ export interface Arena {
   /** centre-line index pairs where the track crosses itself */
   crossings?: { a: number; b: number; p: Vec }[];
   jumps?: Jump[];
-  /** rolling ground, never below 0 and level at 0 along the walls. */
+  /** rolling ground, never below 0 and level at 0 along the walls, or level ground that tyres can rut */
   terrain?: Terrain;
   /** open desert: sand, scrub and cliffs all round in place of stands and fences */
   desert?: boolean;
@@ -200,10 +201,51 @@ export function boundsOf(pts: Vec[]) {
   return { minX, minY, maxX, maxY };
 }
 
+/** Soft dirt, `soft` for how readily it ruts. `clear` is how far in from the hard edges a point is, m: it firms up over the last of that, and towards the foot of any ramp, so nothing is undermined */
+function softDirt(b: Arena['bounds'], jumps: Jump[], soft: number, clear: (x: number, y: number) => number, cell = 0.2): SoftGround {
+  return new SoftGround(b.minX, b.minY, Math.ceil((b.maxX - b.minX) / cell) + 1, Math.ceil((b.maxY - b.minY) / cell) + 1, cell, (x, y) => {
+    let c = Math.min(1, clear(x, y));
+    if (c <= 0) return 0;
+    for (const j of jumps) {
+      const s = (x - j.p.x) * j.dir.x + (y - j.p.y) * j.dir.y, q = Math.abs((y - j.p.y) * j.dir.x - (x - j.p.x) * j.dir.y) - j.width / 2, end = (j.flat ?? 0) + j.down;
+      // how wide its sloping sides are here
+      const wing = j.side ? humpAt(j, { x: j.p.x + j.dir.x * s, y: j.p.y + j.dir.y * s }) / j.side : 0;
+      c = Math.min(c, Math.hypot(Math.max(0, -j.up - s, s - end), Math.max(0, q - wing)) - 0.2);
+    }
+    return soft * Math.max(0, c);
+  });
+}
+/** how far off the course the sand is at its softest, m, and how soft the course itself is beside that, being driven on all the time */
+const VERGE = 3, PACKED = 0.5;
+/** Soft sand laid over ground with a shape of its own, on a grid that fits inside that one's so that both have the same corners. `clear`: how far in from anything hard, m */
+export function softSand(base: Terrain, line: Vec[], width: number, soft: number, clear: (x: number, y: number) => number): Terrain {
+  if (!soft) return base;
+  const { x0, y0, nx, ny, cell } = base, fine = 4, far = width / 2 + VERGE;
+  // how far each point is from the middle of the course, no more than `far`
+  const off = new Terrain(x0, y0, nx, ny, cell, () => far);
+  for (const p of line) {
+    for (let j = Math.max(0, Math.ceil((p.y - far - y0) / cell)); j <= Math.min(ny - 1, (p.y + far - y0) / cell); j++)
+      for (let i = Math.max(0, Math.ceil((p.x - far - x0) / cell)); i <= Math.min(nx - 1, (p.x + far - x0) / cell); i++) off.h[j * nx + i] = Math.min(off.h[j * nx + i], Math.hypot(x0 + i * cell - p.x, y0 + j * cell - p.y));
+  }
+  return new SoftGround(x0, y0, (nx - 1) * fine + 1, (ny - 1) * fine + 1, cell / fine, (x, y) => soft * Math.max(0, Math.min(1, clear(x, y), PACKED + (1 - PACKED) * Math.max(0, (off.at(x, y) - width / 2) / VERGE))), base);
+}
+/** a floor that is soft from wall to wall, round any solid islands and posts. None if `soft` is 0: packed hard */
+export function softFloor(floor: Vec[], jumps: Jump[], soft: number, islands: Vec[][] = [], posts: Post[] = []): SoftGround | undefined {
+  if (!soft) return undefined;
+  const edges = [floor, ...islands].flatMap((poly) => poly.map((p, i) => { const q = poly[(i + 1) % poly.length], l = Math.hypot(q.x - p.x, q.y - p.y) || 1; return { p, x: (q.x - p.x) / l, y: (q.y - p.y) / l, l }; }));
+  return softDirt(boundsOf(floor), jumps, soft, (x, y) => {
+    if (!pointInPoly({ x, y }, floor) || islands.some((q) => pointInPoly({ x, y }, q))) return 0;
+    let clear = 1;
+    for (const e of edges) { const u = Math.max(0, Math.min(e.l, (x - e.p.x) * e.x + (y - e.p.y) * e.y)); clear = Math.min(clear, Math.hypot(e.p.x + e.x * u - x, e.p.y + e.y * u - y) - 0.2); }
+    for (const q of posts) clear = Math.min(clear, Math.hypot(q.p.x - x, q.p.y - y) - q.r - 0.2);
+    return clear;
+  });
+}
+
 const BARRIER = ['#cfc8b8', '#b8342a'];
 
 /** Driving sandbox: big yard, concrete island, tyre stacks to practise on, a ramp and a crest along the fences. */
-export function testYard(): Arena {
+export function testYard(soft = 0): Arena {
   const outer = roundedRect(110, 80, 14, 5);
   const island = [{ x: -8, y: -5 }, { x: 8, y: -5 }, { x: 8, y: 5 }, { x: -8, y: 5 }];
   const walls = [...loop(outer, true, 1.1, BARRIER), ...loop(island, false, 0.9, ['#9a958a'])];
@@ -226,13 +268,13 @@ export function testYard(): Arena {
     { p: { x: 40, y: -10 }, angle: 2 },
   ];
   return {
-    id: 'yard', name: 'Test Yard', walls, tops: [{ poly: outer, height: 1.1, bank: BANK }, { poly: island, height: 0.9 }], posts, jumps, spawns, floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.85, floorColor: '#8a6a4a',
+    id: 'yard', name: 'Test Yard', walls, tops: [{ poly: outer, height: 1.1, bank: BANK }, { poly: island, height: 0.9 }], posts, jumps, spawns, terrain: softFloor(outer, jumps, soft, [island], posts), floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.85, floorColor: '#8a6a4a',
     inside: (p, m) => pointInPoly(p, outer) && !(Math.abs(p.x) < 8 + m && Math.abs(p.y) < 5 + m) && Math.abs(p.x) < 55 - m && Math.abs(p.y) < 40 - m,
   };
 }
 
 /** Monster truck playground: a ramp into a row of parked cars, rows to climb from a standstill, and a big jump. */
-export function crushYard(): Arena {
+export function crushYard(soft = 0): Arena {
   const outer = roundedRect(136, 92, 16, 5);
   const parked: Spawn[] = [];
   const up = Math.PI / 2;
@@ -244,13 +286,14 @@ export function crushYard(): Arena {
   for (let i = 0; i < 3; i++) parked.push({ p: { x: -26 + i * 6, y: 27 }, angle: 0.03 * (i - 1) });
   // strays
   parked.push({ p: { x: -34, y: -22 }, angle: 0.7 }, { p: { x: 6, y: -20 }, angle: 2.5 }, { p: { x: -14, y: -30 }, angle: 1.9 }, { p: { x: 38, y: 9 }, angle: 2.2 });
+  const jumps: Jump[] = [
+    { p: { x: -15, y: 0 }, dir: { x: 1, y: 0 }, width: 7, up: 8, down: 1, height: 1.25 },
+    { p: { x: 34, y: -25 }, dir: { x: -1, y: 0 }, width: 9, up: 11, down: 13, height: 2.3 },
+  ];
   return {
     id: 'crush', name: 'Crush Yard', walls: loop(outer, true, 1.1, BARRIER), tops: [{ poly: outer, height: 1.1, bank: BANK }], posts: [], parked,
     spawns: [{ p: { x: -56, y: 0 }, angle: 0 }],
-    jumps: [
-      { p: { x: -15, y: 0 }, dir: { x: 1, y: 0 }, width: 7, up: 8, down: 1, height: 1.25 },
-      { p: { x: 34, y: -25 }, dir: { x: -1, y: 0 }, width: 9, up: 11, down: 13, height: 2.3 },
-    ],
+    jumps, terrain: softFloor(outer, jumps, soft),
     floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.88, floorColor: '#86613f',
     inside: (p, m) => pointInPoly(p, outer) && Math.abs(p.x) < 68 - m && Math.abs(p.y) < 46 - m,
   };
@@ -258,9 +301,10 @@ export function crushYard(): Arena {
 
 /**
  * Stadium floor for monster truck freestyle: a big table in the middle, a flip ramp, gaps over cars and coaches,
- * a stair stack, whoops and kickers. Everything can be hit from more than one side. `size` scales the dirt.
+ * a stair stack, whoops and kickers. Everything can be hit from more than one side. `size` scales the dirt,
+ * `soft` is how readily tyres rut the floor (0 for one packed hard).
  */
-export function stadium(size = 1): Arena {
+export function stadium(size = 1, soft = 0): Arena {
   const outer = roundedRect(156, 100, 18, 6);
   const up = Math.PI / 2, E = { x: 1, y: 0 }, W = { x: -1, y: 0 }, N = { x: 0, y: -1 }, d = Math.SQRT1_2;
   const hump = (name: string, x: number, y: number, dir: Vec, width: number, ups: number, flat: number, down: number, height: number, bend = 1): Jump =>
@@ -286,7 +330,7 @@ export function stadium(size = 1): Arena {
   parked.push({ p: { x: -39, y: -44 }, angle: 0, kind: 'coach' }, { p: { x: -70, y: 20 }, angle: 1.4 }, { p: { x: -67, y: 20.5 }, angle: 1.7, kind: 'van' });
   return {
     id: 'stadium', name: 'Dirt Dome', walls: loop(outer, true, 1.1, BARRIER), tops: [{ poly: outer, height: 1.1, bank: BANK }], posts: [], parked, jumps, tiers: 7,
-    pads: [{ p: { x: 63, y: 31 }, r: 8 }],
+    pads: [{ p: { x: 63, y: 31 }, r: 8 }], terrain: softFloor(outer, jumps, soft),
     spawns: [{ p: { x: -66, y: 0 }, angle: 0 }],
     floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.88, floorColor: '#86613f',
     inside: (p, m) => pointInPoly(p, outer) && Math.abs(p.x) < 78 - m && Math.abs(p.y) < 50 - m,
@@ -301,17 +345,18 @@ export const JUMP_ZONE = 13;
 export const jumpSafe = (cars: number) => JUMP_LIP + 5 + cars * CAR_GAP + 2;
 
 /** One ramp, a long run at it, a row of cars and a landing ramp on the far side of them. More cars push it further away. */
-export function bigJump(cars: number, size = 1): Arena {
+export function bigJump(cars: number, size = 1, soft = 0): Arena {
   const outer = roundedRect(266, 46, 12, 5).map((p) => ({ x: p.x - 3, y: p.y }));
   const up = Math.PI / 2, crest = jumpSafe(cars);
   const parked = Array.from({ length: cars }, (_, i) => ({ p: { x: JUMP_LIP + 5.5 + i * CAR_GAP, y: 0 }, angle: i % 2 ? up : -up }));
+  const jumps: Jump[] = [
+    { name: 'LAUNCH', p: { x: JUMP_LIP, y: 0 }, dir: { x: 1, y: 0 }, width: 10, up: 11, down: 3, height: 3.2 * size, side: 1, bend: 1.15 },
+    { name: 'LANDING', p: { x: crest, y: 0 }, dir: { x: -1, y: 0 }, width: 13, up: 17, down: 3, height: 3, side: 1 },
+  ];
   return {
     id: 'jump', name: 'Big Jump', walls: loop(outer, true, 1.1, BARRIER), tops: [{ poly: outer, height: 1.1, bank: BANK }], posts: [], parked, tiers: 6, pads: [],
     lines: [0, JUMP_ZONE].map((d) => ({ a: { x: crest + d, y: -11 }, b: { x: crest + d, y: 11 } })),
-    jumps: [
-      { name: 'LAUNCH', p: { x: JUMP_LIP, y: 0 }, dir: { x: 1, y: 0 }, width: 10, up: 11, down: 3, height: 3.2 * size, side: 1, bend: 1.15 },
-      { name: 'LANDING', p: { x: crest, y: 0 }, dir: { x: -1, y: 0 }, width: 13, up: 17, down: 3, height: 3, side: 1 },
-    ],
+    jumps, terrain: softFloor(outer, jumps, soft),
     spawns: [{ p: { x: -124, y: 0 }, angle: 0 }],
     floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.88, floorColor: '#86613f',
     inside: (p, m) => pointInPoly(p, outer) && Math.abs(p.y) < 23 - m,
@@ -322,7 +367,7 @@ export function bigJump(cars: number, size = 1): Arena {
 export const SPRINT = { startX: -72, outY: 9, backY: 27, postX: 62, postY: 18 };
 
 /** Side by side sprint: two trucks, the same jumps and crushed cars each, out and back. */
-export function sprintTrack(size = 1): Arena {
+export function sprintTrack(size = 1, soft = 0): Arena {
   const { startX, outY, backY, postX, postY } = SPRINT;
   // the wall down the middle is thick enough that a corner poking into one side is never nearer the other
   const outer = roundedRect(176, 76, 14, 5);
@@ -343,7 +388,7 @@ export function sprintTrack(size = 1): Arena {
   return {
     id: 'sprint', name: 'Sprint', walls: [...loop(outer, true, 1.1, BARRIER), ...loop(island, false, 0.8, ['#26262a', '#36363a'], 'tyres')],
     tops: [{ poly: outer, height: 1.1, bank: BANK }, { poly: island, height: 0.8 }, ...posts.map(postTop)],
-    posts, parked, jumps, lines, tiers: 6, pads: [],
+    posts, parked, jumps, lines, tiers: 6, pads: [], terrain: softFloor(outer, jumps, soft, [island], posts),
     spawns: [{ p: { x: startX, y: outY }, angle: 0 }, { p: { x: startX, y: -outY }, angle: 0 }],
     floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.88, floorColor: '#86613f',
     inside: (p, m) => pointInPoly(p, outer) && Math.abs(p.x) < 88 - m && Math.abs(p.y) < 38 - m,
@@ -351,7 +396,7 @@ export function sprintTrack(size = 1): Arena {
 }
 
 /** Last car standing bowl. */
-export function bowl(): Arena {
+export function bowl(soft = 0): Arena {
   const rx = 36, ry = 26;
   const outer = ellipse(0, 0, rx, ry, 56);
   const walls = loop(outer, true, 1.1, BARRIER);
@@ -363,7 +408,7 @@ export function bowl(): Arena {
     spawns.push({ p, angle: Math.atan2(-p.y, -p.x) + Math.PI / 2 * 0.6 });
   }
   return {
-    id: 'bowl', name: 'The Pit', walls, tops: [{ poly: outer, height: 1.1, bank: BANK }], posts: [], spawns, floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.82, floorColor: '#7d5f44',
+    id: 'bowl', name: 'The Pit', walls, tops: [{ poly: outer, height: 1.1, bank: BANK }], posts: [], spawns, terrain: softFloor(outer, [], soft), floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.82, floorColor: '#7d5f44',
     inside: (p, m) => (p.x * p.x) / ((rx - m) * (rx - m)) + (p.y * p.y) / ((ry - m) * (ry - m)) < 1,
   };
 }
@@ -453,7 +498,7 @@ export function grid(line: Vec[], width: number, long = Infinity): Spawn[] {
  * Build a race track from a closed centre line. Walls are traced from the track's shape with
  * marching squares, so tracks that cross themselves (figure 8s) or touch get correct fences.
  */
-interface TrackOpts { jumps?: number[]; tarmac?: [number, number][] }
+interface TrackOpts { jumps?: number[]; tarmac?: [number, number][]; soft?: number }
 function buildTrack(id: string, name: string, line: Vec[], width: number, opts: TrackOpts = {}): Arena {
   const n = line.length;
   const field = (x: number, y: number) => {
@@ -553,8 +598,17 @@ function buildTrack(id: string, name: string, line: Vec[], width: number, opts: 
   });
   const tarmac = opts.tarmac;
   const onTarmac = (idx: number) => !!tarmac?.some(([a, b]) => (a <= b ? idx >= a && idx <= b : idx >= a || idx <= b));
+  // the dirt between the edges can rut, but not the tarmac or where it starts and stops
+  const seams = (tarmac ?? []).flatMap(([a, b]) => [a, (b + 1) % n]).map((i) => { const p = line[i], q = line[(i + 1) % n], l = Math.hypot(q.x - p.x, q.y - p.y); return { p, x: (q.x - p.x) / l, y: (q.y - p.y) / l }; });
+  const terrain = opts.soft ? softDirt(boundsOf(outerRing), jumps, opts.soft, (x, y) => {
+    const { d, idx } = distToLine(line, { x, y });
+    if (d > width / 2 || onTarmac(idx)) return 0;
+    let clear = width / 2 - d - 0.2;
+    for (const e of seams) if (Math.hypot(x - e.p.x, y - e.p.y) < width) clear = Math.min(clear, Math.abs((x - e.p.x) * e.x + (y - e.p.y) * e.y) - 0.2);
+    return clear;
+  }) : undefined;
   return {
-    id, name, walls, posts: [], spawns, floor: outerRing, bounds: boundsOf(outerRing), surfaceGrip: 0.85, floorColor: '#8a6a4a',
+    id, name, terrain, walls, posts: [], spawns, floor: outerRing, bounds: boundsOf(outerRing), surfaceGrip: 0.85, floorColor: '#8a6a4a',
     centerline: line, trackWidth: width, crossings, jumps, tarmac,
     gripAt: tarmac ? (idx) => (onTarmac(idx) ? 1.02 : 0.85) : undefined,
     inside: (p, m) => distToLine(line, p).d < width / 2 - m,
@@ -562,16 +616,16 @@ function buildTrack(id: string, name: string, line: Vec[], width: number, opts: 
 }
 
 /** Small test circuit: a start straight, a sweeper, a hairpin and an esse. Dirt, full contact. */
-export function testCircuit(): Arena {
+export function testCircuit(soft = 0): Arena {
   const ctrl = [
     { x: -40, y: -26 }, { x: 0, y: -28 }, { x: 34, y: -24 }, { x: 52, y: -6 }, { x: 44, y: 14 },
     { x: 22, y: 12 }, { x: 8, y: 26 }, { x: -14, y: 34 }, { x: -40, y: 28 }, { x: -56, y: 4 },
   ];
-  return buildTrack('circuit', 'Test Circuit', resample(spline(ctrl, 1), 2), 15);
+  return buildTrack('circuit', 'Test Circuit', resample(spline(ctrl, 1), 2), 15, { soft });
 }
 
 /** Figure 8: two banked-feel loops joined by a flat crossover where both directions meet. */
-export function figureEight(): Arena {
+export function figureEight(soft = 0): Arena {
   const pts: Vec[] = [];
   const N = 400;
   for (let k = 0; k < N; k++) {
@@ -584,11 +638,11 @@ export function figureEight(): Arena {
   const line = resample(pts, 2);
   const startAt = line.reduce((bi, p, i) => (p.x > line[bi].x ? i : bi), 0);
   const rotated = [...line.slice(startAt), ...line.slice(0, startAt)];
-  return buildTrack('figure8', 'Figure 8', rotated, 13);
+  return buildTrack('figure8', 'Figure 8', rotated, 13, { soft });
 }
 
 /** Speedway oval: two long straights and two constant-radius turns, wide enough to run three abreast. */
-export function oval(): Arena {
+export function oval(soft = 0): Arena {
   const L = 86, R = 30;
   const pts: Vec[] = [];
   // start halfway down the front straight, running +x
@@ -597,11 +651,11 @@ export function oval(): Arena {
   for (let x = L / 2; x > -L / 2; x -= 1) pts.push({ x, y: R });
   for (let k = 0; k <= 60; k++) { const t = Math.PI / 2 + (k / 60) * Math.PI; pts.push({ x: -L / 2 + Math.cos(t) * R, y: Math.sin(t) * R }); }
   for (let x = -L / 2; x < 0; x += 1) pts.push({ x, y: -R });
-  return buildTrack('oval', 'Speedway Oval', resample(pts, 2), 18);
+  return buildTrack('oval', 'Speedway Oval', resample(pts, 2), 18, { soft });
 }
 
 /** Rallycross: a tarmac start straight into a dirt loop, a hairpin, a crest jump and a tarmac esse. */
-export function rallycross(): Arena {
+export function rallycross(soft = 0): Arena {
   const ctrl = [
     { x: -50, y: -34 }, { x: -10, y: -36 }, { x: 26, y: -32 }, { x: 46, y: -16 }, { x: 46, y: 4 }, { x: 32, y: 12 },
     { x: 16, y: 4 }, { x: 4, y: -10 }, { x: -12, y: -12 }, { x: -20, y: 2 }, { x: -8, y: 18 }, { x: 12, y: 30 },
@@ -613,6 +667,7 @@ export function rallycross(): Arena {
   const line = [...raw.slice(s0), ...raw.slice(0, s0)];
   const near = (x: number, y: number) => line.reduce((bi, p, i) => (Math.hypot(p.x - x, p.y - y) < Math.hypot(line[bi].x - x, line[bi].y - y) ? i : bi), 0);
   return buildTrack('rallycross', 'Rallycross', line, 13, {
+    soft,
     jumps: [near(-59, 12)],
     tarmac: [[near(-58, -28), near(18, -34)], [near(-4, -12), near(-10, 14)]],
   });

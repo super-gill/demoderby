@@ -74,6 +74,9 @@ export class TruckRacer implements Controller {
     else if (toTurn < 60) want = Math.min(want, Math.sqrt((7 + this.skill * 2) ** 2 + 2 * (3.5 + this.skill * 1.5) * Math.max(0, toTurn - 2)));
     if (x < postX - 6) want = Math.min(want, this.ease(w, x, c.pos.y, homeward ? -1 : 1));
     if (c.air > 0) return { throttle: c.pitch < -0.12 ? 1 : 0, brake: c.pitch > 0.35 ? 1 : 0, steer: 0, handbrake: false };
+    // on its front wheels with the back in the air: braking now digs the nose in, or puts it on its roof. The power brings the back down
+    const { load } = c.rig.gear;
+    if (c.pitch < -0.1 && c.speed > 3 && load[2] + load[3] <= 0 && !poseOf(c).tipped) return { throttle: c.pitch < -0.2 ? 1 : 0, brake: 0, steer: clamp(err, -0.3, 0.3), handbrake: false };
     if (this.back > 0) { this.back -= Math.abs(err) < 0.6 ? dt * 4 : dt; return { throttle: 0, brake: 1, steer: -Math.sign(err), handbrake: false }; }
     this.stuck = c.speed < 1 && !poseOf(c).tipped ? this.stuck + dt : 0;
     if (this.stuck > 0.9) { this.back = 2.4; this.stuck = 0; }
