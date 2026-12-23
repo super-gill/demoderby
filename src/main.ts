@@ -163,7 +163,7 @@ function pressR({ def, w, me }: Run) {
   if (me.truck && lying && !me.wrecked && (free || poseOf(me).settled)) {
     setUpright(me, w.arena, w.cars);
     w.show?.helped();
-    hud.push('Back on its wheels', GREEN);
+    hud.push(me.model.monster!.tracks ? 'Back on its tracks' : 'Back on its wheels', GREEN);
   } else if (!me.truck && me.rig.over && !me.wrecked && def.reset !== 'track' && (free || me.rig.settled)) {
     // over in a derby, it has to stop rolling first; in a race R puts it back on the track, below
     me.rig.right(landOf(w.arena));
@@ -218,7 +218,7 @@ function announce(e: SimEvent, r: Run) {
   else if (e.t === 'over') hud.push('OVER SHE GOES', '#ff6a4a');
   else if (e.t === 'righted') hud.push('BACK ON ITS WHEELS', GREEN);
   else if (e.t === 'wheeloff') hud.push('LOST A WHEEL', '#ff6a4a');
-  else if (e.t === 'panel') hud.push(`LOST THE ${panelName(e.panel, me.model.bus, me.model.cls === 'trophy')}`, '#ffb24a');
+  else if (e.t === 'panel') hud.push(`LOST THE ${panelName(e.panel, me.model.bus, me.model.cls === 'trophy', me.model.cls === 'tank')}`, '#ffb24a');
   else if (e.t === 'fire') hud.push('FUEL FIRE!', '#ff8a1a');
   else if (e.t === 'lap') {
     const of = w.raceLaps ? ` ${Math.min(me.laps, w.raceLaps)}/${w.raceLaps}` : '';

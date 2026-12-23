@@ -1,6 +1,6 @@
 import { Body, UP, V3, cross3, dot3, unit3 } from './body';
 import type { Car } from './car';
-import { OFF_ROAD } from './data';
+import { OFF_ROAD, Tracks, axlesAt } from './data';
 import type { Tread } from './dirt';
 import type { Solid } from './solid';
 import { Handling } from './types';
@@ -30,13 +30,20 @@ export interface Axle {
   lock: number;
   /** weight each wheel carries at rest, N */
   load: number;
+  /** and what its grip is worked out against, which is the same unless it carries nothing at rest */
+  rated: number;
+  /** how much higher than the ground it stands at rest, for the wheels at the ends of a track, m */
+  up?: number;
   /** per wheel: spring N/m and damper N s/m, and the same for the anti-roll bar between the pair */
   spring: number; damp: number; bar: number; barDamp: number;
 }
 
 /** How the body sits on its axles, worked out from the handling numbers. */
 export interface Chassis {
-  axles: Axle[]; centre: number; invI: V3; track: number;
+  axles: Axle[];
+  /** the wheels at the four corners of what stands on the ground: front left, front right, back left, back right */
+  corners: number[];
+  centre: number; invI: V3; track: number;
   /** how far a wheel hangs below where it rests, and how far above that it stops dead, m */
   droop: number; bump: number;
   /** where rubber bump stops start before then, and how much of a push they give back on the way out */
@@ -53,10 +60,16 @@ export interface Chassis {
   side: number;
   /** how hard each wheel is to spin up, as weight at its rim (share of the vehicle's), and whether that is enough to turn the body the other way */
   flywheel: number; heavy: boolean;
+  /** all the wheels on each side are inside one track, and it steers by driving one of those faster than the other */
+  belt?: Tracks;
 }
 
 /** A wheel weighs this share of the vehicle, as felt by the engine and brakes spinning it up and down */
 export const WHEEL_MASS = 0.008;
+/** least of a track's grip that is left to the engine however hard it is steering */
+const EASED = 0.4;
+/** how much faster than the ground a track runs before it is eased off, all of the way at twice that, m/s */
+const LOOSE = 1.5;
 /** over what range the engine runs out of revs, m/s of wheelspin past `revs` */
 const REV_FADE = 6;
 /** most of a tyre's grip that goes into bringing it back to road speed, over and above what the engine and brakes are asking of it */
@@ -116,26 +129,38 @@ export function chassisOf(c: Car): Chassis {
     const drive = h.drive === 'AWD' ? 0.5 : (h.drive === 'FWD') === front ? 1 : 0;
     return {
       x: front ? a : -b, y, out: TYRE_OUT, radius: c.model.wheelRadius, width: 0.24, steer: front ? 1 : 0, steerTo: Infinity, drive, brake: front ? 0.575 : 0.425, hand: !front,
-      grip: front ? h.gripFront : h.gripRear, lock: front ? h.diffFront : h.diffRear, load: (m * G * (front ? b : a)) / L / 2,
+      grip: front ? h.gripFront : h.gripRear, lock: front ? h.diffFront : h.diffRear, load: (m * G * (front ? b : a)) / L / 2, rated: (m * G * (front ? b : a)) / L / 2,
       spring, damp, bar: Math.max(-0.4 * spring, (roll.K * share) / (t * t) - spring / 2), barDamp: Math.max(-0.4 * damp, (roll.C * share) / (t * t) - damp / 2),
     };
   };
   const sag = (m * G * a * b) / pitch.K;
-  return { axles: [axle(true), axle(false)], centre: h.diffCentre, invI: [1 / roll.I, 1 / pitch.I, c.invInertia], droop: clamp(sag * 0.7, 0.07, 0.2), bump: 0.14, track: t, rubber: Infinity, back: 1, blow: 3, closing: 1, opening: 1, most: 2.5, unsprung: 0, squat: 1, side: SIDEWALL, flywheel: WHEEL_MASS, heavy: false };
+  return { axles: [axle(true), axle(false)], corners: [0, 1, 2, 3], centre: h.diffCentre, invI: [1 / roll.I, 1 / pitch.I, c.invInertia], droop: clamp(sag * 0.7, 0.07, 0.2), bump: 0.14, track: t, rubber: Infinity, back: 1, blow: 3, closing: 1, opening: 1, most: 2.5, unsprung: 0, squat: 1, side: SIDEWALL, flywheel: WHEEL_MASS, heavy: false };
 }
 
 /** The same for wheels on long springs outside the bodywork. `pitchFreq` is how fast it bobs on them. */
 function truckOf(c: Car): Chassis {
   const h = c.handling, m = c.mass, s = { ...OFF_ROAD, ...c.model.monster! }, L = h.wheelbase, a = L * (1 - h.cgFront), b = L * h.cgFront;
-  const w = 2 * Math.PI * h.pitchFreq, spring = (m * w * w) / 4, damp = (2 * h.pitchDamping * m * w) / 4, sag = G / (w * w);
+  const t = s.tracks, carry = t ? t.rollers * 2 : 4;
+  const w = 2 * Math.PI * h.pitchFreq, spring = (m * w * w) / carry, damp = (2 * h.pitchDamping * m * w) / carry, sag = G / (w * w);
   const axle = (front: boolean): Axle => ({
     x: front ? a : -b, y: s.wheelY, out: 0, radius: c.model.wheelRadius, width: s.tyreWidth, steer: front ? 1 : -s.rearSteer, steerTo: front ? Infinity : 22,
     drive: h.drive === 'AWD' ? 0.5 : (h.drive === 'FWD') === front ? 1 : 0, brake: front ? 0.575 : 0.425, hand: !front,
-    grip: front ? h.gripFront : h.gripRear, lock: front ? h.diffFront : h.diffRear, load: (m * G * (front ? b : a)) / L / 2, spring, damp, bar: (spring * s.bar) / 2, barDamp: 0,
+    grip: front ? h.gripFront : h.gripRear, lock: front ? h.diffFront : h.diffRear, load: (m * G * (front ? b : a)) / L / 2, rated: (m * G * (front ? b : a)) / L / 2, spring, damp, bar: (spring * s.bar) / 2, barDamp: 0,
   });
+  /** the wheels inside a track, front to back. Those on the ground share the weight so that it balances; those at the ends carry none until they meet something */
+  const row = (t: Tracks): Axle[] => {
+    const xs = axlesAt(c.model, h), on = xs.slice(1, -1), mid = on.reduce((q, x) => q + x, 0) / on.length, wide = on.reduce((q, x) => q + (x - mid) ** 2, 0) / on.length, each = (m * G) / carry;
+    return xs.map((x, k) => {
+      const end = k === 0 ? t.ends[0] : k === xs.length - 1 ? t.ends[1] : null;
+      return {
+        x, y: s.wheelY, out: 0, radius: c.model.wheelRadius, width: s.tyreWidth, steer: 0, steerTo: Infinity, drive: 1 / xs.length, brake: 1 / xs.length, hand: true,
+        grip: x > 0 ? h.gripFront : h.gripRear, lock: 1, load: end ? 0 : each * (1 - (mid * (x - mid)) / wide), rated: each, up: end?.up, spring, damp, bar: 0, barDamp: 0,
+      };
+    });
+  };
   const rubber = s.travel - sag;
   return {
-    axles: [axle(true), axle(false)], centre: h.diffCentre, invI: [1 / (m * s.spread[1]), 1 / (m * s.spread[0]), c.invInertia], track: 2 * s.wheelY,
+    axles: t ? row(t) : [axle(true), axle(false)], corners: t ? [2, 3, t.rollers * 2, t.rollers * 2 + 1] : [0, 1, 2, 3], belt: t, centre: h.diffCentre, invI: [1 / (m * s.spread[1]), 1 / (m * s.spread[0]), c.invInertia], track: 2 * s.wheelY,
     droop: s.droop, bump: rubber + 0.3, rubber, back: s.bounce ?? 0.3, blow: s.blowOff ?? Infinity, closing: 0.8, opening: 1.3, most: 3, unsprung: s.unsprung ?? 0, squat: s.squat, side: s.edge, flywheel: s.flywheel, heavy: true,
   };
 }
@@ -161,8 +186,8 @@ export interface Pedals { throttle: number; brake: number; along: number; feathe
 export interface Stop { r: V3; n: V3; deep: number; wheel: number; on: Solid | null }
 
 /**
- * What a vehicle stands on. Wheels are the only kind so far. Tracks would be another: anything that can push on the
- * body once per step, given the controls and the ground, will do.
+ * What a vehicle stands on: anything that can push on the body once per step, given the controls and the ground, will do.
+ * Wheels are the only kind, because tracks are wheels too: a row of them on each side that turn together (`Chassis.belt`).
  */
 export interface Gear {
   /** points of it that have hit something solid, for the body's own contacts to deal with */
@@ -202,12 +227,20 @@ export class Wheels implements Gear {
   /** wind-up between the wheels of each axle, and between one driven axle and the next, m of tread */
   private wind: number[] = [];
   private shaft: number[] = [];
+  /** tracks: how far each has run, left then right, m; whether it is being told to turn; whether each is held still by the handbrake; and 1 steering as it does forwards, -1 as it does backwards */
+  run = [0, 0];
+  turning = false;
+  private held = [false, false];
+  private way = 1;
+  /** and how fast each is going over the ground, slipping or not, m/s */
+  private over = [0, 0];
 
   reset() {
     const n = this.spec.axles.length;
     for (const k of ['comp', 'tread', 'steered', 'load', 'side', 'pressed', 'foot', 'fall'] as const) this[k] = new Array(n * 2).fill(0);
     if (this.turned.length !== n * 2) this.turned = new Array(n * 2).fill(0);
     this.wind = new Array(n).fill(0); this.shaft = new Array(n).fill(0);
+    this.run = [0, 0]; this.turning = false; this.way = 1; this.over = [0, 0];
     this.stops = [];
   }
 
@@ -237,7 +270,7 @@ export class Wheels implements Gear {
       const st = (this.steered[i] = c.steerAngle * ax.steer * clamp(1 - Math.abs(vF) / ax.steerTo, 0, 1) + (d.toe[i] ?? 0) * 0.45), cs = Math.cos(st), sn = Math.sin(st);
       const Fw: V3 = [F[0] * cs + Y[0] * sn, F[1] * cs + Y[1] * sn, F[2] * cs + Y[2] * sn], Lw: V3 = [Y[0] * cs - F[0] * sn, Y[1] * cs - F[1] * sn, Y[2] * cs - F[2] * sn];
       const wider = h.brace && Z[2] > 0 ? h.brace * clamp((s * -Y[2] - LEANT) / LEANT, 0, 1) : 0;
-      const hub = body.out(ax.x + shove.x, s * (ax.y + wider) + shove.y, ax.radius - H - droop);
+      const hub = body.out(ax.x + shove.x, s * (ax.y + wider) + shove.y, ax.radius + (ax.up ?? 0) - H - droop);
       // the way down, in the plane of the wheel
       const low = unit3([Lw[0] * Lw[2], Lw[1] * Lw[2], Lw[2] * Lw[2] - 1]), fore = cross3(low, Lw);
       const all: { r: V3; up: number }[] = [];
@@ -338,35 +371,27 @@ export class Wheels implements Gear {
     if (pedals?.dab) brake = Math.max(brake, pedals.dab);
     // the engine turns the average of the wheels it drives. Spun up far enough it is out of revs
     let mean = 0;
-    axles.forEach((ax, k) => { mean += (ax.drive * (this.tread[k * 2] + this.tread[k * 2 + 1])) / 2; });
+    const { belt } = this.spec, one = belt && this.hold(c);
+    // (with one track held still, it is only turning the other)
+    if (one) mean = this.tread[this.held[0] ? 1 : 0];
+    else axles.forEach((ax, k) => { mean += (ax.drive * (this.tread[k * 2] + this.tread[k * 2 + 1])) / 2; });
     want *= clamp(1 - (Math.sign(want) * (mean - vF) - h.revs) / REV_FADE, 0, 1);
 
-    // --- diffs: a shaft between two ends that winds up as one gets ahead of the other, and slips past what it can hold ---
-    const Mw = m * this.spec.flywheel, stiff = Mw * 1800, ease = Mw * 42;
-    const feed = new Array<number>(n).fill(0);
-    let last = -1;
-    axles.forEach((ax, k) => {
-      if (!ax.drive) return;
-      const l = k * 2, r = l + 1, own = want * ax.drive;
-      const holds = (lock: number, load: number, pull: number) => (lock >= 0.99 ? load * 1.5 : lock * (0.35 * load + 0.9 * Math.abs(pull)));
-      const tie = (cap: number, wound: number, ahead: number): [number, number] => {
-        const w = clamp(wound + ahead * dt, -cap / stiff, cap / stiff);
-        return [w, clamp(stiff * w + ease * ahead, -cap, cap)];
-      };
-      const [w, f] = tie(holds(pedals ? 1 : ax.lock, ax.load, own / 2), this.wind[k], this.tread[l] - this.tread[r]);
-      this.wind[k] = w; feed[l] += own / 2 - f; feed[r] += own / 2 + f;
-      if (last >= 0) {
-        const p = last * 2, [w2, f2] = tie(holds(pedals ? 1 : this.spec.centre, ax.load * 2, own), this.shaft[k], (this.tread[p] + this.tread[p + 1] - this.tread[l] - this.tread[r]) / 2);
-        this.shaft[k] = w2; feed[p] -= f2 / 2; feed[p + 1] -= f2 / 2; feed[l] += f2 / 2; feed[r] += f2 / 2;
-      }
-      last = k;
-    });
+    // --- how that is shared out ---
+    const Mw = (m * this.spec.flywheel) / (belt ? axles.length : 1);
+    /** of what its track pulls and brakes with, how much each wheel in it passes on: what is pressed on the ground does the work */
+    const part = belt ? bite.map((B, i) => { let on = 0; for (let j = i % 2; j < n; j += 2) on += bite[j]; return on ? B / on : 1 / axles.length; }) : null;
+    const feed = belt ? this.steerTracks(c, belt, want, vF, power, bite.reduce((q, B, i) => q + B * axles[i >> 1].grip, 0) * surface * 0.5, part!, dt) : this.diffs(want, Mw, dt, !!pedals);
+    /** tracks: what the wheels in each did between them */
+    const sums = [0, 1].map(() => ({ spare: 0, hold: 0, down: false, dirt: 0, along: 0 }));
 
     // --- tyres ---
+    // (a track lies flat on the ground and is dragged over it wherever the two part, so it pulls with everything it has left)
+    const catches = belt ? 1 : CATCH_UP;
     for (let i = 0; i < n; i++) {
       const ax = axles[i >> 1], N = free[i] ? 0 : this.load[i], B = bite[i], ws = c.wheels[i], nn = norm[i], r = at[i], o = on[i];
-      ws.load = N / ax.load;
-      let mu = ax.grip * d.wheelGrip(i) * surface * clamp(1 - h.loadSensitivity * (B / ax.load - 1), 0.5, 1.35);
+      ws.load = N / ax.rated;
+      let mu = ax.grip * d.wheelGrip(i) * surface * clamp(1 - h.loadSensitivity * (B / ax.rated - 1), 0.5, 1.35);
       if (d.loadout.tyres === 'dirt') mu *= 1.06;
       if (d.loadout.tyres === 'reinforced') mu *= 0.96;
       const lw = Math.cos(this.steered[i]), sw = Math.sin(this.steered[i]);
@@ -374,13 +399,13 @@ export class Wheels implements Gear {
       mu *= treadOf(nn, across, this.spec.side);
       // flat on its side it turns without driving anything
       const flank = clamp((0.995 - Math.abs(dot3(nn, across))) / 0.045, 0, 1);
-      const hand = ctl.handbrake && ax.hand;
+      const hand = ctl.handbrake && (belt ? this.held[i % 2] : ax.hand);
       if (hand) mu *= h.handbrakeGrip;
       const most = mu * B;
       let hold = 0;
       if (c.wrecked) hold = Math.max(most, ax.load * 0.3) * (c.model.bus ? 0.12 : 0.7);
       else if (hand) hold = Math.max(most * 0.9, 1500);
-      else if (brake) hold = h.brakeForce * ax.brake * 0.5 * brake;
+      else if (brake) hold = h.brakeForce * (part ? part[i] : ax.brake) * 0.5 * brake;
       const locked = hold > most;
       if (d.wheelOff[i]) hold += N * 0.6 + 800;
       let got = 0, vl = vF;
@@ -394,7 +419,7 @@ export class Wheels implements Gear {
         const v = body.at(r), or: V3 | null = o && [body.p[0] + r[0] - o.body.p[0], body.p[1] + r[1] - o.body.p[1], body.p[2] + r[2] - o.body.p[2]];
         if (o) { const u = o.body.at(or!); for (let k = 0; k < 3; k++) v[k] -= u[k]; }
         vl = dot3(v, D);
-        const vs = dot3(v, S), slow = (Math.abs(vl) * m * 0.25) / dt;
+        const vs = dot3(v, S), slow = (Math.abs(vl) * (m / n)) / dt;
         // up on two side wheels the power is fed in gently, to leave them grip to steer back under it with
         if (pedals?.feather) feed[i] = clamp(feed[i], -most * pedals.feather, most * pedals.feather);
         // at a crawl it sits down in the hollow it has made, instead of rolling to and fro in it
@@ -403,7 +428,7 @@ export class Wheels implements Gear {
         const slip = Math.atan2(vs, Math.max(Math.abs(vl), 1.5)), q = Math.abs(slip) / h.peakSlip;
         const curve = q < 1 ? Math.sin((q * Math.PI) / 2) : Math.max(h.slideGrip, 1 - (1 - h.slideGrip) * Math.min(1, (q - 1) / 1.5));
         // the carcass takes a moment to wind up sideways, but a tyre slammed flat against the ground bites at once
-        const slammed = Math.max(0, this.pressed[i] - 6 * ax.load), pull = -Math.sign(slip) * curve * most, quick = B > 0 ? slammed / Math.max(B, slammed) : 0;
+        const slammed = Math.max(0, this.pressed[i] - 6 * ax.rated), pull = -Math.sign(slip) * curve * most * (belt ? belt.scrub : 1), quick = B > 0 ? slammed / Math.max(B, slammed) : 0;
         this.side[i] += (pull - this.side[i]) * quick;
         this.side[i] += (pull - this.side[i]) * Math.min(1, (Math.hypot(vl, vs) * dt) / Math.max(0.05, h.relaxLength) + dt * 4);
         let Fy = this.side[i];
@@ -416,7 +441,7 @@ export class Wheels implements Gear {
         }
         // a wheel turning faster or slower than the road pulls towards it, with grip that nothing else is using: taken from
         // the cornering, it would push the front wide under power (a locked wheel is already pulling as hard as the brakes do)
-        const lag = (this.tread[i] - vl) * Math.sign(vl), spare = Math.min(CATCH_UP * most, Math.sqrt(Math.max(0, most * most - Fy * Fy)) - Math.abs(Fx));
+        const lag = (this.tread[i] - vl) * Math.sign(vl), spare = Math.min(catches * most, Math.sqrt(Math.max(0, most * most - Fy * Fy)) - Math.abs(Fx));
         if ((!hold || lag > 0) && spare > 0) Fx += clamp((this.tread[i] - vl) * Mw * 0.5 / dt, -spare, spare);
         if (locked) ws.spin = 1;
         // never enough to throw it back the other way in one step, which would make it shiver at a standstill
@@ -428,7 +453,7 @@ export class Wheels implements Gear {
         const spin = dot3(body.w, nn) - (o ? dot3(o.body.w, nn) : 0), arm = ax.width * SCRUB, drag = Math.abs(spin) * arm;
         if (drag > 1e-4) {
           const I = body.invI, about = 1 / (dot3(nn, F) ** 2 * I[0] + dot3(nn, Y) ** 2 * I[1] + dot3(nn, Z) ** 2 * I[2]);
-          const twist = -Math.sign(spin) * Math.min((most * arm * drag * dt) / (drag + Math.abs(this.tread[i] - vl) + Math.abs(vs) + 0.12 * Math.abs(vl)), Math.abs(spin) * about * 0.2);
+          const twist = -Math.sign(spin) * Math.min((most * arm * drag * dt) / (drag + Math.abs(this.tread[i] - vl) + Math.abs(vs) + 0.12 * Math.abs(vl)), Math.abs(spin) * about * (0.8 / n));
           body.twist([nn[0] * twist, nn[1] * twist, nn[2] * twist]);
         }
         ws.slip = q > 1 ? Math.min(2, q - 0.7) : 0;
@@ -456,17 +481,88 @@ export class Wheels implements Gear {
         }
         if (step[i] > 0 && along > 0.1) { const f = -Math.min((N * step[i]) / along, along / body.give(r, unit3([v[0], v[1], 0]))) / along; body.push([v[0] * f, v[1] * f, 0], r); }
       } else this.side[i] = 0;
-      // what the ground did not take goes into spinning the wheel, and the brakes take it out again
-      let t = this.tread[i] + ((feed[i] - got) / Mw) * dt;
-      const drop = (hold / Mw) * dt + (N + this.pressed[i] > 0 ? 0 : 0.6 * dt);
-      // off the power, dirt soon stops a wheel that is still spinning in it
-      if (under.press && N > 0 && !o && !want && (t - vl) * Math.sign(t) > 1) t -= Math.sign(t - vl) * Math.min(((N * SPENDS) / Mw) * dt, Math.abs(t - vl));
-      t = Math.abs(t) < drop ? 0 : t - Math.sign(t) * drop;
-      t = clamp(t, -45, 80);
-      // whatever sets a big wheel spinning turns the truck the other way: the nose comes up on the power in the air, and drops on the brakes
-      if (this.spec.heavy) { const q = (this.tread[i] - t) * Mw * ax.radius; body.twist([Y[0] * q, Y[1] * q, Y[2] * q]); }
-      this.tread[i] = t;
+      const spare = feed[i] - got, down = N + this.pressed[i] > 0, dirt = under.press && N > 0 && !o && !want ? N : 0;
+      if (belt) { const q = sums[i % 2]; q.spare += spare; q.hold += hold; q.down ||= down; q.dirt += dirt; q.along += vl * part![i]; continue; }
+      this.tread[i] = this.spun(this.tread[i], ax.radius, body, Mw, dt, spare, hold, down, dirt, vl);
       this.turned[i] = (this.turned[i] + (this.tread[i] / ax.radius) * dt) % (Math.PI * 2);
     }
+    if (belt) sums.forEach((q, side) => {
+      const t = this.spun(this.tread[side], axles[0].radius, body, m * this.spec.flywheel, dt, q.spare, q.hold, q.down, this.turning ? 0 : q.dirt, q.along);
+      this.run[side] += t * dt;
+      this.over[side] = q.down ? q.along : t;
+      for (let i = side; i < n; i += 2) { this.tread[i] = t; this.turned[i] = (this.turned[i] + (t / axles[i >> 1].radius) * dt) % (Math.PI * 2); }
+    });
+  }
+
+  /** new speed of a tread `M` heavy after `dt`: what the ground did not take of the engine's push goes into spinning it, and the brakes take it out again */
+  private spun(was: number, R: number, body: Body, M: number, dt: number, spare: number, hold: number, down: boolean, dirt: number, vl: number) {
+    let t = was + (spare / M) * dt;
+    const drop = (hold / M) * dt + (down ? 0 : 0.6 * dt), { Y } = body;
+    // off the power, dirt soon stops a wheel that is still spinning in it
+    if (dirt && (t - vl) * Math.sign(t) > 1) t -= Math.sign(t - vl) * Math.min(((dirt * SPENDS) / M) * dt, Math.abs(t - vl));
+    t = Math.abs(t) < drop ? 0 : t - Math.sign(t) * drop;
+    t = clamp(t, -45, 80);
+    // whatever sets a big wheel spinning turns the truck the other way: the nose comes up on the power in the air, and drops on the brakes
+    if (this.spec.heavy) { const q = (was - t) * M * R; body.twist([Y[0] * q, Y[1] * q, Y[2] * q]); }
+    return t;
+  }
+
+  /** a shaft between two ends that winds up as one gets ahead of the other, and slips past what it can hold: how far it is wound now, and how hard it pulls. */
+  private tie(cap: number, wound: number, ahead: number, M: number, dt: number): [number, number] {
+    const stiff = M * 1800, w = clamp(wound + ahead * dt, -cap / stiff, cap / stiff);
+    return [w, clamp(stiff * w + M * 42 * ahead, -cap, cap)];
+  }
+
+  /** the engine's push `want` shared between wheels through the front, rear and centre diffs. All of them locked if `balancing` */
+  private diffs(want: number, Mw: number, dt: number, balancing: boolean) {
+    const { axles } = this.spec, feed = new Array<number>(axles.length * 2).fill(0);
+    let last = -1;
+    axles.forEach((ax, k) => {
+      if (!ax.drive) return;
+      const l = k * 2, r = l + 1, own = want * ax.drive;
+      const holds = (lock: number, load: number, pull: number) => (lock >= 0.99 ? load * 1.5 : lock * (0.35 * load + 0.9 * Math.abs(pull)));
+      const [w, f] = this.tie(holds(balancing ? 1 : ax.lock, ax.load, own / 2), this.wind[k], this.tread[l] - this.tread[r], Mw, dt);
+      this.wind[k] = w; feed[l] += own / 2 - f; feed[r] += own / 2 + f;
+      if (last >= 0) {
+        const p = last * 2, [w2, f2] = this.tie(holds(balancing ? 1 : this.spec.centre, ax.load * 2, own), this.shaft[k], (this.tread[p] + this.tread[p + 1] - this.tread[l] - this.tread[r]) / 2, Mw, dt);
+        this.shaft[k] = w2; feed[p] -= f2 / 2; feed[p + 1] -= f2 / 2; feed[l] += f2 / 2; feed[r] += f2 / 2;
+      }
+      last = k;
+    });
+    return feed;
+  }
+
+  /** the handbrake holds the track on the inside of the turn, or both if it is not turning. Is just one of them held? */
+  private hold(c: Car) {
+    const on = !c.wrecked && c.controls.handbrake, side = Math.abs(c.controls.steer) > 0.15 ? Math.sign(c.controls.steer) : 0;
+    this.held = [on && side <= 0, on && side >= 0];
+    return this.held[0] !== this.held[1];
+  }
+
+  /**
+   * The same for tracks. What joins them is a diff locked solid, which keeps it straight. Steering asks that diff for a
+   * difference in speed, over the ground and not just between treads that may be slipping, so one track runs ahead of the
+   * other, or backwards if it is standing still. A track can only grip
+   * so much (`grab`, N), and turning comes first: the driver eases off the power for it, or it would only plough straight on.
+   */
+  private steerTracks(c: Car, belt: Tracks, want: number, vF: number, power: number, grab: number, part: number[], dt: number) {
+    const { axles } = this.spec, ctl = c.controls, live = !c.wrecked, lever = live ? c.steerAngle / c.handling.steerMax : 0;
+    // backwards it steers the way a car does, tail first
+    const back = vF < -1 || (vF < 0.8 && ctl.brake > 0 && !ctl.throttle);
+    this.way = clamp(this.way + (back ? -dt : dt) * 5, -1, 1);
+    const ask = lever * this.way * Math.min(ctl.throttle || ctl.brake ? belt.arc : belt.spin, belt.corner / Math.max(0.1, Math.abs(vF))) * 2 * axles[0].y;
+    this.turning = live && Math.abs(lever) > 0.05;
+    let push = [want / 2, want / 2];
+    if (this.held[0] || this.held[1]) {
+      this.wind[0] = 0;
+      if (!this.held[0]) push = [want, 0]; else if (!this.held[1]) push = [0, want];
+    } else {
+      const [w, f] = this.tie(Math.min(belt.effort, power / Math.max(1, Math.abs(ask))), this.wind[0], this.over[0] - this.over[1] - ask, c.mass * this.spec.flywheel, dt);
+      this.wind[0] = w;
+      const room = Math.max(grab * EASED, grab - Math.abs(f)), own = clamp(want / 2, -room, room);
+      // (and a track that has broken loose gets no more until it has caught up)
+      push = [own - f, own + f].map((q, i) => clamp(q, -grab, grab) * clamp(1 - (Math.sign(q) * (this.tread[i] - this.over[i]) - LOOSE) / LOOSE, 0, 1));
+    }
+    return part.map((q, i) => push[i % 2] * q);
   }
 }

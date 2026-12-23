@@ -1,7 +1,7 @@
 import type { Build } from './build';
 import { DEFAULT_HANDLING, Handling } from './types';
 
-export type CarClass = 'compact' | 'sedan' | 'estate' | 'pickup' | 'suv' | 'van' | 'coupe' | 'monster' | 'coach' | 'trophy';
+export type CarClass = 'compact' | 'sedan' | 'estate' | 'pickup' | 'suv' | 'van' | 'coupe' | 'monster' | 'coach' | 'trophy' | 'tank';
 
 /** nose: engine up front, tank at the back. tail: the other way about, tank between the axles. middle: all of it low down inside the frame, under the cockpit */
 export type Layout = 'nose' | 'tail' | 'middle';
@@ -40,6 +40,26 @@ export interface OffRoad {
   fragile?: 'body' | 'all';
   /** too light to climb over cars: it runs into them like anything else */
   light?: boolean;
+  /** it runs on tracks: `wheelY` and `tyreWidth` are then where they are and how wide, and `wheelbase` how much of their length is on the ground */
+  /** its hull slopes up to the nose and tail, by `rise` over the last `run` metres, so it rides over what is lower than that */
+  bow?: { rise: number; run: number };
+  tracks?: Tracks;
+}
+
+/** A pair of endless tracks. Each is a row of sprung wheels with one belt round them, so they all turn together. Speeds, power and brakes are in `handling`, as for anything else */
+export interface Tracks {
+  /** wheels on each side that carry the weight */
+  rollers: number;
+  /** the wheel at each end that the track goes round, front then rear: how far beyond the last of those it is, and how much higher, m */
+  ends: [{ out: number; up: number }, { out: number; up: number }];
+  /** quickest that it turns, rad/s: on the spot, and with a pedal down as well, so that it drives round instead. And how hard it turns at speed, m/s2 sideways */
+  spin: number; arc: number; corner: number;
+  /** the most that the steering can push one track forward and the other back with, N */
+  effort: number;
+  /** grip sideways, as a share of its grip forwards: it has to slide that way to turn at all */
+  scrub: number;
+  /** how much better than a big lugged tyre its cleats bite into the edge of something that folds, so how tall a thing it climbs */
+  bite: number;
 }
 export const OFF_ROAD = { droop: 0.38, travel: 0.62, spread: [2.9, 1.25] as [number, number], rearSteer: 0.55, bar: 0, squat: 1, flywheel: 0.038, edge: 1.35, stunts: true, dig: 0, fragile: 'body' as 'body' | 'all', light: false };
 
@@ -178,6 +198,25 @@ export const TROPHY_TRUCK: CarModel = {
   },
 };
 
+/** Tracked. Like the trucks it has its own menu button and is kept out of CAR_MODELS. No gun: the turret is along for the ride. */
+export const TANK: CarModel = {
+  id: 'beryl', cls: 'tank', name: 'Beryl', blurb: 'Ministry surplus. 26 tonnes on tracks, turns on the spot, and does not go round things.',
+  length: 5.3, width: 1.7, rideHeight: 0.5, bodyHeight: 0.92, shoulder: 0.1, noseDrop: 0, tailDrop: 0,
+  cabinFront: 1.15, cabinRear: -1.15, cabinInset: 0.05, cabinHeight: 0.72, rakeFront: 0.45, rakeRear: 0.3, tumble: 0.18, wheelRadius: 0.36,
+  doorFrom: 0, grille: 0, bumper: 'black',
+  build: 'hull', layout: 'tail',
+  monster: {
+    wheelY: 1.2, tyreWidth: 0.7, halfL: 3.02, halfW: 1.55,
+    droop: 0.1, travel: 0.4, spread: [3.2, 1.05], rearSteer: 0, bar: 0, bounce: 0.1, flywheel: 0.02, edge: 0.5, stunts: false,
+    bow: { rise: 0.9, run: 1.2 }, tracks: { rollers: 6, ends: [{ out: 0.74, up: 0.4 }, { out: 0.7, up: 0.3 }], spin: 1.2, arc: 0.8, corner: 5, effort: 130000, scrub: 0.7, bite: 2 },
+  },
+  handling: {
+    mass: 26000, wheelbase: 3.9, enginePower: 750, maxDriveForce: 170000, drag: 100, rolling: 12000, brakeForce: 190000, reverseForce: 110000, drive: 'AWD',
+    cgFront: 0.5, cgHeight: 0.95, gripFront: 0.95, gripRear: 0.95, peakSlip: 0.2, slideGrip: 0.9, handbrakeGrip: 0.9, loadSensitivity: 0.05, relaxLength: 0.5,
+    inertiaScale: 1.3, steerMax: 0.5, steerSpeed: 3, steerHighSpeed: 1, counterSteer: 0, pitchFreq: 1.6, pitchDamping: 0.4, revs: 6, restitution: 0.05,
+  },
+};
+
 /** Old coach, only ever scenery to land on. */
 export const COACH: CarModel = {
   id: 'coach', cls: 'coach', name: 'Coach', blurb: 'Retired. Waiting for something heavy.',
@@ -201,6 +240,15 @@ export const DRIVEN_COACH: CarModel = {
 
 /** What the player can choose from. Rivals only ever pick from CAR_MODELS. */
 export const PLAYER_MODELS: CarModel[] = [...CAR_MODELS, DRIVEN_COACH];
+
+/** how far ahead of the centre of mass each axle is, front to back. A track has one for each of the wheels in it */
+export function axlesAt(m: CarModel, h: { wheelbase: number; cgFront: number }): number[] {
+  const a = h.wheelbase * (1 - h.cgFront), b = h.wheelbase * h.cgFront, t = m.monster?.tracks;
+  if (!t) return [a, -b];
+  return [a + t.ends[0].out, ...Array.from({ length: t.rollers }, (_, k) => a - (h.wheelbase * k) / (t.rollers - 1)), -b - t.ends[1].out];
+}
+/** how many wheels it has altogether, left then right on each axle */
+export const wheelCount = (m: CarModel) => (m.monster?.tracks ? 2 * (m.monster.tracks.rollers + 2) : 4);
 
 export const modelHandling = (m: CarModel): Handling => ({ ...DEFAULT_HANDLING, ...m.handling });
 

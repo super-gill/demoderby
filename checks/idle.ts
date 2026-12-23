@@ -1,6 +1,6 @@
 import { groundAt, stadium } from '../src/sim/arena';
 import { Car } from '../src/sim/car';
-import { CAR_MODELS, DRIVEN_COACH, MONSTER_TRUCK, TROPHY_TRUCK } from '../src/sim/data';
+import { CAR_MODELS, DRIVEN_COACH, MONSTER_TRUCK, TANK, TROPHY_TRUCK } from '../src/sim/data';
 import { NO_INPUT } from '../src/sim/types';
 import { Rng } from '../src/sim/vec';
 import { landOf as landFor } from '../src/sim/land';
@@ -13,7 +13,7 @@ import { World } from '../src/sim/world';
  */
 const only = process.argv[2] ?? '', seed = +(process.argv[3] ?? 1), trace = process.argv[4] === 'trace';
 let bad = false;
-for (const m of [MONSTER_TRUCK, TROPHY_TRUCK, DRIVEN_COACH, ...CAR_MODELS].filter((q) => q.name.includes(only))) {
+for (const m of [MONSTER_TRUCK, TROPHY_TRUCK, TANK, DRIVEN_COACH, ...CAR_MODELS].filter((q) => q.name.includes(only))) {
   const out = [0, 1].map((soft) => {
     const a = stadium(1, soft), w = new World(a, 'sandbox', seed), s = a.spawns[0], c = new Car(m, 'You', '#fff', 1, s.p, s.angle), r = new Rng(seed * 57 + 3), b = c.rig.body;
     a.parked = []; c.isPlayer = true; w.cars = [c]; w.invincible.add(c.id); w.stand();
