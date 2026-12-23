@@ -27,7 +27,8 @@ const DIG = 0.035, SCUFF = 1.5;
 /** no tyre digs deeper than this share of its own radius, so that it can always climb out again */
 const REACH = 0.27;
 /** highest that loose dirt heaps up, how much of what is pushed out stays as a heap, and how wide that is, m */
-const HEAP = 0.15, KEPT = 0.75, BANKS = 0.45;
+export const HEAP = 0.15;
+const KEPT = 0.75, BANKS = 0.45;
 /** steepest that loose dirt stands, rise over run */
 const REPOSE = 0.65;
 /** what it takes to push dirt out of the way, N per square metre */
@@ -41,6 +42,16 @@ const FEEL = 0.4;
  * FAST as much as CATCH for a wheel of 1 m radius, more for a smaller one, which drops further into a rut
  */
 const EASY = 0.03, CATCH = 0.17, SLOW = 8, FAST = 16;
+/** seconds it takes sliding like that for dirt to pack up against a tyre, so that a rut drags at it before it holds it */
+const PACK = 0.25;
+/** how far each way bodywork bridges ground, m, and the steepest that loose dirt stands up to it, rise over run */
+const SPAN = 0.4, GIVES = 0.06;
+/** how far to each side of where it touches it scrapes loose dirt flat, m, and the share of what is in its way that goes in one step */
+const BLADE = 0.5, SCRAPE = 0.35;
+/** work it takes to shift dirt, J per cubic metre, and how much of what a slide does goes into that */
+const STRENGTH = 90000, SCOUR = 0.45;
+/** deepest that bodywork gouges, and the most in one step, m */
+const DENT = 0.2, BITE = 0.03;
 /** cells along the side of the squares it keeps track of */
 export const PLOT = 16;
 
@@ -80,6 +91,9 @@ export class SoftGround extends Terrain {
     for (let b = j * PLOT; b <= Math.min(this.ny - 1, (j + 1) * PLOT); b++) for (let a = i * PLOT; a <= Math.min(this.nx - 1, (i + 1) * PLOT); a++) this.give[b * this.nx + a] = this.softness(this.x0 + a * this.cell, this.y0 + b * this.cell);
   }
 
+  /** does this spot give enough to show a rut, or is it packed hard? */
+  ruts(x: number, y: number) { return this.softness(x, y) > 0.25; }
+
   /** is all of it within `r` of here untouched? */
   level(x: number, y: number, r: number) {
     const s = this.cell * PLOT, [w, h] = this.plots;
@@ -89,14 +103,75 @@ export class SoftGround extends Terrain {
   }
 
   /**
-   * Straight out of the ground as a whole tyre feels it: `ax`, `ay` is the way its axle lies and `slide` how fast it is
-   * going sideways, m/s. Loose dirt leans away from a gentle push and packs up against a hard one, so an ordinary corner
+   * Straight out of the ground as a whole tyre feels it: `ax`, `ay` is the way its axle lies and `packed` how much dirt
+   * has packed up against its side, from 0 to 1. Loose dirt leans away from a gentle push and packs up against a hard one, so an ordinary corner
    * rides over a rut that catches a truck thrown at it sideways.
    */
-  lie(x: number, y: number, width: number, radius: number, ax: number, ay: number, slide: number): V3 {
-    const s = this.slope(x, y, Math.max(0.15, width * FEEL)), l = Math.hypot(ax, ay) || 1, X = ax / l, Y = ay / l, most = EASY + (CATCH / radius - EASY) * clamp((Math.abs(slide) - SLOW) / (FAST - SLOW), 0, 1);
+  lie(x: number, y: number, width: number, radius: number, ax: number, ay: number, packed: number): V3 {
+    const s = this.slope(x, y, Math.max(0.15, width * FEEL)), l = Math.hypot(ax, ay) || 1, X = ax / l, Y = ay / l, most = EASY + (CATCH / radius - EASY) * packed;
     const across = clamp(s.x * X + s.y * Y, -most, most), along = clamp(s.y * X - s.x * Y, -EASY, EASY);
     return unit3([-(across * X - along * Y), -(across * Y + along * X), 1]);
+  }
+
+  /** how much is packed up against a tyre going sideways at `slide` m/s, `dt` after it was `was` */
+  pack(was: number, slide: number, dt: number) {
+    const to = clamp((Math.abs(slide) - SLOW) / (FAST - SLOW), 0, 1);
+    return to < was ? to : Math.min(to, was + dt / PACK);
+  }
+
+  /**
+   * How high the ground holds up bodywork at `z`. A flat panel bridges ruts and shoves loose edges out of the way, so it
+   * rides on the general lie of the ground and not on every ridge.
+   */
+  bed(x: number, y: number, z: number) {
+    if (z > HEAP) return 0;
+    let sum = 0;
+    for (const a of [-SPAN, 0, SPAN]) for (const b of [-SPAN, 0, SPAN]) sum += this.at(x + a, y + b);
+    return sum / 9;
+  }
+  /** and straight out of it there: loose dirt never stands up to a panel like a kerb */
+  skin(x: number, y: number): V3 {
+    const s = this.slope(x, y, SPAN), k = Math.min(1, GIVES / (Math.hypot(s.x, s.y) || 1));
+    return unit3([-s.x * k, -s.y * k, 1]);
+  }
+  /** bodywork moving at `vx`, `vy` through loose dirt at height `z` planes the heaps off, and pushes them along */
+  scrape(x: number, y: number, z: number, vx: number, vy: number) {
+    const to = Math.max(0, z);
+    this.shift(x, y, vx, vy, (h) => (h - to > 0.005 ? (h - to) * SCRAPE : 0));
+  }
+  /**
+   * Bodywork pressed into the ground with an impulse of `push`, N s, while moving over it. The work it does goes into
+   * shifting dirt: a landing leaves a dent, a roll a line of them, and a long slide a furrow with a bank at the end.
+   */
+  gouge(x: number, y: number, vx: number, vy: number, slid: number, down: number, push: number) {
+    // lying still it works nothing loose
+    const volume = (push * (Math.max(0, slid - STILL) * SCOUR + Math.max(0, down - STILL))) / STRENGTH, deep = Math.min(BITE, volume / (BLADE * BLADE * 2));
+    if (deep > 1e-5) this.shift(x, y, vx, vy, (h, near, g) => Math.max(0, Math.min(deep * near * g, h + DENT * g)));
+  }
+  /** take dirt from around a point, by how high it is there, how near and how soft, and heap it up in front of what took it */
+  private shift(x: number, y: number, vx: number, vy: number, take: (h: number, near: number, g: number) => number) {
+    const { h, give, nx, ny, cell } = this, out = BLADE + BANKS, v = Math.hypot(vx, vy), X = vx / (v + 1), Y = vy / (v + 1);
+    const i0 = Math.max(1, Math.ceil((x - out - this.x0) / cell)), i1 = Math.min(nx - 2, Math.floor((x + out - this.x0) / cell)), j0 = Math.max(1, Math.ceil((y - out - this.y0) / cell)), j1 = Math.min(ny - 2, Math.floor((y + out - this.y0) / cell));
+    if (i0 > i1 || j0 > j1) return;
+    this.squares(i0, i1, j0, j1, (at, i, j) => this.learn(at, i, j));
+    const heaps: number[] = [];
+    let moved = 0, sum = 0;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const at = j * nx + i, g = give[at], dx = this.x0 + i * cell - x, dy = this.y0 + j * cell - y, d = Math.hypot(dx, dy);
+      if (!g || d >= out) continue;
+      if (d < BLADE) { const t = take(h[at], 1 - (d / BLADE) ** 2, g); h[at] -= t; moved += t; continue; }
+      const w = (1 - (d - BLADE) / BANKS) * Math.max(0, 1 + (2.5 * (dx * X + dy * Y)) / d) * g * Math.max(0, 1 - h[at] / HEAP);
+      if (w > 0) { heaps.push(at, w); sum += w; }
+    }
+    if (moved < 1e-6) return;
+    if (sum) for (let q = 0; q < heaps.length; q += 2) h[heaps[q]] = Math.min(HEAP, h[heaps[q]] + (moved * KEPT * heaps[q + 1]) / sum);
+    this.squares(i0, i1, j0, j1, (at) => { this.worked[at] = 1; });
+    this.mark(i0, i1, j0, j1);
+  }
+
+  private mark(i0: number, i1: number, j0: number, j1: number) {
+    const f = this.fresh;
+    this.fresh = f ? [Math.min(f[0], i0), Math.max(f[1], i1), Math.min(f[2], j0), Math.max(f[3], j1)] : [i0, i1, j0, j1];
   }
 
   changes() { const f = this.fresh; this.fresh = null; return f; }
@@ -146,8 +221,7 @@ export class SoftGround extends Terrain {
     const slump = (a: number, b: number) => { const d = h[a] - h[b], over = Math.abs(d) - steep; if (over > 0 && give[a] && give[b]) { const m = Math.sign(d) * over * 0.25; h[a] -= m; h[b] += m; } };
     for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) { const a = j * nx + i; slump(a, a + 1); slump(a, a + nx); }
     this.squares(i0, i1, j0, j1, (at) => { this.worked[at] = 1; });
-    const f = this.fresh;
-    this.fresh = f ? [Math.min(f[0], i0), Math.max(f[1], i1), Math.min(f[2], j0), Math.max(f[3], j1)] : [i0, i1, j0, j1];
+    this.mark(i0, i1, j0, j1);
     return t.moved > 1e-4 ? (FIRM * pressed * cell * cell) / Math.max(t.moved, 0.01) : 0;
   }
 }

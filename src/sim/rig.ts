@@ -50,6 +50,8 @@ export class Rig implements Solid {
   tyres: Box[] = [];
   /** for each wheel: the thing it is standing on, if that is not the ground */
   private stood: (Block | null)[] = [];
+  /** how much loose dirt is packed up against the side of each tyre, 0 to 1 */
+  private packed: number[] = [];
   /** what the driver does to balance it, for vehicles that can be thrown about like that */
   poise: Balance | null = null;
   /** how the ground under it lies, nose-up and right side up, rad */
@@ -112,7 +114,7 @@ export class Rig implements Solid {
     b.aim(c.angle, 0, 0);
     this.gear.reset();
     this.aboard.clear();
-    this.said = false; this.stood = []; this.presses = []; this.landed = null;
+    this.said = false; this.stood = []; this.packed = []; this.presses = []; this.landed = null;
     this.tipped = this.scraping = false; this.tippedFor = 0;
     this.poise?.reset();
     // already rolling, not starting from locked wheels
@@ -176,10 +178,10 @@ export class Rig implements Solid {
     const below = others.filter((o) => o !== this && Math.hypot(o.body.p[0] - p[0], o.body.p[1] - p[1]) < o.reach + this.reach);
     const flat = !below.length && near.bare;
     for (const o of this.aboard.keys()) if (!below.includes(o)) this.aboard.delete(o);
-    let decks: Rig[] = [], up = NONE, lift = 0.5, wide = 0, tall = 1, axle: V3 = [0, 1, 0];
+    let decks: Rig[] = [], up = NONE, lift = 0.5, wide = 0, tall = 1, axle: V3 = [0, 1, 0], wheel = 0;
     const under: Under = {
       on: null,
-      tyre: (i, foot, along, across, radius, width) => { decks = below.filter((o) => this.standsOn(o, i, foot, along, across, radius, width)); up = this.follows(i); lift = Math.max(0.5, radius * 1.5); wide = width; tall = radius; axle = across; },
+      tyre: (i, foot, along, across, radius, width) => { decks = below.filter((o) => this.standsOn(o, i, foot, along, across, radius, width)); up = this.follows(i); lift = Math.max(0.5, radius * 1.5); wide = width; tall = radius; axle = across; wheel = i; },
       height(x, y, z) {
         this.on = null;
         if (flat) return 0;
@@ -196,8 +198,10 @@ export class Rig implements Solid {
     if (dirt instanceof SoftGround) {
       // up on a ramp or a wall it is on something packed hard
       under.press = (t, z) => (land.under(t.x, t.y, z + 0.3, near).b ? 0 : dirt.press(t));
+      under.gives = (x, y, z) => !land.under(x, y, z, near, up).b;
       const firm = under.slope;
-      under.slope = (x, y, z, on) => (flat || on || land.under(x, y, z, near, up).b ? firm(x, y, z, on) : dirt.lie(x, y, wide, tall, axle[0], axle[1], dot3(b.v, axle)));
+      this.packed = c.wheels.map((_, i) => (this.gear.load[i] > 0 ? dirt.pack(this.packed[i] ?? 0, dot3(b.v, b.Y), dt) : 0));
+      under.slope = (x, y, z, on) => (flat || on || !under.gives!(x, y, z) ? firm(x, y, z, on) : dirt.lie(x, y, wide, tall, axle[0], axle[1], this.packed[wheel]));
     }
     if (land.arena.terrain) {
       const g = [0, 1, 2, 3].map((i) => land.floor(c.wheels[i].x, c.wheels[i].y));
@@ -408,8 +412,10 @@ export function stepRigs(rigs: Rig[], dt: number, land: Land, surface: (c: Car) 
   });
   settle(all, dt);
   for (const r of rigs) { r.touching = r.scraping = false; r.gear.pressed.fill(0); }
+  const dirt = land.arena.terrain instanceof SoftGround ? land.arena.terrain : null;
   for (const t of all) {
     const a = t.a as Rig, b = t.b as Rig | null;
+    if (dirt && t.ground && t.push) { const v = a.body.at([t.p[0] - a.body.p[0], t.p[1] - a.body.p[1], t.p[2] - a.body.p[2]]); dirt.gouge(t.p[0], t.p[1], v[0], v[1], t.rub, t.hit, t.push); }
     a.touching = true; if (b) b.touching = true;
     if (t.folds && t.push) {
       const on = t.folds as Rig, m = on.car.model, l = on.body.into([t.p[0] - on.body.p[0], t.p[1] - on.body.p[1], t.p[2] - on.body.p[2]]);

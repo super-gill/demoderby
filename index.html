@@ -322,6 +322,15 @@
   var CATCH = 0.17;
   var SLOW = 8;
   var FAST = 16;
+  var PACK = 0.25;
+  var SPAN = 0.4;
+  var GIVES = 0.06;
+  var BLADE = 0.5;
+  var SCRAPE = 0.35;
+  var STRENGTH = 9e4;
+  var SCOUR = 0.45;
+  var DENT = 0.2;
+  var BITE = 0.03;
   var PLOT = 16;
   var SoftGround = class extends Terrain {
     constructor(x0, y0, nx, ny, cell, softness) {
@@ -345,6 +354,10 @@
       this.known[at] = 1;
       for (let b = j * PLOT; b <= Math.min(this.ny - 1, (j + 1) * PLOT); b++) for (let a = i * PLOT; a <= Math.min(this.nx - 1, (i + 1) * PLOT); a++) this.give[b * this.nx + a] = this.softness(this.x0 + a * this.cell, this.y0 + b * this.cell);
     }
+    /** does this spot give enough to show a rut, or is it packed hard? */
+    ruts(x, y) {
+      return this.softness(x, y) > 0.25;
+    }
     /** is all of it within `r` of here untouched? */
     level(x, y, r) {
       const s = this.cell * PLOT, [w, h] = this.plots;
@@ -353,14 +366,81 @@
       return true;
     }
     /**
-     * Straight out of the ground as a whole tyre feels it: `ax`, `ay` is the way its axle lies and `slide` how fast it is
-     * going sideways, m/s. Loose dirt leans away from a gentle push and packs up against a hard one, so an ordinary corner
+     * Straight out of the ground as a whole tyre feels it: `ax`, `ay` is the way its axle lies and `packed` how much dirt
+     * has packed up against its side, from 0 to 1. Loose dirt leans away from a gentle push and packs up against a hard one, so an ordinary corner
      * rides over a rut that catches a truck thrown at it sideways.
      */
-    lie(x, y, width, radius, ax, ay, slide) {
-      const s = this.slope(x, y, Math.max(0.15, width * FEEL)), l = Math.hypot(ax, ay) || 1, X = ax / l, Y = ay / l, most = EASY + (CATCH / radius - EASY) * clamp((Math.abs(slide) - SLOW) / (FAST - SLOW), 0, 1);
+    lie(x, y, width, radius, ax, ay, packed) {
+      const s = this.slope(x, y, Math.max(0.15, width * FEEL)), l = Math.hypot(ax, ay) || 1, X = ax / l, Y = ay / l, most = EASY + (CATCH / radius - EASY) * packed;
       const across = clamp(s.x * X + s.y * Y, -most, most), along2 = clamp(s.y * X - s.x * Y, -EASY, EASY);
       return unit3([-(across * X - along2 * Y), -(across * Y + along2 * X), 1]);
+    }
+    /** how much is packed up against a tyre going sideways at `slide` m/s, `dt` after it was `was` */
+    pack(was, slide, dt) {
+      const to = clamp((Math.abs(slide) - SLOW) / (FAST - SLOW), 0, 1);
+      return to < was ? to : Math.min(to, was + dt / PACK);
+    }
+    /**
+     * How high the ground holds up bodywork at `z`. A flat panel bridges ruts and shoves loose edges out of the way, so it
+     * rides on the general lie of the ground and not on every ridge.
+     */
+    bed(x, y, z) {
+      if (z > HEAP) return 0;
+      let sum = 0;
+      for (const a of [-SPAN, 0, SPAN]) for (const b of [-SPAN, 0, SPAN]) sum += this.at(x + a, y + b);
+      return sum / 9;
+    }
+    /** and straight out of it there: loose dirt never stands up to a panel like a kerb */
+    skin(x, y) {
+      const s = this.slope(x, y, SPAN), k = Math.min(1, GIVES / (Math.hypot(s.x, s.y) || 1));
+      return unit3([-s.x * k, -s.y * k, 1]);
+    }
+    /** bodywork moving at `vx`, `vy` through loose dirt at height `z` planes the heaps off, and pushes them along */
+    scrape(x, y, z, vx, vy) {
+      const to = Math.max(0, z);
+      this.shift(x, y, vx, vy, (h) => h - to > 5e-3 ? (h - to) * SCRAPE : 0);
+    }
+    /**
+     * Bodywork pressed into the ground with an impulse of `push`, N s, while moving over it. The work it does goes into
+     * shifting dirt: a landing leaves a dent, a roll a line of them, and a long slide a furrow with a bank at the end.
+     */
+    gouge(x, y, vx, vy, slid, down, push) {
+      const volume = push * (Math.max(0, slid - STILL) * SCOUR + Math.max(0, down - STILL)) / STRENGTH, deep = Math.min(BITE, volume / (BLADE * BLADE * 2));
+      if (deep > 1e-5) this.shift(x, y, vx, vy, (h, near, g) => Math.max(0, Math.min(deep * near * g, h + DENT * g)));
+    }
+    /** take dirt from around a point, by how high it is there, how near and how soft, and heap it up in front of what took it */
+    shift(x, y, vx, vy, take) {
+      const { h, give, nx, ny, cell } = this, out = BLADE + BANKS, v = Math.hypot(vx, vy), X = vx / (v + 1), Y = vy / (v + 1);
+      const i0 = Math.max(1, Math.ceil((x - out - this.x0) / cell)), i1 = Math.min(nx - 2, Math.floor((x + out - this.x0) / cell)), j0 = Math.max(1, Math.ceil((y - out - this.y0) / cell)), j1 = Math.min(ny - 2, Math.floor((y + out - this.y0) / cell));
+      if (i0 > i1 || j0 > j1) return;
+      this.squares(i0, i1, j0, j1, (at, i, j) => this.learn(at, i, j));
+      const heaps = [];
+      let moved = 0, sum = 0;
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const at = j * nx + i, g = give[at], dx = this.x0 + i * cell - x, dy = this.y0 + j * cell - y, d = Math.hypot(dx, dy);
+        if (!g || d >= out) continue;
+        if (d < BLADE) {
+          const t = take(h[at], 1 - (d / BLADE) ** 2, g);
+          h[at] -= t;
+          moved += t;
+          continue;
+        }
+        const w = (1 - (d - BLADE) / BANKS) * Math.max(0, 1 + 2.5 * (dx * X + dy * Y) / d) * g * Math.max(0, 1 - h[at] / HEAP);
+        if (w > 0) {
+          heaps.push(at, w);
+          sum += w;
+        }
+      }
+      if (moved < 1e-6) return;
+      if (sum) for (let q = 0; q < heaps.length; q += 2) h[heaps[q]] = Math.min(HEAP, h[heaps[q]] + moved * KEPT * heaps[q + 1] / sum);
+      this.squares(i0, i1, j0, j1, (at) => {
+        this.worked[at] = 1;
+      });
+      this.mark(i0, i1, j0, j1);
+    }
+    mark(i0, i1, j0, j1) {
+      const f = this.fresh;
+      this.fresh = f ? [Math.min(f[0], i0), Math.max(f[1], i1), Math.min(f[2], j0), Math.max(f[3], j1)] : [i0, i1, j0, j1];
     }
     changes() {
       const f = this.fresh;
@@ -428,8 +508,7 @@
       this.squares(i0, i1, j0, j1, (at) => {
         this.worked[at] = 1;
       });
-      const f = this.fresh;
-      this.fresh = f ? [Math.min(f[0], i0), Math.max(f[1], i1), Math.min(f[2], j0), Math.max(f[3], j1)] : [i0, i1, j0, j1];
+      this.mark(i0, i1, j0, j1);
       return t.moved > 1e-4 ? FIRM * pressed * cell * cell / Math.max(t.moved, 0.01) : 0;
     }
   };
@@ -2293,6 +2372,10 @@
   var RUBBER = 7;
   var BULGE = 0.05;
   var SCRUB = 0.35;
+  var BED = 0.12;
+  var PLOUGH = 0.25;
+  var SITS = 0.12;
+  var SPENDS = 0.3;
   var CLIMB = 1.2;
   function chassisOf(c) {
     if (c.model.monster) return truckOf(c);
@@ -2434,7 +2517,8 @@
         const wider = h.brace && Z[2] > 0 ? h.brace * clamp((s * -Y[2] - LEANT) / LEANT, 0, 1) : 0;
         const hub = body.out(ax.x + shove.x, s * (ax.y + wider) + shove.y, ax.radius - H - droop);
         const low = unit3([Lw[0] * Lw[2], Lw[1] * Lw[2], Lw[2] * Lw[2] - 1]), fore = cross3(low, Lw);
-        let most = 0, pen = 0, best = null, bn = [0, 0, 1], bo = null;
+        const all = [];
+        let most = 0, pen = 0, soft = false, best = null, bn = [0, 0, 1], bo = null;
         const out = s * (ax.out - wider), reach = droop + Math.min(bump, Math.max(0, was[i]) + STEP_UP);
         if (!flat) {
           const up = droop + was[i];
@@ -2445,6 +2529,7 @@
           const r2 = [hub[0] + low[0] * k + fore[0] * f + Lw[0] * y, hub[1] + low[1] * k + fore[1] * f + Lw[1] * y, hub[2] + low[2] * k + fore[2] * f + dip];
           const z = body.p[2] + r2[2];
           const up = under.height(body.p[0] + r2[0] + Lw[0] * out, body.p[1] + r2[1] + Lw[1] * out, z + reach) - z;
+          if (under.gives) all.push({ r: r2, up });
           if (up > most + (y ? 2e-3 : 0)) {
             most = up;
             best = r2;
@@ -2455,11 +2540,30 @@
           feel(0, 0);
           if (Math.abs(Lw[2]) > LEANT) feel(0, (Lw[2] > 0 ? -W : W) / 2);
         } else for (const a of [0, -0.35, 0.35, -0.75, 0.75, -1.15, 1.15]) for (const y of [0, -W * 0.5, W * 0.5]) feel(a, y);
+        if (best && !bo && under.gives?.(best[0] + body.p[0] + Lw[0] * out, best[1] + body.p[1] + Lw[1] * out, best[2] + body.p[2] + reach)) {
+          let sum = 0, x = 0, y = 0;
+          for (const q of all) {
+            const w = Math.max(0, q.up - most + BED);
+            sum += w;
+            x += q.r[0] * w;
+            y += q.r[1] * w;
+          }
+          soft = true;
+          if (sum) best = [x / sum, y / sum, best[2]];
+        }
         if (best) {
           const b = best;
           bn = under.slope(body.p[0] + b[0] + Lw[0] * out, body.p[1] + b[1] + Lw[1] * out, body.p[2] + b[2] + reach, bo);
           pen = most * bn[2];
           most = pen / Math.max(0.3, dot3(bn, Z));
+        }
+        soft && (soft = dot3(bn, Z) > 0.6);
+        if (soft) {
+          const v2 = body.at(best), f = Math.max(0.3, dot3(bn, Z)), up = droop + Math.max(-droop, was[i]) + (Math.max(0, -dot3(v2, bn) / f) + Math.hypot(v2[0], v2[1]) * PLOUGH) * dt + 1e-3;
+          if (most > up) {
+            most = up;
+            pen = most * f;
+          }
         }
         const face = best ? dot3(bn, Z) : 0;
         fade.push(best ? clamp((face - 0.35) / 0.25, 0, 1) : 0);
@@ -2498,7 +2602,9 @@
         }
         if (this.comp[i] > rubber && was[i] <= rubber && rate[i] > 0) this.slams.push({ wheel: i, speed: rate[i] });
         this.foot[i] = body.p[2] + r[2] - (best ? 0 : ax.radius) + (free[i] ? this.comp[i] + droop - lifted : 0);
-        if (best && !free[i] && (most > droop + bump || fade[i] < 1)) this.stops.push({ r, n: bn, deep: Math.max(0, pen - lifted * face), wheel: i, on: bo });
+        if (best && !free[i] && (most > droop + bump || fade[i] < 1)) {
+          this.stops.push({ r, n: soft ? UP : bn, deep: Math.max(0, pen - lifted * face), wheel: i, on: bo });
+        }
         c.wheels[i].x = body.p[0] + r[0];
         c.wheels[i].y = body.p[1] + r[1];
       }
@@ -2603,6 +2709,7 @@
           vl = dot3(v, D);
           const vs = dot3(v, S), slow = Math.abs(vl) * m * 0.25 / dt;
           if (pedals?.feather) feed[i] = clamp(feed[i], -most * pedals.feather, most * pedals.feather);
+          const sat = under.press && !o ? N * SITS * clamp(1 - Math.hypot(vl, vs), 0, 1) : 0;
           let Fx = feed[i] * flank - Math.sign(vl) * Math.min(hold, slow);
           const slip = Math.atan2(vs, Math.max(Math.abs(vl), 1.5)), q = Math.abs(slip) / h.peakSlip;
           const curve = q < 1 ? Math.sin(q * Math.PI / 2) : Math.max(h.slideGrip, 1 - (1 - h.slideGrip) * Math.min(1, (q - 1) / 1.5));
@@ -2622,6 +2729,7 @@
           if (locked) ws.spin = 1;
           const cap = Math.abs(vs) / body.give(r, S) / dt;
           if (Math.abs(Fy) > cap) this.side[i] = Fy = Math.sign(Fy) * cap;
+          else if (sat) Fy = -Math.sign(vs) * Math.min(Math.max(sat, -Fy * Math.sign(vs)), Math.max(-Fy * Math.sign(vs), cap * 0.25));
           const spin = dot3(body.w, nn) - (o ? dot3(o.body.w, nn) : 0), arm = ax.width * SCRUB, drag = Math.abs(spin) * arm;
           if (drag > 1e-4) {
             const I = body.invI, about = 1 / (dot3(nn, F) ** 2 * I[0] + dot3(nn, Y) ** 2 * I[1] + dot3(nn, Z) ** 2 * I[2]);
@@ -2630,6 +2738,7 @@
           }
           ws.slip = q > 1 ? Math.min(2, q - 0.7) : 0;
           got = Fx;
+          if (sat) Fx -= Math.sign(vl) * Math.min(sat, Math.max(0, slow - Math.abs(Fx)));
           const j = [0, 1, 2].map((k) => (nn[k] * N + D[k] * Fx + S[k] * Fy) * dt);
           body.push(j, r);
           this.shove -= (nn[0] * F[0] + nn[1] * F[1]) * N;
@@ -2666,6 +2775,7 @@
         } else this.side[i] = 0;
         let t = this.tread[i] + (feed[i] - got) / Mw * dt;
         const drop = hold / Mw * dt + (N + this.pressed[i] > 0 ? 0 : 0.6 * dt);
+        if (under.press && N > 0 && !o && !want && (t - vl) * Math.sign(t) > 1) t -= Math.sign(t - vl) * Math.min(N * SPENDS / Mw * dt, Math.abs(t - vl));
         t = Math.abs(t) < drop ? 0 : t - Math.sign(t) * drop;
         t = clamp(t, -45, 80);
         if (this.spec.heavy) {
@@ -2824,7 +2934,8 @@
       }
     };
     const beside = /* @__PURE__ */ new Set();
-    const floor = pts.map(({ p }) => ({ h: land.floor(p[0], p[1]), b: null }));
+    const dirt = land.arena.terrain instanceof SoftGround && !near.bare ? land.arena.terrain : null;
+    const floor = pts.map(({ p }) => ({ h: dirt ? dirt.bed(p[0], p[1], p[2]) : land.floor(p[0], p[1]), b: null }));
     for (const b of near.blocks) {
       const inside = [], ways = [];
       let rise = 0, tall = 0;
@@ -2916,9 +3027,13 @@
     else tyreSides(s, near, side);
     pts.forEach(({ p, wheel }, i) => {
       const { h, b } = floor[i], under = h - p[2];
+      if (dirt && !b && p[2] < HEAP) {
+        const v = body.at([p[0] - mid[0], p[1] - mid[1], p[2] - mid[2]]);
+        dirt.scrape(p[0], p[1], p[2], v[0], v[1]);
+      }
       if (under <= 0 || p[2] > 45) return;
-      const n = b ? b.up(p[0], p[1]) : land.lie(p[0], p[1]);
-      out.push({ a: s, b: null, p, n, deep: under * n[2], gives: frame3 && wheel === void 0 && under * n[2] < frame3.skin ? frame3.give : void 0, grip: wheel === void 0 ? slide : 0.7 * treadOf(n, body.Y, s.car.rig.gear.spec.side), bounce: big ? frame3 && wheel === void 0 ? BOUNCY / 2 : BOUNCY : 0.12, wheel, hit: 0, rub: 0, push: 0 });
+      const n = b ? b.up(p[0], p[1]) : dirt ? dirt.skin(p[0], p[1]) : land.lie(p[0], p[1]);
+      out.push({ a: s, b: null, p, n, ground: !b, deep: under * n[2], gives: frame3 && wheel === void 0 && under * n[2] < frame3.skin ? frame3.give : void 0, grip: wheel === void 0 ? slide : 0.7 * treadOf(n, body.Y, s.car.rig.gear.spec.side), bounce: big ? frame3 && wheel === void 0 ? BOUNCY / 2 : BOUNCY : 0.12, wheel, hit: 0, rub: 0, push: 0 });
     });
     const rims = [...pts.slice(0, solid).map((q) => q.p), ...(sheer.length ? s.tyres : []).flatMap((q) => [0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
       const r = body.out(...corner(q, i));
@@ -3196,6 +3311,8 @@
       this.tyres = [];
       /** for each wheel: the thing it is standing on, if that is not the ground */
       this.stood = [];
+      /** how much loose dirt is packed up against the side of each tyre, 0 to 1 */
+      this.packed = [];
       /** what the driver does to balance it, for vehicles that can be thrown about like that */
       this.poise = null;
       /** how the ground under it lies, nose-up and right side up, rad */
@@ -3268,6 +3385,7 @@
       this.aboard.clear();
       this.said = false;
       this.stood = [];
+      this.packed = [];
       this.presses = [];
       this.landed = null;
       this.tipped = this.scraping = false;
@@ -3339,7 +3457,7 @@
       const below = others.filter((o) => o !== this && Math.hypot(o.body.p[0] - p[0], o.body.p[1] - p[1]) < o.reach + this.reach);
       const flat = !below.length && near.bare;
       for (const o of this.aboard.keys()) if (!below.includes(o)) this.aboard.delete(o);
-      let decks = [], up = NONE, lift = 0.5, wide = 0, tall = 1, axle = [0, 1, 0];
+      let decks = [], up = NONE, lift = 0.5, wide = 0, tall = 1, axle = [0, 1, 0], wheel = 0;
       const under = {
         on: null,
         tyre: (i, foot, along2, across, radius, width) => {
@@ -3349,6 +3467,7 @@
           wide = width;
           tall = radius;
           axle = across;
+          wheel = i;
         },
         height(x, y, z) {
           this.on = null;
@@ -3368,8 +3487,10 @@
       const dirt = land.arena.terrain;
       if (dirt instanceof SoftGround) {
         under.press = (t, z) => land.under(t.x, t.y, z + 0.3, near).b ? 0 : dirt.press(t);
+        under.gives = (x, y, z) => !land.under(x, y, z, near, up).b;
         const firm = under.slope;
-        under.slope = (x, y, z, on) => flat || on || land.under(x, y, z, near, up).b ? firm(x, y, z, on) : dirt.lie(x, y, wide, tall, axle[0], axle[1], dot3(b.v, axle));
+        this.packed = c.wheels.map((_, i) => this.gear.load[i] > 0 ? dirt.pack(this.packed[i] ?? 0, dot3(b.v, b.Y), dt) : 0);
+        under.slope = (x, y, z, on) => flat || on || !under.gives(x, y, z) ? firm(x, y, z, on) : dirt.lie(x, y, wide, tall, axle[0], axle[1], this.packed[wheel]);
       }
       if (land.arena.terrain) {
         const g = [0, 1, 2, 3].map((i) => land.floor(c.wheels[i].x, c.wheels[i].y));
@@ -3584,8 +3705,13 @@
       r.touching = r.scraping = false;
       r.gear.pressed.fill(0);
     }
+    const dirt = land.arena.terrain instanceof SoftGround ? land.arena.terrain : null;
     for (const t of all) {
       const a = t.a, b = t.b;
+      if (dirt && t.ground && t.push) {
+        const v = a.body.at([t.p[0] - a.body.p[0], t.p[1] - a.body.p[1], t.p[2] - a.body.p[2]]);
+        dirt.gouge(t.p[0], t.p[1], v[0], v[1], t.rub, t.hit, t.push);
+      }
       a.touching = true;
       if (b) b.touching = true;
       if (t.folds && t.push) {
@@ -7128,8 +7254,10 @@ mass    ${c.mass.toFixed(0)} kg`;
       const cur = c.wheels.map((w) => ({ x: w.x, y: w.y }));
       const d = c.damage;
       if (prev) {
+        const dirt = this.arena.terrain instanceof SoftGround ? this.arena.terrain : null;
         for (let i = 0; i < 4; i++) {
           const w = c.wheels[i];
+          if (dirt?.ruts(w.x, w.y)) continue;
           const off = d.wheelOff[i];
           const mark = Math.max(w.slip * 0.6, w.spin);
           const up2 = c.truck ? footOf(c, i) : c.rig.gear.load[i] ? 0 : 9;

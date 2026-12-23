@@ -1,6 +1,7 @@
 import { Arena, Jump, Wall, distToLine, groundAt, wallTopAt } from '../sim/arena';
 import { Car } from '../sim/car';
 import { OFF_ROAD } from '../sim/data';
+import { SoftGround } from '../sim/dirt';
 import { footOf, rolling } from '../sim/pose';
 import { Rng, Vec } from '../sim/vec';
 import { SimEvent, World } from '../sim/world';
@@ -344,8 +345,11 @@ export abstract class Scene {
     const cur = c.wheels.map((w) => ({ x: w.x, y: w.y }));
     const d = c.damage;
     if (prev) {
+      const dirt = this.arena.terrain instanceof SoftGround ? this.arena.terrain : null;
       for (let i = 0; i < 4; i++) {
         const w = c.wheels[i];
+        // where the ground gives, the rut is the mark
+        if (dirt?.ruts(w.x, w.y)) continue;
         const off = d.wheelOff[i];
         const mark = Math.max(w.slip * 0.6, w.spin);
         const up = c.truck ? footOf(c, i) : c.rig.gear.load[i] ? 0 : 9;
