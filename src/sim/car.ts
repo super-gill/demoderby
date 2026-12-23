@@ -1,5 +1,5 @@
 import { CarModel, axlesAt, modelHandling, wheelCount } from './data';
-import { Damage, Loadout, DEFAULT_LOADOUT, loadoutMass } from './damage';
+import { Damage, Loadout, DEFAULT_LOADOUT, WALLS, loadoutMass } from './damage';
 import { Rig } from './rig';
 import { ControlInput, Handling, NO_INPUT } from './types';
 import { Vec, clamp } from './vec';
@@ -18,6 +18,10 @@ export class Car {
   id: number;
   name: string;
   isPlayer = false;
+  /** the driver answerable for it: itself, or for a trailer whoever brought it, still hitched up or not */
+  owner: Car = this;
+  get towing(): Car | null { return this.rig.tow?.back.car ?? null; }
+  get towedBy(): Car | null { return this.rig.tug?.front.car ?? null; }
   /** AI personality label for display */
   tag = '';
   color: string;
@@ -115,7 +119,9 @@ export class Car {
 
   applyHandling() {
     const h = this.handling;
-    this.mass = h.mass + loadoutMass(this.damage.loadout);
+    // half of what a caravan weighs is what can fall off or out of it
+    const t = this.model.trailer, gone = t ? 0.25 * (this.damage.spilt / Math.max(1, t.aboard.length)) + 0.04 * WALLS.filter((w) => !this.damage.attached(w)).length : 0;
+    this.mass = (h.mass + loadoutMass(this.damage.loadout)) * (1 - gone);
     this.invMass = 1 / this.mass;
     const L = this.model.length, W = this.model.width;
     this.invInertia = 1 / ((this.mass * (L * L + W * W)) / 12 * h.inertiaScale);

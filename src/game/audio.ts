@@ -76,7 +76,8 @@ export class Audio {
       } else if (e.t === 'crush' || e.t === 'land') {
         const d = Math.hypot(e.x - listener.pos.x, e.y - listener.pos.y);
         this.crash(Math.min(e.t === 'crush' ? 0.5 : 0.8, 0.12 + e.s * 0.08) * Math.min(1, 12 / (d + 4)));
-      } else if (e.t === 'wheeloff' || e.t === 'fire') this.crash(0.4);
+      } else if (e.t === 'spill') this.thump(0.5 * Math.min(1, 14 / (Math.hypot(e.x - listener.pos.x, e.y - listener.pos.y) + 4)));
+      else if (e.t === 'wheeloff' || e.t === 'fire') this.crash(0.4);
     }
   }
 

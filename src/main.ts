@@ -6,7 +6,7 @@ import { landOf } from './sim/land';
 import { poseOf, rolling, setUpright } from './sim/pose';
 import { LapTimer } from './game/laptimer';
 import { ControlInput } from './sim/types';
-import { SimEvent } from './sim/world';
+import { SimEvent, World } from './sim/world';
 import { Keyboard, PlayerController } from './game/controllers';
 import { MouseLook } from './game/mouse';
 import { AIDriver } from './game/ai/driver';
@@ -103,7 +103,7 @@ function launch(def: EventDef, series: Series | null = null) {
   else if (!def.chase && lentChase) renderer.chase = lentChase = false;
   tune.inDirt = arena.terrain instanceof SoftGround;
   tune.inShow = !!w.show || !!w.event;
-  tune.attach(me, w.cars.filter((c) => c !== me));
+  tune.attach(me, w.racers.filter((c) => c !== me));
   if (tune.invincible) w.invincible.add(me.id);
   hideScreens();
   paused = false;
@@ -144,8 +144,14 @@ buildEvents();
 /** as new, where it stands */
 function repair(c: Car) {
   c.damage = Damage.forModel(c.damage.loadout, c.model);
+  c.applyHandling();
   c.updateExtents();
   c.wreckedAt = -1;
+}
+/** and whatever it came with on the back, hitched up again */
+function repairAll(w: World, c: Car) {
+  repair(c);
+  for (const t of w.cars) if (t.owner === c && t !== c) { repair(t); if (!t.towedBy) w.hook(c, t).follow(landOf(w.arena)); }
 }
 
 const DIFFS: [string, number | null][] = [['OPEN: each wheel turns as it likes', 0], ['WELDED: both wheels always turn together', 1], ['AS STANDARD', null]];
@@ -178,7 +184,7 @@ function pressR({ def, w, me }: Run) {
     w.putBack(me);
     hud.push('Back on track', GREEN);
   } else if (free && (!me.wrecked || def.wreckedHint)) {
-    repair(me);
+    repairAll(w, me);
     w.putBack(me);
     hud.push('Car repaired', GREEN);
   }
@@ -193,7 +199,7 @@ function pressOne(r: Run) {
     const ais = r.controllers.filter((c): c is AIDriver => c instanceof AIDriver);
     const wake = ais.some((a) => a.passive);
     ais.forEach((a) => (a.passive = !wake));
-    for (const c of r.w.cars) if (c !== r.me && c.wrecked) repair(c);
+    for (const c of r.w.cars) if (c !== r.me && c.owner === c && (c.wrecked || r.def.tow)) repairAll(r.w, c);
     hud.push(wake ? 'They are coming for you' : 'Yard cars parked', wake ? '#ff6a4a' : WHITE);
   }
 }
@@ -213,12 +219,19 @@ function announce(e: SimEvent, r: Run) {
     const c = w.car(e.car)!;
     if (c.isPlayer) { hud.flash(e.pos === 1 ? 'YOU WIN!' : `P${e.pos}`, 2.5, e.pos === 1 ? GREEN : YELLOW); hud.push(`FINISHED P${e.pos}  ${fmtLap(e.time)}`, GREEN); }
     else if (e.pos === 1) hud.push(`CHEQUERED FLAG: ${c.name.toUpperCase()} WINS`, '#ffffff');
-  } else if (!('car' in e) || e.car !== me.id) return;
+  } else if (!('car' in e)) return;
+  else if (e.car !== me.id) {
+    if (w.car(e.car)?.owner !== me) return;
+    if (e.t === 'panel') hud.push(`THE CARAVAN LOST ITS ${panelName(e.panel, w.car(e.car)!.model)}`, '#ffb24a');
+    else if (e.t === 'spill' && e.what !== 'cushions') hud.push(`THERE GO${e.what === 'curtains' ? '' : 'ES'} THE ${e.what.toUpperCase()}`, WHITE);
+    else if (e.t === 'wheeloff') hud.push('THE CARAVAN LOST A WHEEL', '#ff6a4a');
+    else if (e.t === 'over') hud.push('THE CARAVAN IS OVER', '#ff6a4a');
+  } else if (e.t === 'unhitched') hud.flash('CARAVAN LOST', 1.6, RED);
   else if (e.t === 'points') hud.push(`${e.reason} +${e.pts}`);
   else if (e.t === 'over') hud.push('OVER SHE GOES', '#ff6a4a');
   else if (e.t === 'righted') hud.push('BACK ON ITS WHEELS', GREEN);
   else if (e.t === 'wheeloff') hud.push('LOST A WHEEL', '#ff6a4a');
-  else if (e.t === 'panel') hud.push(`LOST THE ${panelName(e.panel, me.model.bus, me.model.cls === 'trophy', me.model.cls === 'tank')}`, '#ffb24a');
+  else if (e.t === 'panel') hud.push(`LOST THE ${panelName(e.panel, me.model)}`, '#ffb24a');
   else if (e.t === 'fire') hud.push('FUEL FIRE!', '#ff8a1a');
   else if (e.t === 'lap') {
     const of = w.raceLaps ? ` ${Math.min(me.laps, w.raceLaps)}/${w.raceLaps}` : '';

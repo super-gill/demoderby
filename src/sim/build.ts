@@ -26,6 +26,8 @@ export const SKINS = {
   composite: { hold: 1.9, fixings: 1.2 },
   /** thick plate, with what hangs on the outside of it bolted through */
   armour: { hold: 9, fixings: 3 },
+  /** thin aluminium on a stick frame, stapled together */
+  board: { hold: 0.2, fixings: 0.3 },
 } satisfies Record<string, Skin>;
 
 /** What being a frame of stiff tubes with bodywork over it changes about how a vehicle touches things */
@@ -47,6 +49,8 @@ export interface Construction {
   /** the outside stands over something that does not fold: how far it can be pushed in before it meets that, as a share of what an ordinary car's would fold */
   stiff?: number;
   tubes?: Tubes;
+  /** a box of thin walls stood on a flat chassis, with nothing inside holding it up: whatever drives into it goes through, and with the walls gone there is only the chassis left */
+  hollow?: boolean;
 }
 const TUBES: Tubes = { skin: 0.15, give: 260, slide: 0.35 };
 
@@ -63,6 +67,8 @@ export const CONSTRUCTIONS = {
   tubular: { name: 'Tubular chassis', strength: { nose: 2.3, middle: 2.8, tail: 2.3, roof: 2.8 }, skin: SKINS.composite, stiff: 0.35, tubes: TUBES },
   /** a box of thick welded plate that is its own frame, thickest where it faces what it is driven at and thinnest on top */
   hull: { name: 'Armoured hull', strength: { nose: 6, middle: 4.5, tail: 3.5, roof: 3.5 }, skin: SKINS.armour, stiff: 0.12 },
+  /** caravans: a light steel frame with a wooden box on it, held together by habit */
+  caravan: { name: 'Plywood box on a chassis', strength: { nose: 0.2, middle: 0.16, tail: 0.18, roof: 0.1 }, skin: SKINS.board, hollow: true },
 } satisfies Record<string, Construction>;
 export type Build = keyof typeof CONSTRUCTIONS;
 export const constructionOf = (m: CarModel): Construction => CONSTRUCTIONS[m.build];
@@ -91,12 +97,14 @@ export class Structure {
   readonly skin: Skin;
   readonly stiff?: number;
   readonly tubes?: Tubes;
+  readonly hollow: boolean;
   constructor(m: CarModel, l: Loadout) {
     const c = constructionOf(m), r = reinforcement(l), g = m.gauge ?? 1;
     this.part = { nose: c.strength.nose * r.nose * g, middle: c.strength.middle * r.middle * g, tail: c.strength.tail * r.tail * g, roof: c.strength.roof * r.roof * g };
     this.skin = c.skin;
     this.stiff = c.stiff;
     this.tubes = c.tubes;
+    this.hollow = !!c.hollow;
     this.weight = (m.handling.mass ?? 1500) * 9.81;
   }
   /** N */

@@ -1,6 +1,7 @@
 import { Body, V3, cross3, dot3 } from './body';
 import type { Car } from './car';
 import { SoftGround } from './dirt';
+import type { Hitch } from './hitch';
 import type { Block, Exit, Land, Patch } from './land';
 import { STEP_UP, Stop, TYRE_OUT, treadOf } from './wheels';
 import { Vec, clamp } from './vec';
@@ -53,10 +54,20 @@ export function boxesOf(c: Car): Box[] {
   const waist = Math.max(m.rideHeight + 0.15, sill * (sq ? Math.min(1, Math.max(...[-0.6, -0.2, 0.2, 0.6].flatMap((x) => [-0.4, 0.4].map((y) => sq.bodyAt(x * e.front, y * e.right)))) / slack) : 1));
   const crushed = (x: number) => (sq ? Math.max(0.12, Math.min(sq.cabinAt(x, -0.3), sq.cabinAt(x, 0.3))) : 1);
   const rf = m.cabinFront - m.rakeFront * 0.6, rr = m.cabinRear + m.rakeRear * 0.6, y = m.width / 2 - m.shoulder - m.cabinInset - m.tumble * 0.6;
-  return [
+  const t = m.trailer, out: Box[] = [
     { lo: [-e.rear, -e.left, m.rideHeight - 0.06 - H], hi: [e.front, e.right, waist - H] },
-    { lo: [Math.max(rr, -e.rear), -Math.min(y, e.left), waist - H], hi: [Math.min(rf, e.front), Math.min(y, e.right), waist + m.cabinHeight * crushed((rf + rr) / 2) - H] },
+    { lo: [Math.max(rr, -e.rear), -Math.min(y, e.left), waist - H], hi: [Math.min(rf, e.front), Math.min(y, e.right), waist + m.cabinHeight * crushed((rf + rr) / 2) * c.damage.stands - H] },
   ];
+  const { shell, structure } = c.damage;
+  if (structure.hollow) {
+    // the walls stand on a chassis that keeps its shape, and take up the room that those still standing do
+    out[0] = { lo: [-m.length / 2, -m.width / 2, m.rideHeight - 0.06 - H], hi: [m.length / 2, m.width / 2, sill - H] };
+    const s = shell ?? { x0: -1, x1: 1, y0: -1, y1: 1 }, l = m.length / 2 - 0.02, w = m.width / 2 - 0.02;
+    out[1] = { lo: [s.x0 * l, s.y0 * w, sill - H], hi: [s.x1 * l, s.y1 * w, sill + (shell ? m.cabinHeight * crushed(((s.x0 + s.x1) / 2) * l) : 0.02) - H] };
+  }
+  // the drawbar, which is what it comes down on when it is let go
+  if (t) out.push({ lo: [m.length / 2 - 0.05, -0.08, t.high - 0.14 - H], hi: [m.length / 2 + t.bar, 0.08, t.high - 0.02 - H] });
+  return out;
 }
 
 const corner = (b: Box, i: number): V3 => [i & 1 ? b.hi[0] : b.lo[0], i & 2 ? b.hi[1] : b.lo[1], i & 4 ? b.hi[2] : b.lo[2]];
@@ -112,7 +123,7 @@ function meet(A: Body, a: Box, B: Body, b: Box): Meet | null {
 }
 
 /** is this block the cab of an ordinary car, with some height left to lose, and is what it met built on something that does not fold? */
-const pillars = (s: Solid, q: Box, by: Solid) => !!by.car.damage.structure.stiff && !s.car.damage.structure.stiff && q === s.boxes[1] && q.hi[2] - q.lo[2] > s.car.model.cabinHeight * 0.2;
+const pillars = (s: Solid, q: Box, by: Solid) => (s.car.damage.structure.hollow && q === s.boxes[1]) || !!by.car.damage.structure.stiff && !s.car.damage.structure.stiff && q === s.boxes[1] && q.hi[2] - q.lo[2] > s.car.model.cabinHeight * 0.2;
 /** what the pillars of a plain road car hold before they fold, N */
 const PILLARS = 90000;
 
@@ -143,7 +154,9 @@ export function vehicleTouches(a: Solid, b: Solid, out: Touch[]) {
   if (dx * dx + dy * dy + dz * dz > r * r) return;
   const bounce = (a.car.handling.restitution + b.car.handling.restitution) / 2;
   let side: Meet | null = null, height = 0, pane: Touch | null = null;
-  const all = (s: Solid, on: Solid) => (s.tyres.length ? [...s.boxes, ...s.tyres.filter((_, i) => !s.standing(on, i))] : s.boxes), theirs = all(b, a);
+  // what it is towing hangs on its tail by the drawbar, which is not something it is up against
+  const joined = a.car.towing === b.car || b.car.towing === a.car, solid = (s: Solid) => (joined && s.car.model.trailer ? s.boxes.slice(0, 2) : s.boxes);
+  const all = (s: Solid, on: Solid) => (s.tyres.length ? [...s.boxes, ...s.tyres.filter((_, i) => !s.standing(on, i))] : solid(s)), theirs = all(b, a);
   for (const p of all(a, b)) for (const q of theirs) {
     let m = meet(a.body, p, b.body, q);
     if (m && a.car.model.monster?.bow && p === a.boxes[0]) m = overBow(a, p, b, q, m, 1);
@@ -389,14 +402,15 @@ const RIM = 0.4;
 const from = (p: V3, b: Body): V3 => [p[0] - b.p[0], p[1] - b.p[1], p[2] - b.p[2]];
 
 /** Push everything that is touching apart. Several passes, so a pile settles instead of sinking into itself. */
-export function settle(all: Touch[], dt: number, passes = 4) {
+export function settle(all: Touch[], dt: number, passes = 4, hitches: Hitch[] = []) {
   for (const t of all) {
     const A = t.a.body, B = t.b?.body, v = A.at(from(t.p, A)), u = B ? B.at(from(t.p, B)) : [0, 0, 0], rel: V3 = [v[0] - u[0], v[1] - u[1], v[2] - u[2]], vn = dot3(rel, t.n);
     t.hit = Math.max(0, -vn);
     t.rub = Math.hypot(rel[0] - t.n[0] * vn, rel[1] - t.n[1] * vn, rel[2] - t.n[2] * vn);
   }
   const slid: V3[] = all.map(() => [0, 0, 0]);
-  for (let pass = 0; pass < passes; pass++) all.forEach((t, i) => {
+  for (const h of hitches) h.begin();
+  for (let pass = 0; pass < passes; pass++) { all.forEach((t, i) => {
     const A = t.a.body, B = t.b?.body, n = t.n, ra = from(t.p, A), rb = B ? from(t.p, B) : null;
     const slip = (): V3 => { const v = A.at(ra), u = B ? B.at(rb!) : [0, 0, 0]; return [v[0] - u[0], v[1] - u[1], v[2] - u[2]]; };
     const shove = (d: V3, j: number) => { A.push([d[0] * j, d[1] * j, d[2] * j], ra); if (B) B.push([-d[0] * j, -d[1] * j, -d[2] * j], rb!); };
@@ -418,7 +432,8 @@ export function settle(all: Touch[], dt: number, passes = 4) {
     if (l > cap) for (let k = 0; k < 3; k++) s[k] *= cap / l;
     const move: V3 = [s[0] - had[0], s[1] - had[1], s[2] - had[2]];
     shove(move, 1);
-  });
+  }); for (const h of hitches) h.solve(dt); }
+  for (const h of hitches) h.after(dt);
   // and out of each other a little at a time, without that counting as speed. A deep overlap takes a few steps to undo:
   // correcting it all at once is a jump the driver can see
   const moved = new Map<string, number>(), high = new Map<Body, number>();

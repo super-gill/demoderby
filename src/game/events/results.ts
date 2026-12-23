@@ -14,7 +14,7 @@ export const driver = (c: Car) => `${c.name}${c.tag ? ` <small style="opacity:.6
 
 /** last car standing order: survivors by points, then the wrecked, last out first */
 export function rankLcs(w: World) {
-  return [...w.cars].sort((a, b) => {
+  return w.racers.sort((a, b) => {
     if (a.wrecked !== b.wrecked) return a.wrecked ? 1 : -1;
     if (a.wrecked && b.wrecked) return b.wreckedAt - a.wreckedAt;
     return b.score - a.score;

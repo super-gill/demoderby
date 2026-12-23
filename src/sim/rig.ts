@@ -1,6 +1,7 @@
 import { Body, V3, dot3 } from './body';
 import type { Car } from './car';
 import { Balance } from './balance';
+import type { Hitch } from './hitch';
 import { Block, Land, Patch } from './land';
 import { Box, Solid, Touch, boxesOf, landTouches, vehicleTouches, settle } from './solid';
 import { carTop, crush, sinkOf } from './squash';
@@ -74,6 +75,10 @@ export class Rig implements Solid {
   /** seconds until the same part can be hurt by the ground again: a slide along the roof is one injury, not two hundred */
   private sore = new Map<number, number>();
 
+  /** what couples it to something behind it, and to something in front */
+  tow: Hitch | null = null;
+  tug: Hitch | null = null;
+
   /** it has been stood on the ground of the world it is in */
   placed = false;
 
@@ -89,6 +94,7 @@ export class Rig implements Solid {
     this.body.invMass = c.invMass;
     this.body.invI = this.gear.spec.invI;
     this.reach = Math.hypot(c.model.length / 2, c.model.width / 2, c.model.rideHeight + c.model.bodyHeight + c.model.cabinHeight - c.handling.cgHeight) + 0.1;
+    if (c.model.trailer) this.reach += c.model.trailer.bar;
     if (this.gear.comp.length !== this.gear.spec.axles.length * 2) this.gear.reset();
     this.tyres = c.truck ? tyresOf(this) : [];
     this.dent();
@@ -101,7 +107,7 @@ export class Rig implements Solid {
   }
 
   /** stand it upright on whatever ground is where the car says it is */
-  set(land: Land) { this.fit(); this.place(land.arena.terrain && !land.arena.terrain.level(this.car.pos.x, this.car.pos.y, this.reach) ? this.highest(land) + 0.05 : 0); this.placed = true; }
+  set(land: Land) { this.fit(); this.place(land.arena.terrain && !land.arena.terrain.level(this.car.pos.x, this.car.pos.y, this.reach) ? this.highest(land) + 0.05 : 0); this.placed = true; this.tow?.follow(land); }
   /** the highest bit of ground under its wheels */
   private highest(land: Land) { return Math.max(...this.car.wheels.map((_, i) => { const w = this.car.wheelBase(i), p = this.car.toWorld(w.x, w.y); return land.floor(p.x, p.y); })); }
 
@@ -134,6 +140,7 @@ export class Rig implements Solid {
       z = Math.max(z, carTop(o, l.x, l.y));
     }
     this.place(z + 0.25);
+    this.tow?.follow(land);
   }
 
   get over() { return this.body.Z[2] < OVER && !this.poise?.stand; }
@@ -411,14 +418,15 @@ export class Rig implements Solid {
 }
 
 /** One substep for every vehicle in a world. Returns everything that touched, for the damage to be worked out from. */
-export function stepRigs(rigs: Rig[], dt: number, land: Land, surface: (c: Car) => number): Touch[] {
+export function stepRigs(rigs: Rig[], dt: number, land: Land, surface: (c: Car) => number, hitches: Hitch[] = []): Touch[] {
+  for (const h of hitches) h.brake();
   for (const r of rigs) r.drive(dt, land, rigs, surface(r.car));
   const all: Touch[] = [];
   rigs.forEach((r, i) => {
     for (let j = i + 1; j < rigs.length; j++) vehicleTouches(r, rigs[j], all);
     landTouches(r, land, r.near, r.gear.stops, all);
   });
-  settle(all, dt);
+  settle(all, dt, 4, hitches);
   for (const r of rigs) { r.touching = r.scraping = false; r.gear.pressed.fill(0); }
   const dirt = land.arena.terrain instanceof SoftGround ? land.arena.terrain : null;
   for (const t of all) {
@@ -426,7 +434,10 @@ export function stepRigs(rigs: Rig[], dt: number, land: Land, surface: (c: Car) 
     if (dirt && t.ground && t.push) { const v = a.body.at([t.p[0] - a.body.p[0], t.p[1] - a.body.p[1], t.p[2] - a.body.p[2]]); dirt.gouge(t.p[0], t.p[1], v[0], v[1], t.rub, t.hit, t.push); }
     a.touching = true; if (b) b.touching = true;
     if (t.folds && t.push) {
-      const on = t.folds as Rig, m = on.car.model, l = on.body.into([t.p[0] - on.body.p[0], t.p[1] - on.body.p[1], t.p[2] - on.body.p[2]]);
+      const on = t.folds as Rig;
+      // walls with nothing behind them are torn, not flattened: `World` sees to that
+      if (on.car.damage.structure.hollow) continue;
+      const m = on.car.model, l = on.body.into([t.p[0] - on.body.p[0], t.p[1] - on.body.p[1], t.p[2] - on.body.p[2]]);
       const q = on.car.toWorld(clamp(l[0], m.cabinRear + 0.2, m.cabinFront - 0.3), clamp(l[1], -0.4, 0.4));
       (on === a ? b! : a).presses.push({ on, x: q.x, y: q.y, N: t.push / dt });
       continue;

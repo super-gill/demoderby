@@ -67,6 +67,8 @@ export interface EventDef {
   /** what everybody drives. Left out, the player drives what they picked in the menu */
   vehicle?: CarModel;
   rivals?: Rivals;
+  /** what everybody has on the back, the player too */
+  tow?: CarModel;
   /** how rivals drive here */
   ai: AIProfile;
   /** too fast to drive from above: switches to the chase camera, unless the driver has chosen for themselves */

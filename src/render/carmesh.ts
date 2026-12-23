@@ -3,6 +3,7 @@ import type { PanelId } from '../sim/damage';
 import { Vec, clamp } from '../sim/vec';
 import { mix, rgb, RGB } from './color';
 import { GLOW, NONE, P3, Tris } from './gl';
+import { buildCaravan } from './caravan';
 import { buildInside } from './inside';
 import { buildTank } from './tank';
 
@@ -18,6 +19,7 @@ export function bodyLook(c: Car) {
   for (const s of d.deform.sag) add(s);
   if (d.squash) { for (const v of d.squash.cabin) add(v); for (const v of d.squash.body) add(v); }
   for (const v of Object.values(d.panel)) add(v > 0 ? 1 : 7);
+  if (d.structure.hollow) { for (const v of Object.values(d.panel)) add(Math.round(v * 8)); add(d.spilt); }
   add(Math.round(clamp(d.chassis, 0, 1) * 40)); add(Math.round(clamp(d.engine, 0, 1) * 20)); add(Math.round(d.radiator * 10));
   const L = d.loadout; add(L.cage === 'full' ? 2 : L.cage === 'half' ? 1 : 0); add(L.stripped ? 1 : 0); add(L.fuelCell ? 1 : 0); add(L.radiator === 'relocated' ? 1 : 0); add(L.bullBar ? 1 : 0); add(L.plating === 'full' ? 2 : L.plating === 'doors' ? 1 : 0);
   add(d.fire > 0 ? 3 : 0); add(c.wrecked ? 5 : 0); add(c.controls.brake > 0 ? 9 : 0);
@@ -157,6 +159,10 @@ export function buildBigTyre(T: Tris, c: Car, smear: number) {
  * missing panel and flattened patch it has.
  */
 export function buildBody(T: Tris, c: Car) {
+  if (c.model.trailer) {
+    const m = c.model, sq = c.damage.squash;
+    return buildCaravan(T, c, (x, y, z) => [x, y, sq ? sq.warp(x, y, z, m.rideHeight + m.bodyHeight) : z]);
+  }
   if (c.model.cls === 'tank') {
     const m = c.model, sq = c.damage.squash, waist = m.rideHeight + m.bodyHeight;
     return buildTank(T, c, bolted(c, (x, y, z) => [x, y, sq ? sq.warp(x, y, z, waist) : z]), waist + m.cabinHeight);

@@ -76,7 +76,7 @@ export function carTop(c: Car, x: number, y: number) {
   const m = c.model, sq = c.damage.squash;
   const waist = m.rideHeight + m.bodyHeight;
   const b = sq ? sq.bodyAt(x, y) : 1, k = sq ? sq.cabinAt(x, y) : 1;
-  return c.z + waist * b * ease(0.35 + edge / 0.2) + m.cabinHeight * k * cabinShare(c, x, y);
+  return c.z + waist * b * ease(0.35 + edge / 0.2) + m.cabinHeight * k * c.damage.stands * cabinShare(c, x, y);
 }
 
 /** how fast metal gives under a steady weight that is twice what it holds, m/s (a little over and it only creeps), and at most */
@@ -95,6 +95,8 @@ export const sinkOf = (N: number, v: number, holds: number, dt: number) =>
 export function crush(u: Car, l: Vec, N: number, dt: number, v = 0): { cabin: number; body: number; x: number; y: number } | null {
   const sq = u.damage.squash, st = u.damage.structure;
   const left = sq ? sq.cabinAt(l.x, l.y) : 1, inCab = cabinShare(u, l.x, l.y) > 0.08 && left > 0.16;
+  // (walls on a flat chassis go down, the chassis does not)
+  if (st.hollow && (!inCab || !u.damage.stands)) return null;
   const sink = sinkOf(N, v, inCab ? st.cabHolds * (1 + 1.2 * (1 - left)) : st.bodyHolds * (1 + 2.4 * (1 - (sq ? sq.bodyAt(l.x, l.y) : 1))), dt); // m
   if (!sink) return null;
   const lost = (u.damage.squash ??= new Squash(u.model.length / 2, u.model.width / 2)).press(l.x, l.y, inCab ? sink / u.model.cabinHeight : sink * 0.4, inCab ? 0 : sink / (u.model.rideHeight + u.model.bodyHeight));

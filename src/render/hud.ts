@@ -1,5 +1,6 @@
 import type { LapTimer } from '../game/laptimer';
 import { Car } from '../sim/car';
+import { PanelId, WALLS } from '../sim/damage';
 import { TRICKS } from '../sim/freestyle';
 import { poseOf, rolling } from '../sim/pose';
 import { World, NO_HIT_LIMIT, OVER_LIMIT } from '../sim/world';
@@ -53,13 +54,15 @@ export class Hud {
     ctx.save();
     ctx.lineJoin = 'round';
     if (me) this.drawCarPanel(ctx, me, time);
+    const mine = me && w.cars.find((c) => c.model.trailer && c.owner === me);
+    if (me && mine) this.drawTrailer(ctx, me, mine);
     // right side
     const x = W - 220 - rightInset;
     ctx.fillStyle = 'rgba(10,10,12,0.6)';
     // a yard of parked scrap needs a tally, not a leaderboard
     const show = w.show, board = w.event?.board();
-    const scrap = w.arena.parked && !w.raceLaps ? w.cars.filter((c) => c !== me) : null;
-    ctx.fillRect(x - 10, 10, 220, show ? 84 : board ? 56 + board.rows.length * 17 : timer && w.mode === 'sandbox' ? 74 + timer.names.length * 18 : scrap ? 56 : 46 + w.cars.length * 18);
+    const scrap = w.arena.parked && !w.raceLaps ? w.racers.filter((c) => c !== me) : null;
+    ctx.fillRect(x - 10, 10, 220, show ? 84 : board ? 56 + board.rows.length * 17 : timer && w.mode === 'sandbox' ? 74 + timer.names.length * 18 : scrap ? 56 : 46 + w.racers.length * 18);
     ctx.fillStyle = '#ffd23a';
     ctx.font = 'bold 18px Impact, sans-serif';
     ctx.textAlign = 'left';
@@ -76,14 +79,14 @@ export class Hud {
       board.rows.forEach((r, i) => ctx.fillText(r, x, 64 + i * 17));
     } else if (w.mode === 'lcs') {
       const left = Math.max(0, w.timeLimit - w.time);
-      ctx.fillText(`${w.alive.length}/${w.cars.length} LEFT   ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`, x, 34);
+      ctx.fillText(`${w.alive.length}/${w.racers.length} LEFT   ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`, x, 34);
     } else if (w.mode === 'track' && me) {
       const f = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
       const order = w.standings();
       const pos = order.indexOf(me) + 1;
       if (w.raceLaps) {
         const lap = Math.min(me.laps + 1, w.raceLaps);
-        ctx.fillText(me.finished ? `FINISHED P${w.finishOrder.indexOf(me.id) + 1}` : `P${pos}/${w.cars.length}   LAP ${lap}/${w.raceLaps}`, x, 34);
+        ctx.fillText(me.finished ? `FINISHED P${w.finishOrder.indexOf(me.id) + 1}` : `P${pos}/${w.racers.length}   LAP ${lap}/${w.raceLaps}`, x, 34);
       } else ctx.fillText(`LAP ${me.laps + 1}  ${f(w.time - me.lapStart)}`, x, 34);
       ctx.font = '12px "Trebuchet MS", sans-serif';
       ctx.fillStyle = '#e8e2d0';
@@ -101,7 +104,7 @@ export class Hud {
     } else ctx.fillText(scrap ? `FLATTENED ${scrap.filter((c) => c.damage.squash?.flat).length}/${scrap.length}` : 'TEST YARD', x, 34);
     if (scrap && me && !show && !board && !w.arena.centerline) { ctx.font = '12px "Trebuchet MS", sans-serif'; ctx.fillStyle = '#e8e2d0'; ctx.fillText(`${me.score} points`, x, 54); }
     const racing = w.mode === 'track' && w.raceLaps > 0;
-    const sorted = scrap || board ? [] : racing ? w.standings() : [...w.cars].sort((a, b) => b.score - a.score);
+    const sorted = scrap || board ? [] : racing ? w.standings() : w.racers.sort((a, b) => b.score - a.score);
     const leader = sorted[0];
     ctx.font = '12px "Trebuchet MS", sans-serif';
     sorted.forEach((c, i) => {
@@ -221,6 +224,22 @@ export class Hud {
       ctx.fillRect(W / 2 - 60, 136, 120 * Math.max(0, Math.min(1, s.chainT / TRICKS.comboWindow)), 5);
     }
     ctx.textAlign = 'left';
+  }
+
+  /** what is left of what you are towing: its walls from above, and how the coupling is holding */
+  private drawTrailer(ctx: CanvasRenderingContext2D, me: Car, c: Car) {
+    const d = c.damage, h = me.rig.tow, y = 292 + 46, on = h && h.back.car === c ? h : null;
+    const col = (p: PanelId) => (d.attached(p) ? zoneColor((1 - d.panel[p]) * 100) : 'rgba(255,255,255,0.1)');
+    ctx.fillStyle = 'rgba(10,10,12,0.6)'; ctx.fillRect(10, 330, 250, 92);
+    ctx.fillStyle = d.attached('roof') ? '#5a564c' : '#26262a'; ctx.fillRect(36, y + 14, 48, 62);
+    for (const [p, x, yy, w, l] of [['bonnet', 36, 14, 48, 6], ['boot', 36, 70, 48, 6], ['wingL', 32, 14, 6, 30], ['doorL', 32, 46, 6, 30], ['wingR', 82, 14, 6, 30], ['doorR', 82, 46, 6, 30]] as const) { ctx.fillStyle = col(p); ctx.fillRect(x, y + yy, w, l); }
+    c.wheels.forEach((_, i) => { ctx.fillStyle = d.wheelOff[i] ? '#ff3b2a' : '#111'; ctx.fillRect(i % 2 ? 90 : 24, y + 34, 6, 20); });
+    ctx.strokeStyle = on ? zoneColor((1 - on.health) * 100) : '#ff3b2a'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(42, y + 14); ctx.lineTo(60, y + 1); ctx.lineTo(78, y + 14); ctx.stroke();
+    const walls = WALLS.filter((p) => d.attached(p)).length, left = 1 - d.spilt / c.model.trailer!.aboard.length;
+    bar(ctx, 112, 356, 135, (walls + +d.attached('roof')) / 7, 'CARAVAN');
+    bar(ctx, 112, 382, 135, left, 'WHAT IS IN IT');
+    bar(ctx, 112, 408, 135, on ? on.health : 0, on ? 'HITCH' : 'HITCH: GONE');
   }
 
   private drawCarPanel(ctx: CanvasRenderingContext2D, c: Car, time: number) {

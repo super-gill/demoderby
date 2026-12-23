@@ -32,7 +32,13 @@ export const PANEL_NAMES: Record<PanelId, string> = {
 };
 /** the same bolts on a tank hold these */
 const TANK_NAMES: Partial<Record<PanelId, string>> = { bonnet: 'SPARE TRACK LINKS', boot: 'ENGINE COVER', wingL: 'LEFT MUDGUARD', wingR: 'RIGHT MUDGUARD', doorL: 'LEFT SKIRTS', doorR: 'RIGHT SKIRTS', bumperF: 'NOSE PLATE', bumperR: 'STOWAGE BOX' };
-export const panelName = (p: PanelId, bus?: boolean, truck?: boolean, tank?: boolean) => (tank && TANK_NAMES[p]) || (p === 'boot' && bus ? 'ENGINE COVER' : p === 'boot' && truck ? 'REAR BODYWORK' : PANEL_NAMES[p]);
+/** and on a caravan they hold the walls up */
+export const CARAVAN_NAMES: Record<PanelId, string> = { bonnet: 'FRONT WALL', boot: 'BACK WALL', wingL: 'LEFT FRONT WALL', wingR: 'RIGHT FRONT WALL', doorL: 'LEFT BACK WALL', doorR: 'RIGHT BACK WALL', bumperF: 'GAS BOTTLES', bumperR: 'BACK BUMPER', roof: 'ROOF' };
+/** the panels that hold up the roof of a hollow box */
+export const WALLS: PanelId[] = ['bonnet', 'boot', 'wingL', 'wingR', 'doorL', 'doorR'];
+/** J of work that tears each panel off a hollow box, before how it is fixed */
+const TEAR: Record<PanelId, number> = { bonnet: 8000, boot: 8000, wingL: 7000, wingR: 7000, doorL: 7000, doorR: 7000, bumperF: 6000, bumperR: 6000, roof: 9000 };
+export const panelName = (p: PanelId, m: CarModel) => (m.trailer ? CARAVAN_NAMES[p] : (m.cls === 'tank' && TANK_NAMES[p]) || (p === 'boot' && m.bus ? 'ENGINE COVER' : p === 'boot' && m.cls === 'trophy' ? 'REAR BODYWORK' : PANEL_NAMES[p]));
 /** how much crush a panel takes before its hinges or bolts let go (bigger = tougher) */
 const PANEL_TOUGH: Record<PanelId, number> = { bonnet: 3.2, boot: 2.8, wingL: 2.0, wingR: 2.0, doorL: 3.0, doorR: 3.0, bumperF: 2.3, bumperR: 2.3, roof: 3 };
 
@@ -69,7 +75,7 @@ export class Damage {
   readonly cab: { front: number; rear: number; door: number };
   readonly bus: boolean;
   readonly layout: Layout;
-  constructor(public loadout: Loadout, private model: CarModel) {
+  constructor(public loadout: Loadout, readonly model: CarModel) {
     const m = model, n = wheelCount(m);
     this.wheels = new Array(n).fill(1); this.wheelOff = new Array(n).fill(false); this.toe = new Array(n).fill(0);
     this.wheelShift = Array.from({ length: n }, () => ({ x: 0, y: 0 }));
@@ -90,6 +96,48 @@ export class Damage {
     if (this.built?.for !== this.loadout) this.built = { for: this.loadout, as: new Structure(this.model, this.loadout) };
     return this.built!.as;
   }
+
+  /** what is left standing of a hollow box, as shares of its half length and half width, or null once there is nothing but the chassis */
+  get shell(): { x0: number; x1: number; y0: number; y1: number } | null {
+    const s = { x0: 1, x1: -1, y0: 1, y1: -1 }, wall = (id: PanelId, x0: number, x1: number, y0: number, y1: number) => {
+      if (this.attached(id)) { s.x0 = Math.min(s.x0, x0); s.x1 = Math.max(s.x1, x1); s.y0 = Math.min(s.y0, y0); s.y1 = Math.max(s.y1, y1); }
+    };
+    wall('bonnet', 0.94, 1, -1, 1); wall('boot', -1, -0.94, -1, 1);
+    wall('wingL', 0, 1, -1, -0.9); wall('doorL', -1, 0, -1, -0.9); wall('wingR', 0, 1, 0.9, 1); wall('doorR', -1, 0, 0.9, 1);
+    return s.x1 < s.x0 ? null : s;
+  }
+  /** is there anything above the body? Always, unless it was a hollow box and the walls have gone */
+  get stands() { return !this.structure.hollow || WALLS.some((w) => this.attached(w)) ? 1 : 0; }
+
+  /** which part of a hollow box a push lands on: where, and which way it goes, in its own axes */
+  private wallAt(x: number, y: number, n: readonly number[]): PanelId {
+    if (n[2] < -0.6) return 'roof';
+    const { hl, hw } = this.deform, end = Math.abs(n[0]) > 0.7 || (Math.abs(n[1]) < 0.7 && Math.abs(x) / hl > Math.abs(y) / hw);
+    return end ? (x > 0 ? 'bonnet' : 'boot') : (((x > 0 ? 'wing' : 'door') + (y < 0 ? 'L' : 'R')) as PanelId);
+  }
+
+  /**
+   * Work done on a hollow box at a point, J: it tears whatever is there off its fixings and shakes the rest. `low` is a hit
+   * down at the chassis. Returns what came off.
+   */
+  tear(work: number, x: number, y: number, n: readonly number[], low: boolean, rnd: () => number): PanelId[] {
+    const off: PanelId[] = [], hit = (id: PanelId, J: number) => {
+      if (!this.attached(id) || J <= 0) return;
+      // walls lean on the roof and on each other
+      const loose = id !== 'roof' && !this.attached('roof') ? 1.6 : 1;
+      this.panel[id] = Math.max(0, this.panel[id] - (J * loose * (0.7 + rnd() * 0.6)) / (TEAR[id] * this.structure.skin.fixings));
+      if (!this.attached(id)) off.push(id);
+    };
+    const at = this.wallAt(x, y, n), cover: PanelId | null = low && (at === 'bonnet' || at === 'boot') ? (at === 'bonnet' ? 'bumperF' : 'bumperR') : null, bare = !cover || !this.attached(cover);
+    if (cover) hit(cover, work * 0.7);
+    hit(at, work * (bare ? 0.75 : 0.35));
+    for (const id of WALLS) if (id !== at) hit(id, work * 0.05);
+    hit('roof', work * (at === 'roof' ? 0 : 0.1));
+    if (this.attached('roof') && WALLS.filter((w) => this.attached(w)).length < 3) { this.panel.roof = 0; off.push('roof'); }
+    return off;
+  }
+  /** how many of the things that were in it have fallen out */
+  spilt = 0;
 
   attached(p: PanelId) { return this.panel[p] > 0; }
 

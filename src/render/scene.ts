@@ -4,13 +4,15 @@ import { OFF_ROAD } from '../sim/data';
 import { SoftGround } from '../sim/dirt';
 import { footOf, rolling } from '../sim/pose';
 import { Rng, Vec } from '../sim/vec';
+import type { PanelId } from '../sim/damage';
 import { SimEvent, World } from '../sim/world';
+import { ABOARD, CREAM } from './caravan';
 import { css, rgb, RGB } from './color';
 import { paintDesert } from './desert';
 
 type PKind = 'spark' | 'smoke' | 'steam' | 'fire' | 'dust' | 'debris' | 'glass';
 interface Particle { k: PKind; x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; size: number; c: RGB }
-interface LoosePanel { x: number; y: number; z: number; vx: number; vy: number; vz: number; ang: number; spin: number; flip: number; flipRate: number; l: number; w: number; col: RGB; rest: number }
+interface LoosePanel { x: number; y: number; z: number; vx: number; vy: number; vz: number; ang: number; spin: number; flip: number; flipRate: number; l: number; w: number; col: RGB; rest: number; /** m thick, if it is more than a sheet, and a stripe across it */ h?: number; band?: RGB }
 interface LooseWheel { x: number; y: number; vx: number; vy: number; z: number; vz: number; ang: number; spin: number }
 /** an axle as drawn: hub centre, which way it runs across the truck, which way is up from it, and the truck's own forward */
 interface Axle { o: number[]; L: number[]; U: number[]; F: number[] }
@@ -289,6 +291,7 @@ export abstract class Scene {
       } else if (e.t === 'panel') {
         const c = world.car(e.car);
         if (!c) continue;
+        if (c.model.trailer) { this.wallOff(c, e.panel); continue; }
         const m = c.model, hl = m.length / 2, hw = m.width / 2;
         const cf = m.cabinFront, cr = m.cabinRear;
         const spec: Record<string, [number, number, number, number]> = {
@@ -308,10 +311,15 @@ export abstract class Scene {
         const bumper = e.panel.startsWith('bumper');
         const col: RGB = bumper ? (m.bumper === 'chrome' ? [196, 196, 200] : [50, 50, 54]) : rgb(c.color);
         const high = Math.max(0, c.z - groundAt(this.arena, c.pos));
-        this.panels.push({ x: p.x, y: p.y, z: high + m.rideHeight + m.bodyHeight * 0.7, vx: c.vel.x * 0.7 + (ox / ol) * 3, vy: c.vel.y * 0.7 + (oy / ol) * 3, vz: 3 + Math.random() * 2,
+        this.fling({ x: p.x, y: p.y, z: high + m.rideHeight + m.bodyHeight * 0.7, vx: c.vel.x * 0.7 + (ox / ol) * 3, vy: c.vel.y * 0.7 + (oy / ol) * 3, vz: 3 + Math.random() * 2,
           ang: c.angle, spin: (Math.random() - 0.5) * 6, flip: 0, flipRate: (Math.random() - 0.5) * 14, l, w, col, rest: 0 });
-        if (this.panels.length > 40) this.panels.shift();
         for (let i = 0; i < 6; i++) this.emit('debris', p.x, p.y, 0.8, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4, 3, 0.7, 0.8, col);
+      } else if (e.t === 'spill') {
+        const c = world.car(e.car), { size: [l, w, h], col } = ABOARD[e.what];
+        if (!c) continue;
+        const dx = e.x - c.pos.x, dy = e.y - c.pos.y, q = Math.hypot(dx, dy) || 1, out = 1.5 + Math.random() * 2.5;
+        this.fling({ x: e.x, y: e.y, z: Math.max(0.1, e.z - groundAt(this.arena, e)), vx: c.vel.x * 0.75 + (dx / q) * out, vy: c.vel.y * 0.75 + (dy / q) * out, vz: 1.5 + Math.random() * 2.5, ang: Math.random() * 6, spin: (Math.random() - 0.5) * 7, flip: 0, flipRate: (Math.random() - 0.5) * 9, l, w, h, col, rest: 0 });
+        this.excitement = Math.min(1, this.excitement + 0.1);
       } else if (e.t === 'crush') {
         // metal folding under a wheel: glass, paint flakes, dust squeezed out sideways
         const c = world.car(e.car);
@@ -338,6 +346,24 @@ export abstract class Scene {
         this.excitement = 1;
       }
     }
+  }
+
+  private fling(p: LoosePanel) {
+    this.panels.push(p);
+    if (this.panels.length > 140) this.panels.shift();
+  }
+
+  /** a wall of a caravan, or its roof: it goes in one piece, standing up as it was, and falls over */
+  private wallOff(c: Car, id: PanelId) {
+    const m = c.model, hl = m.length / 2, hw = m.width / 2, H = m.cabinHeight, paint = rgb(c.color), up = Math.PI / 2;
+    const [lx, ly, l, w, turn, stands]: [number, number, number, number, number, boolean] = id === 'roof' ? [0, 0, m.length - 0.4, m.width, 0, false] : id === 'bonnet' ? [hl, 0, H, m.width - 0.1, 0, true] : id === 'boot' ? [-hl, 0, H, m.width - 0.1, Math.PI, true]
+      : id === 'bumperF' ? [hl + 0.3, 0, 0.6, 0.6, 0, false] : id === 'bumperR' ? [-hl, 0, 0.2, m.width, 0, false] : [(id.startsWith('wing') ? 0.5 : -0.5) * hl, (id.endsWith('L') ? -1 : 1) * hw, H, hl, id.endsWith('L') ? -up : up, true];
+    const p = c.toWorld(lx, ly), a = c.angle + turn, away = id === 'roof' ? 0 : 1.2 + Math.random() * 1.8, high = Math.max(0, c.z - groundAt(this.arena, c.pos)) + m.rideHeight + m.bodyHeight;
+    this.fling({ x: p.x, y: p.y, z: high + (id === 'roof' ? H : 0), vx: c.vel.x * 0.7 + Math.cos(a) * away, vy: c.vel.y * 0.7 + Math.sin(a) * away, vz: id === 'roof' ? 3.5 : 1.2 + Math.random() * 1.5, ang: a, spin: (Math.random() - 0.5) * 2.5,
+      flip: stands ? up : 0, flipRate: stands ? -1.5 - Math.random() * 3 : (Math.random() - 0.5) * 5, l, w, h: id === 'bumperF' ? 0.3 : 0.05, col: id === 'bumperF' ? [58, 104, 176] : CREAM, band: stands ? paint : undefined, rest: 0 });
+    // splinters and stuffing
+    for (let i = 0; i < 14; i++) this.emit('debris', p.x, p.y, high + Math.random() * 1.2, c.vel.x * 0.5 + (Math.random() - 0.5) * 6, c.vel.y * 0.5 + (Math.random() - 0.5) * 6, 1 + Math.random() * 3, 6, 0.12 + Math.random() * 0.3, Math.random() < 0.5 ? [186, 150, 104] : Math.random() < 0.6 ? CREAM : [244, 226, 120]);
+    this.excitement = Math.min(1, this.excitement + 0.25);
   }
 
   /** Per-frame continuous effects: skids, smoke, steam, fire, leaks. */

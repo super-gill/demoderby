@@ -42,7 +42,7 @@ export const DerbyProfile: AIProfile = {
       if (m.escape <= 0) m.regroup = 1.5 + d.rng.next() * 1.5 - p.aggression * 0.8;
       return escapeDrive(me, m.escAng, !!m.escFwd);
     }
-    const boxed = w.cars.some(o => o !== me && gap(o, me) < 7 + me.extra) || !w.arena.inside(me.pos, 3.5);
+    const boxed = w.cars.some(o => o !== me && o !== me.towing && gap(o, me) < 7 + me.extra) || !w.arena.inside(me.pos, 3.5);
     m.pinned = speed < 2.2 && boxed ? (m.pinned ?? 0) + dt : Math.max(0, (m.pinned ?? 0) - dt * 2);
     if (m.pinned > 0.6 + p.caution * 0.4 - p.aggression * 0.2) {
       m.pinned = 0;
@@ -99,7 +99,7 @@ const gap = (o: Car, me: Car) => { const q = o.nearest(me.pos); return Math.hypo
 
 function pickTarget(d: AIDriver, w: World, me: Car, avoid = -1) {
   let best: Car | undefined, bestScore = Infinity;
-  for (const c of w.cars) {
+  for (const c of w.racers) {
     if (c === me || c.wrecked) continue;
     if (c.id === avoid && d.rng.next() < 0.8) continue;
     const dist = gap(c, me);
@@ -108,7 +108,7 @@ function pickTarget(d: AIDriver, w: World, me: Car, avoid = -1) {
     if (c.model.bus) s *= 0.65; // everyone wants to be the one who stopped the coach
     // someone already wedged in a heap is a poor target: going in just adds another car to it
     let crowd = 0;
-    for (const o of w.cars) if (o !== c && o !== me && !o.wrecked && Math.hypot(o.pos.x - c.pos.x, o.pos.y - c.pos.y) < 7) crowd++;
+    for (const o of w.cars) if (o !== c && o !== me && o !== c.towing && o !== me.towing && !o.wrecked && Math.hypot(o.pos.x - c.pos.x, o.pos.y - c.pos.y) < 7) crowd++;
     s *= 1 + crowd * 0.45;
     s *= 1 - d.p.aggression * 0.4 * (1 - c.damage.condition); // aggressive drivers finish off the wounded
     if (s < bestScore) { bestScore = s; best = c; }
@@ -120,7 +120,7 @@ function pickTarget(d: AIDriver, w: World, me: Car, avoid = -1) {
 function freeAngle(w: World, me: Car, prev: number, bias = 0.25) {
   let ex = 0, ey = 0;
   for (const o of w.cars) {
-    if (o === me) continue; // wrecks are obstacles too
+    if (o === me || o === me.towing) continue; // wrecks are obstacles too
     const q = o.nearest(me.pos), dx = me.pos.x - q.x, dy = me.pos.y - q.y, dd = Math.hypot(dx, dy);
     if (dd > 10 || dd < 1e-3) continue;
     const k = 1 / (dd * dd);

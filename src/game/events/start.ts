@@ -41,11 +41,14 @@ export function startEvent(def: EventDef, entry: Entry, { seed, show, dirt, stor
 function field({ def, w, rng, seed, controllers }: Omit<Run, 'me'>, entry: Entry): Car {
   const { arena } = w, model = def.vehicle ?? entry.model, tuned = entry.tuned(model), r = def.rivals, mine = r?.playerSlot ?? 0;
   if (model.bus) makeRoom(arena, 0);
+  // and a trailer needs the slot behind it too
+  if (def.tow && arena.centerline) arena.spawns = grid(arena.centerline, arena.trackWidth!, Infinity, TOWING);
   const at = arena.spawns[mine];
   const me = new Car(model, 'You', entry.paint, 7, at.p, at.angle, entry.loadout, tuned ? { ...modelHandling(model), ...tuned } : undefined);
   me.isPlayer = true;
   w.cars.push(me);
   controllers.push(entry.driver(me));
+  if (def.tow) bring(w, me, def.tow);
   const names = [...DRIVER_NAMES].sort(() => rng.next() - 0.5), paints = otherPaints(entry.paint);
   const numbers = Array.from({ length: 89 }, (_, i) => i + 10).filter((x) => x !== 7).sort(() => rng.next() - 0.5);
   for (let i = 0; i < (r?.count ?? 0); i++) {
@@ -57,12 +60,24 @@ function field({ def, w, rng, seed, controllers }: Omit<Run, 'me'>, entry: Entry
     };
     const c = new Car(m, names[i], paints[i % paints.length], numbers[i], s.p, s.angle, lo);
     w.cars.push(c);
+    if (def.tow) bring(w, c, def.tow);
     const pers = rollPersonality(rng, r!.driver?.(i) ?? {}), ai = new AIDriver(c.id, seed + i * 77, pers, def.ai);
     c.tag = describe(pers);
     ai.passive = !!r!.parked;
     controllers.push(ai);
   }
   return me;
+}
+
+/** samples of the centre line from one row of the grid to the next, for cars and for cars with something on the back */
+const TOWING = 7;
+
+/** hitch something new on behind, in the same colours */
+export function bring(w: World, c: Car, what: CarModel) {
+  const t = new Car(what, `${c.isPlayer ? 'Your' : c.name + "'s"} caravan`, c.color, c.number, c.pos, c.angle);
+  w.cars.push(t);
+  w.hook(c, t);
+  return t;
 }
 
 export const otherPaints = (mine: string) => PAINTS.filter((p) => p !== mine);

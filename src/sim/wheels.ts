@@ -115,6 +115,7 @@ const CLIMB = 1.2;
  */
 export function chassisOf(c: Car): Chassis {
   if (c.model.monster) return truckOf(c);
+  if (c.model.trailer) return trailerOf(c);
   const h: Handling = c.handling, m = c.mass, H = h.cgHeight, L = h.wheelbase, a = L * (1 - h.cgFront), b = L * h.cgFront;
   const y = c.model.width / 2 - 0.22, t = 2 * y, tip = m * G * H;
   const mode = (gain: number, freq: number, damping: number, least: number) => {
@@ -135,6 +136,23 @@ export function chassisOf(c: Car): Chassis {
   };
   const sag = (m * G * a * b) / pitch.K;
   return { axles: [axle(true), axle(false)], corners: [0, 1, 2, 3], centre: h.diffCentre, invI: [1 / roll.I, 1 / pitch.I, c.invInertia], droop: clamp(sag * 0.7, 0.07, 0.2), bump: 0.14, track: t, rubber: Infinity, back: 1, blow: 3, closing: 1, opening: 1, most: 2.5, unsprung: 0, squat: 1, side: SIDEWALL, flywheel: WHEEL_MASS, heavy: false };
+}
+
+/** The same for a trailer: axles anywhere along it, sharing what the coupling does not carry. `pitchFreq` is how fast it bobs on them */
+function trailerOf(c: Car): Chassis {
+  const h = c.handling, m = c.mass, { axles, bar } = c.model.trailer!, n = axles.length, L = c.model.length, y = c.model.width / 2 - 0.22, t = 2 * y;
+  const mid = axles.reduce((s, x) => s + x, 0) / n, ball = L / 2 + bar, load = (m * G * ball) / (ball - mid) / n / 2, w = 2 * Math.PI * h.pitchFreq;
+  const spring = (load / G) * w * w, damp = (2 * h.pitchDamping * load * w) / G, tip = m * G * h.cgHeight;
+  // how far it leans in a corner sets what holds it up against that, as on a car
+  const held = tip / ((Math.max(0.8, h.rollGain) * Math.PI) / 180), v = 2 * Math.PI * h.rollFreq, I = Math.max(0.25 * m, held / (v * v)), C = 2 * h.rollDamping * Math.sqrt(held * I);
+  const inertia = ((m * (L * L + c.model.cabinHeight ** 2)) / 12) * h.inertiaScale;
+  return {
+    axles: axles.map((x) => ({
+      x, y, out: TYRE_OUT, radius: c.model.wheelRadius, width: 0.2, steer: 0, steerTo: Infinity, drive: 0, brake: 1 / n, hand: true, grip: h.gripRear, lock: 0, load, rated: load,
+      spring, damp, bar: Math.max(-0.4 * spring, (held + tip) / n / (t * t) - spring / 2), barDamp: Math.max(-0.4 * damp, C / n / (t * t) - damp / 2),
+    })),
+    corners: [0, 1, 2 * n - 2, 2 * n - 1], centre: 0, invI: [1 / I, 1 / inertia, c.invInertia], droop: clamp((load / spring) * 0.7, 0.07, 0.2), bump: 0.14, track: t, rubber: Infinity, back: 1, blow: 3, closing: 1, opening: 1, most: 2.5, unsprung: 0, squat: 1, side: SIDEWALL, flywheel: WHEEL_MASS, heavy: false,
+  };
 }
 
 /** The same for wheels on long springs outside the bodywork. `pitchFreq` is how fast it bobs on them. */

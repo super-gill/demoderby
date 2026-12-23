@@ -1,7 +1,7 @@
 import type { Build } from './build';
 import { DEFAULT_HANDLING, Handling } from './types';
 
-export type CarClass = 'compact' | 'sedan' | 'estate' | 'pickup' | 'suv' | 'van' | 'coupe' | 'monster' | 'coach' | 'trophy' | 'tank';
+export type CarClass = 'compact' | 'sedan' | 'estate' | 'pickup' | 'suv' | 'van' | 'coupe' | 'monster' | 'coach' | 'trophy' | 'tank' | 'caravan';
 
 /** nose: engine up front, tank at the back. tail: the other way about, tank between the axles. middle: all of it low down inside the frame, under the cockpit */
 export type Layout = 'nose' | 'tail' | 'middle';
@@ -63,6 +63,24 @@ export interface Tracks {
 }
 export const OFF_ROAD = { droop: 0.38, travel: 0.62, spread: [2.9, 1.25] as [number, number], rearSteer: 0.55, bar: 0, squat: 1, flywheel: 0.038, edge: 1.35, stunts: true, dig: 0, fragile: 'body' as 'body' | 'all', light: false };
 
+/** Something to be pulled along by the coupling on its drawbar. Its wheels, weight and springs are in `handling`, as for anything else */
+export interface Trailer {
+  /** how far ahead of its body the coupling is, and how high, m */
+  bar: number; high: number;
+  /** where each axle is, m ahead of the centre of mass, front to back. Behind it, some of the weight sits on the coupling, which is what keeps it from swaying */
+  axles: number[];
+  /** N that tears the coupling off (hitch.ts) */
+  holds: number;
+  /** how far round it swings before the drawbar meets the bumper, and how far over it can lean before the coupling binds, rad */
+  swing: number; tilt: number;
+  /** N m of rubbing in the coupling, against swaying */
+  rub: number;
+  /** how hard it brakes itself when it runs up against what is pulling it, as a multiple of that push */
+  overrun: number;
+  /** what is in it, in the order that it falls out once a wall has gone */
+  aboard: string[];
+}
+
 /**
  * Original car bodies. Dimensions in metres, x forward from the centre.
  * The body is drawn as a loft: lower body, a rounded shoulder, then a glasshouse whose
@@ -109,6 +127,10 @@ export interface CarModel {
   monster?: OffRoad;
   /** a coach somebody drives: engine and radiator in the tail, and long enough that walls and ramps are felt along its length */
   bus?: boolean;
+  /** it has no engine and is towed */
+  trailer?: Trailer;
+  /** where on it a trailer couples up, m ahead of its middle and above the ground. Left out, that is a ball behind the back bumper, at the height the trailer needs */
+  hitch?: { x: number; z: number };
   handling: Partial<Handling>;
 }
 
@@ -238,17 +260,34 @@ export const DRIVEN_COACH: CarModel = {
   },
 };
 
+/** Touring caravan. Hitched to whatever is towing it by `World.hook`. */
+export const CARAVAN: CarModel = {
+  id: 'dunroamin', cls: 'caravan', name: 'Dunroamin', blurb: 'Four-berth touring caravan. Sleeps four, survives nothing.',
+  length: 4.6, width: 2.1, rideHeight: 0.42, bodyHeight: 0.2, shoulder: 0, noseDrop: 0, tailDrop: 0,
+  cabinFront: 2.28, cabinRear: -2.28, cabinInset: 0, cabinHeight: 1.75, rakeFront: 0.3, rakeRear: 0.15, tumble: 0.04, wheelRadius: 0.32,
+  doorFrom: 0, grille: 0, bumper: 'black', build: 'caravan',
+  trailer: {
+    bar: 1.25, high: 0.46, axles: [0], holds: 170000, swing: 1.25, tilt: 0.4, rub: 60, overrun: 5,
+    aboard: ['cushions', 'curtains', 'table', 'cushions', 'cupboard', 'telly', 'cushions', 'cooker', 'fridge', 'mattress', 'sink', 'toilet'],
+  },
+  handling: {
+    mass: 850, wheelbase: 4, enginePower: 0, maxDriveForce: 0, reverseForce: 0, drag: 2.2, rolling: 120, brakeForce: 7000, cgHeight: 0.85, gripFront: 0.85, gripRear: 0.85, peakSlip: 0.18, slideGrip: 0.86,
+    inertiaScale: 1.2, steerMax: 0, counterSteer: 0, restitution: 0.1, rollGain: 7, rollFreq: 1.4, rollDamping: 0.3, pitchFreq: 1.6, pitchDamping: 0.3, relaxLength: 0.7,
+  },
+};
+
 /** What the player can choose from. Rivals only ever pick from CAR_MODELS. */
 export const PLAYER_MODELS: CarModel[] = [...CAR_MODELS, DRIVEN_COACH];
 
 /** how far ahead of the centre of mass each axle is, front to back. A track has one for each of the wheels in it */
 export function axlesAt(m: CarModel, h: { wheelbase: number; cgFront: number }): number[] {
+  if (m.trailer) return m.trailer.axles;
   const a = h.wheelbase * (1 - h.cgFront), b = h.wheelbase * h.cgFront, t = m.monster?.tracks;
   if (!t) return [a, -b];
   return [a + t.ends[0].out, ...Array.from({ length: t.rollers }, (_, k) => a - (h.wheelbase * k) / (t.rollers - 1)), -b - t.ends[1].out];
 }
 /** how many wheels it has altogether, left then right on each axle */
-export const wheelCount = (m: CarModel) => (m.monster?.tracks ? 2 * (m.monster.tracks.rollers + 2) : 4);
+export const wheelCount = (m: CarModel) => (m.trailer ? 2 * m.trailer.axles.length : m.monster?.tracks ? 2 * (m.monster.tracks.rollers + 2) : 4);
 
 export const modelHandling = (m: CarModel): Handling => ({ ...DEFAULT_HANDLING, ...m.handling });
 

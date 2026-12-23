@@ -479,7 +479,7 @@ export class Renderer extends Scene {
     const rig = c.rig, over = (x: number, y: number) => rig.near.blocks.some((b) => b.top(x, y) > 0), { F, Y, p } = rig.body, l = c.halfL, w = c.halfW;
     // only on open ground: beside or astride something solid, a bigger lean would put the bodywork through it
     const clear = ![[l, w], [l, -w], [-l, w], [-l, -w], [0, w], [0, -w], [0, 0]].some(([x, y]) => over(p[0] + F[0] * x + Y[0] * y, p[1] + F[1] * x + Y[1] * y));
-    const now = rig.gear.down > 2 && clear ? 1 : 0, was = this.seat.get(c.id) ?? now, v = was + (now - was) * 0.12;
+    const now = rig.gear.down > rig.gear.spec.axles.length && clear ? 1 : 0, was = this.seat.get(c.id) ?? now, v = was + (now - was) * 0.12;
     this.seat.set(c.id, v);
     return v;
   }
@@ -489,6 +489,8 @@ export class Renderer extends Scene {
   private place(c: Car): Mat {
     const { F, Y, Z, p } = c.rig.body, H = c.handling.cgHeight;
     if (c.truck) return frame(F, Y, Z, p.map((q, k) => q - Z[k] * H));
+    // a trailer is drawn just as it is, or its coupling would not meet the ball
+    if (c.model.trailer) return frame(F, Y, Z, p.map((q, k) => q - Z[k] * H));
     // the lean on its springs is drawn larger than life, as it always has been. Slopes and rolls are drawn as they are
     const [l, r, rl, rr] = c.rig.gear.comp, down = this.sat(c) * (Scene.ROLL_VIS - 1);
     const nose = ((rl + rr - l - r) / 2 / c.handling.wheelbase) * down, tip = ((l + rl - r - rr) / 2 / (c.model.width - 0.44)) * down, h = c.model.wheelRadius;
@@ -567,7 +569,8 @@ export class Renderer extends Scene {
       this.updatePanel(p, dt);
       const c = Math.cos(p.ang), s = Math.sin(p.ang), fc = Math.cos(p.flip), fl = Math.sin(p.flip), g = lift(p) + p.z + Math.abs((p.l / 2) * fl);
       // a thin sheet, tumbling end over end
-      bits.box((x, y, z) => { const a = x * fc - z * fl; return [p.x + a * c - y * s, p.y + a * s + y * c, g + x * fl + z * fc]; }, -p.l / 2, p.l / 2, -p.w / 2, p.w / 2, 0, 0.05, pack(p.col));
+      bits.box((x, y, z) => { const a = x * fc - z * fl; return [p.x + a * c - y * s, p.y + a * s + y * c, g + x * fl + z * fc]; }, -p.l / 2, p.l / 2, -p.w / 2, p.w / 2, 0, p.h ?? 0.05, pack(p.col));
+      if (p.band) bits.box((x, y, z) => { const a = x * fc - z * fl; return [p.x + a * c - y * s, p.y + a * s + y * c, g + x * fl + z * fc]; }, -p.l * 0.3, -p.l * 0.2, -p.w / 2, p.w / 2, -0.01, 0.06, pack(p.band));
     }
     for (const p of this.parts) if (p.k === 'debris' || p.k === 'glass') {
       const s = p.size / 2, z = p.z + 0.015 + lift(p), a = p.vx * 7 + p.vy * 3, q = p.z > 0.02 ? Math.sin(a + p.z * 6) * s : 0;
@@ -609,6 +612,7 @@ export class Renderer extends Scene {
 
   resetView() {
     this.pivot = null;
+    this.train = 0;
     this.turn = this.tilt = 0;
     this.swing = [0, 0];
     this.leftAlone = 9;
@@ -629,6 +633,9 @@ export class Renderer extends Scene {
   }
 
   /** put the camera in place; returns it, and the patch of ground it is mostly looking at */
+  /** m further back it stands to get what is being towed in as well */
+  private train = 0;
+
   private look(c: Car, cars: Car[], dt: number): { eye: Eye; mid: P3; reach: number } {
     const { W, H, zm } = this, jolt = () => ((Math.random() - 0.5) * this.shake) / zm;
     if (!this.chase) {
@@ -658,12 +665,13 @@ export class Renderer extends Scene {
     this.swing[0] += near(this.turn - this.swing[0]) * glide; this.swing[1] += (this.tilt - this.swing[1]) * glide;
     [c.pos.x, c.pos.y, c.z].forEach((q, k) => { this.pivot![k] += (q - this.pivot![k]) * (1 - Math.exp(-dt * (k < 2 ? 9 : 5))); });
     // stand further off a truck on its roof, which fills more of the view with its wheels in the air
+    this.train += ((c.towing ? 3.2 : 0) - this.train) * (1 - Math.exp(-dt * 1.5));
     this.roll += ((over ? 1 : 0) - this.roll) * (1 - Math.exp(-dt * 2));
-    const a = this.heading + this.swing[0], el = (c.model.monster?.light ? 0.3 : 0.4) + this.swing[1], back = ((c.model.monster?.light ? 11.5 : 14) + c.extra * 1.5) * Math.max(this.far, 0.65 + 0.4 * this.roll), P = this.pivot;
-    const p = [P[0] - Math.cos(a) * Math.cos(el) * back, P[1] - Math.sin(a) * Math.cos(el) * back, P[2] + 1.6 + c.extra * 0.4 + Math.sin(el) * back];
+    const a = this.heading + this.swing[0], el = (c.model.monster?.light ? 0.3 : 0.4) + this.train * 0.03 + this.swing[1], back = ((c.model.monster?.light ? 11.5 : 14) + (c.extra + this.train) * 1.5) * Math.max(this.far, 0.65 + 0.4 * this.roll), P = this.pivot;
+    const p = [P[0] - Math.cos(a) * Math.cos(el) * back, P[1] - Math.sin(a) * Math.cos(el) * back, P[2] + 1.6 + (c.extra + this.train) * 0.4 + Math.sin(el) * back];
     // never inside a ramp, or a coach
     let low = Math.max(groundAt(this.arena, { x: p[0], y: p[1] }), wallTopAt(this.arena, { x: p[0], y: p[1] })) + 1;
-    for (const o of cars) if (o !== c && Math.hypot(o.pos.x - p[0], o.pos.y - p[1]) < o.halfL + 1.5) low = Math.max(low, o.z + o.model.rideHeight + o.model.bodyHeight + o.model.cabinHeight + 0.7);
+    for (const o of cars) if (o !== c && o !== c.towing && Math.hypot(o.pos.x - p[0], o.pos.y - p[1]) < o.halfL + 1.5) low = Math.max(low, o.z + o.model.rideHeight + o.model.bodyHeight + o.model.cabinHeight + 0.7);
     // over rolling ground, high enough to see the truck past any crest in between
     if (this.arena.terrain) for (let u = 0.15; u < 0.8; u += 0.13) {
       const g = groundAt(this.arena, { x: p[0] + (P[0] - p[0]) * u, y: p[1] + (P[1] - p[1]) * u }) + 0.5;
