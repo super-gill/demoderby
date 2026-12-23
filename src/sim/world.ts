@@ -363,13 +363,13 @@ export class World {
       if (over <= 0) return;
       d.wheels[i] = Math.max(KNOCK.wheelLeft, d.wheels[i] - over * 0.045 * (0.7 + rnd() * 0.6));
       d.toe[i] = clamp(d.toe[i] + (rnd() - 0.5) * over * 0.03, -0.12, 0.12);
-      if (i < 2) {
+      if (c.wheelBase(i).x > 0) {
         d.steering = Math.max(Math.min(d.steering, 0.5), d.steering - over * 0.015);
-        if (d.steering < 0.85 && !d.steerPull) d.steerPull = i ? -1 : 1;
+        if (d.steering < 0.85 && !d.steerPull) d.steerPull = i % 2 ? -1 : 1;
       }
       d.chassis -= over * 0.004;
       // rolling over a corner takes the bodywork round that wheel with it
-      if (k.n[2] < 0.6) this.loosen(c, i > 1 ? 'boot' : i ? 'wingR' : 'wingL', over * 0.12 * (0.6 + rnd() * 0.8));
+      if (k.n[2] < 0.6) this.loosen(c, c.wheelBase(i).x < 0 ? 'boot' : i % 2 ? 'wingR' : 'wingL', over * 0.12 * (0.6 + rnd() * 0.8));
       if (d.wrecked) this.wreck(c);
       return;
     }
@@ -414,13 +414,13 @@ export class World {
     // snap the contact point onto the body outline so the dent starts at the skin
     const E = c.ext;
     const lp = c.truck ? { x: clamp(l.x, -c.halfL, c.halfL), y: clamp(l.y, -c.halfW, c.halfW) } : { x: clamp(l.x, -E.rear, E.front), y: clamp(l.y, -E.left, E.right) };
-    const wheels = [0, 1, 2, 3].map((i) => c.wheelBase(i));
+    const wheels = c.wheels.map((_, i) => c.wheelBase(i));
     const res = c.damage.applyImpact(speed, massFactor, lp.x, lp.y, dl.x, dl.y, wheels, rnd, c.model.wheelRadius, this.mode === 'lcs' ? 1.35 : 1);
     c.updateExtents();
     if (c.truck) {
       // axles like these don't come off
       const d = c.damage;
-      for (let i = 0; i < 4; i++) { d.wheelOff[i] = false; d.wheels[i] = Math.max(0.4, d.wheels[i]); d.wheelShift[i] = { x: 0, y: 0 }; }
+      for (let i = 0; i < d.wheels.length; i++) { d.wheelOff[i] = false; d.wheels[i] = Math.max(0.4, d.wheels[i]); d.wheelShift[i] = { x: 0, y: 0 }; }
       res.ev = res.ev.filter((e) => !e.startsWith('wheeloff'));
     }
     for (const e of res.ev) {

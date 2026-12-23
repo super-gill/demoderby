@@ -38,7 +38,7 @@ export class Balance {
   /** how it is standing, from what touched last step: before the wheels turn. Returns what is to be done with the pedals, if anything */
   look(r: Rig, dt: number): Pedals | undefined {
     const c = r.car, b = r.body, { gear } = r, { F, Y, Z } = b, dead = c.wrecked, m = c.mass, h = c.handling;
-    const down = gear.load.map((q, i) => q > 0 || gear.pressed[i] > 0), loaded = down.some((q) => q), front = down.slice(0, 2).some((q) => q), back = down.slice(2).some((q) => q);
+    const down = gear.load.map((q, i) => q > 0 || gear.pressed[i] > 0), loaded = down.some((q) => q), ahead = gear.spec.axles.map((ax) => ax.x > 0), front = down.some((q, i) => q && ahead[i >> 1]), back = down.some((q, i) => q && !ahead[i >> 1]);
     if (!r.touching && !loaded) {
       // leaving the ground: is this a jump it can be flipped off? Only if it was thrown up steeply, nose first
       if (this.slip === 0) this.flipT = this.how.stunts && F[2] > 0.3 && b.v[2] > 5 && b.v[2] > c.speed * 0.6 ? 0 : -1;
@@ -63,7 +63,7 @@ export class Balance {
     const hold = way > 0 ? c.controls.throttle : c.controls.brake, other = way > 0 ? c.controls.brake : c.controls.throttle;
     if (this.resting || other) return out;
     // the axle it is up on: how far below the middle of its weight it touches the ground, and how far behind
-    const ax = gear.spec.axles[way > 0 ? 1 : 0], hub = b.out(ax.x, 0, ax.radius - h.cgHeight), flat = Math.hypot(F[0], F[1]) || 1;
+    const ax = gear.spec.axles[way > 0 ? gear.spec.axles.length - 1 : 0], hub = b.out(ax.x, 0, ax.radius - h.cgHeight), flat = Math.hypot(F[0], F[1]) || 1;
     const tall = Math.max(0.5, ax.radius - hub[2]), arm = (-way * (hub[0] * F[0] + hub[1] * F[1])) / flat, rate = -way * dot3(b.w, Y);
     const need = (want: number) => ((m * this.how.spread[0] + m * arm * arm) * clamp(8 * (want - rate), -6, 6) + m * 9.81 * arm) / tall;
     if (hold) {

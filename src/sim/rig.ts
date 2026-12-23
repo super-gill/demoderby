@@ -94,16 +94,16 @@ export class Rig implements Solid {
     this.dent();
   }
   dent() {
-    // the skin can only be pushed in as far as the frame
-    const f = this.car.damage.structure.tubes, d = this.car.damage.deform;
-    if (f) d.limit = d.stock.map((l) => l * f.dents);
+    // the skin can only be pushed in as far as what is behind it
+    const f = this.car.damage.structure.stiff, d = this.car.damage.deform;
+    if (f) d.limit = d.stock.map((l) => l * f);
     this.boxes = boxesOf(this.car);
   }
 
   /** stand it upright on whatever ground is where the car says it is */
   set(land: Land) { this.fit(); this.place(land.arena.terrain && !land.arena.terrain.level(this.car.pos.x, this.car.pos.y, this.reach) ? this.highest(land) + 0.05 : 0); this.placed = true; }
   /** the highest bit of ground under its wheels */
-  private highest(land: Land) { return Math.max(...[0, 1, 2, 3].map((i) => { const w = this.car.wheelBase(i), p = this.car.toWorld(w.x, w.y); return land.floor(p.x, p.y); })); }
+  private highest(land: Land) { return Math.max(...this.car.wheels.map((_, i) => { const w = this.car.wheelBase(i), p = this.car.toWorld(w.x, w.y); return land.floor(p.x, p.y); })); }
 
   /** stand it upright where the car says it is, on ground at height `floor`, moving as the car is */
   place(floor: number) {
@@ -129,7 +129,7 @@ export class Rig implements Solid {
     c.vel = { x: 0, y: 0 }; c.angVel = 0;
     let z = Math.max(land.height(b.p[0], b.p[1], b.p[2], land.patch(b.p[0], b.p[1], this.reach)), land.arena.terrain ? this.highest(land) : 0);
     // lying on top of a car, it comes up on its wheels up there
-    if (this.tyres.length) for (const o of others) if (o !== c && Math.hypot(o.pos.x - c.pos.x, o.pos.y - c.pos.y) < o.rig.reach + this.reach) for (let i = 0; i < 4; i++) for (const x of [-0.6, 0, 0.6]) {
+    if (this.tyres.length) for (const o of others) if (o !== c && Math.hypot(o.pos.x - c.pos.x, o.pos.y - c.pos.y) < o.rig.reach + this.reach) for (let i = 0; i < c.wheels.length; i++) for (const x of [-0.6, 0, 0.6]) {
       const w = c.wheelBase(i), l = o.toLocal(c.toWorld(w.x + x, w.y));
       z = Math.max(z, carTop(o, l.x, l.y));
     }
@@ -181,7 +181,7 @@ export class Rig implements Solid {
     let decks: Rig[] = [], up = NONE, lift = 0.5, wide = 0, tall = 1, axle: V3 = [0, 1, 0], wheel = 0;
     const under: Under = {
       on: null,
-      tyre: (i, foot, along, across, radius, width) => { decks = below.filter((o) => this.standsOn(o, i, foot, along, across, radius, width)); up = this.follows(i); lift = Math.max(0.5, radius * 1.5); wide = width; tall = radius; axle = across; wheel = i; },
+      tyre: (i, foot, along, across, radius, width) => { decks = below.filter((o) => this.standsOn(o, i, foot, along, across, radius, width)); up = this.follows(i); lift = Math.max(0.5, radius * 1.5 * this.bite); wide = width; tall = radius; axle = across; wheel = i; },
       height(x, y, z) {
         this.on = null;
         if (flat) return 0;
@@ -204,7 +204,8 @@ export class Rig implements Solid {
       under.slope = (x, y, z, on) => (flat || on || !under.gives!(x, y, z) ? firm(x, y, z, on) : dirt.lie(x, y, wide, tall, axle[0], axle[1], this.packed[wheel]));
     }
     if (land.arena.terrain) {
-      const g = [0, 1, 2, 3].map((i) => land.floor(c.wheels[i].x, c.wheels[i].y));
+      // (the wheels at the corners of what stands on the ground)
+      const n = c.wheels.length, g = (this.gear.spec.belt ? [2, 3, n - 4, n - 3] : [0, 1, 2, 3]).map((i) => land.floor(c.wheels[i].x, c.wheels[i].y));
       this.slope = { pitch: Math.atan((g[0] + g[1] - g[2] - g[3]) / 2 / h.wheelbase), roll: Math.atan((g[1] + g[3] - g[0] - g[2]) / 2 / this.gear.spec.track) };
     }
     const pedals = this.poise?.look(this, dt);
@@ -231,7 +232,7 @@ export class Rig implements Solid {
     }
     c.aLong = ((b.v[0] - was[0]) * b.F[0] + (b.v[1] - was[1]) * b.F[1]) / dt;
     c.aLat = ((b.v[0] - was[0]) * b.Y[0] + (b.v[1] - was[1]) * b.Y[1]) / dt;
-    if (speed < 1 && this.gear.down) b.w[2] *= 1 - 3 * dt;
+    if (speed < 1 && this.gear.down && !this.gear.turning) b.w[2] *= 1 - 3 * dt;
     b.v[2] -= G * dt;
   }
   /** for each vehicle nearby and each wheel: whether it is over that one's bodywork, and if so on top of it or merely beside it */
@@ -244,7 +245,7 @@ export class Rig implements Solid {
   private standsOn(o: Rig, i: number, foot: V3, along: V3, across: V3, radius: number, width: number) {
     const c = o.car, e = c.ext, was = this.aboard.get(o) ?? [];
     this.aboard.set(o, was);
-    if (o.body.Z[2] < 0.9) { was[i] = this.clambers(o, was[i], foot, along, across, radius, width); return !!was[i]; }
+    if (o.body.Z[2] < 0.9) { was[i] = this.clambers(o, i, was[i], foot, along, across, radius, width); return !!was[i]; }
     // a big tyre is there before the bottom of it is: the part of it furthest in is the part that counts
     let l = c.toLocal({ x: foot[0], y: foot[1] });
     if (this.tyres.length) {
@@ -262,12 +263,16 @@ export class Rig implements Solid {
       const x = clamp(l.x, RIM - e.rear, e.front - RIM), y = clamp(l.y, RIM - e.left, e.right - RIM), m = c.model;
       // a tyre as tall as the car only has to get over its waistline: windows and pillars fold under it
       const top = this.tyres.length ? Math.min(carTop(c, x, y), c.z + (m.rideHeight + m.bodyHeight) * (c.damage.squash?.bodyAt(x, y) ?? 1) + 0.1) : carTop(c, x, y);
-      was[i] = top - foot[2] < SCUFF + radius * (this.tyres.length ? GRAB : 1) * Math.abs(dot3(face, along));
+      was[i] = this.dragged(was, i) || top - foot[2] < SCUFF + radius * (this.tyres.length ? GRAB * this.bite : 1) * Math.abs(dot3(face, along));
     }
     return was[i]!;
   }
+  /** how much better than a lugged tyre its tread bites into bodywork: the cleats of a track dig in and drag it down */
+  private get bite() { return this.gear.spec.belt?.bite ?? 1; }
+  /** in a track, the rest of the belt follows whichever part of it got up there first */
+  private dragged(up: (boolean | undefined)[], i: number) { return !!this.gear.spec.belt && up.some((q, j) => q && j !== i && j % 2 === i % 2); }
   /** the same for a car lying on its side or roof, which only a big tyre gets up on. Undefined while it is clear of it */
-  private clambers(o: Rig, was: boolean | undefined, foot: V3, along: V3, across: V3, radius: number, width: number): boolean | undefined {
+  private clambers(o: Rig, i: number, was: boolean | undefined, foot: V3, along: V3, across: V3, radius: number, width: number): boolean | undefined {
     const b = o.body, up = o.lid;
     if (!this.tyres.length || up[2] < LYING) return undefined;
     const inside = (x: number, y: number) => Math.min(...o.edges(x, y).map((q) => q.in));
@@ -278,9 +283,11 @@ export class Rig implements Solid {
     }
     if (inside(x, y) <= 0) return undefined;
     if (was !== undefined) return was;
+    if (this.dragged(this.aboard.get(o)!, i)) return true;
     const face = o.edges(x, y).reduce((q, r) => (r.in < q.in ? r : q)).a;
     const top = Math.max(...o.boxes.flatMap((q) => [0, 1, 2, 3, 4, 5, 6, 7].map((k) => b.p[2] + b.out(k & 1 ? q.hi[0] : q.lo[0], k & 2 ? q.hi[1] : q.lo[1], k & 4 ? q.hi[2] : q.lo[2])[2])));
-    return top - foot[2] < SCUFF + radius * CLAW * Math.abs(dot3(face, along));
+    // (on its roof there is only a cab in the way, which cleats drag down. On its side it is as tall as it was wide)
+    return top - foot[2] < SCUFF + radius * CLAW * (b.Z[2] < -LYING ? this.bite : 1) * Math.abs(dot3(face, along));
   }
   /** lying over, the two of its axes that are flat on the ground, and how far in from the nearer end of each a point is */
   private edges(x: number, y: number) {
@@ -320,7 +327,8 @@ export class Rig implements Solid {
   /** things the other axles are already up on, that this wheel's tyre is big enough to be dragged up after them */
   follows(i: number): Set<Block> {
     if (!this.stood.some((b) => b)) return NONE;
-    const R = this.gear.spec.axles[i >> 1].radius;
+    // (a track is one belt: what any of it is on, the rest is pulled up onto)
+    const R = this.gear.spec.axles[i >> 1].radius * (this.gear.spec.belt ? 2 : 1);
     return new Set(this.stood.filter((b, j): b is Block => !!b && j >> 1 !== i >> 1 && b.box !== undefined && b.top(this.car.wheels[j].x, this.car.wheels[j].y) < R * 1.3));
   }
   /** how high its bodywork is under a point, tipped as it is; 0 off the side of it */
@@ -438,7 +446,7 @@ export function stepRigs(rigs: Rig[], dt: number, land: Land, surface: (c: Car) 
 function tyresOf(r: Rig): Box[] {
   const H = r.car.handling.cgHeight;
   return r.gear.spec.axles.flatMap((ax, k) => [-1, 1].map((s, j): Box => {
-    const z = ax.radius - H + (r.gear.comp[k * 2 + j] ?? 0), R = ax.radius, y = s * ax.y;
+    const z = ax.radius + (ax.up ?? 0) - H + (r.gear.comp[k * 2 + j] ?? 0), R = ax.radius, y = s * ax.y;
     return { lo: [ax.x - R, y - ax.width / 2, z - R * 0.8], hi: [ax.x + R, y + ax.width / 2, z + R * 0.8] };
   }));
 }

@@ -1,4 +1,4 @@
-import { CarModel, modelHandling } from './data';
+import { CarModel, axlesAt, modelHandling, wheelCount } from './data';
 import { Damage, Loadout, DEFAULT_LOADOUT, loadoutMass } from './damage';
 import { Rig } from './rig';
 import { ControlInput, Handling, NO_INPUT } from './types';
@@ -52,7 +52,8 @@ export class Car {
   rollRate = 0;
   pitch = 0;
   pitchRate = 0;
-  wheels: WheelState[] = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, slip: 0, spin: 0, load: 1 }));
+  /** left then right on each axle, front to back */
+  wheels: WheelState[];
 
   score = 0;
   lastHitBy = -1;
@@ -97,6 +98,7 @@ export class Car {
   constructor(model: CarModel, name: string, color: string, number: number, pos: Vec, angle: number, loadout: Loadout = DEFAULT_LOADOUT, handling?: Handling) {
     this.id = nextId++;
     this.model = model;
+    this.wheels = Array.from({ length: wheelCount(model) }, () => ({ x: 0, y: 0, slip: 0, spin: 0, load: 1 }));
     this.name = name;
     this.color = color;
     this.number = number;
@@ -149,7 +151,6 @@ export class Car {
     return { x: dx * c + dy * s, y: -dx * s + dy * c };
   }
 
-  /** Wheel positions in local coords: FL FR RL RR */
   /** wheel position with any shove from crushed structure */
   wheelLocal(i: number): Vec {
     const b = this.wheelBase(i), s = this.damage.wheelShift[i];
@@ -158,10 +159,7 @@ export class Car {
 
   /** where the wheel is mounted on an undamaged frame */
   wheelBase(i: number): Vec {
-    const h = this.handling;
-    const a = h.wheelbase * (1 - h.cgFront);
-    const b = h.wheelbase * h.cgFront;
-    const x = i < 2 ? a : -b;
+    const x = axlesAt(this.model, this.handling)[i >> 1];
     const y = (i % 2 === 0 ? -1 : 1) * (this.model.monster?.wheelY ?? this.halfW - 0.22);
     return { x, y };
   }

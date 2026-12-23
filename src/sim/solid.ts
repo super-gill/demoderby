@@ -67,8 +67,10 @@ const span = (T: Body, b: Box): [number, number] => {
   return [Math.min(...z), Math.max(...z)];
 };
 
+/** `slick`: smooth plate at a slant, which slides over things */
+type Meet = { n: V3; deep: number; pts: V3[]; slick?: boolean };
 /** two blocks: which way apart is shortest, and the points where they overlap. Null if there is daylight between them */
-function meet(A: Body, a: Box, B: Body, b: Box): { n: V3; deep: number; pts: V3[] } | null {
+function meet(A: Body, a: Box, B: Body, b: Box): Meet | null {
   const half = (q: Box): V3 => [(q.hi[0] - q.lo[0]) / 2, (q.hi[1] - q.lo[1]) / 2, (q.hi[2] - q.lo[2]) / 2];
   const mid = (T: Body, q: Box): V3 => { const r = T.out((q.hi[0] + q.lo[0]) / 2, (q.hi[1] + q.lo[1]) / 2, (q.hi[2] + q.lo[2]) / 2); return [T.p[0] + r[0], T.p[1] + r[1], T.p[2] + r[2]]; };
   const ha = half(a), hb = half(b), ca = mid(A, a), cb = mid(B, b), d: V3 = [ca[0] - cb[0], ca[1] - cb[1], ca[2] - cb[2]];
@@ -109,20 +111,43 @@ function meet(A: Body, a: Box, B: Body, b: Box): { n: V3; deep: number; pts: V3[
   return { n, deep, pts };
 }
 
-/** is this block the cab of an ordinary car, with some height left to lose, and is what it met built on a stiff frame? */
-const pillars = (s: Solid, q: Box, by: Solid) => !!by.car.damage.structure.tubes && !s.car.damage.structure.tubes && q === s.boxes[1] && q.hi[2] - q.lo[2] > s.car.model.cabinHeight * 0.2;
+/** is this block the cab of an ordinary car, with some height left to lose, and is what it met built on something that does not fold? */
+const pillars = (s: Solid, q: Box, by: Solid) => !!by.car.damage.structure.stiff && !s.car.damage.structure.stiff && q === s.boxes[1] && q.hi[2] - q.lo[2] > s.car.model.cabinHeight * 0.2;
 /** what the pillars of a plain road car hold before they fold, N */
 const PILLARS = 90000;
+
+/**
+ * A hull that slopes up to its nose and tail rides over what is lower than the top of the slope: it bears down on it and is
+ * lifted by it, instead of meeting it like a wall. `m` is where the block `p` of `s` meets the block `q` of `o`, taken as
+ * square ends, with `m.n` pointing `way` (1 out of `o`, -1 out of `s`). Returns the same for the real shape, or null for daylight.
+ */
+function overBow(s: Solid, p: Box, o: Solid, q: Box, m: Meet, way: number): Meet | null {
+  const { rise, run } = s.car.model.monster!.bow!, { F, Y, Z } = s.body;
+  if (Math.abs(dot3(m.n, Y)) > 0.7 || Z[2] < 0.3) return m;
+  const at = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => { const c = corner(q, i), r = o.body.out(c[0], c[1], c[2]); return s.body.into([o.body.p[0] + r[0] - s.body.p[0], o.body.p[1] + r[1] - s.body.p[1], o.body.p[2] + r[2] - s.body.p[2]]); });
+  const up = Math.max(...at.map((c) => c[2])) - p.lo[2];
+  if (up > rise) return m;
+  // how far in from each end it has got
+  const nose = p.hi[0] - Math.min(...at.map((c) => c[0])), tail = Math.max(...at.map((c) => c[0])) - p.lo[0], end = nose < tail ? 1 : -1;
+  const slope = Math.hypot(rise, run), deep = ((up - rise) * run + rise * Math.min(nose, tail)) / slope;
+  if (deep <= 0) return null;
+  if (deep >= up) return m;
+  const f = (-end * rise) / slope, u = run / slope, n = [0, 1, 2].map((k) => way * (F[k] * f + Z[k] * u)) as V3;
+  // it bears on the edge that is under the slope
+  return { n, deep, slick: true, pts: m.pts.map((t) => { const l = s.body.into([t[0] - s.body.p[0], t[1] - s.body.p[1], t[2] - s.body.p[2]]), r = s.body.out(l[0], l[1], p.lo[2] + up); return [s.body.p[0] + r[0], s.body.p[1] + r[1], s.body.p[2] + r[2]] as V3; }) };
+}
 
 /** Two vehicles, at any angle to each other. */
 export function vehicleTouches(a: Solid, b: Solid, out: Touch[]) {
   const dx = a.body.p[0] - b.body.p[0], dy = a.body.p[1] - b.body.p[1], dz = a.body.p[2] - b.body.p[2], r = a.reach + b.reach;
   if (dx * dx + dy * dy + dz * dz > r * r) return;
   const bounce = (a.car.handling.restitution + b.car.handling.restitution) / 2;
-  let side: { n: V3; deep: number; pts: V3[] } | null = null, height = 0, pane: Touch | null = null;
+  let side: Meet | null = null, height = 0, pane: Touch | null = null;
   const all = (s: Solid, on: Solid) => (s.tyres.length ? [...s.boxes, ...s.tyres.filter((_, i) => !s.standing(on, i))] : s.boxes), theirs = all(b, a);
   for (const p of all(a, b)) for (const q of theirs) {
-    const m = meet(a.body, p, b.body, q);
+    let m = meet(a.body, p, b.body, q);
+    if (m && a.car.model.monster?.bow && p === a.boxes[0]) m = overBow(a, p, b, q, m, 1);
+    if (m && b.car.model.monster?.bow && q === b.boxes[0]) m = overBow(b, q, a, p, m, -1);
     if (!m) continue;
     const folds = pillars(b, q, a) ? b : pillars(a, p, b) ? a : undefined;
     if (folds) {
@@ -142,7 +167,7 @@ export function vehicleTouches(a: Solid, b: Solid, out: Touch[]) {
     } else {
       // one on top of the other: held up at each point
       const pts = m.pts.length > 4 ? m.pts.filter((_, i) => i % 2 === 0) : m.pts;
-      for (const pt of pts) out.push({ a, b, p: pt, n: m.n, deep: m.deep, grip: 0.35, bounce: 0.05, hit: 0, rub: 0, push: 0 });
+      for (const pt of pts) out.push({ a, b, p: pt, n: m.n, deep: m.deep, grip: m.slick ? 0.1 : 0.35, bounce: 0.05, hit: 0, rub: 0, push: 0 });
     }
   }
   if (pane) out.push(pane);
@@ -177,10 +202,10 @@ export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], ou
   // tyres on their sides
   if (body.Z[2] < (big ? 0.35 : 0.6)) {
     const c = s.car, R = c.model.wheelRadius, H = c.handling.cgHeight, half = big ? c.model.monster!.tyreWidth / 2 : 0.12;
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < c.wheels.length; i++) {
       if (c.damage.wheelOff[i]) continue;
-      const w = c.wheelLocal(i), y = w.y + (i % 2 ? half : -half);
-      for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) add([w.x + x * R, y, R + z * R - H], i);
+      const w = c.wheelLocal(i), up = s.car.rig.gear.spec.axles[i >> 1].up ?? 0, y = w.y + (i % 2 ? half : -half);
+      for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) add([w.x + x * R, y, R + up + z * R - H], i);
     }
   }
   const lowest = Math.min(...pts.slice(0, solid).map((q) => q.p[2])), highest = Math.max(...pts.slice(0, solid).map((q) => q.p[2])), shoulder = span(body, hull)[1];
@@ -320,7 +345,7 @@ function tyreWalls(s: Solid, near: Patch, side: (p: V3, n: Vec, deep: number, gi
   if (!near.blocks.length || body.Z[2] < 0.35) return;
   for (let i = 0; i < axles.length * 2; i++) {
     const ax = axles[i >> 1], w = i % 2 ? 1 : -1, R = ax.radius, st = gear.steered[i] ?? 0, cs = Math.cos(st), sn = Math.sin(st), comp = gear.comp[i];
-    const at = (x: number, y: number, z: number) => { const r = body.out(ax.x + x * cs - y * sn, w * ax.y + x * sn + y * cs, R - c.handling.cgHeight + comp + z); return [body.p[0] + r[0], body.p[1] + r[1], body.p[2] + r[2]] as V3; };
+    const at = (x: number, y: number, z: number) => { const r = body.out(ax.x + x * cs - y * sn, w * ax.y + x * sn + y * cs, R + (ax.up ?? 0) - c.handling.cgHeight + comp + z); return [body.p[0] + r[0], body.p[1] + r[1], body.p[2] + r[2]] as V3; };
     // the same reach that decides what it can roll up
     const reach = Math.min(bump, Math.max(0, comp) + STEP_UP) - comp, up = rig.follows(i);
     for (const b of near.blocks) {

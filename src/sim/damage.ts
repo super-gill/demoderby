@@ -1,7 +1,7 @@
 import { clamp } from './vec';
 import { Deform } from './deform';
 import { Structure } from './build';
-import type { CarModel, Layout } from './data';
+import { type CarModel, type Layout, wheelCount } from './data';
 import type { Squash } from './squash';
 
 export type Zone = 'front' | 'rear' | 'left' | 'right';
@@ -43,10 +43,11 @@ export class Damage {
   steering = 1;
   fuelTank = 1;
   chassis = 1;
-  wheels = [1, 1, 1, 1]; // FL FR RL RR
-  wheelOff = [false, false, false, false];
+  /** left then right on each axle, front to back */
+  wheels: number[];
+  wheelOff: boolean[];
   /** toe angle per wheel from bent suspension, rad */
-  toe = [0, 0, 0, 0];
+  toe: number[];
   deform: Deform;
   /** flattening from being driven over; only exists once that has happened */
   squash?: Squash;
@@ -57,7 +58,7 @@ export class Damage {
   /** 0..1 per panel; at 0 it falls off */
   panel: Record<PanelId, number> = { bonnet: 1, boot: 1, wingL: 1, wingR: 1, doorL: 1, doorR: 1, bumperF: 1, bumperR: 1, roof: 1 };
   /** how far each wheel's mount has been shoved by crushed structure, car-local m */
-  wheelShift = [0, 1, 2, 3].map(() => ({ x: 0, y: 0 }));
+  wheelShift: { x: number; y: number }[];
 
   static forModel(loadout: Loadout, m: CarModel) {
     return new Damage(loadout, m);
@@ -67,7 +68,9 @@ export class Damage {
   readonly bus: boolean;
   readonly layout: Layout;
   constructor(public loadout: Loadout, private model: CarModel) {
-    const m = model;
+    const m = model, n = wheelCount(m);
+    this.wheels = new Array(n).fill(1); this.wheelOff = new Array(n).fill(false); this.toe = new Array(n).fill(0);
+    this.wheelShift = Array.from({ length: n }, () => ({ x: 0, y: 0 }));
     // doors run from the windscreen back; a panel van only has doors on the cab
     this.cab = { front: m.cabinFront, rear: m.cabinRear, door: m.cabinRear + (m.cabinFront - m.cabinRear) * m.doorFrom };
     this.bus = !!m.bus;
@@ -224,7 +227,7 @@ export class Damage {
 
     const dur = L.tyres === 'reinforced' ? 1.6 : L.tyres === 'dirt' ? 0.9 : 1;
     this.pushMounts(wheelPos, wheelR);
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < this.wheels.length; i++) {
       if (this.wheelOff[i]) continue;
       // a mount shoved this far has torn the suspension off the frame
       if (Math.hypot(this.wheelShift[i].x, this.wheelShift[i].y) > 0.38) this.wheels[i] = 0;
@@ -232,8 +235,8 @@ export class Damage {
       if (hit <= 0.001) continue;
       this.wheels[i] -= (hit * 0.28) / dur;
       // bent suspension: wheel toes in the direction it was shoved
-      this.toe[i] = clamp(this.toe[i] + dy * hit * 0.06 * (i < 2 ? 1 : 0.6), -0.12, 0.12);
-      if (i < 2) this.steering -= hit * 0.06;
+      this.toe[i] = clamp(this.toe[i] + dy * hit * 0.06 * (wheelPos[i].x > 0 ? 1 : 0.6), -0.12, 0.12);
+      if (wheelPos[i].x > 0) this.steering -= hit * 0.06;
       if (this.wheels[i] <= 0) { this.wheels[i] = 0; this.wheelOff[i] = true; ev.push('wheeloff:' + i); }
     }
     if (this.steering < 0.85 && this.steerPull === 0) this.steerPull = ly >= 0 ? -1 : 1;
@@ -283,7 +286,7 @@ export class Damage {
    */
   pushMounts(wheelBase: { x: number; y: number }[], R = 0.35) {
     const df = this.deform;
-    for (let w = 0; w < 4; w++) {
+    for (let w = 0; w < this.wheels.length; w++) {
       if (this.wheelOff[w]) continue;
       const sh = this.wheelShift[w];
       const cx = wheelBase[w].x + sh.x, cy = wheelBase[w].y + sh.y;
