@@ -101,7 +101,7 @@ export class Hud {
     } else ctx.fillText(scrap ? `FLATTENED ${scrap.filter((c) => c.damage.squash?.flat).length}/${scrap.length}` : 'TEST YARD', x, 34);
     if (scrap && me && !show && !board && !w.arena.centerline) { ctx.font = '12px "Trebuchet MS", sans-serif'; ctx.fillStyle = '#e8e2d0'; ctx.fillText(`${me.score} points`, x, 54); }
     const racing = w.mode === 'track' && w.raceLaps > 0;
-    const sorted = scrap ? [] : racing ? w.standings() : [...w.cars].sort((a, b) => b.score - a.score);
+    const sorted = scrap || board ? [] : racing ? w.standings() : [...w.cars].sort((a, b) => b.score - a.score);
     const leader = sorted[0];
     ctx.font = '12px "Trebuchet MS", sans-serif';
     sorted.forEach((c, i) => {
