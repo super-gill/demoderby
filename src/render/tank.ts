@@ -3,15 +3,27 @@ import { mix, rgb, RGB } from './color';
 import { GLOW, NONE, P3, Tris } from './gl';
 
 const pack = Tris.pack;
-type Put = (x: number, y: number, z: number) => P3;
+export type Put = (x: number, y: number, z: number) => P3;
 
 /** a link of track along its run, and how much of that is steel rather than the gap to the next, m */
 const LINK = 0.17, PLATE = 0.82;
 /** how high the plates over the tracks are, and the sides hung from them reach down to, m */
 const GUARD = 1.2, SKIRT = 0.74;
 
+/** service paint: whatever colour was asked for, with some mud in it. A racing one is kept clean */
+const paintOf = (c: Car): RGB => (c.model.open ? rgb(c.color) : mix(rgb(c.color), [92, 88, 62], 0.42));
+
+/** its number, in figures `dw` wide and `dh` high round the middle of something flat: `at` is a point so far across and up that */
+export function drawNumber(T: Tris, c: Car, dw: number, dh: number, at: (u: number, v: number) => P3) {
+  const s = String(c.number), ink = pack([17, 17, 17]);
+  [...s].forEach((g, i) => {
+    const y0 = (i - s.length / 2) * dw, u = +g / 10, p = [at(y0, dh / 2), at(y0 + dw, dh / 2), at(y0 + dw, -dh / 2), at(y0, -dh / 2)], uv = [[u, 0], [u + 0.1, 0], [u + 0.1, 1], [u, 1]];
+    for (const k of [0, 1, 2, 0, 2, 3]) T.vert(p[k], ink, uv[k][0], uv[k][1], c.wrecked ? 0.27 : 0.95);
+  });
+}
+
 /** an outline seen from the side, made solid between `y0` and `y1`. `col` colours each face along it, NONE leaves one out */
-function slab(T: Tris, W: Put, side: [number, number][], y0: number, y1: number, col: (i: number) => number, ends: number) {
+export function slab(T: Tris, W: Put, side: [number, number][], y0: number, y1: number, col: (i: number) => number, ends: number) {
   const a = side.map(([x, z]) => W(x, y0, z)), b = side.map(([x, z]) => W(x, y1, z));
   T.loft(a, b, col);
   if (ends !== NONE) { T.fan(a, ends); T.fan(b, ends); }
@@ -24,8 +36,7 @@ function slab(T: Tris, W: Put, side: [number, number][], y0: number, y1: number,
 export function buildTank(T: Tris, c: Car, W: Put, cab: number) {
   const m = c.model, d = c.damage, o = m.monster!, wreck = c.wrecked, hl = m.length / 2, hw = m.width / 2, zs = m.rideHeight - 0.06, zt = m.rideHeight + m.bodyHeight;
   const wear = 1 - Math.min(d.chassis, 1), soot: RGB = [28, 25, 22], out = o.wheelY + o.tyreWidth / 2, rise = o.bow!.rise, run = o.bow!.run;
-  // service paint: whatever colour was asked for, with some mud in it
-  const paint = mix(mix(rgb(c.color), [92, 88, 62], 0.42), soot, wreck ? 0.7 : wear * 0.4);
+  const paint = mix(paintOf(c), soot, wreck ? 0.7 : wear * 0.4);
   const P = (k: number) => pack(paint, k), dark = P(0.5), steel = pack(wreck ? [44, 42, 40] : [104, 102, 98]), black = pack([24, 24, 26]), worn = pack(wreck ? [40, 36, 33] : [120, 86, 58]);
   const cream = pack(wreck ? [74, 70, 64] : [236, 226, 200]), amber = pack(wreck ? [60, 50, 30] : [226, 178, 48]), lead = pack([30, 29, 28]);
 
@@ -112,14 +123,10 @@ export function buildTank(T: Tris, c: Car, W: Put, cab: number) {
   if (!wreck) T.box((x, y, z) => W(x, y, z), -0.94, -0.7, -w * 0.52 - 0.01, -w * 0.52 + 0.01, z1 + 0.86, z1 + 1.02, pack([206, 66, 44]));
 
   // its number on the roof and on both sides of the turret
-  const s = String(c.number), ink = pack([17, 17, 17]), white = pack(wreck ? [68, 68, 68] : [244, 240, 230]);
-  const disc = Array.from({ length: 16 }, (_, k) => W(0.22 + Math.cos(k * 0.3927) * 0.33, -0.16 + Math.sin(k * 0.3927) * 0.33, z1 + 0.012)), dw = 0.33 * (s.length > 1 ? 0.76 : 0.95), dh = dw * 1.5;
+  const white = pack(wreck ? [68, 68, 68] : [244, 240, 230]);
+  const disc = Array.from({ length: 16 }, (_, k) => W(0.22 + Math.cos(k * 0.3927) * 0.33, -0.16 + Math.sin(k * 0.3927) * 0.33, z1 + 0.012)), dw = 0.33 * (c.number > 9 ? 0.76 : 0.95);
   T.fan(disc, white);
-  const digits = (at: (u: number, v: number) => P3) => [...s].forEach((g, i) => {
-    const y0 = (i - s.length / 2) * dw, u = +g / 10, p = [at(y0, dh / 2), at(y0 + dw, dh / 2), at(y0 + dw, -dh / 2), at(y0, -dh / 2)], uv = [[u, 0], [u + 0.1, 0], [u + 0.1, 1], [u, 1]];
-    for (const k of [0, 1, 2, 0, 2, 3]) T.vert(p[k], ink, uv[k][0], uv[k][1], wreck ? 0.27 : 0.95);
-  });
-  digits((u, v) => W(0.22 + v, -0.16 + u, z1 + 0.022));
+  drawNumber(T, c, dw, dw * 1.5, (u, v) => W(0.22 + v, -0.16 + u, z1 + 0.022));
 }
 
 /**
@@ -129,7 +136,7 @@ export function buildTank(T: Tris, c: Car, W: Put, cab: number) {
 export function drawTracks(T: Tris, c: Car, W: Put) {
   const { gear } = c.rig, { axles } = gear.spec, o = c.model.monster!, half = o.tyreWidth / 2, wreck = c.wrecked, last = axles.length - 1;
   const link = pack(wreck ? [40, 37, 35] : [82, 78, 74]), edge = pack(wreck ? [30, 28, 26] : [52, 49, 47]), cleat = pack(wreck ? [48, 44, 42] : [112, 106, 100]), inner = pack([34, 32, 31]);
-  const rubber = pack([32, 32, 34]), face = pack(mix(mix(rgb(c.color), [92, 88, 62], 0.42), [28, 25, 22], wreck ? 0.7 : 0.25)), hub = pack(wreck ? [54, 50, 48] : [132, 130, 126]);
+  const rubber = pack([32, 32, 34]), face = pack(mix(paintOf(c), [28, 25, 22], wreck ? 0.7 : 0.25)), hub = pack(wreck ? [54, 50, 48] : [132, 130, 126]);
   for (const side of [0, 1]) {
     const s = side ? 1 : -1, y = s * o.wheelY;
     const at = axles.map((ax, k) => ({ x: ax.x, z: ax.radius + (ax.up ?? 0) + Math.max(-0.12, Math.min(0.42, gear.comp[k * 2 + side])), r: ax.radius })).filter((_, k) => k === 0 || k === last || !c.damage.wheelOff[k * 2 + side]);

@@ -1,6 +1,6 @@
 import { stadium } from '../src/sim/arena';
 import { Car } from '../src/sim/car';
-import { CAR_MODELS, CarModel, DRIVEN_COACH, MONSTER_TRUCK, TANK, TROPHY_TRUCK } from '../src/sim/data';
+import { CAR_MODELS, CarModel, DRIVEN_COACH, MONSTER_TRUCK, RACING_TANK, TANK, TROPHY_TRUCK } from '../src/sim/data';
 import { SoftGround } from '../src/sim/dirt';
 import { ControlInput, NO_INPUT } from '../src/sim/types';
 import { World } from '../src/sim/world';
@@ -11,7 +11,7 @@ import { softFloor } from '../src/sim/arena';
  * Soft ground: how deep each vehicle ruts it, how its drive compares with hard ground, whether anything can be caught in
  * a hole of its own or somebody else's digging, and whether two runs come out the same. node checks/go.mjs ruts [part of a test's name]
  */
-const only = process.argv[2] ?? '', ALL = [MONSTER_TRUCK, TROPHY_TRUCK, TANK, DRIVEN_COACH, ...CAR_MODELS];
+const only = process.argv[2] ?? '', ALL = [MONSTER_TRUCK, TROPHY_TRUCK, TANK, RACING_TANK, DRIVEN_COACH, ...CAR_MODELS];
 const n = (x: number, d = 1) => x.toFixed(d);
 let bad = false;
 const say = (name: string, f: () => string) => { if (name.includes(only)) console.log(name.padEnd(46), f()); };

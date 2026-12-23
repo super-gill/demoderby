@@ -127,6 +127,10 @@ export interface CarModel {
   monster?: OffRoad;
   /** a coach somebody drives: engine and radiator in the tail, and long enough that walls and ramps are felt along its length */
   bus?: boolean;
+  /** its driver sits out in the open inside a roll cage, where another of its kind has a cab or a turret */
+  open?: boolean;
+  /** open exhausts, straight off the engine: where each ends. They are loud and spit flame */
+  pipes?: [number, number, number][];
   /** it has no engine and is towed */
   trailer?: Trailer;
   /** where on it a trailer couples up, m ahead of its middle and above the ground. Left out, that is a ball behind the back bumper, at the height the trailer needs */
@@ -236,6 +240,26 @@ export const TANK: CarModel = {
     mass: 26000, wheelbase: 3.9, enginePower: 750, maxDriveForce: 170000, drag: 100, rolling: 12000, brakeForce: 190000, reverseForce: 110000, drive: 'AWD',
     cgFront: 0.5, cgHeight: 0.95, gripFront: 0.95, gripRear: 0.95, peakSlip: 0.2, slideGrip: 0.9, handbrakeGrip: 0.9, loadSensitivity: 0.05, relaxLength: 0.5,
     inertiaScale: 1.3, steerMax: 0.5, steerSpeed: 3, steerHighSpeed: 1, counterSteer: 0, pitchFreq: 1.6, pitchDamping: 0.4, revs: 6, restitution: 0.05,
+  },
+};
+
+/** The other tank: most of the armour cut off, the turret left on the bench, and a racing engine. It corners past what its tracks can hold, so it slides. */
+export const RACING_TANK: CarModel = {
+  id: 'gladys', cls: 'tank', name: 'Gladys', blurb: 'Racing tank. Nine tonnes, no turret, twelve open pipes. Goes round corners sideways and through most other things.',
+  length: 4.7, width: 1.5, rideHeight: 0.46, bodyHeight: 0.66, shoulder: 0.08, noseDrop: 0, tailDrop: 0,
+  cabinFront: 0.95, cabinRear: -0.5, cabinInset: 0.04, cabinHeight: 0.84, rakeFront: 0.42, rakeRear: 0.16, tumble: 0.14, wheelRadius: 0.34,
+  doorFrom: 0, grille: 0, bumper: 'black',
+  build: 'hull', gauge: 0.7, layout: 'tail', open: true,
+  pipes: [-1, 1].flatMap((s) => [0, 1, 2, 3, 4, 5].map((k): [number, number, number] => [-0.86 - k * 0.2, s * 0.86, 1.5])),
+  monster: {
+    wheelY: 1.08, tyreWidth: 0.46, halfL: 2.55, halfW: 1.31,
+    droop: 0.16, travel: 0.5, spread: [2.3, 0.85], rearSteer: 0, bar: 0, bounce: 0.1, flywheel: 0.03, edge: 0.5, stunts: false,
+    bow: { rise: 0.66, run: 1.05 }, tracks: { rollers: 5, ends: [{ out: 0.66, up: 0.36 }, { out: 0.62, up: 0.28 }], spin: 2.4, arc: 1.5, corner: 11, effort: 60000, scrub: 0.42, bite: 2 },
+  },
+  handling: {
+    mass: 9000, wheelbase: 3.2, enginePower: 1000, maxDriveForce: 68000, drag: 17, rolling: 3500, brakeForce: 80000, reverseForce: 42000, drive: 'AWD',
+    cgFront: 0.5, cgHeight: 0.74, gripFront: 1.05, gripRear: 1.05, peakSlip: 0.2, slideGrip: 0.9, handbrakeGrip: 0.8, loadSensitivity: 0.05, relaxLength: 0.6,
+    inertiaScale: 1.1, steerMax: 0.5, steerSpeed: 3, steerHighSpeed: 1, counterSteer: 0.18, pitchFreq: 1.5, pitchDamping: 0.36, revs: 8, restitution: 0.08,
   },
 };
 

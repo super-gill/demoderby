@@ -1,5 +1,5 @@
 import { Car } from '../src/sim/car';
-import { CAR_MODELS, CarModel, DRIVEN_COACH, MONSTER_TRUCK, TROPHY_TRUCK } from '../src/sim/data';
+import { CAR_MODELS, CarModel, DRIVEN_COACH, MONSTER_TRUCK, RACING_TANK, TANK, TROPHY_TRUCK } from '../src/sim/data';
 import { DEFAULT_LOADOUT, Loadout } from '../src/sim/damage';
 import { World } from '../src/sim/world';
 import { openGround } from './drives';
@@ -14,6 +14,7 @@ const cage = (c: Loadout['cage']): Loadout => ({ ...DEFAULT_LOADOUT, cage: c });
 const ALL: { id: string; m: CarModel; l?: Loadout }[] = [
   { id: 'pip', m: by('pip') }, { id: 'longhorn', m: by('longhorn') }, { id: 'bison', m: by('bison') },
   { id: 'half', m: by('longhorn'), l: cage('half') }, { id: 'full', m: by('longhorn'), l: cage('full') },
+  { id: 'beryl', m: TANK }, { id: 'gladys', m: RACING_TANK },
   { id: 'dustdevil', m: TROPHY_TRUCK }, { id: 'doris', m: MONSTER_TRUCK }, { id: 'duchess', m: DRIVEN_COACH },
 ];
 const HEIGHTS = [0.5, 1.5, 3], YAWS = [0, 0.8, 1.57, 2.6], OFF = [[0, 0], [0.7, 0.4]];

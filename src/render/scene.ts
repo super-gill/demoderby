@@ -53,6 +53,8 @@ export abstract class Scene {
   /** each wall and its outline on the ground */
   protected walls: { wall: Wall; pts: Vec[] }[] = [];
   protected prevWheels = new Map<number, Vec[]>();
+  /** how hard each engine with open pipes was working last frame */
+  private power = new Map<number, number>();
   /** 0..1, how worked up the crowd is */
   excitement = 0;
   protected rigs = new Map<number, Rig>();
@@ -82,6 +84,7 @@ export abstract class Scene {
     this.loose = [];
     this.panels = [];
     this.prevWheels.clear();
+    this.power.clear();
     this.rigs.clear();
     this.buildFloor(arena);
     const same = (p: Vec, q: Vec) => Math.hypot(p.x - q.x, p.y - q.y) < 0.01;
@@ -408,6 +411,15 @@ export abstract class Scene {
     if (c.wrecked) {
       if (Math.random() < dt * 12) this.emit('smoke', front.x, front.y, up + 1, (Math.random() - 0.5), (Math.random() - 0.5), 1.8, 3.5, 1.2, [35, 33, 32]);
       return;
+    }
+    // open pipes spit flame, most of all just after the driver lifts off
+    if (c.model.pipes) {
+      const power = c.controls.throttle, lifted = (this.power.get(c.id) ?? 0) > 0.5 && power < 0.5;
+      this.power.set(c.id, power);
+      for (const [x, y, z] of c.model.pipes) if (Math.random() < (lifted ? 0.8 : power * dt * 1.5) * d.engine) {
+        const { body } = c.rig, r = body.out(x, y, z - c.handling.cgHeight), s = Math.sign(y), v = (k: number) => body.v[k] + body.Y[k] * s * 1.5 + body.Z[k] * 1.5;
+        this.emit('fire', body.p[0] + r[0], body.p[1] + r[1], body.p[2] + r[2], v(0), v(1), v(2), 0.14, 0.22, [255, 170, 60]);
+      }
     }
     if (d.engine < 0.6 && Math.random() < dt * (0.6 - d.engine) * 25)
       this.emit('smoke', front.x, front.y, up + 0.9, (Math.random() - 0.5), (Math.random() - 0.5), 1.4, 2.5, 0.7, d.engine < 0.3 ? [30, 30, 30] : [80, 80, 80]);

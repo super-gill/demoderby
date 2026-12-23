@@ -53,14 +53,15 @@ export class Audio {
     const dmg = 1 - c.damage.engine;
     if (c.damage.sputter > 0) base *= 0.5;
     if (c.model.monster?.light) base *= c.air > 0.15 && thr ? 1.15 : 0.85; // race V8, spinning up with its wheels off the ground
+    else if (c.model.pipes) base *= c.air > 0.15 && thr ? 1.25 : 1; // twelve cylinders and no silencers
     else if (c.model.monster?.tracks) base = c.wrecked ? 0 : (base + (c.rig.gear.turning ? 14 : 0)) * 0.42; // a very big diesel, working hard to turn
     else if (c.truck) base *= 0.62; // big lazy V8
     if (c.model.bus) base *= 0.5; // slow-revving diesel
     base *= 1 + (Math.random() - 0.5) * dmg * 0.25; // rough running
     this.eng.o1.frequency.setTargetAtTime(base, t, 0.05);
     this.eng.o2.frequency.setTargetAtTime(base * 0.5, t, 0.05);
-    this.eng.f.frequency.setTargetAtTime(300 + thr * 900 + sp * 15, t, 0.08);
-    this.eng.g.gain.setTargetAtTime(c.wrecked ? 0 : 0.07 + thr * 0.07, t, 0.05);
+    this.eng.f.frequency.setTargetAtTime((300 + thr * 900 + sp * 15) * (c.model.pipes ? 1.6 : 1), t, 0.08);
+    this.eng.g.gain.setTargetAtTime(c.wrecked ? 0 : (0.07 + thr * 0.07) * (c.model.pipes ? 1.5 : 1), t, 0.05);
     this.crowd!.g.gain.setTargetAtTime(0.015 + excitement * 0.06, t, 0.3);
   }
 
