@@ -2,7 +2,7 @@ import type { Build } from './build';
 import type { PanelId } from './damage';
 import { DEFAULT_HANDLING, Handling } from './types';
 
-export type CarClass = 'compact' | 'sedan' | 'estate' | 'pickup' | 'suv' | 'van' | 'coupe' | 'monster' | 'coach' | 'trophy' | 'tank' | 'caravan' | 'buggy' | 'truggy' | 'bug' | 'beach' | 'stadium';
+export type CarClass = 'compact' | 'sedan' | 'estate' | 'pickup' | 'suv' | 'van' | 'coupe' | 'monster' | 'coach' | 'trophy' | 'tank' | 'caravan' | 'buggy' | 'truggy' | 'bug' | 'beach' | 'stadium' | 'raid' | 'trike' | 'hotrod';
 
 /** nose: engine up front, tank at the back. tail: the other way about, tank between the axles. middle: all of it low down inside the frame, under the cockpit */
 export type Layout = 'nose' | 'tail' | 'middle';
@@ -63,6 +63,9 @@ export interface Tracks {
   bite: number;
 }
 export const OFF_ROAD = { droop: 0.38, travel: 0.62, spread: [2.9, 1.25] as [number, number], rearSteer: 0.55, bar: 0, squat: 1, flywheel: 0.038, edge: 1.35, stunts: true, dig: 0, fragile: 'body' as 'body' | 'all', light: false };
+
+/** do its back wheels steer as well? Then its driver can switch that off (`ControlInput.frontOnly`) */
+export const steersAllRound = (m: CarModel) => !!m.monster && !m.monster.tracks && (m.monster.rearSteer ?? OFF_ROAD.rearSteer) > 0;
 
 /** Something to be pulled along by the coupling on its drawbar. Its wheels, weight and springs are in `handling`, as for anything else */
 export interface Trailer {
@@ -216,6 +219,49 @@ export const MONSTER_TRUCK: CarModel = {
   },
 };
 
+/** what every monster truck has in common */
+const GIANT = { drive: 'AWD', peakSlip: 0.24, slideGrip: 0.86, steerSpeed: 2.4, steerHighSpeed: 0.6, relaxLength: 1.4, restitution: 0.15 } satisfies Partial<Handling>;
+
+/** The small one: two thirds of the weight and nearly all of the engine. */
+export const LIGHT_MONSTER: CarModel = {
+  id: 'nora', cls: 'monster', name: 'Nippy Nora', blurb: 'Monster hatchback. Small, light and far too powerful. Stands on its tail if you so much as look at the pedal.',
+  length: 3.8, width: 1.8, rideHeight: 1.46, bodyHeight: 0.54, shoulder: 0.12, noseDrop: 0.14, tailDrop: 0.03,
+  cabinFront: 0.8, cabinRear: -1.6, cabinInset: 0.1, cabinHeight: 0.62, rakeFront: 0.72, rakeRear: 0.2, tumble: 0.1, wheelRadius: 0.8,
+  pillars: [0.46], doorFrom: 0.46, grille: 0.5, bumper: 'black',
+  build: 'monster', layout: 'middle', tip: 'Go easy on the pedal: the nose comes up in an instant',
+  monster: { wheelY: 1.1, tyreWidth: 0.72, halfL: 2.3, halfW: 1.46, droop: 0.36, travel: 0.6, spread: [2.05, 1.05], rearSteer: 0.6 },
+  handling: {
+    ...GIANT, mass: 3200, wheelbase: 3.0, enginePower: 640, maxDriveForce: 35500, drag: 15, rolling: 500, brakeForce: 32000, reverseForce: 17000,
+    cgFront: 0.52, cgHeight: 1.03, gripFront: 1.3, gripRear: 1.26, inertiaScale: 0.95, steerMax: 0.56, steerSpeed: 2.8, pitchFreq: 1.25, pitchDamping: 0.26, relaxLength: 1.2,
+  },
+};
+/** The big one: nothing about it happens quickly. */
+export const HEAVY_MONSTER: CarModel = {
+  id: 'barry', cls: 'monster', name: 'Fat Barry', blurb: 'Monster burger van. Seven and a half tonnes. Slow to start, slower to stop, and nothing underneath gets up again.',
+  length: 5.5, width: 2.2, rideHeight: 1.72, bodyHeight: 0.72, shoulder: 0.08, noseDrop: 0.08, tailDrop: 0,
+  cabinFront: 1.95, cabinRear: -2.65, cabinInset: 0.06, cabinHeight: 1.0, rakeFront: 0.6, rakeRear: 0.03, tumble: 0.05, wheelRadius: 0.96,
+  glassFrom: 0.78, doorFrom: 0.74, grille: 0.65, bumper: 'chrome',
+  build: 'monster', gauge: 1.1, layout: 'middle', tip: 'Brake early and turn earlier. Once it leans, it keeps leaning',
+  monster: { wheelY: 1.38, tyreWidth: 0.98, halfL: 3.0, halfW: 1.87, droop: 0.4, travel: 0.68, spread: [3.6, 1.65], rearSteer: 0.5 },
+  handling: {
+    ...GIANT, mass: 7500, wheelbase: 4.0, enginePower: 880, maxDriveForce: 60000, drag: 30, rolling: 1300, brakeForce: 66000, reverseForce: 36000,
+    cgFront: 0.51, cgHeight: 1.36, gripFront: 1.24, gripRear: 1.24, inertiaScale: 1.15, steerMax: 0.52, steerSpeed: 1.8, pitchFreq: 1.02, pitchDamping: 0.24, relaxLength: 1.7,
+  },
+};
+/** The old one: cart springs, narrow tyres and no steering at the back. */
+export const OLD_MONSTER: CarModel = {
+  id: 'grandad', cls: 'monster', name: 'Grandad', blurb: 'The original monster truck. Cart springs, skinny tyres and no rear steering. Bounces until Tuesday.',
+  length: 4.8, width: 1.9, rideHeight: 1.5, bodyHeight: 0.6, shoulder: 0.2, noseDrop: 0.12, tailDrop: 0, bed: true,
+  cabinFront: 0.75, cabinRear: -0.6, cabinInset: 0.1, cabinHeight: 0.66, rakeFront: 0.3, rakeRear: 0.16, tumble: 0.14, dome: 0.05, wheelRadius: 0.84,
+  doorFrom: 0.1, grille: 0, bumper: 'chrome',
+  build: 'monster', gauge: 1.15, layout: 'middle', tip: 'It only steers at the front, so swing the tail round with the power',
+  monster: { wheelY: 1.14, tyreWidth: 0.62, halfL: 2.65, halfW: 1.45, droop: 0.22, travel: 0.42, spread: [2.8, 1.2], rearSteer: 0, bounce: 0.5, bar: 0.05 },
+  handling: {
+    ...GIANT, mass: 5100, wheelbase: 3.5, enginePower: 560, maxDriveForce: 42000, drag: 21, rolling: 800, brakeForce: 40000, reverseForce: 24000,
+    cgFront: 0.53, cgHeight: 1.12, gripFront: 1.24, gripRear: 1.1, slideGrip: 0.84, steerMax: 0.6, steerSpeed: 2.2, counterSteer: 0.4, pitchFreq: 1.5, pitchDamping: 0.15, relaxLength: 1.2,
+  },
+};
+
 /** Desert racer. Like the monster truck it has its own menu button and is kept out of CAR_MODELS. */
 export const TROPHY_TRUCK: CarModel = {
   id: 'dustdevil', cls: 'trophy', name: 'Dust Devil', blurb: 'Trophy truck. Light, very fast, and floats over ground that would break anything else.',
@@ -232,6 +278,43 @@ export const TROPHY_TRUCK: CarModel = {
     cgFront: 0.5, cgHeight: 0.72, gripFront: 1.2, gripRear: 1.06, peakSlip: 0.17, slideGrip: 0.82, handbrakeGrip: 0.35, inertiaScale: 1,
     steerMax: 0.62, steerSpeed: 3, steerHighSpeed: 0.42, counterSteer: 0.7,
     pitchFreq: 0.95, pitchDamping: 0.78, relaxLength: 0.7, loadSensitivity: 0.25, restitution: 0.18,
+  },
+};
+
+/** The same sort of thing with a third less weight, half the wheels driven and a roof all the way back. */
+export const LIGHT_TROPHY: CarModel = {
+  id: 'dustbunny', cls: 'trophy', name: 'Dust Bunny', blurb: 'Lightweight trophy truck. Rear drive only, so it hops, skips and goes round bends backwards.',
+  length: 4.7, width: 1.56, rideHeight: 0.7, bodyHeight: 0.5, shoulder: 0.12, noseDrop: 0.22, tailDrop: 0,
+  cabinFront: 0.75, cabinRear: -1.75, cabinInset: 0.05, cabinHeight: 0.58, rakeFront: 0.66, rakeRear: 0.5, tumble: 0.12, wheelRadius: 0.49,
+  pillars: [0.52], glassFrom: 0.5, doorFrom: 0.5, grille: 0.55, bumper: 'bar', build: 'tubular', gauge: 0.9,
+  tip: 'All the power goes to the back: feed it in, and steer with the pedal',
+  monster: {
+    wheelY: 0.98, tyreWidth: 0.35, halfL: 2.35, halfW: 1.14,
+    droop: 0.32, travel: 1.05, spread: [1.9, 0.68], rearSteer: 0, unsprung: 100, blowOff: 4, bar: 0.12, squat: 2, bounce: 0.2, flywheel: 0.013, edge: 0.6, stunts: false, dig: 0.4, fragile: 'all', light: true,
+  },
+  handling: {
+    mass: 1750, wheelbase: 3.05, enginePower: 430, maxDriveForce: 12500, drag: 3, rolling: 250, brakeForce: 21000, reverseForce: 6500, drive: 'RWD',
+    cgFront: 0.49, cgHeight: 0.7, gripFront: 1.18, gripRear: 1.0, peakSlip: 0.18, slideGrip: 0.84, handbrakeGrip: 0.32, inertiaScale: 1.05,
+    steerMax: 0.64, steerSpeed: 3.2, steerHighSpeed: 0.44, counterSteer: 0.75,
+    pitchFreq: 1.02, pitchDamping: 0.7, relaxLength: 0.7, loadSensitivity: 0.24, restitution: 0.18,
+  },
+};
+/** Desert raid lorry: the cab sits over the front wheels, with a box of spares behind. */
+export const RAID_TRUCK: CarModel = {
+  id: 'dromedary', cls: 'raid', name: 'Dromedary', blurb: 'Desert raid lorry. Eight tonnes at motorway speed, on sand. Carries everything but a way of stopping.',
+  length: 6.3, width: 2.3, rideHeight: 0.98, bodyHeight: 0.86, shoulder: 0.07, noseDrop: 0.03, tailDrop: 0, bed: true,
+  cabinFront: 2.95, cabinRear: 1.15, cabinInset: 0.05, cabinHeight: 0.92, rakeFront: 0.2, rakeRear: 0.03, tumble: 0.05, wheelRadius: 0.66,
+  doorFrom: 0.2, grille: 0.7, bumper: 'bar', build: 'ladder', gauge: 1.25,
+  tip: 'It takes an age to slow down and it leans. Straighten up before the big crests',
+  monster: {
+    wheelY: 1.04, tyreWidth: 0.44, halfL: 3.1, halfW: 1.24,
+    droop: 0.26, travel: 0.62, spread: [4.2, 1.25], rearSteer: 0, unsprung: 420, blowOff: 5, bar: 0.4, squat: 1.2, bounce: 0.15, flywheel: 0.02, edge: 0.6, stunts: false, dig: 0.25, fragile: 'all', light: true,
+  },
+  handling: {
+    mass: 8200, wheelbase: 4.0, enginePower: 760, maxDriveForce: 48000, drag: 13, rolling: 1300, brakeForce: 72000, reverseForce: 26000, drive: 'AWD',
+    cgFront: 0.54, cgHeight: 1.12, gripFront: 1.02, gripRear: 0.92, peakSlip: 0.18, slideGrip: 0.84, handbrakeGrip: 0.4, inertiaScale: 1.15,
+    steerMax: 0.6, steerSpeed: 2.2, steerHighSpeed: 0.42, counterSteer: 0.6,
+    pitchFreq: 1.15, pitchDamping: 0.6, relaxLength: 1.0, loadSensitivity: 0.12, restitution: 0.15,
   },
 };
 
@@ -302,6 +385,33 @@ export const STADIUM_TRUCK: CarModel = {
   handling: {
     ...SANDY, mass: 1350, wheelbase: 2.75, enginePower: 400, maxDriveForce: 11500, drag: 3.4, rolling: 170, brakeForce: 15000, reverseForce: 5000, drive: 'RWD',
     cgFront: 0.51, cgHeight: 0.62, gripFront: 1.2, gripRear: 1.12, slideGrip: 0.86, inertiaScale: 1.1, steerSpeed: 3.6, pitchFreq: 1.45, pitchDamping: 0.32,
+  },
+};
+
+/** Three wheels, the odd one at the front. A car in every other way, which is the trouble with it. */
+export const THREE_WHEELER: CarModel = {
+  id: 'tipsy', cls: 'trike', name: 'Tipsy', blurb: 'Three-wheeled delivery van. One wheel at the front, which is one too few. Corners are a matter of opinion.',
+  length: 3.2, width: 1.42, rideHeight: 0.28, bodyHeight: 0.52, shoulder: 0.12, noseDrop: 0.2, tailDrop: 0,
+  cabinFront: 0.72, cabinRear: -1.45, cabinInset: 0.08, cabinHeight: 0.66, rakeFront: 0.5, rakeRear: 0.06, tumble: 0.07, wheelRadius: 0.27,
+  pairs: [{ y: 0 }, {}], glassFrom: 0.56, doorFrom: 0.52, grille: 0.3, bumper: 'black',
+  build: 'unibody', gauge: 0.6, tip: 'Slow down before you turn, or finish the corner on the door',
+  handling: {
+    mass: 480, wheelbase: 2.1, enginePower: 34, drive: 'RWD', gripFront: 1.0, gripRear: 0.98, slideGrip: 0.86, cgFront: 0.36, cgHeight: 0.56,
+    inertiaScale: 0.9, rollGain: 6, rollFreq: 1.6, rollBalance: 0,
+  },
+};
+/** A very old roadster with a very new engine, and tyres to match only at the back. */
+export const HOT_ROD: CarModel = {
+  id: 'toddy', cls: 'hotrod', name: 'Hot Toddy', blurb: 'Hot rod. A bathtub, a bonnet with no bonnet, and an engine meant for something four times the size.',
+  length: 3.9, width: 1.14, rideHeight: 0.36, bodyHeight: 0.5, shoulder: 0.07, noseDrop: 0.03, tailDrop: 0.18,
+  cabinFront: 0.05, cabinRear: -1.15, cabinInset: 0.03, cabinHeight: 0.5, rakeFront: 0.12, rakeRear: 0.22, tumble: 0.07, wheelRadius: 0.44,
+  pairs: [{ radius: 0.34, width: 0.18, y: 0.8 }, { width: 0.46, y: 0.86 }], without: ['bonnet', 'wingL', 'wingR', 'bumperF', 'bumperR'],
+  doorFrom: 0.15, grille: 0, bumper: 'chrome', build: 'ladder', gauge: 0.95,
+  tip: 'The front tyres are for show. Steer with the right pedal and hope',
+  monster: { ...SAND, wheelY: 0.86, tyreWidth: 0.46, halfL: 2.0, halfW: 1.08, unsprung: 0, blowOff: undefined, droop: 0.08, travel: 0.22, spread: [1.35, 0.42], bar: 0.5, squat: 1.6, bounce: 0.2, dig: 0.15 },
+  handling: {
+    ...SANDY, mass: 1050, wheelbase: 2.75, enginePower: 390, maxDriveForce: 10800, drag: 1.2, rolling: 120, brakeForce: 10500, reverseForce: 4000, drive: 'RWD',
+    cgFront: 0.47, cgHeight: 0.46, gripFront: 0.98, gripRear: 1.04, peakSlip: 0.17, slideGrip: 0.84, inertiaScale: 1.05, steerMax: 0.6, counterSteer: 0.8, pitchFreq: 1.9, pitchDamping: 0.4,
   },
 };
 

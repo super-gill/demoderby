@@ -1,7 +1,7 @@
 import { Arena, bigJump, crushYard, stadium } from '../src/sim/arena';
 import { desertLoop } from '../src/sim/desert';
 import { Car } from '../src/sim/car';
-import { BAJA_BUG, BEACH_BUGGY, BUGGY, CAR_MODELS, CarModel, DRIVEN_COACH, MONSTER_TRUCK, RACING_TANK, STADIUM_TRUCK, TANK, TROPHY_TRUCK, TRUGGY } from '../src/sim/data';
+import { BAJA_BUG, BEACH_BUGGY, BUGGY, CAR_MODELS, CarModel, DRIVEN_COACH, HEAVY_MONSTER, HOT_ROD, LIGHT_MONSTER, LIGHT_TROPHY, MONSTER_TRUCK, OLD_MONSTER, RACING_TANK, RAID_TRUCK, STADIUM_TRUCK, TANK, THREE_WHEELER, TROPHY_TRUCK, TRUGGY } from '../src/sim/data';
 import { ControlInput } from '../src/sim/types';
 import { World } from '../src/sim/world';
 
@@ -25,6 +25,8 @@ export interface Drive {
   /** a second, parked car: where it stands and which */
   other?: { x: number; y: number; angle: number };
   keys: (t: number) => Keys;
+  /** when the back wheels are switched out of steering */
+  frontOnly?: (t: number) => boolean;
 }
 
 /** What every vehicle is put through. Keys only, as a player would press them, so nothing here can hide a change in feel. */
@@ -53,6 +55,8 @@ export const DRIVES: Drive[] = [
 const TRUCK_DRIVES: Drive[] = [
   { name: 'over parked cars', secs: 8, arena: crushYard, keys: () => [1, 0, 0] },
   { name: 'crush yard, turning', secs: 14, arena: crushYard, keys: (t) => [1, 0, Math.sin(t * 0.9)] },
+  { name: 'front wheels only', secs: 4, speed: 9, keys: () => [0.4, 0, 1], frontOnly: () => true },
+  { name: 'back wheels switched in a corner', secs: 5, speed: 12, keys: () => [0.5, 0, 1], frontOnly: (t) => t > 1.5 && t < 3.2 },
 ];
 const DOME: Drive[] = [
   { name: 'dome', secs: 15, arena: stadium, keys: (t) => [1, 0, Math.sin(t * 0.7) * 0.8] },
@@ -68,10 +72,12 @@ export const VEHICLES: { model: CarModel; drives: Drive[] }[] = [
   ...CAR_MODELS.map((model) => ({ model, drives: DRIVES })),
   { model: DRIVEN_COACH, drives: DRIVES },
   { model: MONSTER_TRUCK, drives: [...DRIVES, ...TRUCK_DRIVES, ...DOME] },
+  ...[LIGHT_MONSTER, HEAVY_MONSTER, OLD_MONSTER].map((model) => ({ model, drives: [...DRIVES, ...TRUCK_DRIVES, ...DOME] })),
   { model: TROPHY_TRUCK, drives: [...DRIVES, ...SAND] },
   { model: TANK, drives: DRIVES },
   { model: RACING_TANK, drives: DRIVES },
-  ...[BUGGY, TRUGGY, BAJA_BUG, BEACH_BUGGY, STADIUM_TRUCK].map((model) => ({ model, drives: [...DRIVES, ...SAND] })),
+  { model: THREE_WHEELER, drives: DRIVES },
+  ...[BUGGY, TRUGGY, BAJA_BUG, BEACH_BUGGY, STADIUM_TRUCK, LIGHT_TROPHY, RAID_TRUCK, HOT_ROD].map((model) => ({ model, drives: [...DRIVES, ...SAND] })),
 ];
 
 /** where it is and how it is moving, five times a second: x, y, heading, speed, yaw rate, sideways slip, lean, dive, height */
@@ -106,7 +112,7 @@ export function run(model: CarModel, d: Drive): Run {
     p.yaw = Math.max(p.yaw, Math.abs(me.angVel)); p.slip = Math.max(p.slip, Math.abs(slip)); p.lean = Math.max(p.lean, Math.abs(me.roll)); p.dive = Math.max(p.dive, Math.abs(me.pitch));
     p.spin = Math.max(p.spin, ...me.wheels.map((q) => q.spin));
     const [throttle, brake, steer, handbrake] = d.keys(i / 60);
-    const inputs = new Map<number, ControlInput>([[me.id, { throttle, brake, steer, handbrake: !!handbrake }]]);
+    const inputs = new Map<number, ControlInput>([[me.id, { throttle, brake, steer, handbrake: !!handbrake, frontOnly: d.frontOnly?.(i / 60) }]]);
     const { x, y } = me.pos;
     w.step(1 / 60, inputs);
     out.dist += Math.hypot(me.pos.x - x, me.pos.y - y);

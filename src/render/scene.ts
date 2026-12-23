@@ -589,7 +589,7 @@ export abstract class Scene {
 
   /** a trophy truck's arms, back axle and long shocks */
   private linkage(c: Car, W: (x: number, y: number, z: number) => number[], hubs: Axle[]) {
-    const m = c.model, z0 = m.rideHeight, zt = z0 + m.bodyHeight, x = c.wheelBase(0).x, xr = c.wheelBase(2).x, wide = m.width / 1.6, back = pairAt(m, 1).y, apart = m.layout === 'tail';
+    const m = c.model, z0 = m.rideHeight, zt = z0 + m.bodyHeight, x = c.wheelBase(0).x, xr = c.wheelBase(2).x, wide = m.width / 1.6, back = pairAt(m, 1).y, apart = m.layout === 'tail', tucked = apart || (m.monster!.travel ?? 1) < 0.4; // short springs stay under the bodywork
     const steel: RGB = [98, 98, 104], shock: RGB = [235, 235, 238], coil: RGB = c.wrecked ? [60, 50, 46] : [250, 196, 40];
     const at = (i: number, y: number) => hubs[i].o.map((q, k) => q + hubs[i].L[k] * y);
     const spring = (top: number[], low: number[]) => {
@@ -601,7 +601,7 @@ export abstract class Scene {
       const s = i % 2 ? 1 : -1, wy = pairAt(m, i >> 1).y, hub = at(i, s * (wy - 0.2 * wide));
       if (i < 2) {
         for (const d of [-0.35, 0.35]) this.bar(W(x + d * wide, s * 0.28 * wide, z0 - 0.02), hub, steel, 0.08);
-        spring(W(x - 0.25, s * 0.55 * wide, zt + (apart ? -0.14 : 0.1)), at(i, s * (wy - 0.38 * wide)));
+        spring(W(x - 0.25, s * 0.55 * wide, zt + (tucked ? -0.14 : 0.1)), at(i, s * (wy - 0.38 * wide)));
       } else if (apart) {
         // a boxed arm trailing back from under the seat to each hub, and the drive to it out of the gearbox
         this.bar(W(xr + 0.95 * wide, s * 0.4 * wide, z0 + 0.04), hub, steel, 0.11);
@@ -609,7 +609,7 @@ export abstract class Scene {
         spring(W(xr + 0.32, s * 0.5 * wide, zt - 0.04), at(i, s * (wy - 0.3 * wide)));
       } else {
         this.bar(W(xr + Math.min(1.35, m.handling.wheelbase! * 0.42), s * 0.5 * wide, z0 + 0.02), at(i, s * 0.62 * wide), steel, 0.1);
-        spring(W(xr + 0.35, s * 0.62 * wide, zt + 0.26), at(i, s * 0.66 * wide));
+        spring(W(xr + 0.35, s * 0.62 * wide, zt + (tucked ? -0.1 : 0.26)), at(i, s * 0.66 * wide));
       }
     }
   }
@@ -622,15 +622,17 @@ export abstract class Scene {
     const tube: RGB = c.wrecked ? [40, 38, 36] : [214, 176, 52];
     const steel: RGB = [92, 92, 98];
     for (const a of [1, 0]) { this.bar(on(a, -wy), on(a, wy), [48, 48, 52], 0.3); this.bar(on(a, 0), on(a, 0), [70, 70, 76], 0.52); }
+    // rails under the body, a lower pair under those, and how much longer or shorter it all is than on Big Doris
+    const z0 = c.model.rideHeight, high = z0 - 0.1, low = z0 - 0.57, k = c.model.length / 5;
     for (const y of [-0.5, 0.5]) {
-      this.bar(W(2.1, y, 1.52), W(-2.2, y, 1.52), tube, 0.12);
-      this.bar(W(1.3, y, 1.05), W(-1.4, y, 1.05), tube, 0.12);
-      for (const x of [1.3, 0, -1.4]) this.bar(W(x, y, 1.05), W(x + (x > 1 ? 0.5 : x < -1 ? -0.5 : 0), y, 1.52), tube, 0.1);
+      this.bar(W(2.1 * k, y, high), W(-2.2 * k, y, high), tube, 0.12);
+      this.bar(W(1.3 * k, y, low), W(-1.4 * k, y, low), tube, 0.12);
+      for (const x of [1.3 * k, 0, -1.4 * k]) this.bar(W(x, y, low), W(x + Math.sign(x) * 0.5 * k, y, high), tube, 0.1);
     }
     for (let i = 0; i < 4; i++) {
       const s = i % 2 ? 1 : -1, a = i < 2 ? 0 : 1, h = on(a, s * wy * 0.55);
-      this.bar(W(a ? -0.45 : 0.35, s * 0.5, 1.05), h, steel, 0.1);
-      const top = W(c.wheelBase(i).x + (a ? 0.35 : -0.35), s * 0.72, 1.75);
+      this.bar(W((a ? -0.45 : 0.35) * k, s * 0.5, low), h, steel, 0.1);
+      const top = W(c.wheelBase(i).x + (a ? 0.35 : -0.35), s * 0.35 * c.model.width, z0 + 0.13);
       this.bar(top, h, [225, 225, 228], 0.08);
       const at = (t: number) => [0, 1, 2].map((q) => top[q] + (h[q] - top[q]) * t);
       this.bar(at(0.1), at(0.6), c.wrecked ? [60, 50, 46] : [214, 52, 40], 0.18);

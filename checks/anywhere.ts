@@ -1,5 +1,6 @@
 import { AIDriver } from '../src/game/ai/driver';
 import { rollPersonality } from '../src/game/ai/personality';
+import { RoughProfile } from '../src/game/ai/rough';
 import { MENU } from '../src/game/events';
 import { startEvent } from '../src/game/events/start';
 import { DEFAULT_LOADOUT } from '../src/sim/damage';
@@ -20,7 +21,7 @@ for (const model of EVERYTHING.filter((m) => m.name.includes(who))) {
     seen.add(name);
     const run = startEvent(def, { model, paint: '#fff', loadout: DEFAULT_LOADOUT, tuned: () => undefined, driver: (c) => new AIDriver(c.id, 5, rollPersonality(new Rng(3), { skill: 0.7 }), def.ai) },
       { seed: 7, show: { secs: 120, size: 1 }, store: { get: () => null, set: () => {} }, say: { push: () => {}, flash: () => {} } });
-    const { w, me } = run, keys = new Rng(5), idle = def.mode !== 'track' && def.mode !== 'lcs';
+    const { w, me } = run, keys = new Rng(5), idle = (def.mode !== 'track' && def.mode !== 'lcs') || (def.ai === RoughProfile && !me.truck);
     let far = 0, over = 0, out = 0, top = 0, odd = '', was = false, t = 0, steer = 0;
     for (; t < secs && !w.finished && !me.wrecked; t += 1 / 60) {
       const { x, y } = me.pos, inputs = new Map(run.controllers.map((c) => [c.carId, c.update(w, 1 / 60)]));

@@ -74,6 +74,8 @@ const EASED = 0.4;
 const LOOSE = 1.5;
 /** a track with less than this share of what it carries on the level is as good as hanging, and with twice it is standing properly */
 const HUNG = 0.15;
+/** how long the back wheels take to come out of steering, or back into it, s */
+const ASTERN = 0.6;
 /** over what range the engine runs out of revs, m/s of wheelspin past `revs` */
 const REV_FADE = 6;
 /** most of a tyre's grip that goes into bringing it back to road speed, over and above what the engine and brakes are asking of it */
@@ -256,6 +258,8 @@ export class Wheels implements Gear {
   /** height of the bottom of each tyre, and how fast one with weight of its own is moving up, m/s */
   foot: number[] = [];
   private fall: number[] = [];
+  /** how much of their steering the back wheels are doing, for a driver who can switch it off, 0 to 1 */
+  astern = 1;
   /** how hard the slopes it is climbing push back on it, N */
   shove = 0;
   /** whose bodywork each wheel is on, if anybody's */
@@ -300,6 +304,8 @@ export class Wheels implements Gear {
     if (vF > 3 && h.counterSteer > 0 && Z[2] > 0.5) target += clamp(Math.atan2(vR, vF) * h.counterSteer * 1.6, -lock, lock);
     target = clamp(target, -h.steerMax, h.steerMax) + (1 - d.steering) * d.steerPull * 0.07;
     c.steerAngle += clamp(target - c.steerAngle, -h.steerSpeed * dt, h.steerSpeed * dt);
+    // switched on or off in a corner, the back wheels swing across steadily
+    this.astern = clamp(this.astern + (c.controls.frontOnly ? -dt : dt) / ASTERN, 0, 1);
 
     // --- how far each wheel is pushed up, and what is holding it there ---
     const at: V3[] = [], mid: Vec[] = [], norm: V3[] = [], on: (Solid | null)[] = (this.on = []), fade: number[] = [], rate: number[] = [], free: boolean[] = [], roll: V3[] = [], step = new Array<number>(n).fill(0), was = [...this.comp];
@@ -307,7 +313,7 @@ export class Wheels implements Gear {
       const ax = axles[i >> 1], s = i % 2 ? 1 : -1, shove = d.wheelShift[i] ?? { x: 0, y: 0 };
       // a corner with its wheel gone drags on the hub
       const R = ax.radius - (d.wheelOff[i] ? 0.12 : 0), W = d.wheelOff[i] ? 0.1 : ax.width;
-      const st = (this.steered[i] = c.steerAngle * ax.steer * clamp(1 - Math.abs(vF) / ax.steerTo, 0, 1) + (d.toe[i] ?? 0) * 0.45), cs = Math.cos(st), sn = Math.sin(st);
+      const st = (this.steered[i] = c.steerAngle * ax.steer * (ax.steer < 0 ? this.astern : 1) * clamp(1 - Math.abs(vF) / ax.steerTo, 0, 1) + (d.toe[i] ?? 0) * 0.45), cs = Math.cos(st), sn = Math.sin(st);
       const Fw: V3 = [F[0] * cs + Y[0] * sn, F[1] * cs + Y[1] * sn, F[2] * cs + Y[2] * sn], Lw: V3 = [Y[0] * cs - F[0] * sn, Y[1] * cs - F[1] * sn, Y[2] * cs - F[2] * sn];
       const wider = h.brace && Z[2] > 0 ? h.brace * clamp((s * -Y[2] - LEANT) / LEANT, 0, 1) : 0;
       const hub = body.out(ax.x + shove.x, s * (ax.y + wider) + shove.y, ax.radius + (ax.up ?? 0) - H - droop);

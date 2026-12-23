@@ -1,5 +1,5 @@
 import { Car } from './sim/car';
-import { CarModel, PAINTS, PLAYER_MODELS, modelHandling } from './sim/data';
+import { CarModel, PAINTS, PLAYER_MODELS, modelHandling, steersAllRound } from './sim/data';
 import { EVERYTHING, GARAGE, kindOf } from './sim/garage';
 import { Damage, DEFAULT_LOADOUT, Loadout, panelName } from './sim/damage';
 import { SoftGround } from './sim/dirt';
@@ -181,6 +181,14 @@ function nextDiff(c: Car) {
   hud.push(`${end === 'diffFront' ? 'FRONT' : 'BACK'} DIFF ${DIFFS[diff][0]}`, '#58d16a');
 }
 
+/** C: on something that steers with all four wheels, only the front ones, and back again. It stays that way from one go to the next */
+let frontOnly = false;
+function toggleRearSteer(c: Car) {
+  if (!steersAllRound(c.model)) { hud.push('Only the front wheels steer on this one', WHITE); return; }
+  frontOnly = !frontOnly;
+  hud.push(frontOnly ? 'FOUR-WHEEL STEERING OFF: front wheels only' : 'FOUR-WHEEL STEERING ON', GREEN);
+}
+
 /** R: back on its wheels if it is over, otherwise whatever the event has it do */
 function pressR({ def, w, me }: Run) {
   const free = def.reset === 'repair', lying = rolling(me);
@@ -282,6 +290,8 @@ function frame(now: number) {
   if (paused || tune.visible || !renderer.chase) mouse.release();
   if (kb.hit('KeyR')) pressR(r);
   if (kb.hit('KeyL')) nextDiff(me);
+  if (kb.hit('KeyC')) toggleRearSteer(me);
+  for (const c of r.controllers) if (c instanceof PlayerController) c.frontOnly = frontOnly;
   if (kb.hit('Digit1')) pressOne(r);
   if (tune.invincible) w.invincible.add(me.id); else w.invincible.delete(me.id);
 
@@ -317,7 +327,7 @@ function frame(now: number) {
   audio.update(w.car(renderer.followId), renderer.excitement);
   const hint = typeof def.hint === 'string' ? def.hint : def.hint(me);
   const views = 'V camera' + (renderer.chase ? ' · Mouse look, click to hold it' : ' · Q/E turn view') + ' · ';
-  hud.draw(renderer.ctx, renderer.W, renderer.H, w, me, paused ? 0 : dt, time, views + hint, tune.visible ? 300 : 0, timer);
+  hud.draw(renderer.ctx, renderer.W, renderer.H, w, me, paused ? 0 : dt, time, views + (steersAllRound(me.model) ? 'C four-wheel steering · ' : '') + hint, tune.visible ? 300 : 0, timer);
   tune.telemetry(me);
 
   def.tick?.(r);

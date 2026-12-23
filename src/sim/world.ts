@@ -118,7 +118,7 @@ export class World {
     this.stand();
     if (this.countdown > 0) {
       this.countdown -= dt;
-      for (const c of this.cars) c.controls = { throttle: 0, brake: 0, steer: inputs.get(c.id)?.steer ?? 0, handbrake: true };
+      for (const c of this.cars) { const i = inputs.get(c.id); c.controls = { throttle: 0, brake: 0, steer: i?.steer ?? 0, handbrake: true, frontOnly: i?.frontOnly }; }
     } else {
       for (const c of this.cars) {
         const i = inputs.get(c.id);

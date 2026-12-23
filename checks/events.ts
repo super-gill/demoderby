@@ -15,7 +15,7 @@ import { World } from '../src/sim/world';
 
 /** The truck events: node checks/go.mjs events [sprint|jump|baja] [how many] [soft: 1 for ground that ruts] [vehicle, instead of the usual] */
 const only = process.argv[2] ?? 'all', many = +(process.argv[3] ?? 0), soft = +(process.argv[4] ?? 0);
-const who = EVERYTHING.find((m) => m.name === process.argv[5]), field = who ? [who] : DESERT_RACE.rivals!.models!;
+const who = process.argv[5] ? EVERYTHING.find((m) => m.name.includes(process.argv[5])) : undefined, field = who ? [who] : DESERT_RACE.rivals!.models!;
 const f = (x: number, d = 1) => x.toFixed(d);
 const on = (name: string, go: () => string) => { if (only === 'all' || only === name) console.log(`${name}: ${go()}`); };
 
