@@ -34,6 +34,8 @@ export interface Axle {
   rated: number;
   /** how much higher than the ground it stands at rest, for the wheels at the ends of a track, m */
   up?: number;
+  /** inside a track it is not the wheel that touches things but the track round it: points along its share of that, halfway to each neighbour and round the nose, as [forward, down] from the hub, m */
+  skin?: [number, number][];
   /** per wheel: spring N/m and damper N s/m, and the same for the anti-roll bar between the pair */
   spring: number; damp: number; bar: number; barDamp: number;
 }
@@ -106,6 +108,8 @@ const SITS = 0.12;
 const PLOUGHS = 0.3;
 /** and what digging takes out of a wheel that is still spinning after the driver has lifted off, the same way */
 const SPENDS = 0.8;
+/** how far round the nose of a track can roll up something, from straight down, rad, and how many steps that is felt in */
+const ROUND = 1.35, NOSE = 4;
 /** steepest that a tyre climbs an edge, rise over run */
 const CLIMB = 1.2;
 
@@ -149,12 +153,25 @@ function truckOf(c: Car): Chassis {
   });
   /** the wheels inside a track, front to back. Those on the ground share the weight so that it balances; those at the ends carry none until they meet something */
   const row = (t: Tracks): Axle[] => {
+    const R = c.model.wheelRadius, at = axlesAt(c.model, h).map((x, k, xs): [number, number] => [x, k === 0 ? t.ends[0].up : k === xs.length - 1 ? t.ends[1].up : 0]);
+    const skin = at.map(([x, z], k) => {
+      const out: [number, number][] = k && k < at.length - 1 ? [[0, R]] : [];
+      for (const q of [k - 1, k + 1]) {
+        const next = at[q], way = q > k ? -1 : 1;
+        // round the outside of the last wheel, up to nearly level with its axle
+        if (!next) { const o = at[k ? k - 1 : 1], from = Math.atan2(z - o[1], Math.abs(x - o[0])); for (let i = 0; i <= NOSE; i++) { const a = from + ((ROUND - from) * i) / NOSE; out.push([way * Math.sin(a) * R, Math.cos(a) * R]); } continue; }
+        // pulled straight between two of the same size, so it runs the way their hubs do
+        const l = Math.hypot(next[0] - x, next[1] - z), f = (next[0] - x) / l, d = (z - next[1]) / l;
+        for (const u of [0.25, 0.5]) out.push([f * u * l - d * way * R, d * u * l + Math.abs(f) * R]);
+      }
+      return out;
+    });
     const xs = axlesAt(c.model, h), on = xs.slice(1, -1), mid = on.reduce((q, x) => q + x, 0) / on.length, wide = on.reduce((q, x) => q + (x - mid) ** 2, 0) / on.length, each = (m * G) / carry;
     return xs.map((x, k) => {
       const end = k === 0 ? t.ends[0] : k === xs.length - 1 ? t.ends[1] : null;
       return {
         x, y: s.wheelY, out: 0, radius: c.model.wheelRadius, width: s.tyreWidth, steer: 0, steerTo: Infinity, drive: 1 / xs.length, brake: 1 / xs.length, hand: true,
-        grip: x > 0 ? h.gripFront : h.gripRear, lock: 1, load: end ? 0 : each * (1 - (mid * (x - mid)) / wide), rated: each, up: end?.up, spring, damp, bar: 0, barDamp: 0,
+        grip: x > 0 ? h.gripFront : h.gripRear, lock: 1, load: end ? 0 : each * (1 - (mid * (x - mid)) / wide), rated: each, up: end?.up, skin: skin[k], spring, damp, bar: 0, barDamp: 0,
       };
     });
   };
@@ -278,9 +295,9 @@ export class Wheels implements Gear {
       // the tyre stands a little outside the line its weight is carried on
       const out = s * (ax.out - wider), reach = droop + Math.min(bump, Math.max(0, was[i]) + STEP_UP);
       if (!flat) { const up = droop + was[i]; under.tyre(i, [body.p[0] + hub[0] + low[0] * R + Lw[0] * out + Z[0] * up, body.p[1] + hub[1] + low[1] * R + Lw[1] * out + Z[1] * up, body.p[2] + hub[2] + low[2] * R + Z[2] * up], Fw, Lw, R, W); }
-      const feel = (a: number, y: number) => {
+      const feel = (k: number, f: number, y: number) => {
         // an edge is no lower than the middle until it leans more than a corner makes it: near a wall it must grip as it does anywhere
-        const k = Math.cos(a) * R, f = Math.sin(a) * R, dip = Math.sign(Lw[2]) * Math.max(0, Math.abs(Lw[2]) - LEANT) * y;
+        const dip = Math.sign(Lw[2]) * Math.max(0, Math.abs(Lw[2]) - LEANT) * y;
         const r: V3 = [hub[0] + low[0] * k + fore[0] * f + Lw[0] * y, hub[1] + low[1] * k + fore[1] * f + Lw[1] * y, hub[2] + low[2] * k + fore[2] * f + dip];
         const z = body.p[2] + r[2];
         const up = under.height(body.p[0] + r[0] + Lw[0] * out, body.p[1] + r[1] + Lw[1] * out, z + reach) - z;
@@ -288,8 +305,10 @@ export class Wheels implements Gear {
         if (up > most + (y ? 0.002 : 0)) { most = up; best = r; bo = under.on; }
       };
       // on the level the lowest point of the tyre is the only one that matters, and its edge once it leans
-      if (flat) { feel(0, 0); if (Math.abs(Lw[2]) > LEANT) feel(0, (Lw[2] > 0 ? -W : W) / 2); }
-      else for (const a of [0, -0.35, 0.35, -0.75, 0.75, -1.15, 1.15]) for (const y of [0, -W * 0.5, W * 0.5]) feel(a, y);
+      if (flat) { feel(R, 0, 0); if (Math.abs(Lw[2]) > LEANT) feel(R, 0, (Lw[2] > 0 ? -W : W) / 2); }
+      // (a track goes with the hull, however that is pitched: `low` and `fore` do not)
+      else if (ax.skin) { const p = dot3(F, fore), q = dot3(F, low); for (const [f, k] of ax.skin) for (const y of [0, -W * 0.5, W * 0.5]) feel(k * p + f * q, f * p - k * q, y); }
+      else for (const a of [0, -0.35, 0.35, -0.75, 0.75, -1.15, 1.15]) for (const y of [0, -W * 0.5, W * 0.5]) feel(Math.cos(a) * R, Math.sin(a) * R, y);
       const firm = best && !bo && under.gives?.((best as V3)[0] + body.p[0] + Lw[0] * out, (best as V3)[1] + body.p[1] + Lw[1] * out, (best as V3)[2] + body.p[2] + reach);
       if (firm) {
         // It beds into soft ground: its weight is spread over every part of it that is about as deep in as the deepest,
