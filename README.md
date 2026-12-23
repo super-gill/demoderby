@@ -22,42 +22,50 @@ Run `npm run build` and commit `index.html` along with source changes so the liv
 
 ## Events
 
-An event is one `EventDef` (`src/game/events/event.ts`): its button, arena, vehicle, rivals, what R and 1 do, what it says and its results. To add one, write a definition and put it in `MENU` in `src/game/events/index.ts`; nothing else changes. Spread a similar one and change what differs, as the races do from `RACE`. Then run `node checks/go.mjs modes`.
+The menu is three lists, and anything on one goes with anything on the others:
 
-If it needs rules of its own, give it `mode: 'event'` and set `w.event` in `setup` to something with `step`, `done` and `board` (`EventRules` in `src/sim/events.ts`): the world steps it and the scoreboard draws `board`. `fresh` is for forgetting rounds or misses when it is picked from the menu, and `results` can return `'again'` to go straight into another go.
+- **Vehicles** are `GARAGE` in `src/sim/garage.ts`. A new one goes in there and is then in the menu, on every map and in every game. `tip` in its data is what it says to somebody new to it.
+- **Maps** are `PLACES` in `src/game/events/places.ts`. One with `laps` can be raced on.
+- **Games** are `GAMES` in `src/game/events/arcade.ts`: what there is to do at a place, against whom, with or without a caravan. `needs` says what is missing where one cannot be played, which is only ever for want of something like a track, not for being a daft idea. `home` is for one made for a single place. `SETUPS`, the row on top, are ready-made choices of all three.
+
+`eventFor` turns a choice into one `EventDef` (`src/game/events/event.ts`): its arena, rivals, what R and 1 do, what it says and its results. `lineUp` in `start.ts` finds room for everybody, however long they are: a grid on a track, two lines facing each other for a derby on one, and spread out anywhere else. After adding to any of the lists run `node checks/go.mjs modes`, and `node checks/go.mjs field` to see whether rivals can drive it.
+
+Anybody put back on a course (`World.putBack`) at a spot that has already beaten them is towed on past it, further each time, and right out of a bog. That is what gets a coach through the desert and a hatchback round the Proving Ground.
+
+If it needs rules of its own, give it `mode: 'event'` and set `w.event` in `setup` to something with `step`, `done` and `board` (`EventRules` in `src/sim/events.ts`): the world steps it and the scoreboard draws `board`. `fresh` is for forgetting rounds or misses when it is started from the menu, and `results` can return `'again'` to go straight into another go.
 
 A `Series` strings events together and carries something between them. It puts its own field on the grid, borrows the events' definitions as they are, and has its own results. `BangerNight` (`src/game/banger.ts`) is the only one so far; its rules are in `src/game/night.ts`: heat, figure 8, caravan race, final. Everybody gets a fresh caravan for the caravan race and nobody keeps it; only the car's damage carries on. A career would be another.
 
 ## Monster truck
 
-Has its own menu buttons and is kept out of `CAR_MODELS`, so rivals and banger night never use it. Big sprung wheels roll over whatever is under them; `src/sim/squash.ts` holds how far each car has been flattened, which both the wheels and the renderer read. In The Pit, 10 seconds without getting back on its wheels is out (`OVER_LIMIT`). R rights it: any time in Crush Yard, only once it has come to rest in The Pit.
+Kept out of `CAR_MODELS`, so bangers and banger night rivals never use it. Big sprung wheels roll over whatever is under them; `src/sim/squash.ts` holds how far each car has been flattened, which both the wheels and the renderer read. In The Pit, 10 seconds without getting back on its wheels is out (`OVER_LIMIT`). R rights it: any time in Crush Yard, only once it has come to rest in The Pit.
 
 ## Coach
 
-`DRIVEN_COACH` in `src/sim/data.ts` is on the car menu through `PLAYER_MODELS`, and out of `CAR_MODELS`, so rivals never pick it. It shares its body with `COACH`, the parked scenery, which is left alone. `bus` marks what is different: walls and ramps felt along its whole length, a longer slot on the start grid. `Car.extra` and `Car.nearest` let the AI steer round something that long, and derby drivers go for its tail.
+`DRIVEN_COACH` in `src/sim/data.ts` is on the car menu through `PLAYER_MODELS`, and out of `CAR_MODELS`, so a field of bangers never has one. It shares its body with `COACH`, the parked scenery, which is left alone. `bus` marks what is different: walls and ramps felt along its whole length, a longer slot on the start grid. `Car.extra` and `Car.nearest` let the AI steer round something that long, and derby drivers go for its tail.
 
 ## Trophy truck and rolling ground
 
-`TROPHY_TRUCK` in `src/sim/data.ts` has its own menu button and is kept out of `CAR_MODELS`. Like the monster truck it has an `OffRoad` spec for what differs from a car (travel, droop, wheel weight, damping, anti-roll bar, squat). `OFF_ROAD` is the monster truck, so a new off-road vehicle is a new set of numbers. `stunts` off means the pedals never hold it up on one axle, `dig` is how readily a sideways landing rolls it, and `fragile` is what rolls and hard landings hurt (`KNOCK` in `src/sim/world.ts`); the monster truck takes them on its bodywork only, dents and lost panels that change nothing about how it drives.
+`TROPHY_TRUCK` in `src/sim/data.ts` is kept out of `CAR_MODELS`. Like the monster truck it has an `OffRoad` spec for what differs from a car (travel, droop, wheel weight, damping, anti-roll bar, squat). `OFF_ROAD` is the monster truck, so a new off-road vehicle is a new set of numbers. `stunts` off means the pedals never hold it up on one axle, `dig` is how readily a sideways landing rolls it, and `fragile` is what rolls and hard landings hurt (`KNOCK` in `src/sim/world.ts`); the monster truck takes them on its bodywork only, dents and lost panels that change nothing about how it drives.
 
 An arena can carry a `Terrain` (`src/sim/terrain.ts`), a grid of heights read by `groundAt`. Wheels, rollovers, shadows, tyre marks, dust, the camera and the drawn mesh all use that one grid. Keep it level at 0 along the walls. `desertLoop()` in `src/sim/desert.ts` lays out the first one: whoops, jumps, rollers, a ledge, a banked turn and hills in the middle. `src/render/desert.ts` draws it.
 
 `rattlesnakeRun()` in `src/sim/rattlesnake.ts` is the full course: 2.4 km in six named sections. `COURSE` is a table of corners, each with its radius, its banking and the leg out of it (how high the land is and what bumps are on it). `course: true` on an arena means it has to be followed: cutting across to another part does not count, and R goes back to where the course was left. `sections` turns on the section clock (`src/game/laptimer.ts`), which keeps the best lap and best sections in the browser. Posts of kind `rock` are solid and too tall to land on.
 
-Rivals on rolling ground are `RoughProfile` in `src/game/ai/rough.ts`. It reads the terrain along the course once: corner speed from grip, and over every crest the fastest take-off whose landing is not too hard, then the braking for both. Skill moves those limits, consistency sets how often one is misjudged. It rights itself after a roll and is put back on the course if lost, no quicker than a driver with an R key. The race on Rattlesnake Run is two laps against five of them (`DESERT_RACE` in `src/game/events/race.ts`). How each kind of vehicle likes to be driven is a `Manner`: on tracks they keep the power on in a slide, take harder landings and ease the steering at a crawl, so they can pull themselves out of a bog.
+Rivals on rolling ground are `RoughProfile` in `src/game/ai/rough.ts`. It reads the terrain along the course once: corner speed from grip, and over every crest the fastest take-off whose landing is not too hard, then the braking for both. Skill moves those limits, consistency sets how often one is misjudged. It rights itself after a roll and is put back on the course if lost, no quicker than a driver with an R key. The race on Rattlesnake Run is two laps against five of them (`race` in `src/game/events/race.ts`). How each kind of vehicle likes to be driven is a `Manner`: on tracks they keep the power on in a slide, take harder landings and ease the steering at a crawl, so they can pull themselves out of a bog.
 
 On tracks they go round bends sideways (`slideTo`). `sweep` finds the line with the gentlest bends that fits on the road. From the speed and the bend it works out how hard the tank has to be pulled round, points the nose that far inside with the power on, and slows before the bend, not in it. `Manner.slides` is how hard the least and the most skilled dare to be pulled, in g.
 
 ## Tank
 
-`TANK` in `src/sim/data.ts` (Beryl) has its own menu buttons and is kept out of `CAR_MODELS`. It has no working gun. Nothing in the physics knows it is a tank: it is an `OffRoad` vehicle whose spec has two more things in it, which any vehicle can have.
+`TANK` in `src/sim/data.ts` (Beryl) is kept out of `CAR_MODELS`. It has no working gun. Nothing in the physics knows it is a tank: it is an `OffRoad` vehicle whose spec has two more things in it, which any vehicle can have.
 
 - `tracks`: a row of sprung wheels on each side (a raised one at each end, `rollers` between) that share one tread, so the row lies over whatever is under it. The engine drives and the brakes hold each side separately. Steering asks for a difference in speed over the ground between the two sides and pushes one forward and the other back to get it (`Wheels.steerTracks`): on the spot with no pedal, round an arc with one, and gently at speed. Reversing steers as a car does. The handbrake with steer holds only the inside track. `bite` is how tall a thing its cleats climb. The tread touches with its whole outline (`Axle.skin`), so the sloped run up to the front and back wheels bears on a ledge and pulls, and it crawls up steep ramp ends either way round. A sheer face much over half a metre is still a wall.
 - `bow`: the hull slopes up to its nose and tail, so it bears down on what is lower than that and rides over it (`overBow` in `solid.ts`). The same slope meets the ground, so the nose does not catch on what the tracks are climbing.
 
 Its weight does the flattening, through the same `crush` as everything else, and its strength is the `hull` construction in `build.ts`. `src/render/tank.ts` draws it, laying each track link by link round the wheels where their springs have them.
 
-`RACING_TANK` (Gladys) is a second set of numbers on the same tracks, with its own menu row. What makes it slide where Beryl grips is that `corner` asks for harder turning than `scrub` leaves its tracks able to hold, so with the power on it settles into a drift, and `counterSteer` keeps that from winding up into a spin. More `corner` or less `scrub` is looser. `open` leaves the driver out in a roll cage (`src/render/racingtank.ts`), and `pipes` are open exhausts, which are louder and spit flame on any vehicle that has them. `TANK_RACE` puts five more of them against you for three laps of the Proving Ground; its other races are the ordinary ones, against cars.
+`RACING_TANK` (Gladys) is a second set of numbers on the same tracks. What makes it slide where Beryl grips is that `corner` asks for harder turning than `scrub` leaves its tracks able to hold, so with the power on it settles into a drift, and `counterSteer` keeps that from winding up into a spin. More `corner` or less `scrub` is looser. `open` leaves the driver out in a roll cage (`src/render/racingtank.ts`), and `pipes` are open exhausts, which are louder and spit flame on any vehicle that has them. The tank race is five more of them against you for three laps of the Proving Ground. Between walls on the narrower tracks, rivals in tanks hold back (`walled` in `rough.ts`): there is no room there to run wide.
 
 ## Towing
 
@@ -96,6 +104,14 @@ Ground that can be dug goes below 0, and a block's `top` is 0 where the block is
 
 How deep it goes, how much weight matters to that and how hard it drags are one setting for every arena (`DIRT`), with sliders in the tuning panel (T).
 
+## Every other vehicle
+
+`src/sim/garage.ts` lists everything the player can drive, by kind (`EVERYTHING`, `kindOf`). A new vehicle is a `CarModel` in `src/sim/data.ts` and a place in there; the menu, events and checks read the list. `cls` or `id` picks what is bolted on over the plain body, in `TRIMS` in `src/render/offroad.ts`.
+
+On a model, `pairs` is what differs between the front and back wheels (how far out, how big, how fat), and `y: 0` is a single wheel in the middle, which does nothing against leaning. `without` is bodywork it never had, `dome` rounds the roof, `tip` is said when it is first driven. An `OffRoad` spec with `light: true` is anything too light to climb over cars; `layout: 'tail'` on one also gives each back wheel its own arm.
+
+Something with `rearSteer` steers with all four wheels until its driver presses C (`ControlInput.frontOnly`). The back wheels ease across over `ASTERN` in `src/sim/wheels.ts`.
+
 ## Big jump and sprint
 
 `src/sim/events.ts` holds both. Big jump: clear the row of cars and touch down between the painted lines on the landing ramp, more cars after each clean one, three misses and it is over. Sprint: mirrored lanes out, round the tyres and back, a three round knockout against `src/game/ai/truck.ts`, which eases off for the cars and humps ahead of it (`PACE`). Its `skill` sets how quick it is, and how often it arrives at something too fast.
@@ -130,11 +146,13 @@ Nothing in it may depend on the game mode or the venue. Put differences in the v
 `npm run check` drives every vehicle through scripted key presses and says if anything drives differently from `checks/recorded`. `npm run check -- --record` keeps a deliberate change. The rest:
 
 - `node checks/go.mjs balance` grip and balance as a keyboard drives: full lock, pedals all or nothing, on dirt and tarmac. Fails if a car corners, turns or slides differently from `checks/recorded/balance.json`, grips differently beside a wall, or tips itself over. Run it after any change to `wheels.ts` or the handling numbers (`balance longhorn all` lists every test, `balance all --record` keeps a deliberate change).
-- `node checks/go.mjs modes` every event in the menu, in every vehicle it lets you pick: does it start, run, and give results? Slow; name one by its id, such as `modes sprint`. Run it after adding or changing an event.
+- `node checks/go.mjs modes` everything the menu can come to: every vehicle, on every map, doing everything there is to do there, with and without caravans. Does it start with room for everybody, run, and give results? Slow; name a map, a vehicle or a game to run just those, such as `modes oval Pip race`. Run it after adding to any of the menu's lists.
 - `node checks/go.mjs climb` cars driven into and leant on each other: none may ride up. A car dropped on a roof must stay there, and a tall enough wheel must still climb over one.
 - `node checks/go.mjs hits` every car driven badly into every ramp face, wall, edge and corner, from all round. No hit may add energy or move a car out of nowhere. Name a car to run just that one.
 - `node checks/go.mjs edges` every car half on and half off ramps, walls and fences: no shove sideways, nothing solid showing through the bodywork or tyres.
 - `node checks/go.mjs sound` rolls, landings, resting and eight cars at once on every kind of map. Slow; name a part, such as `sound ramp`, to run just that.
+- `node checks/go.mjs feel Gnat` what each vehicle is like in a few numbers, side by side: speed, how it turns and slides, how often it rolls.
+- `node checks/go.mjs anywhere Gnat 25` one vehicle on every map: does it get about, stay inside, and last?
 - `node checks/go.mjs derby 6` rounds of The Pit between rivals.
 - `node checks/go.mjs race oval 3` whole races between rivals (`oval`, `figure8`, `circuit`, `rallycross` or `all`).
 - `node checks/go.mjs truck doris` what the trucks are loved for: wheelies, nose stands, saving a roll on the tyre edges, landings, and crawling over a crest (`dustdevil` for the trophy truck; add part of a test's name to run just that).
@@ -145,7 +163,7 @@ Nothing in it may depend on the game mode or the venue. Put differences in the v
 - `node checks/go.mjs events` rivals in the sprint and the desert race, and the big jump at five speeds (`events sprint 6` for one of them).
 - `node checks/go.mjs freak doris dome 5` minutes of a truck thrown about at random, flagging any frame where speed, spin, place or energy changes by more than something real could do.
 - `node checks/go.mjs beached` both tanks set down on top of a car at every sort of angle: do both tracks turn, and do they get themselves off?
-- `node checks/go.mjs tanks` whole races between racing tanks: lap times by skill, how often each goes over or is fetched back, and who gets home (`tanks baja 1` for the trophy trucks, `tanks truckProving 1 0.6` for Big Doris alone on the Proving Ground, `tanks tankRace 1 0.95` for one driver alone).
+- `node checks/go.mjs field race proving Gladys same 3` whole races or derbies between rivals in any vehicle on any map: who gets home, lap times, and how often they go over, are fetched back or stand still. `same`, `kind`, `cars` or `any` is who they are up against, then how many, then `tow` for caravans. `all` for every map or vehicle, which takes an hour or so.
 - `node checks/go.mjs wade` every vehicle through a trough of water and one of mud, at different speeds: how much of its weight is still on the ground, what it comes out doing, whether it sticks or rolls. `wade gladys 0.5` is one vehicle, half a metre deep.
 - `node checks/go.mjs skip` the big ones driven and dropped into deep water and mud at speed: whether they skip, how hard the springs work, how they pitch, and how much of each floats at rest.
 - `node checks/go.mjs ruts` soft ground: how deep each vehicle digs, how it drives there against hard ground, whether anything gets stuck in a hole, and whether the same run comes out the same twice. Slow; name a part, such as `ruts driven`. The ground is hard in the other checks unless asked: `freak doris ruts` (or `softcrush`, `pit`, `oval` and others), `show 40 0 1 1`, `truck doris wheelie soft`, `derby 6 1`, `race oval 3 1`, `events sprint 6 1`, `night 3 me 1`.
@@ -160,6 +178,6 @@ Nothing in it may depend on the game mode or the venue. Put differences in the v
 
 ## Controls
 
-Arrows or WASD to drive, Space handbrake, T tuning panel, R repair (test modes), 1 wake/park the other cars, Z/X zoom, M mute, Esc menu. In the test yard L changes the diff. R also flips a vehicle back over once it has stopped.
+Arrows or WASD to drive, Space handbrake, T tuning panel, R repair (test modes), 1 wake/park the other cars, Z/X zoom, C four-wheel steering on and off (monster trucks), M mute, Esc menu. In the test yard L changes the diff. R also flips a vehicle back over once it has stopped.
 
 Commit `bba2a0f` is the last version with the old flat renderer, `da8560e` the last with the old car and truck physics.

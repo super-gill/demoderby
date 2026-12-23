@@ -2,7 +2,7 @@ import { AIDriver } from '../src/game/ai/driver';
 import { DerbyProfile } from '../src/game/ai/derby';
 import { rollPersonality } from '../src/game/ai/personality';
 import { Figure8Profile, RaceProfile } from '../src/game/ai/race';
-import { CARAVAN_OVAL } from '../src/game/events/tow';
+import { CARAVAN_OVAL } from '../src/game/events/race';
 import { bring, makeRoom } from '../src/game/events/start';
 import { NIGHT_EVENTS, Night, restBetweenEvents } from '../src/game/night';
 import { bowl, figureEight, oval } from '../src/sim/arena';

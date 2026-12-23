@@ -21,7 +21,7 @@ for (const [name, make] of Object.entries(VENUES)) {
   for (let run = 0; run < minutes * 2; run++) {
     const arena = make(), w = new World(arena, 'sandbox', run + 1), rng = new Rng(run * 71 + 9), s = arena.spawns[0], c = new Car(model, 'You', '#fff', 7, s.p, s.angle);
     c.isPlayer = true; w.cars.push(c); w.invincible.add(c.id);
-    for (const q of arena.parked ?? []) { const p = new Car(q.kind === 'coach' ? COACH : CAR_MODELS.find((m) => m.cls === q.kind) ?? rng.pick(CAR_MODELS), 'Scrap', '#888', 1, q.p, q.angle); p.controls = { throttle: 0, brake: 0, steer: 0, handbrake: true }; w.cars.push(p); }
+    for (const q of arena.parked ?? []) { const p = new Car(q.kind === 'coach' ? COACH : CAR_MODELS.find((m) => m.cls === q.kind) ?? rng.pick(CAR_MODELS), 'Scrap', '#888', 1, q.p, q.angle); p.scrap = true; p.controls = { throttle: 0, brake: 0, steer: 0, handbrake: true }; w.cars.push(p); }
     w.stand();
     let keys = { throttle: 1, brake: 0, steer: 0, handbrake: false }, until = 0, stuck = 0;
     const m = c.mass, power = c.handling.enginePower * 1000;

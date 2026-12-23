@@ -5,6 +5,8 @@ import type { World } from '../sim/world';
 interface Bests { lap: number; sections: (number | null)[] }
 interface Store { get(k: string): string | null; set(k: string, v: string): void }
 
+const HOME: Record<string, string> = { rattlesnake: 'dustdevil', proving: 'gladys' };
+
 /** seconds spent off the course before it says anything about it */
 const LOST_AFTER = 1.2;
 
@@ -30,7 +32,8 @@ export class LapTimer {
     this.names = s.map((q) => q.name);
     this.times = s.map(() => null);
     this.gains = s.map(() => null);
-    this.key = `demoderby.best.${w.arena.id}.v1`;
+    // the times set in what each course was built for came first, and are still where they were
+    this.key = `demoderby.best.${w.arena.id}${HOME[w.arena.id] === c.model.id ? '' : '.' + c.model.id}.v1`;
     let old: Partial<Bests> = {};
     try { old = JSON.parse(store.get(this.key) || '{}') ?? {}; } catch { /* not ours to read, start again */ }
     this.bests = { lap: old.lap || 0, sections: s.map((_, i) => old.sections?.[i] || null) };

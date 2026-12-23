@@ -4,6 +4,8 @@ export interface ControlInput {
   brake: number; // 0..1, becomes reverse when nearly stopped
   steer: number; // -1 (left) .. +1 (right)
   handbrake: boolean;
+  /** back wheels held straight, on something that steers with those too. Left out, they steer */
+  frontOnly?: boolean;
 }
 export const NO_INPUT: ControlInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 

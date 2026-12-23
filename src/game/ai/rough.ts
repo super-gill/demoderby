@@ -28,7 +28,11 @@ interface Manner {
 const WHEELS: Manner = { nerve: 1, slow: 1, loose: 0.3, gather: 1, settle: 1.8, sees: 30, closes: 0.6 };
 /** Tracks go round bends sideways with the power on, so a slide is only trouble once it is nearly broadside. */
 const TRACKS: Manner = { nerve: 1.3, slow: 0.8, loose: 0.9, gather: 0.5, settle: 0.6, sees: 45, closes: 0.45, slides: [0.27, 0.6] };
-const mannerOf = (c: Car) => (c.model.monster?.tracks ? TRACKS : WHEELS);
+/** Between walls they go round the ordinary way: there is no room to be sideways in. */
+const INDOORS: Manner = { ...TRACKS, slides: undefined, sees: WHEELS.sees, closes: WHEELS.closes };
+/** between walls, how much of that speed they use: a tank that runs wide there is soon on top of the wall, or of another one. On anything as wide as the oval, all of it */
+const walled = (width: number) => lerp(0.4, 1, clamp((width - 15) / 3, 0, 1));
+const mannerOf = (c: Car, arena: Arena) => (!c.model.monster?.tracks ? WHEELS : arena.desert ? TRACKS : INDOORS);
 
 /** What the course is like, the same for every driver: the line to take and the shape of the ground along it. */
 interface Course {
@@ -106,8 +110,8 @@ function flight(c: Course, k: number, v: number): { hit: number; on: number } | 
 
 /** Reads the whole course once: corners by grip, crests by how hard the landing would be, then the braking for both. */
 function plan(arena: Arena, me: Car, skill: number): Float32Array {
-  const c = survey(arena, !!mannerOf(me).slides), n = c.n, mu = Math.min(me.handling.gripFront, me.handling.gripRear) * arena.surfaceGrip;
-  const t = mannerOf(me), lateral = t.slides ? lerp(t.slides[0], t.slides[1], skill) : mu * lerp(0.42, 0.68, skill), nerve = lerp(3.2, 6.4, skill) * t.nerve, top = lerp(21, TOP, skill), slow = t.slides ? G * lerp(0.3, 0.6, skill) : mu * G * lerp(0.35, 0.55, skill) * t.slow;
+  const t = mannerOf(me, arena), c = survey(arena, !!t.slides), n = c.n, mu = Math.min(me.handling.gripFront, me.handling.gripRear) * arena.surfaceGrip, tight = t === INDOORS ? walled(arena.trackWidth!) : 1;
+  const lateral = t.slides ? lerp(t.slides[0], t.slides[1], skill) : mu * lerp(0.42, 0.68, skill) * tight, nerve = lerp(3.2, 6.4, skill) * t.nerve, top = lerp(21, TOP, skill) * tight, slow = t.slides ? G * lerp(0.3, 0.6, skill) : mu * G * lerp(0.35, 0.55, skill) * t.slow;
   const dare = new Float32Array(n), land: { i: number; to: number }[] = [];
   for (let i = 0; i < n; i++) {
     dare[i] = Math.min(top, Math.sqrt((lateral * G) / Math.max(Math.abs(c.bend[i]), 1e-4)));
@@ -157,9 +161,9 @@ export const RoughProfile: AIProfile = {
   id: 'rough',
   drive(d: AIDriver, w: World, me: Car, dt: number): ControlInput {
     const idle = { throttle: 0, brake: 0, steer: 0, handbrake: false }, line = w.arena.centerline;
-    if (!line || !me.truck || !w.arena.terrain) return idle;
+    if (!line || !w.arena.terrain) return idle;
     if (w.countdown > 0) return idle;
-    const { p, mem: m } = d, c = survey(w.arena, !!mannerOf(me).slides), n = c.n, i = me.trackIdx;
+    const { p, mem: m } = d, c = survey(w.arena, !!mannerOf(me, w.arena).slides), n = c.n, i = me.trackIdx;
     let mine = plans.get(d);
     if (mine?.arena !== w.arena) plans.set(d, mine = { arena: w.arena, dare: plan(w.arena, me, p.skill) });
 
@@ -170,10 +174,10 @@ export const RoughProfile: AIProfile = {
     if (m.lying > 0.9 + (1 - p.skill) * 1.5) { setUpright(me, w.arena, w.cars); m.lying = m.over = 0; }
     m.lost = distToLine(line, me.pos).d > w.arena.trackWidth! * 1.4 ? (m.lost ?? 0) + dt : 0;
     if (ahead(m.mark ?? i, i, n) > 6 && ahead(m.mark ?? i, i, n) < n) { m.mark = i; m.idle = 0; } else { m.mark ??= i; m.idle = (m.idle ?? 0) + dt; }
-    if (m.over > 7 || m.lost > 2.5 || m.idle > 9) { w.putBack(me); m.over = m.lost = m.idle = m.back = 0; m.mark = me.trackIdx; return idle; }
+    if (m.over > 7 || m.lost > 2.5 || m.idle > (me.putBackAt.goes ? 5 : 9)) { w.putBack(me); m.over = m.lost = m.idle = m.back = 0; m.mark = me.trackIdx; return idle; }
     if (over) return idle;
 
-    const tracks = !!me.model.monster?.tracks, t = mannerOf(me);
+    const tracks = !!me.model.monster?.tracks, t = mannerOf(me, w.arena);
     const f = me.forward, vF = me.vel.x * f.x + me.vel.y * f.y, speed = me.speed;
     const facing = wrapAngle(Math.atan2(c.ty[i], c.tx[i]) - me.angle);
     if (me.air > 0.05) {
