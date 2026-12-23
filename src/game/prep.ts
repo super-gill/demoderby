@@ -23,6 +23,11 @@ export const PREP_SLOTS: PrepSlot[] = [
     { value: 'half', label: 'Half cage', cost: 110, hint: 'Tough: the roof holds half as much again when something lands on you or you roll, and the doors hold better too. 55 kg.' },
     { value: 'full', label: 'Full cage', cost: 220, hint: 'Very tough: the roof holds twice as much, the doors nearly that, and both ends have something firm behind them. 110 kg, so you are slower to get going.' },
   ] },
+  { key: 'plating', label: 'WELDING', options: [
+    { value: 'none', label: 'Nothing welded', cost: 0, hint: '' },
+    { value: 'doors', label: 'Door plates', cost: 80, hint: 'Steel over the doors, so side hits do less. 50 kg.' },
+    { value: 'full', label: 'Steel exoskeleton', cost: 240, hint: 'Rails welded right round the outside. Both ends and the doors take far more before they fold, but it does little for the roof. 160 kg, so you are slower.' },
+  ] },
   { key: 'tyres', label: 'TYRES', options: [
     { value: 'street', label: 'Street tyres', cost: 0, hint: '' },
     { value: 'dirt', label: 'Dirt tyres', cost: 50, hint: '6% more grip, but the wheels break sooner.' },
@@ -53,7 +58,7 @@ export function prepSlots(bus?: boolean): PrepSlot[] {
   return PREP_SLOTS.map((s) => ({ ...s, options: s.options.map((o) => ({ ...o, hint: hints[`${s.key}:${o.value}`] ?? o.hint, label: o.value === 'relocated' ? 'Radiator in the aisle' : o.label })) }));
 }
 
-const get = (l: Loadout, k: keyof Loadout) => String(l[k]);
+const get = (l: Loadout, k: keyof Loadout) => String(l[k] ?? DEFAULT_LOADOUT[k]);
 export function setPrep(l: Loadout, k: keyof Loadout, v: string): Loadout {
   const val = v === 'true' ? true : v === 'false' ? false : v;
   return { ...l, [k]: val } as Loadout;
@@ -77,6 +82,8 @@ export function rivalPrep(p: Personality, rng: Rng): Loadout {
     { k: 'radiator', v: 'relocated', w: 0.3 + p.caution * 0.8 },
     { k: 'cage', v: 'half', w: 0.4 + p.caution * 0.6 },
     { k: 'cage', v: 'full', w: 0.2 + p.caution * 0.9 },
+    { k: 'plating', v: 'doors', w: 0.2 + p.caution * 0.5 },
+    { k: 'plating', v: 'full', w: 0.1 + p.caution * 0.3 + p.aggression * 0.3 },
     { k: 'tyres', v: 'dirt', w: 0.2 + p.skill * 0.5 },
     { k: 'tyres', v: 'reinforced', w: 0.3 + p.caution * 0.4 },
     { k: 'engineTune', v: 'hot', w: 0.2 + p.aggression * 0.8 - p.caution * 0.3 },

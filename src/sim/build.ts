@@ -21,7 +21,7 @@ export interface Skin {
 export const SKINS = {
   steel: { hold: 1, fixings: 1 },
   /** one-piece show bodywork on a monster truck */
-  fibreglass: { hold: 1.6, fixings: 0.8 },
+  fibreglass: { hold: 1.6, fixings: 0.35 },
   /** thicker panels bolted to the tubes, as on desert racers and buggies */
   composite: { hold: 1.9, fixings: 1.2 },
 } satisfies Record<string, Skin>;
@@ -71,6 +71,11 @@ function reinforcement(l: Loadout): Record<Part, number> {
     const full = l.cage === 'full';
     r.middle *= full ? 1.7 : 1.3; r.roof *= full ? 2 : 1.5;
     r.nose *= full ? 1.45 : 1.2; r.tail *= full ? 1.45 : 1.2;
+  }
+  if (l.plating === 'doors') r.middle *= 1.3;
+  if (l.plating === 'full') {
+    // a skeleton on the outside: rails from end to end. It does little for the roof
+    r.nose *= 1.4; r.tail *= 1.4; r.middle *= 1.5; r.roof *= 1.1;
   }
   if (l.stripped) r.middle *= 0.92;
   return r;

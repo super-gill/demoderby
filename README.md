@@ -70,6 +70,8 @@ One engine runs every sit-in vehicle on every map. `src/sim/rig.ts` is a vehicle
 
 `build.ts` is the one place that says how strong anything is. A model names its construction (`build` in `data.ts`): `unibody`, `ladder` (pickups, big 4x4s), `coach`, `monster` (tubes in a plastic shell) or `tubular` (trophy trucks, and later buggies and truggies). Each has a strength for its nose, middle, tail and roof, for its own weight, and a skin. `gauge` is thicker or thinner metal than others of its kind. Whatever is fitted in the pits multiplies those strengths (`reinforcement`), and `Structure` is the result for one vehicle.
 
+What is drawn follows it: `src/render/inside.ts` puts the seats, wheel, dash, cage and frame of tubes inside the body, bent by the same dents and flattening. Over tubes a lost panel is a gap you see the frame through, and the roof is a panel too. `fixings` is how readily a skin tears off.
+
 Every kind of hit reads it. A crash (`Damage.applyImpact`) is shared out by weight (`heft`), dents the skin by what that is made of, and hurts the frame and what is inside by the strength of the structure there. Something on top (`crush` in `squash.ts`) folds what is under it once it presses harder than that holds: weight standing there, or the work done stopping something that came down on it. Rolls and landings (`World.knocked`) use the same numbers. Nothing is indestructible, so never put a floor under a strength.
 
 `layout` says where the engine, radiator, tank and steering gear are for damage, smoke and the HUD: `nose`, `tail` (the coach) or `middle` (Big Doris, all of it low down inside the frame). Weight balance is separate, in `handling`.

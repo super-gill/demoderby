@@ -15,23 +15,26 @@ export interface Loadout {
   tyres: 'street' | 'dirt' | 'reinforced';
   engineTune: 'stock' | 'hot';
   fuelCell: boolean; // relocated, protected tank
+  plating?: 'none' | 'doors' | 'full'; // steel welded to the outside: over the doors, or all the way round
   stripped?: boolean; // interior out: lighter, but less in the doors
 }
 export const DEFAULT_LOADOUT: Loadout = {
-  bullBar: false, radiator: 'stock', cage: 'none', tyres: 'street', engineTune: 'stock', fuelCell: false,
+  bullBar: false, radiator: 'stock', cage: 'none', tyres: 'street', engineTune: 'stock', fuelCell: false, plating: 'none',
 };
 export const loadoutMass = (l: Loadout) =>
-  (l.bullBar ? 70 : 0) + (l.radiator === 'heavy' ? 15 : 0) + (l.cage === 'half' ? 55 : l.cage === 'full' ? 110 : 0) + (l.fuelCell ? 20 : 0) - (l.stripped ? 60 : 0);
+  (l.bullBar ? 70 : 0) + (l.radiator === 'heavy' ? 15 : 0) + (l.cage === 'half' ? 55 : l.cage === 'full' ? 110 : 0) + (l.fuelCell ? 20 : 0) + (l.plating === 'doors' ? 50 : l.plating === 'full' ? 160 : 0) - (l.stripped ? 60 : 0);
 
-/** Bolt-on panels that can be knocked off. The structure (frame, cage, engine, wheel mounts) stays. */
-export type PanelId = 'bonnet' | 'boot' | 'wingL' | 'wingR' | 'doorL' | 'doorR' | 'bumperF' | 'bumperR';
-export const PANELS: PanelId[] = ['bonnet', 'boot', 'wingL', 'wingR', 'doorL', 'doorR', 'bumperF', 'bumperR'];
+/** Bolt-on panels that can be knocked off. A roof only comes off where it is a cover over tubes; on a car it is part of the shell. The structure (frame, cage, engine, wheel mounts) stays. */
+export type PanelId = 'bonnet' | 'boot' | 'wingL' | 'wingR' | 'doorL' | 'doorR' | 'bumperF' | 'bumperR' | 'roof';
+export const PANELS: PanelId[] = ['bonnet', 'boot', 'wingL', 'wingR', 'doorL', 'doorR', 'bumperF', 'bumperR', 'roof'];
 export const PANEL_NAMES: Record<PanelId, string> = {
-  bonnet: 'BONNET', boot: 'BOOT LID', wingL: 'LEFT WING', wingR: 'RIGHT WING', doorL: 'LEFT DOOR', doorR: 'RIGHT DOOR', bumperF: 'FRONT BUMPER', bumperR: 'REAR BUMPER',
+  bonnet: 'BONNET', boot: 'BOOT LID', wingL: 'LEFT WING', wingR: 'RIGHT WING', doorL: 'LEFT DOOR', doorR: 'RIGHT DOOR', bumperF: 'FRONT BUMPER', bumperR: 'REAR BUMPER', roof: 'ROOF',
 };
 export const panelName = (p: PanelId, bus?: boolean, truck?: boolean) => (p === 'boot' && bus ? 'ENGINE COVER' : p === 'boot' && truck ? 'REAR BODYWORK' : PANEL_NAMES[p]);
+/** how much deeper dents look than what they do to the car underneath */
+const SHOW = 1.2;
 /** how much crush a panel takes before its hinges or bolts let go (bigger = tougher) */
-const PANEL_TOUGH: Record<PanelId, number> = { bonnet: 3.2, boot: 2.8, wingL: 2.0, wingR: 2.0, doorL: 3.0, doorR: 3.0, bumperF: 2.3, bumperR: 2.3 };
+const PANEL_TOUGH: Record<PanelId, number> = { bonnet: 3.2, boot: 2.8, wingL: 2.0, wingR: 2.0, doorL: 3.0, doorR: 3.0, bumperF: 2.3, bumperR: 2.3, roof: 3 };
 
 /** Health values are 0..1 (1 = perfect). Zone crush is 0..100 (100 = fully crushed). */
 export class Damage {
@@ -54,7 +57,7 @@ export class Damage {
   steerPull = 0; // -1..1, which way a bent rack pulls
   sputter = 0; // seconds of misfire left
   /** 0..1 per panel; at 0 it falls off */
-  panel: Record<PanelId, number> = { bonnet: 1, boot: 1, wingL: 1, wingR: 1, doorL: 1, doorR: 1, bumperF: 1, bumperR: 1 };
+  panel: Record<PanelId, number> = { bonnet: 1, boot: 1, wingL: 1, wingR: 1, doorL: 1, doorR: 1, bumperF: 1, bumperR: 1, roof: 1 };
   /** how far each wheel's mount has been shoved by crushed structure, car-local m */
   wheelShift = [0, 1, 2, 3].map(() => ({ x: 0, y: 0 }));
 
@@ -187,8 +190,8 @@ export class Damage {
     // a missing bumper leaves nothing to soak up the first few centimetres
     if ((zone === 'front' && !this.attached('bumperF')) || (zone === 'rear' && !this.attached('bumperR'))) blow *= 1.15;
     // the outside dents by what it is made of, and what is underneath is hurt by how strong the structure is there
-    const st = this.structure, share = lx / df.hl, skin = st.dent(share), d = blow / st.side(share), sheltered = skin / st.side(share);
-    const crease = blow / skin;
+    const st = this.structure, share = lx / df.hl, skin = st.dent(share), d = blow / st.side(share), sheltered = skin / st.side(share) / SHOW;
+    const crease = (blow * SHOW) / skin;
     const added = df.dent({ x: lx, y: ly }, { x: dx, y: dy }, crease * 0.03, 0.55 + Math.min(0.9, crease * 0.025));
     this.chassis -= (d / 100) * 0.5;
     // once a zone is folded up to the frame, the energy goes into the frame instead of the crumple zone

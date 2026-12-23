@@ -330,7 +330,7 @@ export class World {
       d.panel[id] = Math.max(0, d.panel[id] - (lost.cabin * 14 + lost.body * 20) * (0.6 + rnd() * 0.8));
       if (!d.attached(id)) this.events.push({ t: 'panel', car: c.id, panel: id });
     };
-    pop(lx > c.model.cabinFront ? 'bonnet' : lx < c.model.cabinRear ? 'boot' : ly < 0 ? 'doorL' : 'doorR');
+    pop(d.structure.tubes && lx <= c.model.cabinFront && lx >= c.model.cabinRear ? 'roof' : lx > c.model.cabinFront ? 'bonnet' : lx < c.model.cabinRear ? 'boot' : ly < 0 ? 'doorL' : 'doorR');
     if (d.squash && d.squash.amount > 0.45 && !d.squash.flat) {
       d.squash.flat = true;
       this.events.push({ t: 'flat', car: c.id, by: by.id });
@@ -392,7 +392,7 @@ export class World {
     const room = Math.max(0, cab ? sq.cabinAt(k.x, k.y) - st.keeps : sq.bodyAt(k.x, k.y) - SHELL), fold = Math.min(room, (down * (cab ? 0.13 : 0.06) * (looks ? 2.5 : 1)) / (st.tubes ? 1 : cab ? st.part.roof : st.part.middle));
     if (fold > 0 && !k.under) { sq.press(k.x, k.y, cab ? fold : 0, cab ? 0 : fold); c.rig.dent(); }
     if (!looks) d.chassis -= (down * 0.006) / st.part.middle;
-    const id: PanelId = k.x > m.cabinFront ? 'bonnet' : k.x < m.cabinRear ? 'boot' : k.y < 0 ? 'doorL' : 'doorR';
+    const id: PanelId = k.x > m.cabinFront ? 'bonnet' : k.x < m.cabinRear ? 'boot' : st.tubes ? 'roof' : k.y < 0 ? 'doorL' : 'doorR';
     this.loosen(c, id, down * 0.1 * (looks ? 1 : 0.6 + rnd() * 0.8));
     if (d.wrecked) this.wreck(c);
   }
@@ -401,7 +401,7 @@ export class World {
   private loosen(c: Car, id: PanelId, by: number) {
     const d = c.damage;
     if (!d.attached(id)) return;
-    d.panel[id] = Math.max(0, d.panel[id] - by);
+    d.panel[id] = Math.max(0, d.panel[id] - by / d.structure.skin.fixings);
     if (!d.attached(id)) this.events.push({ t: 'panel', car: c.id, panel: id });
   }
 

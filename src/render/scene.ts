@@ -296,6 +296,7 @@ export abstract class Scene {
           wingL: [hl - 0.7, -hw, 0.95, 0.45], wingR: [hl - 0.7, hw, 0.95, 0.45],
           doorL: [(cf + cr) / 2 + 0.2, -hw, 1.1, 0.6], doorR: [(cf + cr) / 2 + 0.2, hw, 1.1, 0.6],
           bumperF: [hl, 0, 0.22, hw * 2 - 0.2], bumperR: [-hl, 0, 0.22, hw * 2 - 0.2],
+          roof: [(cf + cr) / 2, 0, cf - cr - 0.5, hw * 2 - 0.5],
         };
         if (m.bus) {
           spec.boot = [-hl, 0, 0.7, hw * 1.5];

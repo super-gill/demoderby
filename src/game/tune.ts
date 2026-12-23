@@ -150,6 +150,7 @@ export class TunePanel {
     html += sel('bullBar', [['false', 'None'], ['true', 'Bull bar (+70kg, shields front)']]);
     html += sel('radiator', [['stock', c.model.bus ? 'Stock, rear' : 'Stock, front'], ['heavy', c.model.bus ? 'Heavy duty, rear' : 'Heavy duty, front'], ['relocated', c.model.bus ? 'Moved to the aisle' : 'Relocated to rear seat']]);
     html += sel('cage', [['none', 'None'], ['half', 'Half cage (+55kg)'], ['full', 'Full cage (+110kg)']]);
+    html += sel('plating', [['none', 'None'], ['doors', 'Door plates (+50kg)'], ['full', 'Steel exoskeleton (+160kg)']]);
     html += sel('tyres', [['street', 'Street'], ['dirt', 'Dirt (grip+, fragile)'], ['reinforced', 'Reinforced (tough)']]);
     html += sel('engineTune', [['stock', 'Stock'], ['hot', 'Hot tune (+15% power, runs hot)']]);
     html += sel('fuelCell', [['false', 'Stock tank'], ['true', 'Protected fuel cell']]);
@@ -188,7 +189,7 @@ export class TunePanel {
         const k = s.dataset.l as keyof Loadout;
         const v = s.value === 'true' ? true : s.value === 'false' ? false : s.value;
         c.damage.loadout = { ...c.damage.loadout, [k]: v } as Loadout;
-        c.applyHandling();
+        c.applyHandling(); c.rig.fit();
         try { localStorage.setItem('demoderby.loadout.v1', JSON.stringify(c.damage.loadout)); } catch { /* ignore */ }
       };
     });

@@ -6,6 +6,8 @@ export type Mat = Float32Array;
 
 /** what `aux.x` on a vertex means when it is not a texture coordinate */
 export const PLAIN = -1, CROWD = -2, GLOW = -3;
+/** a colour that means: leave this face out, there is nothing there */
+export const NONE = -1;
 const STRIDE = 7;
 
 /** A growing list of coloured triangles. No normals: faces are lit flat, from their own slope, on the graphics card. */
@@ -44,7 +46,7 @@ export class Tris {
   /** the band of faces between two outlines with the same number of points */
   loft(A: P3[], B: P3[], col: (i: number) => number, closed = true) {
     const n = A.length;
-    for (let i = 0; i < (closed ? n : n - 1); i++) { const j = (i + 1) % n; this.quad(A[i], A[j], B[j], B[i], col(i)); }
+    for (let i = 0; i < (closed ? n : n - 1); i++) { const j = (i + 1) % n, c = col(i); if (c !== NONE) this.quad(A[i], A[j], B[j], B[i], c); }
   }
   /** upright block over a ground outline */
   prism(pts: { x: number; y: number }[], z0: number, z1: number, side: number, top: number) {
