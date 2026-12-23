@@ -92,7 +92,7 @@ export function run(model: CarModel, d: Drive, fit?: (c: Car, w: World) => void)
   }
   me.mon?.settle(me, arena);
   me.vel = { x: Math.cos(at.angle) * (d.speed ?? 0), y: Math.sin(at.angle) * (d.speed ?? 0) };
-  for (const c of w.cars) fit?.(c, w);
+  if (fit) for (const c of w.cars) fit(c, w); else w.useRigs();
   const out: Run = { trace: [], peak: { yaw: 0, slip: 0, lean: 0, dive: 0, spin: 0 }, dist: 0, chassis: 1 };
   let turned = at.angle, was = at.angle;
   for (let i = 0; i <= d.secs * 60; i++) {
