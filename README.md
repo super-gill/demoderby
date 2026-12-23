@@ -84,7 +84,7 @@ What pushes up on a wheel goes through its spring (`Wheels.buoy`), so the suspen
 
 The surface is only for show (`src/render/pools.ts`): a sheet of points with waves in water and slow-closing furrows in mud. Splashes, clods and mud sticking to paintwork are in `scene.ts`.
 
-Courses over rolling country are laid out by `layCourse` (`src/sim/course.ts`) from a table of corners and what lies between them: Rattlesnake Run, and the Proving Ground (`src/sim/proving.ts`), which has the water, the bogs and the big jumps. A leg's `dips` are its pools.
+Courses over rolling country are laid out by `layCourse` (`src/sim/course.ts`) from a table of corners and what lies between them: Rattlesnake Run, and the Proving Ground (`src/sim/proving.ts`), which has the water, the bogs and the big jumps. A leg's `dips` are its pools. `lakes` lie away from the course: the one inside the first bend is 1.9 m deep, enough to float Big Doris. Anything put back on the track is put back on dry ground, not in the middle of a bog it needed a run at.
 
 ## Soft ground
 

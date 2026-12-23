@@ -108,6 +108,8 @@ export class Pools {
 
   private disturb(s: Sheet, c: World['cars'][number], dt: number) {
     const { pool, nx, ny, at, v } = s, mud = pool.of === 'mud', { body, gear } = c.rig, H = c.handling.cgHeight, m = c.model, reach = c.halfL + 2.5, f = c.forward, r = c.right, fast = Math.min(1, c.speed / 14);
+    // water closes in again round what is only floating there
+    const dent = mud ? 1 : fast, churn = Math.min(1, Math.abs(gear.tread[0] ?? 0) / 14);
     const belly = body.p[2] - H + m.rideHeight - pool.level, foot = body.p[2] - H - pool.level, lane = gear.spec.axles[0], [x0, y0] = pool.box;
     const i0 = Math.max(1, Math.floor((c.pos.x - reach - x0) / CELL)), i1 = Math.min(nx - 2, Math.ceil((c.pos.x + reach - x0) / CELL)), j0 = Math.max(1, Math.floor((c.pos.y - reach - y0) / CELL)), j1 = Math.min(ny - 2, Math.ceil((c.pos.y + reach - y0) / CELL));
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
@@ -115,9 +117,9 @@ export class Pools {
       if (at[q + 1] < -0.1) continue;
       const beyond = Math.max(Math.abs(a) - c.halfL, b - c.halfW), under = beyond < 0, tread = Math.abs(b - lane.y - lane.out) < lane.width / 2 + 0.15;
       if (under) {
-        const to = clamp(tread ? foot : belly, -Math.min(MOST, Math.max(0, at[q + 1]) * 0.9), 0);
+        const to = clamp((tread ? foot : belly) * dent, -Math.min(MOST, Math.max(0, at[q + 1]) * 0.9), 0);
         if (to < 0) { const was = at[q]; at[q] = Math.min(was, was + (to - was) * Math.min(1, dt * (mud ? 14 : 9))); v[k] *= 0.5; }
-        at[q + 2] = Math.min(1, at[q + 2] + dt * (mud ? 6 : 1 + 7 * fast));
+        at[q + 2] = Math.min(1, at[q + 2] + dt * (mud ? 6 : 8 * Math.max(fast, tread ? churn : 0)));
       } else if (beyond < 1.3) {
         // what was pushed out from under it stands up round the outside, most of all at the front
         const w = (1 - beyond / 1.3) * (a > c.halfL * 0.4 ? 1.5 : 0.8) * Math.min(1, c.speed / 5);

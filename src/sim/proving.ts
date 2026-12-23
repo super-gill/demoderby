@@ -1,5 +1,5 @@
 import { Arena, BANK, Post, boundsOf, distToLine, loop, postTop, roundedRect, softSand } from './arena';
-import { Corner, layCourse, row, table } from './course';
+import { Corner, Lake, layCourse, row, table } from './course';
 import { kicker, swell } from './desert';
 import { inPool } from './pool';
 import { Rng } from './vec';
@@ -23,13 +23,16 @@ const COURSE: Corner[] = [
   [-180, 114, 42, 0.5, { name: 'THE FORD', dips: [{ of: 'water', from: -6, to: 18, deep: 0.6, ramp: 6 }], bumps: (y) => 1.2 * swell(y, 44, 26) + 1.2 * swell(y, -34, 26) }],
 ];
 
+/** off the course, past the Ford: deep enough to float anything on big tyres, with banks it can climb out of */
+const LAKE: Lake = { of: 'water', x: -132, y: 4, rx: 21, ry: 40, deep: 1.9, bank: 11 };
+
 /** A proving ground for things on tracks: about 1.5 km of wet earth, with two bogs, three stretches of water and three big jumps */
 export function provingGround(soft = 0): Arena {
-  const { line, terrain, depth, sections, flags, pools } = layCourse({ corners: COURSE, start: -126, half: [HALF_X, HALF_Y], round: ROUND, width: WIDTH }), outer = roundedRect(HALF_X * 2, HALF_Y * 2, ROUND, 8);
+  const { line, terrain, depth, sections, flags, pools } = layCourse({ corners: COURSE, start: -126, half: [HALF_X, HALF_Y], round: ROUND, width: WIDTH, lakes: [LAKE] }), outer = roundedRect(HALF_X * 2, HALF_Y * 2, ROUND, 8);
   const posts: Post[] = [], rng = new Rng(11);
   for (let k = 0; k < 900 && posts.length < 16; k++) {
     const p = { x: (rng.next() * 2 - 1) * (HALF_X - 14), y: (rng.next() * 2 - 1) * (HALF_Y - 14) }, r = 1.2 + rng.next() * 1.8;
-    if (depth(p.x, p.y) > 18 && distToLine(line, p).d > WIDTH / 2 + 9 + r && posts.every((o) => Math.hypot(o.p.x - p.x, o.p.y - p.y) > o.r + r + 14)) posts.push({ p, r, kind: 'rock' });
+    if (depth(p.x, p.y) > 18 && Math.hypot((p.x - LAKE.x) / (LAKE.rx + 9), (p.y - LAKE.y) / (LAKE.ry + 9)) > 1 && distToLine(line, p).d > WIDTH / 2 + 9 + r && posts.every((o) => Math.hypot(o.p.x - p.x, o.p.y - p.y) > o.r + r + 14)) posts.push({ p, r, kind: 'rock' });
   }
   // the bottom of a pond is stones: nothing to rut, and nobody could see it if it did
   const clear = (x: number, y: number) => (pools.some((q) => q.of === 'water' && inPool(q, x, y)) ? 0 : posts.reduce((d, q) => Math.min(d, Math.hypot(q.p.x - x, q.p.y - y) - q.r - DRY), depth(x, y) - DRY));

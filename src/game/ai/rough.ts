@@ -20,12 +20,14 @@ interface Manner {
   loose: number; gather: number;
   /** how quickly it goes back to the line it would like, with nobody in the way: a share of the way each second */
   settle: number;
+  /** how far ahead it looks out for others, m, and how fast it closes on one that is in the way, m/s for each metre between them */
+  sees: number; closes: number;
   /** it goes round bends sideways with the power on, using all of the road (`slideTo`): how hard the least and the most skilled dare to be pulled round, g */
   slides?: [number, number];
 }
-const WHEELS: Manner = { nerve: 1, slow: 1, loose: 0.3, gather: 1, settle: 1.8 };
+const WHEELS: Manner = { nerve: 1, slow: 1, loose: 0.3, gather: 1, settle: 1.8, sees: 30, closes: 0.6 };
 /** Tracks go round bends sideways with the power on, so a slide is only trouble once it is nearly broadside. */
-const TRACKS: Manner = { nerve: 1.3, slow: 0.8, loose: 0.9, gather: 0.5, settle: 0.6, slides: [0.27, 0.6] };
+const TRACKS: Manner = { nerve: 1.3, slow: 0.8, loose: 0.9, gather: 0.5, settle: 0.6, sees: 45, closes: 0.45, slides: [0.27, 0.6] };
 const mannerOf = (c: Car) => (c.model.monster?.tracks ? TRACKS : WHEELS);
 
 /** What the course is like, the same for every driver: the line to take and the shape of the ground along it. */
@@ -191,7 +193,7 @@ export const RoughProfile: AIProfile = {
     for (const o of w.cars) {
       if (o === me) continue;
       const fwd = ahead(i, o.trackIdx, n), back = ahead(o.trackIdx, i, n), lon = fwd <= back ? fwd : -back;
-      if (lon < -7 || lon > 30) continue;
+      if (lon < -7 || lon > t.sees) continue;
       const lat = at(o), gap = lat - here;
       if (Math.abs(lon) < 7 && Math.abs(gap) < 3.6) nudge -= Math.sign(gap || 1) * (3.6 - Math.abs(gap)) * (1.1 - p.aggression * 0.6);
       if (lon < 3 || Math.abs(lat - (c.off[(i + Math.round(lon / STEP)) % n] + (m.lane ?? 0))) > 3) continue;
@@ -200,7 +202,7 @@ export const RoughProfile: AIProfile = {
       // go round on the side with more room, and hang back until that is done
       const side = lat > 0 ? -1 : 1;
       shift = clamp(lat + side * 4 - c.off[(i + Math.round(lon / STEP)) % n], -half * 1.5, half * 1.5);
-      if (Math.abs(gap) < 2.8) cap = Math.min(cap, Math.max(5, theirs + (lon - 6.5 - p.caution * 5) * 0.6));
+      if (Math.abs(gap) < 2.8) cap = Math.min(cap, Math.max(5, theirs + (lon - 6.5 - p.caution * 5) * t.closes));
     }
     // (off the grid they keep to their own side to begin with: tanks that lean on each other climb each other)
     if (tracks) m.lane ??= here - c.off[i];

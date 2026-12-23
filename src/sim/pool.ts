@@ -123,8 +123,9 @@ export function wade(c: Car, body: Body, gear: Wheels, pools: Pool[], reach: num
     const up = heavy * G * space + skim + slam + ride;
     // (it can stop something coming down, and no more than that; a wheel it can only push at as hard as its spring pushes back)
     const lifted = Math.min(up * dt, q.tread >= 0 ? gear.bears(q.tread, -v[2]) * dt : (Math.max(0, -v[2]) + G * dt * 2) / body.give(r, [0, 0, 1]));
-    // (what presses on something round presses on its axle: leaning over, that is what stands it up again when it floats)
-    const { Z } = body, mid: V3 = [r[0] + Z[0] * q.round, r[1] + Z[1] * q.round, r[2] + Z[2] * q.round];
+    // What presses on something round presses on its axle, and what presses on something flat presses square to it, past the
+    // middle of the body. Pushed straight up from the bottom instead, anything that leaned would be tipped right over
+    const { Z } = body, rise = q.round || Math.max(0, -q.z), mid: V3 = [r[0] + Z[0] * rise, r[1] + Z[1] * rise, r[2] + Z[2] * rise];
     body.push([0, 0, lifted], mid);
     // (under a wheel that goes through its spring, so the spring has to take it up)
     if (q.tread >= 0) gear.buoy[q.tread] = lifted / dt;
