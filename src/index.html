@@ -32,6 +32,8 @@
   #menu .keys { margin-top: 10px; }
   button:hover { background: #d8453a; }
   button.alt { background: #3b3b44; }
+  button.main { background: #c9881a; }
+  button.practice { background: #2f7d4a; }
   button:disabled { background: #2b2b30; color: #666; cursor: default; }
   .keys { font-size: 13px; opacity: 0.8; line-height: 1.6; margin-top: 16px; columns: 2; }
   kbd { background: #333; border: 1px solid #555; border-bottom-width: 3px; border-radius: 3px; padding: 0 5px; font-size: 12px; }
@@ -79,30 +81,9 @@
     <div class="row" id="cars"></div>
     <div class="row" id="paints" style="align-items:center"></div>
     <div class="row">
-      <button id="playNight" style="background:#c9881a">BANGER NIGHT: HEAT · FIGURE 8 · FINAL</button>
+      <button id="playNight" class="main">BANGER NIGHT: HEAT · FIGURE 8 · FINAL</button>
     </div>
-    <div class="row" style="align-items:center">
-      <button id="truckShow" style="background:#c9881a">MONSTER TRUCK: FREESTYLE</button>
-      <button id="truckPractice" style="background:#2f7d4a">FREESTYLE PRACTICE</button>
-      <button id="truckJump" style="background:#c9881a">BIG JUMP</button>
-      <button id="truckSprint" style="background:#c9881a">SIDE BY SIDE SPRINT</button>
-      <button id="truckYard" style="background:#2f7d4a">CRUSH YARD</button>
-      <button id="truckPit" style="background:#2f7d4a">TRUCK IN THE PIT</button>
-    </div>
-    <div class="row">
-      <button id="playRattlesnake" style="background:#c9881a">TROPHY TRUCK: RATTLESNAKE RUN</button>
-      <button id="raceRattlesnake" style="background:#c9881a">RACE FIVE RIVALS ON IT</button>
-      <button id="playDesert" style="background:#2f7d4a">DESERT TEST LOOP</button>
-    </div>
-    <div class="row">
-      <button id="playYard">TEST YARD</button>
-      <button id="playTrack">TEST CIRCUIT</button>
-      <button id="play8">FIGURE 8</button>
-      <button id="playOval">OVAL</button>
-      <button id="playRx">RALLYCROSS</button>
-      <button id="playPit">THE PIT: LAST CAR STANDING</button>
-      <button class="alt" disabled>CAREER (LATER)</button>
-    </div>
+    <div id="events"><button id="career" class="alt" disabled>CAREER (LATER)</button></div>
     <div class="keys">
       <div><kbd>↑</kbd>/<kbd>W</kbd> accelerate</div>
       <div><kbd>↓</kbd>/<kbd>S</kbd> brake, then reverse</div>

@@ -3,7 +3,7 @@ import { Car } from './car';
 import { ControlInput } from './types';
 import { heft } from './build';
 import type { PanelId } from './damage';
-import type { TruckEvent } from './events';
+import type { EventRules } from './events';
 import { Freestyle } from './freestyle';
 import { landOf } from './land';
 import { type Rig, stepRigs } from './rig';
@@ -67,7 +67,7 @@ export class World {
   /** freestyle: the run being scored, and how long the crowd gives it (Infinity = practice) */
   show: Freestyle | null = null;
   /** big jump or sprint: decides for itself when it is over */
-  event: TruckEvent | null = null;
+  event: EventRules | null = null;
   /** per car: time it passed each 10-sample checkpoint of race distance, for live gaps */
   private splits = new Map<number, number[]>();
 
