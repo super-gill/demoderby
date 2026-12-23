@@ -246,10 +246,10 @@ export class Hud {
       } else { ctx.fillStyle = zoneColor((1 - d.wheels[i]) * 100); ctx.fillRect(x, y, 8, 30); }
     });
     // engine + radiator markers
-    const radY = d.bus ? (d.loadout.radiator === 'relocated' ? 20 : L / 2 - 16) : d.loadout.radiator === 'relocated' ? L / 2 - 40 : -L / 2 + 8;
+    const radY = d.layout === 'middle' ? 12 : d.layout === 'tail' ? (d.loadout.radiator === 'relocated' ? 20 : L / 2 - 16) : d.loadout.radiator === 'relocated' ? L / 2 - 40 : -L / 2 + 8;
     ctx.fillStyle = '#111'; ctx.fillRect(-14, radY, 28, 8);
     ctx.fillStyle = d.radiator > 0.5 ? '#5ab4ff' : '#ff4a32'; ctx.fillRect(-13, radY + 1, 26 * d.radiator, 6);
-    if (d.fire > 0 && Math.sin(time * 20) > 0) { ctx.fillStyle = '#ff8a1a'; ctx.beginPath(); ctx.arc(0, L / 2 - 14, 10, 0, 6.29); ctx.fill(); }
+    if (d.fire > 0 && Math.sin(time * 20) > 0) { ctx.fillStyle = '#ff8a1a'; ctx.beginPath(); ctx.arc(0, d.layout === 'middle' ? 0 : L / 2 - 14, 10, 0, 6.29); ctx.fill(); }
     ctx.restore();
     // bars
     const bx = 112, bw = 135;

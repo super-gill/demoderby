@@ -1,6 +1,7 @@
 import { clamp } from './vec';
 import { Deform } from './deform';
-import type { CarModel } from './data';
+import { Structure } from './build';
+import type { CarModel, Layout } from './data';
 import type { Squash } from './squash';
 
 export type Zone = 'front' | 'rear' | 'left' | 'right';
@@ -14,23 +15,24 @@ export interface Loadout {
   tyres: 'street' | 'dirt' | 'reinforced';
   engineTune: 'stock' | 'hot';
   fuelCell: boolean; // relocated, protected tank
+  plating?: 'none' | 'doors' | 'full'; // steel welded to the outside: over the doors, or all the way round
   stripped?: boolean; // interior out: lighter, but less in the doors
 }
 export const DEFAULT_LOADOUT: Loadout = {
-  bullBar: false, radiator: 'stock', cage: 'none', tyres: 'street', engineTune: 'stock', fuelCell: false,
+  bullBar: false, radiator: 'stock', cage: 'none', tyres: 'street', engineTune: 'stock', fuelCell: false, plating: 'none',
 };
 export const loadoutMass = (l: Loadout) =>
-  (l.bullBar ? 70 : 0) + (l.radiator === 'heavy' ? 15 : 0) + (l.cage === 'half' ? 55 : l.cage === 'full' ? 110 : 0) + (l.fuelCell ? 20 : 0) - (l.stripped ? 60 : 0);
+  (l.bullBar ? 70 : 0) + (l.radiator === 'heavy' ? 15 : 0) + (l.cage === 'half' ? 55 : l.cage === 'full' ? 110 : 0) + (l.fuelCell ? 20 : 0) + (l.plating === 'doors' ? 50 : l.plating === 'full' ? 160 : 0) - (l.stripped ? 60 : 0);
 
-/** Bolt-on panels that can be knocked off. The structure (frame, cage, engine, wheel mounts) stays. */
-export type PanelId = 'bonnet' | 'boot' | 'wingL' | 'wingR' | 'doorL' | 'doorR' | 'bumperF' | 'bumperR';
-export const PANELS: PanelId[] = ['bonnet', 'boot', 'wingL', 'wingR', 'doorL', 'doorR', 'bumperF', 'bumperR'];
+/** Bolt-on panels that can be knocked off. A roof only comes off where it is a cover over tubes; on a car it is part of the shell. The structure (frame, cage, engine, wheel mounts) stays. */
+export type PanelId = 'bonnet' | 'boot' | 'wingL' | 'wingR' | 'doorL' | 'doorR' | 'bumperF' | 'bumperR' | 'roof';
+export const PANELS: PanelId[] = ['bonnet', 'boot', 'wingL', 'wingR', 'doorL', 'doorR', 'bumperF', 'bumperR', 'roof'];
 export const PANEL_NAMES: Record<PanelId, string> = {
-  bonnet: 'BONNET', boot: 'BOOT LID', wingL: 'LEFT WING', wingR: 'RIGHT WING', doorL: 'LEFT DOOR', doorR: 'RIGHT DOOR', bumperF: 'FRONT BUMPER', bumperR: 'REAR BUMPER',
+  bonnet: 'BONNET', boot: 'BOOT LID', wingL: 'LEFT WING', wingR: 'RIGHT WING', doorL: 'LEFT DOOR', doorR: 'RIGHT DOOR', bumperF: 'FRONT BUMPER', bumperR: 'REAR BUMPER', roof: 'ROOF',
 };
 export const panelName = (p: PanelId, bus?: boolean, truck?: boolean) => (p === 'boot' && bus ? 'ENGINE COVER' : p === 'boot' && truck ? 'REAR BODYWORK' : PANEL_NAMES[p]);
 /** how much crush a panel takes before its hinges or bolts let go (bigger = tougher) */
-const PANEL_TOUGH: Record<PanelId, number> = { bonnet: 3.2, boot: 2.8, wingL: 2.0, wingR: 2.0, doorL: 3.0, doorR: 3.0, bumperF: 2.3, bumperR: 2.3 };
+const PANEL_TOUGH: Record<PanelId, number> = { bonnet: 3.2, boot: 2.8, wingL: 2.0, wingR: 2.0, doorL: 3.0, doorR: 3.0, bumperF: 2.3, bumperR: 2.3, roof: 3 };
 
 /** Health values are 0..1 (1 = perfect). Zone crush is 0..100 (100 = fully crushed). */
 export class Damage {
@@ -53,22 +55,35 @@ export class Damage {
   steerPull = 0; // -1..1, which way a bent rack pulls
   sputter = 0; // seconds of misfire left
   /** 0..1 per panel; at 0 it falls off */
-  panel: Record<PanelId, number> = { bonnet: 1, boot: 1, wingL: 1, wingR: 1, doorL: 1, doorR: 1, bumperF: 1, bumperR: 1 };
+  panel: Record<PanelId, number> = { bonnet: 1, boot: 1, wingL: 1, wingR: 1, doorL: 1, doorR: 1, bumperF: 1, bumperR: 1, roof: 1 };
   /** how far each wheel's mount has been shoved by crushed structure, car-local m */
   wheelShift = [0, 1, 2, 3].map(() => ({ x: 0, y: 0 }));
 
   static forModel(loadout: Loadout, m: CarModel) {
-    // doors run from the windscreen back; a panel van only has doors on the cab
-    const door = m.cabinRear + (m.cabinFront - m.cabinRear) * m.doorFrom;
-    return new Damage(loadout, m.armor, m.length, m.width, { front: m.cabinFront, rear: m.cabinRear, door }, m.bus);
+    return new Damage(loadout, m);
   }
 
-  constructor(public loadout: Loadout = DEFAULT_LOADOUT, public armor = 1, length = 4.6, width = 1.9, public cab = { front: 0.6, rear: -1.3, door: -1.1 }, public bus = false) {
-    this.deform = new Deform(length / 2, width / 2, bus ? 72 : 40);
-    // the cabin cell stops side intrusion; a cage brings that wall closer to the skin
-    const side = (loadout.cage === 'full' ? 0.65 : loadout.cage === 'half' ? 0.8 : 1) * (loadout.stripped ? 1.12 : 1);
+  readonly cab: { front: number; rear: number; door: number };
+  readonly bus: boolean;
+  readonly layout: Layout;
+  constructor(public loadout: Loadout, private model: CarModel) {
+    const m = model;
+    // doors run from the windscreen back; a panel van only has doors on the cab
+    this.cab = { front: m.cabinFront, rear: m.cabinRear, door: m.cabinRear + (m.cabinFront - m.cabinRear) * m.doorFrom };
+    this.bus = !!m.bus;
+    this.layout = m.layout ?? 'nose';
+    this.deform = new Deform(m.length / 2, m.width / 2, m.bus ? 72 : 40);
+    // the cabin cell stops side intrusion; whatever has been welded in brings that wall closer to the skin
+    const side = new Structure(m, DEFAULT_LOADOUT).part.middle / this.structure.part.middle;
     const df = this.deform;
     for (let i = 0; i < df.base.length; i++) if (Math.abs(df.base[i].x) / df.hl <= 0.6) df.limit[i] *= side;
+  }
+
+  private built?: { for: Loadout; as: Structure };
+  /** how strong it is and where. The loadout can be swapped from the tuning panel */
+  get structure(): Structure {
+    if (this.built?.for !== this.loadout) this.built = { for: this.loadout, as: new Structure(this.model, this.loadout) };
+    return this.built!.as;
   }
 
   attached(p: PanelId) { return this.panel[p] > 0; }
@@ -140,8 +155,8 @@ export class Damage {
   components() {
     const { hl } = this.deform;
     const L = this.loadout;
-    // a coach has it all in the tail, and its tank between the axles
-    if (this.bus) return {
+    if (this.layout === 'middle') return { radiator: { x: -0.95, y: 0 }, engine: { x: -0.2, y: 0 }, steering: { x: 0.5, y: 0 }, fuel: { x: -0.6, y: 0 } };
+    if (this.layout === 'tail') return {
       radiator: L.radiator === 'relocated' ? { x: -hl * 0.25, y: 0 } : { x: -hl + 0.45, y: 0 },
       engine: { x: -hl + 1.05, y: 0 },
       steering: { x: hl - 0.85, y: 0 },
@@ -168,16 +183,17 @@ export class Damage {
     const df = this.deform;
     const zone: Zone = Math.abs(lx) / df.hl >= Math.abs(ly) / df.hw ? (lx > 0 ? 'front' : 'rear') : ly > 0 ? 'right' : 'left';
     const L = this.loadout;
-    let d = (0.85 * scale * Math.pow(over, 1.3) * clamp(massFactor, 0.55, 1.7)) / this.armor;
-    if (zone === 'front' && L.bullBar) d *= 0.6;
+    let blow = 0.71 * scale * Math.pow(over, 1.3) * massFactor;
+    if (zone === 'front' && L.bullBar) blow *= 0.6;
     // a missing bumper leaves nothing to soak up the first few centimetres
-    if ((zone === 'front' && !this.attached('bumperF')) || (zone === 'rear' && !this.attached('bumperR'))) d *= 1.15;
-    const amount = d * 0.03;
-    const added = df.dent({ x: lx, y: ly }, { x: dx, y: dy }, amount, 0.55 + Math.min(0.9, d * 0.025));
-    const cage = L.cage === 'full' ? 0.6 : L.cage === 'half' ? 0.8 : 1;
-    this.chassis -= (d / 100) * 0.5 * cage;
+    if ((zone === 'front' && !this.attached('bumperF')) || (zone === 'rear' && !this.attached('bumperR'))) blow *= 1.15;
+    // the outside dents by what it is made of, and what is underneath is hurt by how strong the structure is there
+    const st = this.structure, share = lx / df.hl, skin = st.dent(share), d = blow / st.side(share), sheltered = skin / st.side(share);
+    const crease = blow / skin;
+    const added = df.dent({ x: lx, y: ly }, { x: dx, y: dy }, crease * 0.03, 0.55 + Math.min(0.9, crease * 0.025));
+    this.chassis -= (d / 100) * 0.5;
     // once a zone is folded up to the frame, the energy goes into the frame instead of the crumple zone
-    this.chassis -= Math.min(0.2, df.blocked * 0.12 * cage);
+    this.chassis -= Math.min(0.2, df.blocked * 0.12 * sheltered);
 
     // a component takes damage from new intrusion weighted by how close the bent metal now is to it
     const reach = (c: { x: number; y: number }, r = 0.75) => {
@@ -188,12 +204,12 @@ export class Damage {
         const dist = Math.hypot(v.x - c.x, v.y - c.y);
         s += added[i] * Math.exp(-(dist * dist) / (r * r));
       }
-      return s;
+      return s * sheltered;
     };
     const comp = this.components();
-    const radShield = L.bullBar && L.radiator !== 'relocated' && !this.bus ? 0.5 : 1;
+    const radShield = L.bullBar && L.radiator !== 'relocated' && this.layout === 'nose' ? 0.5 : 1;
     // one hit can hurt a part badly but not delete it outright
-    const bare = this.attached(this.bus ? 'boot' : 'bonnet') ? 1 : 1.25; // no bonnet, nothing between the hit and the engine bay
+    const bare = this.layout === 'middle' || this.attached(this.layout === 'tail' ? 'boot' : 'bonnet') ? 1 : 1.25; // no bonnet, nothing between the hit and the engine bay
     this.radiator -= Math.min(0.55, reach(comp.radiator) * 0.25 * radShield * bare);
     this.engine -= Math.min(0.3, reach(comp.engine, 0.7) * 0.2 * bare);
     this.steering -= reach(comp.steering, 0.8) * 0.17;
@@ -201,7 +217,7 @@ export class Damage {
     // side hits behind the front wheels fold the doors into the driver: extra chassis damage
     if (zone === 'left' || zone === 'right') {
       const door = this.attached(zone === 'left' ? 'doorL' : 'doorR') ? 1 : 1.5;
-      this.chassis -= (d / 100) * 0.12 * cage * door;
+      this.chassis -= (d / 100) * 0.12 * door;
     }
 
     for (const pid of this.shed(added, () => 0.75 + rnd() * 0.5)) ev.push('panel:' + pid);
@@ -247,7 +263,7 @@ export class Damage {
     for (const pid of PANELS) {
       const h = hit[pid];
       if (!h || !this.attached(pid)) continue;
-      this.panel[pid] -= (h * luck()) / PANEL_TOUGH[pid];
+      this.panel[pid] -= (h * luck()) / (PANEL_TOUGH[pid] * this.structure.skin.fixings);
       if (this.panel[pid] <= 0) { this.panel[pid] = 0; off.push(pid); }
     }
     return off;
