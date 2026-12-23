@@ -37,7 +37,7 @@ export interface Touch {
 /** The vehicle as blocks: body and cab, the size its dents have left them. */
 export function boxesOf(c: Car): Box[] {
   const m = c.model, H = c.handling.cgHeight, e = c.truck ? c.damage.deform.extents() : c.ext, sq = c.damage.squash, waist = m.rideHeight + m.bodyHeight;
-  const crushed = (x: number) => (sq ? Math.max(0.3, Math.min(sq.cabinAt(x, -0.3), sq.cabinAt(x, 0.3))) : 1);
+  const crushed = (x: number) => (sq ? Math.max(m.frame?.cage ?? 0.3, Math.min(sq.cabinAt(x, -0.3), sq.cabinAt(x, 0.3))) : 1);
   const rf = m.cabinFront - m.rakeFront * 0.6, rr = m.cabinRear + m.rakeRear * 0.6, y = m.width / 2 - m.shoulder - m.cabinInset - m.tumble * 0.6;
   return [
     { lo: [-e.rear, -e.left, m.rideHeight - 0.06 - H], hi: [e.front, e.right, waist - H] },
@@ -133,20 +133,22 @@ export function vehicleTouches(a: Solid, b: Solid, out: Touch[]) {
  * side it came in by? Asking it of each corner separately lets one corner climb while another is pushed away.
  */
 export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], out: Touch[]) {
-  const { body, boxes } = s, mid = body.p, [hull, cab] = boxes, bounce = s.car.handling.restitution;
+  const { body, boxes } = s, frame = s.car.model.frame, mid = body.p, [hull, cab] = boxes, bounce = s.car.handling.restitution;
   for (const q of stops) out.push({ a: s, b: q.on, p: [mid[0] + q.r[0], mid[1] + q.r[1], mid[2] + q.r[2]], n: q.n, deep: q.deep, grip: s.tyres.length ? 0 : 0.6, tread: true, bounce: s.tyres.length && body.Z[2] < 0.6 ? BOUNCY : 0, wheel: q.wheel, hit: 0, rub: 0, push: 0 });
+  const big = s.tyres.length > 0;
   const sheer = land.nearSheer(mid[0], mid[1], s.reach);
   // well clear of the ground on all four wheels: nothing else can be touching
   const lean = Math.abs(body.Z[2]), low = Math.abs(body.F[2]) * s.car.halfL + Math.abs(body.Y[2]) * s.car.halfW + s.car.handling.cgHeight * Math.max(0, lean);
   if (near.bare && !sheer.length && body.Z[2] > 0 && mid[2] - low + (s.car.model.rideHeight - 0.06) * lean > 0.02) return;
 
+  // upright it rides on the plates underneath, further over on its bodywork
+  const slide = frame ? SKID + (frame.slide - SKID) * clamp((0.9 - body.Z[2]) / 0.4, 0, 1) : big && body.Z[2] > 0.7 ? SKID : 0.45;
   const pts: { p: V3; wheel?: number }[] = [];
   const add = (l: V3, wheel?: number) => { const r = body.out(l[0], l[1], l[2]); pts.push({ p: [mid[0] + r[0], mid[1] + r[1], mid[2] + r[2]], wheel }); };
   for (const b of boxes) for (let i = 0; i < 8; i++) add(corner(b, i));
   const solid = pts.length;
   for (const x of [-0.7, -0.35, 0, 0.35, 0.7]) for (const y of [-1, 0, 1]) add([x * hull.hi[0], y * hull.hi[1], hull.lo[2]]);
   // tyres on their sides
-  const big = s.tyres.length > 0;
   if (body.Z[2] < (big ? 0.35 : 0.6)) {
     const c = s.car, R = c.model.wheelRadius, H = c.handling.cgHeight, half = big ? c.model.monster!.tyreWidth / 2 : 0.12;
     for (let i = 0; i < 4; i++) {
@@ -226,7 +228,7 @@ export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], ou
         const flat = (j: number): Exit => { const a = ax[j >> 1], w = j % 2 ? 1 : -1, z = Math.hypot(a[0], a[1]) || 1; return { n: { x: (a[0] * w) / z, y: (a[1] * w) / z }, d: way(j) }; };
         if (Math.abs(ax[k >> 1][2]) > 0.5) {
           const w = k % 2 ? 1 : -1;
-          if (line) out.push({ a: s, b: null, p, n: [ax[k >> 1][0] * w, ax[k >> 1][1] * w, ax[k >> 1][2] * w], deep: way(k), grip: big && body.Z[2] > 0.7 ? SKID : 0.45, bounce: 0.05, hit: 0, rub: 0, push: 0 });
+          if (line) out.push({ a: s, b: null, p, n: [ax[k >> 1][0] * w, ax[k >> 1][1] * w, ax[k >> 1][2] * w], deep: way(k), grip: slide, bounce: 0.05, gives: frame && way(k) < frame.skin ? frame.give : undefined, hit: 0, rub: 0, push: 0 });
         } else if (!line || !inside.length || !climb) {
           const e = flat(k), o = k < 2 ? (way(2) < way(3) ? 2 : 3) : way(0) < way(1) ? 0 : 1, g = Math.abs(ax[o >> 1][2]) < 0.5 ? graze(e, flat(o)) : e;
           if (g) hits.push({ p, ...g });
@@ -249,7 +251,7 @@ export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], ou
     const { h, b } = floor[i], under = h - p[2];
     if (under <= 0 || p[2] > 45) return;
     const n = b ? b.up(p[0], p[1]) : land.lie(p[0], p[1]);
-    out.push({ a: s, b: null, p, n, deep: under * n[2], grip: wheel === undefined ? (big && body.Z[2] > 0.7 ? SKID : 0.45) : 0.7 * treadOf(n, body.Y, s.car.rig!.gear.spec.side), bounce: big ? BOUNCY : 0.12, wheel, hit: 0, rub: 0, push: 0 });
+    out.push({ a: s, b: null, p, n, deep: under * n[2], gives: frame && wheel === undefined && under * n[2] < frame.skin ? frame.give : undefined, grip: wheel === undefined ? slide : 0.7 * treadOf(n, body.Y, s.car.rig!.gear.spec.side), bounce: big ? (frame && wheel === undefined ? BOUNCY / 2 : BOUNCY) : 0.12, wheel, hit: 0, rub: 0, push: 0 });
   });
 
   // walls with no top

@@ -1362,12 +1362,13 @@
     grille: 0.8,
     bumper: "bar",
     armor: 3.2,
+    frame: { dents: 0.35, cage: 0.8, skin: 0.15, give: 260, slide: 0.35 },
     monster: { wheelY: 1.2, tyreWidth: 0.86, halfL: 2.75, halfW: 1.63 },
     handling: {
       mass: 4600,
       wheelbase: 3.6,
-      enginePower: 620,
-      maxDriveForce: 36e3,
+      enginePower: 730,
+      maxDriveForce: 46e3,
       drag: 20,
       rolling: 700,
       brakeForce: 46e3,
@@ -1375,8 +1376,8 @@
       drive: "AWD",
       cgFront: 0.52,
       cgHeight: 1.15,
-      gripFront: 1,
-      gripRear: 0.96,
+      gripFront: 1.31,
+      gripRear: 1.29,
       peakSlip: 0.24,
       slideGrip: 0.86,
       inertiaScale: 1,
@@ -1414,6 +1415,7 @@
     grille: 0.7,
     bumper: "bar",
     armor: 2.2,
+    frame: { dents: 0.35, cage: 0.8, skin: 0.15, give: 260, slide: 0.35 },
     monster: {
       wheelY: 1,
       tyreWidth: 0.36,
@@ -1554,6 +1556,8 @@
       this.cur = [];
       /** how far each vertex may travel before it hits the hard core of the car (m) */
       this.limit = [];
+      /** the same for a body with nothing stiffer inside it */
+      this.stock = [];
       /** extra sag of the top edge at each vertex (bonnet/boot buckling), m */
       this.sag = [];
       /** unit normal pointing into the car at each base vertex */
@@ -1588,6 +1592,7 @@
         this.limit.push(endness > 0.6 ? 1.25 * Math.min(1, (endness - 0.4) * 2) + 0.2 : 0.55);
         this.sag.push(0);
       }
+      this.stock = [...this.limit];
       for (let k = 0; k < n; k++) {
         const a = this.base[(k + n - 1) % n], b = this.base[(k + 1) % n];
         let nx = -(b.y - a.y), ny = b.x - a.x;
@@ -4695,7 +4700,7 @@
   // src/sim/solid.ts
   function boxesOf(c) {
     const m = c.model, H = c.handling.cgHeight, e = c.truck ? c.damage.deform.extents() : c.ext, sq = c.damage.squash, waist = m.rideHeight + m.bodyHeight;
-    const crushed = (x) => sq ? Math.max(0.3, Math.min(sq.cabinAt(x, -0.3), sq.cabinAt(x, 0.3))) : 1;
+    const crushed = (x) => sq ? Math.max(m.frame?.cage ?? 0.3, Math.min(sq.cabinAt(x, -0.3), sq.cabinAt(x, 0.3))) : 1;
     const rf = m.cabinFront - m.rakeFront * 0.6, rr = m.cabinRear + m.rakeRear * 0.6, y = m.width / 2 - m.shoulder - m.cabinInset - m.tumble * 0.6;
     return [
       { lo: [-e.rear, -e.left, m.rideHeight - 0.06 - H], hi: [e.front, e.right, waist - H] },
@@ -4792,11 +4797,13 @@
     }
   }
   function landTouches(s, land, near, stops, out) {
-    const { body, boxes } = s, mid = body.p, [hull, cab] = boxes, bounce = s.car.handling.restitution;
+    const { body, boxes } = s, frame3 = s.car.model.frame, mid = body.p, [hull, cab] = boxes, bounce = s.car.handling.restitution;
     for (const q of stops) out.push({ a: s, b: q.on, p: [mid[0] + q.r[0], mid[1] + q.r[1], mid[2] + q.r[2]], n: q.n, deep: q.deep, grip: s.tyres.length ? 0 : 0.6, tread: true, bounce: s.tyres.length && body.Z[2] < 0.6 ? BOUNCY : 0, wheel: q.wheel, hit: 0, rub: 0, push: 0 });
+    const big = s.tyres.length > 0;
     const sheer = land.nearSheer(mid[0], mid[1], s.reach);
     const lean = Math.abs(body.Z[2]), low = Math.abs(body.F[2]) * s.car.halfL + Math.abs(body.Y[2]) * s.car.halfW + s.car.handling.cgHeight * Math.max(0, lean);
     if (near.bare && !sheer.length && body.Z[2] > 0 && mid[2] - low + (s.car.model.rideHeight - 0.06) * lean > 0.02) return;
+    const slide = frame3 ? SKID + (frame3.slide - SKID) * clamp((0.9 - body.Z[2]) / 0.4, 0, 1) : big && body.Z[2] > 0.7 ? SKID : 0.45;
     const pts = [];
     const add = (l, wheel) => {
       const r = body.out(l[0], l[1], l[2]);
@@ -4805,7 +4812,6 @@
     for (const b of boxes) for (let i = 0; i < 8; i++) add(corner(b, i));
     const solid = pts.length;
     for (const x of [-0.7, -0.35, 0, 0.35, 0.7]) for (const y of [-1, 0, 1]) add([x * hull.hi[0], y * hull.hi[1], hull.lo[2]]);
-    const big = s.tyres.length > 0;
     if (body.Z[2] < (big ? 0.35 : 0.6)) {
       const c = s.car, R = c.model.wheelRadius, H = c.handling.cgHeight, half = big ? c.model.monster.tyreWidth / 2 : 0.12;
       for (let i = 0; i < 4; i++) {
@@ -4894,7 +4900,7 @@
           };
           if (Math.abs(ax[k >> 1][2]) > 0.5) {
             const w = k % 2 ? 1 : -1;
-            if (line) out.push({ a: s, b: null, p, n: [ax[k >> 1][0] * w, ax[k >> 1][1] * w, ax[k >> 1][2] * w], deep: way(k), grip: big && body.Z[2] > 0.7 ? SKID : 0.45, bounce: 0.05, hit: 0, rub: 0, push: 0 });
+            if (line) out.push({ a: s, b: null, p, n: [ax[k >> 1][0] * w, ax[k >> 1][1] * w, ax[k >> 1][2] * w], deep: way(k), grip: slide, bounce: 0.05, gives: frame3 && way(k) < frame3.skin ? frame3.give : void 0, hit: 0, rub: 0, push: 0 });
           } else if (!line || !inside.length || !climb) {
             const e = flat(k), o = k < 2 ? way(2) < way(3) ? 2 : 3 : way(0) < way(1) ? 0 : 1, g = Math.abs(ax[o >> 1][2]) < 0.5 ? graze(e, flat(o)) : e;
             if (g) hits.push({ p, ...g });
@@ -4921,7 +4927,7 @@
       const { h, b } = floor[i], under = h - p[2];
       if (under <= 0 || p[2] > 45) return;
       const n = b ? b.up(p[0], p[1]) : land.lie(p[0], p[1]);
-      out.push({ a: s, b: null, p, n, deep: under * n[2], grip: wheel === void 0 ? big && body.Z[2] > 0.7 ? SKID : 0.45 : 0.7 * treadOf(n, body.Y, s.car.rig.gear.spec.side), bounce: big ? BOUNCY : 0.12, wheel, hit: 0, rub: 0, push: 0 });
+      out.push({ a: s, b: null, p, n, deep: under * n[2], gives: frame3 && wheel === void 0 && under * n[2] < frame3.skin ? frame3.give : void 0, grip: wheel === void 0 ? slide : 0.7 * treadOf(n, body.Y, s.car.rig.gear.spec.side), bounce: big ? frame3 && wheel === void 0 ? BOUNCY / 2 : BOUNCY : 0.12, wheel, hit: 0, rub: 0, push: 0 });
     });
     const rims = [...pts.slice(0, solid).map((q) => q.p), ...(sheer.length ? s.tyres : []).flatMap((q) => [0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
       const r = body.out(...corner(q, i));
@@ -5132,6 +5138,8 @@
       /** how fast it was coming down on the ground beneath it before anything touched, m/s */
       this.fall = 0;
       if (car.model.monster) this.poise = new Balance(car.model.monster);
+      const f = car.model.frame, d = car.damage.deform;
+      if (f) d.limit = d.stock.map((l) => l * f.dents);
       this.fit();
       this.set(land);
     }
@@ -5199,6 +5207,7 @@
       const c = this.car;
       c.z = c.vz = c.air = c.airPitch = c.roll = c.pitch = c.rollRate = c.pitchRate = 0;
       c.rig = void 0;
+      c.damage.deform.limit = [...c.damage.deform.stock];
     }
     get over() {
       return this.body.Z[2] < OVER && !this.poise?.stand;
@@ -5725,7 +5734,7 @@
         if (a.rig.bruise(t.wheel ?? -1)) this.knocked(a, { speed: t.hit, wheel: t.wheel, x: l[0], y: l[1], n }, rnd);
         return;
       }
-      if (t.hit < 1.8 || t.gives && !a.rig.struck()) return;
+      if (t.hit < 1.8 || t.wall && t.gives && !a.rig.struck()) return;
       a.sinceContact = 0;
       if (b) {
         b.sinceContact = 0;
@@ -5890,7 +5899,7 @@
       const down = -nz * (k.speed - KNOCK.body);
       if (down <= 0 || c.wrecked) return;
       const m = c.model, sq = d.squash ?? (d.squash = new Squash(m.length / 2, m.width / 2)), cab = k.x < m.cabinFront && k.x > m.cabinRear;
-      const room = Math.max(0, cab ? sq.cabinAt(k.x, k.y) - KNOCK.cage : sq.bodyAt(k.x, k.y) - KNOCK.shell), fold = Math.min(room, down * (cab ? 0.13 : 0.06) * (looks ? 2.5 : 1));
+      const room = Math.max(0, cab ? sq.cabinAt(k.x, k.y) - (c.rig && m.frame?.cage || KNOCK.cage) : sq.bodyAt(k.x, k.y) - KNOCK.shell), fold = Math.min(room, down * (cab ? 0.13 : 0.06) * (looks ? 2.5 : 1));
       if (fold > 0) sq.press(k.x, k.y, cab ? fold : 0, cab ? 0 : fold);
       if (!looks) d.chassis -= down * 5e-3;
       const id = k.x > m.cabinFront ? "bonnet" : k.x < m.cabinRear ? "boot" : k.y < 0 ? "doorL" : "doorR";
@@ -6846,7 +6855,8 @@
     dustdevil: [
       { cgHeight: 0.85, gripFront: 1.12, gripRear: 1.26, peakSlip: 0.24, slideGrip: 0.92, inertiaScale: 1.2, counterSteer: 0.65, relaxLength: 1, loadSensitivity: 0.12 },
       { gripFront: 1 }
-    ]
+    ],
+    doris: [{ enginePower: 620, maxDriveForce: 36e3, gripFront: 1, gripRear: 0.96 }]
   };
   var TunePanel = class {
     constructor() {

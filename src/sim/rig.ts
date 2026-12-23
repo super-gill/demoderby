@@ -69,6 +69,9 @@ export class Rig implements Solid {
 
   constructor(public car: Car, land?: Land) {
     if (car.model.monster) this.poise = new Balance(car.model.monster);
+    // the skin can only be pushed in as far as the frame
+    const f = car.model.frame, d = car.damage.deform;
+    if (f) d.limit = d.stock.map((l) => l * f.dents);
     this.fit(); this.set(land);
   }
 
@@ -126,6 +129,7 @@ export class Rig implements Solid {
     const c = this.car;
     c.z = c.vz = c.air = c.airPitch = c.roll = c.pitch = c.rollRate = c.pitchRate = 0;
     c.rig = undefined;
+    c.damage.deform.limit = [...c.damage.deform.stock];
   }
 
   get over() { return this.body.Z[2] < OVER && !this.poise?.stand; }

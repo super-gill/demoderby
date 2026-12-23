@@ -65,6 +65,7 @@ const PAST: Record<string, Partial<Handling>[]> = {
     { cgHeight: 0.85, gripFront: 1.12, gripRear: 1.26, peakSlip: 0.24, slideGrip: 0.92, inertiaScale: 1.2, counterSteer: 0.65, relaxLength: 1, loadSensitivity: 0.12 },
     { gripFront: 1 },
   ],
+  doris: [{ enginePower: 620, maxDriveForce: 36000, gripFront: 1, gripRear: 0.96 }],
 };
 
 export class TunePanel {

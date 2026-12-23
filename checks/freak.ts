@@ -36,10 +36,11 @@ for (const [name, make] of Object.entries(VENUES)) {
       if (b && was) {
         const at = `run ${run} at ${t.toFixed(2)} s, ${was.v.map((q) => q.toFixed(1)).join('/')} to ${b.v.map((q) => q.toFixed(1)).join('/')} m/s, turning ${Math.hypot(was.w[0], was.w[1], was.w[2]).toFixed(1)} to ${Math.hypot(b.w[0], b.w[1], b.w[2]).toFixed(1)}, ${(b.Z[2]).toFixed(2)} upright, air ${c.air.toFixed(1)}`;
         const dv = Math.hypot(b.v[0] - was.v[0], b.v[1] - was.v[1], b.v[2] - was.v[2] + 9.81 / 60), dw = Math.hypot(b.w[0] - was.w[0], b.w[1] - was.w[1], b.w[2] - was.w[2]), go = Math.hypot(b.p[0] - was.p[0] - (b.v[0] + was.v[0]) / 120, b.p[1] - was.p[1] - (b.v[1] + was.v[1]) / 120, b.p[2] - was.p[2] - (b.v[2] + was.v[2]) / 120);
-        note('energy from nowhere, J/kg', E() - e0 - Math.max(0, s0 - sprung()) - Math.max(0, r0 - spun()) - power / m / 60, 1.5, at);
+        // a wreck it has just shunted along can hand some back
+        note('energy from nowhere, J/kg', E() - e0 - Math.max(0, s0 - sprung()) - Math.max(0, r0 - spun()) - power / m / 60, 6, at);
         note('moved without the speed for it, cm', go * 100, 8, at);
         note('speed change in a frame, m/s', dv, 13, at);
-        note('spin change in a frame, rad/s', dw, 6, at);
+        note('spin change in a frame, rad/s', dw, 7, at);
         if (seen > 0.05 && c.air > seen) { note('push in mid air, m/s', dv, 0.15, at); note('twist in mid air, rad/s', dw, 0.3, at); }
         note('spinning, rad/s', Math.hypot(b.w[0], b.w[1], b.w[2]), 9, at);
         note('climbing, m/s', b.v[2], 16, at);

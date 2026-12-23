@@ -54,7 +54,7 @@ Rivals on rolling ground are `RoughProfile` in `src/game/ai/rough.ts`. It reads 
 - `land.ts` the ground under a point: humps, terrain, and the tops of walls, worked out from the walls themselves on any arena.
 - `balance.ts` what a truck's driver does with the pedals beyond on and off: easing the power to hold a wheelie or a nose stand, and feeding it in gently on two side wheels. It never pushes on the body; grip, power, brakes and weight do the lifting. The one exception is the driver's flips off a steep ramp. In the air a truck is turned only by its own wheels speeding up and slowing down (`flywheel`).
 - `pose.ts` how a vehicle is lying or standing, whichever physics it is on.
-- `solid.ts` body and cab as 3D boxes against the ground, walls and each other. For each thing a vehicle touches there is one decision for the whole vehicle: out over the top, or back out of the side it came in by. Big tyres and tube frames give when they hit a wall (`TYRE`, `FRAME`), so a truck stops over a few frames; cars stop at once.
+- `solid.ts` body and cab as 3D boxes against the ground, walls and each other. For each thing a vehicle touches there is one decision for the whole vehicle: out over the top, or back out of the side it came in by. Big tyres and tube frames give when they hit a wall (`TYRE`, `FRAME`), so a truck stops over a few frames; cars stop at once. A vehicle can have a `frame` (data.ts): stiff tubes with the bodywork as a skin over them, so dents and rolls hardly change the shape it lands on.
 
 Getting back up: in a derby R rights a car once it has stopped, `OVER_LIMIT` seconds over and it is out, and rivals right themselves (`World.rightRivals`). In a race R puts it back on the track; rivals that are wedged or up on the bank are fetched.
 

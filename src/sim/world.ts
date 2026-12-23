@@ -316,7 +316,7 @@ export class World {
       if (a.rig!.bruise(t.wheel ?? -1)) this.knocked(a, { speed: t.hit, wheel: t.wheel, x: l[0], y: l[1], n }, rnd);
       return;
     }
-    if (t.hit < 1.8 || (t.gives && !a.rig!.struck())) return;
+    if (t.hit < 1.8 || (t.wall && t.gives && !a.rig!.struck())) return;
     a.sinceContact = 0;
     if (b) { b.sinceContact = 0; if (t.hit > 2.5) a.sinceCarHit = b.sinceCarHit = 0; }
     let dmg = 0;
@@ -470,7 +470,7 @@ export class World {
     if (down <= 0 || c.wrecked) return;
     const m = c.model, sq = (d.squash ??= new Squash(m.length / 2, m.width / 2)), cab = k.x < m.cabinFront && k.x > m.cabinRear;
     // the roll cage only gives so far
-    const room = Math.max(0, cab ? sq.cabinAt(k.x, k.y) - KNOCK.cage : sq.bodyAt(k.x, k.y) - KNOCK.shell), fold = Math.min(room, down * (cab ? 0.13 : 0.06) * (looks ? 2.5 : 1));
+    const room = Math.max(0, cab ? sq.cabinAt(k.x, k.y) - ((c.rig && m.frame?.cage) || KNOCK.cage) : sq.bodyAt(k.x, k.y) - KNOCK.shell), fold = Math.min(room, down * (cab ? 0.13 : 0.06) * (looks ? 2.5 : 1));
     if (fold > 0) sq.press(k.x, k.y, cab ? fold : 0, cab ? 0 : fold);
     if (!looks) d.chassis -= down * 0.005;
     const id: PanelId = k.x > m.cabinFront ? 'bonnet' : k.x < m.cabinRear ? 'boot' : k.y < 0 ? 'doorL' : 'doorR';
