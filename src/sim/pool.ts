@@ -48,8 +48,8 @@ const FULL = 0.25;
 const CLIMB = 0.12;
 /** how hard coming down flat on it is, against moving through it, and how much of that also sucks at what is pulled out */
 const SLAM = 3, SUCK = 0.3;
-/** share of the space a hull or a stretch of track takes up that keeps the liquid out, and a tyre, which is nearly all air and holds it in */
-const TIGHT = 0.35, SEALED = 0.9;
+/** share of the space a hull or a stretch of track takes up that keeps the liquid out, and a tyre, which holds all of its air in: the rest of it is the gaps between its cleats, and what it weighs */
+const TIGHT = 0.35, SEALED = 0.75;
 /** a flat front ploughs in where one that slopes up rides over */
 const BLUFF = 0.3;
 /** no more than this share of the speed a part has through it is taken in one step, however thick it is */
@@ -66,6 +66,8 @@ export interface Soak {
   deep: number;
   /** share of its weight carried by the liquid, and what is holding it back, N */
   borne: number; held: number;
+  /** and how hard it is being thrown up by meeting it at speed, as a share of its weight */
+  slap: number;
   /** work being done on the liquid, W: what splashes */
   work: number;
 }
@@ -97,16 +99,18 @@ export function wade(c: Car, body: Body, gear: Wheels, pools: Pool[], reach: num
   const { p } = body, near = pools.filter((q) => p[0] > q.box[0] - reach && p[1] > q.box[1] - reach && p[0] < q.box[2] + reach && p[1] < q.box[3] + reach && p[2] - reach < q.level);
   if (!near.length) return null;
   let soak: Soak | null = null;
-  const flat = Math.hypot(body.F[0], body.F[1]) || 1, fx = body.F[0] / flat, fy = body.F[1] / flat, rows = gear.spec.axles.length * 2;
+  const flat = Math.hypot(body.F[0], body.F[1]) || 1, ahead = body.F[0] / flat, across = body.F[1] / flat, rows = gear.spec.axles.length * 2;
   for (const q of partsOf(c, gear)) {
     const r = body.out(q.x, q.y, q.z), x = p[0] + r[0], y = p[1] + r[1], on = near.find((o) => inPool(o, x, y));
     if (!on) continue;
     // upside down it is the other side of it that is lowest
     const deep = on.level + LIQUIDS[on.of].chop * lumps(x, y) - (p[2] + r[2]) + (body.Z[2] < 0 ? q.tall * -body.Z[2] : 0);
     if (deep <= 0) continue;
+    // (a wheel that is steered goes, paddles and drags the way it is pointing, which is all there is to steer by when it floats)
+    const st = q.tread >= 0 ? gear.steered[q.tread] : 0, cs = Math.cos(st), sn = Math.sin(st), fx = ahead * cs - across * sn, fy = across * cs + ahead * sn;
     const { heavy, stiff, drag, lift, paddle } = LIQUIDS[on.of], v = body.at(r), along = v[0] * fx + v[1] * fy, side = v[1] * fx - v[0] * fy, fast = Math.hypot(along, side);
     const area = q.long * q.wide, under = Math.min(deep, q.tall), wet = Math.min(1, deep / FULL), press = 0.5 * heavy;
-    soak ??= { pool: on, deep: 0, borne: 0, held: 0, work: 0 };
+    soak ??= { pool: on, deep: 0, borne: 0, held: 0, slap: 0, work: 0 };
     if (deep > soak.deep) { soak.deep = deep; soak.pool = on; }
     // up: what it floats, what it skims on, and what it lands on
     const skim = press * fast * fast * lift * q.rides * area * wet * Math.max(0, body.Z[2]), slam = press * v[2] * v[2] * (v[2] < 0 ? SLAM : -SLAM * SUCK) * area * wet;
@@ -119,14 +123,16 @@ export function wade(c: Car, body: Body, gear: Wheels, pools: Pool[], reach: num
     const up = heavy * G * space + skim + slam + ride;
     // (it can stop something coming down, and no more than that; a wheel it can only push at as hard as its spring pushes back)
     const lifted = Math.min(up * dt, q.tread >= 0 ? gear.bears(q.tread, -v[2]) * dt : (Math.max(0, -v[2]) + G * dt * 2) / body.give(r, [0, 0, 1]));
-    body.push([0, 0, lifted], r);
+    // (what presses on something round presses on its axle: leaning over, that is what stands it up again when it floats)
+    const { Z } = body, mid: V3 = [r[0] + Z[0] * q.round, r[1] + Z[1] * q.round, r[2] + Z[2] * q.round];
+    body.push([0, 0, lifted], mid);
     // (under a wheel that goes through its spring, so the spring has to take it up)
     if (q.tread >= 0) gear.buoy[q.tread] = lifted / dt;
     // back: each way it is going, by how much of a front it shows that way
     const back = (speed: number, front: number) => { const s = Math.abs(speed); return s < 1e-3 ? 0 : front * (press * drag * s * s + stiff * Math.min(1, s)); };
-    const ahead = q.round ? plough + q.front * q.wide * under * stiff * Math.min(1, Math.abs(along)) : back(along, q.wide * under * q.front * (q.rides < 1 ? 1 : 0.7));
+    const front = q.round ? plough + q.front * q.wide * under * stiff * Math.min(1, Math.abs(along)) : back(along, q.wide * under * q.front * (q.rides < 1 ? 1 : 0.7));
     const n: V3 = [fx, fy, 0], l: V3 = [-fy, fx, 0];
-    const f = Math.min(ahead + skim * CLIMB, (Math.abs(along) * MOST) / dt / body.give(r, n)), g = Math.min(back(side, q.long * under * 0.3), (Math.abs(side) * MOST) / dt / body.give(r, l));
+    const f = Math.min(front + skim * CLIMB, (Math.abs(along) * MOST) / dt / body.give(r, n)), g = Math.min(back(side, q.long * under * 0.3), (Math.abs(side) * MOST) / dt / body.give(r, l));
     let push = -Math.sign(along) * f;
     if (q.tread >= 0) {
       // the tread throws it backwards. It cannot do more than the engine has to give
@@ -135,8 +141,8 @@ export function wade(c: Car, body: Body, gear: Wheels, pools: Pool[], reach: num
     }
     const s = -Math.sign(side) * g;
     // felt half way up the part of it that is under, or by the axle of something round
-    body.push([(fx * push - fy * s) * dt, (fy * push + fx * s) * dt, 0], [r[0], r[1], r[2] + (q.round || under / 2)]);
-    soak.borne += lifted / dt / (c.mass * G); soak.held += f + g;
+    body.push([(fx * push - fy * s) * dt, (fy * push + fx * s) * dt, 0], q.round ? mid : [r[0], r[1], r[2] + under / 2]);
+    soak.borne += lifted / dt / (c.mass * G); soak.held += f + g; soak.slap += Math.min(lifted / dt, Math.max(0, up - heavy * G * space)) / (c.mass * G);
     soak.work += (f + ride) * Math.abs(along) + g * Math.abs(side) + Math.max(0, slam) * -Math.min(0, v[2]);
   }
   return soak;
