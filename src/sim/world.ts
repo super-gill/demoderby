@@ -7,6 +7,7 @@ import type { EventRules } from './events';
 import { Freestyle } from './freestyle';
 import { Hitch } from './hitch';
 import { landOf } from './land';
+import { inPool } from './pool';
 import { type Rig, stepRigs } from './rig';
 import { SHELL, type Touch } from './solid';
 import { Squash } from './squash';
@@ -45,6 +46,9 @@ export const OVER_LIMIT = 10;
 interface Knock { speed: number; wheel?: number; x: number; y: number; n: [number, number, number];
   /** something came down on it there, and has its own way of folding what is under it (`flatten`) */
   under?: boolean }
+
+/** being put back on the course: how near the last time counts as the same spot and how far on it is towed, in points of the centre line, and how long it has to have tried in between, s */
+const NEAR = 10, TOWED = 8, A_GO = 3;
 
 /** what a roll or a landing does to a truck that can be hurt by one: speeds below which nothing bends, m/s, and how much is always left */
 const KNOCK = { wheel: 6.5, body: 2.2, dent: 1.7, wheelLeft: 0.4 };
@@ -92,8 +96,8 @@ export class World {
   }
 
   car(id: number) { return this.cars.find((c) => c.id === id); }
-  /** everything with a driver, and so not what they are towing */
-  get racers() { return this.cars.filter((c) => !c.model.trailer); }
+  /** everything with a driver, and so not what they are towing, nor scrap */
+  get racers() { return this.cars.filter((c) => !c.model.trailer && !c.scrap); }
   get alive() { return this.racers.filter((c) => !c.wrecked); }
   hitches: Hitch[] = [];
   /** couple a trailer that is in this world to the back of something else in it, straight behind */
@@ -140,7 +144,7 @@ export class World {
       c.sinceContact += dt;
       if (c.model.trailer) { this.shake(c, dt, rnd); continue; }
       if (c.wrecked) continue;
-      if (this.mode === 'lcs' && this.countdown <= 0) {
+      if (this.mode === 'lcs' && this.countdown <= 0 && !c.scrap) {
         if (c.rig.overFor > OVER_LIMIT) { this.wreck(c, 'over'); continue; }
         c.sinceCarHit += dt;
         // derby rule: make contact with another car every so often or you're out. stops two lame cars hiding forever
@@ -217,6 +221,16 @@ export class World {
       const free = (at: Vec) => !this.cars.some((o) => o !== c && o !== c.towing && Math.hypot(o.pos.x - at.x, o.pos.y - at.y) < 6);
       const room = (i: number) => { const p = line[i], q = line[(i + 2) % n], d = Math.hypot(q.x - p.x, q.y - p.y) || 1; return free(p) && (!tail || free({ x: p.x - ((q.x - p.x) / d) * tail, y: p.y - ((q.y - p.y) / d) * tail })); };
       let idx = c.trackIdx;
+      // it has had a go at this and got nowhere: towed on past what stopped it, further each time, and right out of a bog
+      const last = c.putBackAt, off = Math.abs(idx - last.idx), beaten = Math.min(off, n - off) < NEAR && this.time - last.time > A_GO;
+      const goes = beaten ? last.goes + 1 : 0, bogged = (i: number) => this.arena.pools?.some((q) => inPool(q, line[i].x, line[i].y));
+      if (beaten) {
+        idx = (idx + goes * TOWED) % n;
+        for (let k = 0; k < n && bogged(idx); k++) idx = (idx + 1) % n;
+        while (!room(idx)) idx = (idx + 4) % n;
+        c.trackIdx = idx;
+      }
+      c.putBackAt = { time: this.time, idx, goes };
       for (let k = 0; k * 4 < n && !room(idx); k++) idx = (idx - 4 + n) % n;
       const a = line[idx], b = line[(idx + 2) % n];
       c.pos = { ...a };
@@ -295,7 +309,7 @@ export class World {
     const line = this.arena.centerline;
     for (const c of this.cars) {
       const r = c.rig;
-      if (c.isPlayer || c.model.trailer || c.wrecked || this.arena.parked || this.arena.desert) continue;
+      if (c.isPlayer || c.model.trailer || c.wrecked || c.scrap || this.event || (this.arena.desert && this.raceLaps)) continue;
       // up on the bank beside a track: nothing to race on up there
       r.lost = line && !this.arena.inside(c.pos, 0) ? r.lost + dt : 0;
       // or wedged in a heap that nobody in it can drive out of

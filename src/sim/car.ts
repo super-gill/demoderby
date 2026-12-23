@@ -59,10 +59,14 @@ export class Car {
   /** left then right on each axle, front to back */
   wheels: WheelState[];
 
+  /** left out to be driven over: nobody is in it, and it is in no race or derby */
+  scrap = false;
   score = 0;
   lastHitBy = -1;
   lastHitTime = -99;
   wreckedAt = -1;
+  /** the last time it was put back on the course: when, where on the centre line, and how many goes that is at the same spot */
+  putBackAt = { time: -99, idx: -99, goes: 0 };
   sinceContact = 0;
   /** seconds since this car hit, or was hit by, another car (derby no-contact rule) */
   sinceCarHit = 0;

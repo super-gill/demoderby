@@ -1,6 +1,6 @@
 import { Car } from '../../sim/car';
 import { ControlInput } from '../../sim/types';
-import { clamp, wrapAngle } from '../../sim/vec';
+import { Vec, clamp, wrapAngle } from '../../sim/vec';
 import { World } from '../../sim/world';
 import { AIDriver, AIProfile } from './driver';
 
@@ -73,7 +73,7 @@ export const DerbyProfile: AIProfile = {
     // a coach is soft at the back, where its engine is: the cannier the driver, the further back they aim
     const tail = target.model.bus ? target.halfL * p.skill : 0, tf = target.forward;
     const tx = target.pos.x + target.vel.x * lead - tf.x * tail, ty = target.pos.y + target.vel.y * lead - tf.y * tail;
-    const want = Math.atan2(ty - me.pos.y, tx - me.pos.x);
+    const round = theLongWay(w, me, target), want = round ? Math.atan2(round.y - me.pos.y, round.x - me.pos.x) : Math.atan2(ty - me.pos.y, tx - me.pos.x);
     const wobble = (d.rng.next() - 0.5) * 0.4 * (1 - p.consistency);
 
     if (frontHurt) {
@@ -88,11 +88,24 @@ export const DerbyProfile: AIProfile = {
     let brake = 0, handbrake = false;
     if (Math.abs(diff) > 1.3 && speed > 12) { throttle = 0.3; handbrake = Math.abs(diff) > 1.8 && d.rng.next() < p.skill; }
     if (Math.abs(diff) > 2.3 && dist < 10 && speed < 6) { throttle = 0; brake = 1; steer = -Math.sign(diff); }
+    // following a track round to them, there are bends to get round first
+    if (round && speed > 9 && Math.abs(diff) > 0.35) { throttle = 0; if (speed > 13) brake = 0.5; }
     const ahead = { x: me.pos.x + me.vel.x * 0.9, y: me.pos.y + me.vel.y * 0.9 };
     if (speed > 10 && !w.arena.inside(ahead, 1.5) && dist > 12) { brake = 0.6; throttle = 0; }
     return { throttle, brake, steer, handbrake };
   },
 };
+
+/** with a wall between them, on a track, where to head for instead: a little way along it, whichever way round is shorter. Nothing, if it can just go for them */
+function theLongWay(w: World, me: Car, o: Car): Vec | null {
+  const line = w.arena.centerline, dx = o.pos.x - me.pos.x, dy = o.pos.y - me.pos.y, steps = Math.ceil(Math.hypot(dx, dy) / 3);
+  if (!line) return null;
+  for (let k = 1; k < steps; k++) if (!w.arena.inside({ x: me.pos.x + (dx * k) / steps, y: me.pos.y + (dy * k) / steps }, 0)) {
+    const n = line.length, on = (o.trackIdx - me.trackIdx + n) % n;
+    return line[(me.trackIdx + (on < n / 2 ? 5 : n - 5)) % n];
+  }
+  return null;
+}
 
 /** distance between two cars, to the nearest part of a long one */
 const gap = (o: Car, me: Car) => { const q = o.nearest(me.pos); return Math.hypot(q.x - me.pos.x, q.y - me.pos.y); };

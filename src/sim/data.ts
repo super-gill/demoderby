@@ -135,6 +135,8 @@ export interface CarModel {
   trailer?: Trailer;
   /** where on it a trailer couples up, m ahead of its middle and above the ground. Left out, that is a ball behind the back bumper, at the height the trailer needs */
   hitch?: { x: number; z: number };
+  /** a word on how it drives, for somebody new to it */
+  tip?: string;
   handling: Partial<Handling>;
 }
 
@@ -227,6 +229,7 @@ export const TROPHY_TRUCK: CarModel = {
 /** Tracked. Like the trucks it has its own menu button and is kept out of CAR_MODELS. No gun: the turret is along for the ride. */
 export const TANK: CarModel = {
   id: 'beryl', cls: 'tank', name: 'Beryl', blurb: 'Ministry surplus. 26 tonnes on tracks, turns on the spot, and does not go round things.',
+  tip: 'Steer with no pedal to turn on the spot. SPACE with steer stops the inside track',
   length: 5.3, width: 1.7, rideHeight: 0.5, bodyHeight: 0.92, shoulder: 0.1, noseDrop: 0, tailDrop: 0,
   cabinFront: 1.15, cabinRear: -1.15, cabinInset: 0.05, cabinHeight: 0.72, rakeFront: 0.45, rakeRear: 0.3, tumble: 0.18, wheelRadius: 0.36,
   doorFrom: 0, grille: 0, bumper: 'black',
@@ -246,6 +249,7 @@ export const TANK: CarModel = {
 /** The other tank: most of the armour cut off, the turret left on the bench, and a racing engine. It corners past what its tracks can hold, so it slides. */
 export const RACING_TANK: CarModel = {
   id: 'gladys', cls: 'tank', name: 'Gladys', blurb: 'Racing tank. Nine tonnes, no turret, twelve open pipes. Goes round corners sideways and through most other things.',
+  tip: 'Turn in with the power on and hold the slide. SPACE as well swings it right round',
   length: 4.7, width: 1.5, rideHeight: 0.46, bodyHeight: 0.66, shoulder: 0.08, noseDrop: 0, tailDrop: 0,
   cabinFront: 0.95, cabinRear: -0.5, cabinInset: 0.04, cabinHeight: 0.84, rakeFront: 0.42, rakeRear: 0.16, tumble: 0.14, wheelRadius: 0.34,
   doorFrom: 0, grille: 0, bumper: 'black',

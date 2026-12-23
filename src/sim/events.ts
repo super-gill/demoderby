@@ -34,7 +34,7 @@ export class JumpTry implements EventRules {
   step(dt: number) {
     const c = this.car, x = c.pos.x, at = poseOf(c);
     if (this.done) return;
-    if (c.wrecked) return this.end(false, 'BROKE THE TRUCK');
+    if (c.wrecked) return this.end(false, 'BROKE IT');
     if (this.landed >= 0) {
       this.landed += dt;
       if (at.settled || at.overFor > 1.5) return this.end(false, 'OVER IT WENT');
@@ -70,7 +70,7 @@ export class JumpTry implements EventRules {
 /** seconds a rival lies there before its crew gets it back on its wheels */
 const RIGHTING = 1.2;
 
-/** Two trucks, mirrored lanes: out, round the tyres at the end, and back over the line. */
+/** Two of them, mirrored lanes: out, round the tyres at the end, and back over the line. */
 export class Sprint implements EventRules {
   done = false;
   winner: Car | null = null;
@@ -83,8 +83,8 @@ export class Sprint implements EventRules {
   constructor(private w: World, readonly turnX: number, readonly turnY: number, readonly finishX: number) {}
 
   step(dt: number) {
-    for (const c of this.w.cars) {
-      if (!c.truck || this.times.has(c.id)) continue;
+    for (const c of this.w.racers) {
+      if (this.times.has(c.id)) continue;
       if (!this.turned.has(c.id) && c.pos.x > this.turnX && Math.abs(c.pos.y) > this.turnY) this.turned.add(c.id);
       if (this.turned.has(c.id) && c.pos.x < this.finishX && Math.abs(c.pos.y) > this.turnY - 4) {
         this.times.set(c.id, this.w.time);
@@ -96,13 +96,13 @@ export class Sprint implements EventRules {
       this.lying.set(c.id, t);
       if (t > RIGHTING) setUpright(c, this.w.arena, this.w.cars);
     }
-    const running = this.w.cars.filter((c) => c.truck && !c.wrecked && !this.times.has(c.id));
+    const running = this.w.racers.filter((c) => !c.wrecked && !this.times.has(c.id));
     if (this.winner) this.after += dt;
     this.done = !running.length || this.after > 6 || this.w.time > 120;
   }
 
   board() {
     const f = (c: Car) => (this.times.has(c.id) ? this.times.get(c.id)!.toFixed(2) + 's' : c.wrecked ? 'out' : this.turned.has(c.id) ? 'coming back' : 'going out');
-    return { title: this.w.time.toFixed(1), right: 'SPRINT', rows: this.w.cars.filter((c) => c.truck).map((c) => `${c.name}: ${f(c)}`) };
+    return { title: this.w.time.toFixed(1), right: 'SPRINT', rows: this.w.racers.map((c) => `${c.name}: ${f(c)}`) };
   }
 }

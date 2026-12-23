@@ -12,7 +12,7 @@ const PACE = { cars: 11, hump: 13, ramp: 13 }, SMALL = 1;
 const EASE = 5;
 
 /**
- * Drives a monster truck down its lane, round the tyres and home. It eases off for whatever is in its way.
+ * Drives anything down its lane, round the tyres and home. It eases off for whatever is in its way.
  * `skill` 0..1 sets how quick it is overall, and how often it misjudges that.
  */
 export class TruckRacer implements Controller {
@@ -38,7 +38,7 @@ export class TruckRacer implements Controller {
       if (d < near) { near = d; id = at; }
       want = Math.min(want, Math.sqrt((pace * this.judge) ** 2 + 2 * EASE * Math.max(0, d - to)));
     };
-    for (const o of w.cars) if (!o.truck && Math.abs(o.pos.y - y) < 5) reach(o.pos.x, PACE.cars, 5, 4);
+    for (const o of w.cars) if (o.scrap && Math.abs(o.pos.y - y) < 5) reach(o.pos.x, PACE.cars, 5, 4);
     for (const j of w.arena.jumps ?? []) if (Math.abs(j.p.y - y) < 5) reach(j.p.x, j.height < SMALL ? PACE.hump : PACE.ramp, 1, 1 + (j.flat ?? 0));
     // a fresh guess for each group of things, not for every car in a row
     if (Math.abs(id - this.next) > 8 || Number.isNaN(this.next)) {
