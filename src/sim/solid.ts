@@ -26,6 +26,8 @@ export interface Touch {
   wall?: boolean;
   /** a blow between uprights, from the side: over in an instant, so it is worked out in one go and does not lock them together */
   blow?: boolean;
+  /** it gives instead of stopping dead: the hardest it can push, m/s2 on the whole vehicle */
+  gives?: number;
   /** how fast they were closing along `n`, and sliding across it, before anything pushed back. m/s */
   hit: number; rub: number;
   /** total push so far, N s */
@@ -156,7 +158,7 @@ export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], ou
   const lowest = Math.min(...pts.slice(0, solid).map((q) => q.p[2])), highest = Math.max(...pts.slice(0, solid).map((q) => q.p[2])), shoulder = span(body, hull)[1];
 
   type Hit = { p: V3; n: Vec; d: number };
-  const side = (p: V3, n: Vec, deep: number) => out.push({ a: s, b: null, p, n: [n.x, n.y, 0], deep, grip: 0.5, bounce, wall: true, blow: true, hit: 0, rub: 0, push: 0 });
+  const side = (p: V3, n: Vec, deep: number, gives: number | undefined = big ? FRAME : undefined) => out.push({ a: s, b: null, p, n: [n.x, n.y, 0], deep, grip: 0.5, bounce, wall: true, blow: !gives, gives, hit: 0, rub: 0, push: 0 });
   /** the same push at several points is one push in the middle of them */
   const gather = (hits: Hit[], top = Infinity) => {
     while (hits.length) {
@@ -282,7 +284,7 @@ function tyreSides(s: Solid, near: Patch, side: (p: V3, n: Vec, deep: number) =>
 }
 
 /** Big tyres stand clear of the bodywork, so they are what meets a wall: anywhere round them, unless it is low enough to roll up */
-function tyreWalls(s: Solid, near: Patch, side: (p: V3, n: Vec, deep: number) => void) {
+function tyreWalls(s: Solid, near: Patch, side: (p: V3, n: Vec, deep: number, gives: number) => void) {
   const { car: c, body } = s, rig = c.rig!, { gear } = rig, { axles, bump } = gear.spec;
   if (!near.blocks.length || body.Z[2] < 0.35) return;
   for (let i = 0; i < axles.length * 2; i++) {
@@ -301,7 +303,7 @@ function tyreWalls(s: Solid, near: Patch, side: (p: V3, n: Vec, deep: number) =>
         const e = out.reduce((q, o) => (o.d < q.d ? o : q));
         if (e.d > deep) { deep = e.d; n = e.n; where = [p[0], p[1], Math.max(p[2], Math.min(h, body.p[2])) ]; }
       }
-      if (n) side(where!, n, deep);
+      if (n) side(where!, n, deep, TYRE);
     }
   }
 }
@@ -317,6 +319,8 @@ function graze(a: Exit, b: Exit): Exit | null {
 const LIFT = 0.35;
 /** share of a fall that something on big soft tyres bounces back with when it lands on anything but its springs */
 const BOUNCY = 0.35;
+/** how hard a big tyre and a tube frame push back when run into something, m/s2: the rest goes into squashing them. And how briskly they spring out again, m/s for every m */
+const TYRE = 260, FRAME = 400, SPRING_BACK = 7;
 /** how much the plates under a truck drag when it slides over the top of something on its belly */
 const SKID = 0.15;
 /** how round, m */
@@ -327,7 +331,7 @@ const RIM = 0.4;
 const from = (p: V3, b: Body): V3 => [p[0] - b.p[0], p[1] - b.p[1], p[2] - b.p[2]];
 
 /** Push everything that is touching apart. Several passes, so a pile settles instead of sinking into itself. */
-export function settle(all: Touch[], passes = 4) {
+export function settle(all: Touch[], dt: number, passes = 4) {
   for (const t of all) {
     const A = t.a.body, B = t.b?.body, v = A.at(from(t.p, A)), u = B ? B.at(from(t.p, B)) : [0, 0, 0], rel: V3 = [v[0] - u[0], v[1] - u[1], v[2] - u[2]], vn = dot3(rel, t.n);
     t.hit = Math.max(0, -vn);
@@ -339,12 +343,12 @@ export function settle(all: Touch[], passes = 4) {
     const slip = (): V3 => { const v = A.at(ra), u = B ? B.at(rb!) : [0, 0, 0]; return [v[0] - u[0], v[1] - u[1], v[2] - u[2]]; };
     const shove = (d: V3, j: number) => { A.push([d[0] * j, d[1] * j, d[2] * j], ra); if (B) B.push([-d[0] * j, -d[1] * j, -d[2] * j], rb!); };
     // only a real blow bounces
-    const back = t.hit > 1 ? t.hit * t.bounce : 0;
+    const back = t.gives ? Math.min(3, Math.max(0, t.deep - 0.02) * SPRING_BACK) : t.hit > 1 ? t.hit * t.bounce : 0;
     if (t.blow && pass) { const v = dot3(slip(), n); if (v >= 0) return; }
     const before = t.blow ? slip() : null;
     let j = (back - dot3(slip(), n)) / (A.give(ra, n) + (B ? B.give(rb!, n) : 0));
     const was = t.push;
-    t.push = Math.max(0, was + j); j = t.push - was;
+    t.push = clamp(was + j, 0, t.gives ? (t.gives * dt) / A.invMass : Infinity); j = t.push - was;
     if (j) shove(n, j);
     if (t.blow && pass) return;
     const v = before ?? slip(), vn = dot3(v, n), across: V3 = [v[0] - n[0] * vn, v[1] - n[1] * vn, v[2] - n[2] * vn], sp = Math.hypot(across[0], across[1], across[2]);
@@ -361,6 +365,7 @@ export function settle(all: Touch[], passes = 4) {
   const moved = new Map<string, number>(), high = new Map<Body, number>();
   for (const t of all) { high.set(t.a.body, t.a.body.p[2]); if (t.b) high.set(t.b.body, t.b.body.p[2]); }
   for (const t of all) {
+    if (t.gives && t.deep < 0.7) continue;
     const flat = Math.abs(t.n[2]) < 0.4, key = `${t.a.car.id}|${t.b?.car.id ?? 'w'}|${flat ? Math.round(Math.atan2(t.n[1], t.n[0]) * 4) : 'g'}`;
     const deep = Math.min(Math.max(t.deep - 0.01, 0) * (flat ? 0.5 : 0.25), OUT), left = deep - (moved.get(key) ?? 0);
     if (left <= 0) continue;

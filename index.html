@@ -4815,7 +4815,7 @@
       }
     }
     const lowest = Math.min(...pts.slice(0, solid).map((q) => q.p[2])), highest = Math.max(...pts.slice(0, solid).map((q) => q.p[2])), shoulder = span(body, hull)[1];
-    const side = (p, n, deep) => out.push({ a: s, b: null, p, n: [n.x, n.y, 0], deep, grip: 0.5, bounce, wall: true, blow: true, hit: 0, rub: 0, push: 0 });
+    const side = (p, n, deep, gives = big ? FRAME : void 0) => out.push({ a: s, b: null, p, n: [n.x, n.y, 0], deep, grip: 0.5, bounce, wall: true, blow: !gives, gives, hit: 0, rub: 0, push: 0 });
     const gather = (hits, top = Infinity) => {
       while (hits.length) {
         const h = hits.pop(), same = [h, ...hits.filter((q) => q.n.x * h.n.x + q.n.y * h.n.y > 0.98)];
@@ -4985,7 +4985,7 @@
             where = [p[0], p[1], Math.max(p[2], Math.min(h, body.p[2]))];
           }
         }
-        if (n) side(where, n, deep);
+        if (n) side(where, n, deep, TYRE);
       }
     }
   }
@@ -4997,11 +4997,14 @@
   }
   var LIFT = 0.35;
   var BOUNCY = 0.35;
+  var TYRE = 260;
+  var FRAME = 400;
+  var SPRING_BACK = 7;
   var SKID = 0.15;
   var ROUND = 0.25;
   var RIM2 = 0.4;
   var from = (p, b) => [p[0] - b.p[0], p[1] - b.p[1], p[2] - b.p[2]];
-  function settle(all, passes = 4) {
+  function settle(all, dt, passes = 4) {
     for (const t of all) {
       const A = t.a.body, B = t.b?.body, v = A.at(from(t.p, A)), u = B ? B.at(from(t.p, B)) : [0, 0, 0], rel = [v[0] - u[0], v[1] - u[1], v[2] - u[2]], vn = dot3(rel, t.n);
       t.hit = Math.max(0, -vn);
@@ -5018,7 +5021,7 @@
         A.push([d2[0] * j2, d2[1] * j2, d2[2] * j2], ra);
         if (B) B.push([-d2[0] * j2, -d2[1] * j2, -d2[2] * j2], rb);
       };
-      const back = t.hit > 1 ? t.hit * t.bounce : 0;
+      const back = t.gives ? Math.min(3, Math.max(0, t.deep - 0.02) * SPRING_BACK) : t.hit > 1 ? t.hit * t.bounce : 0;
       if (t.blow && pass) {
         const v2 = dot3(slip(), n);
         if (v2 >= 0) return;
@@ -5026,7 +5029,7 @@
       const before = t.blow ? slip() : null;
       let j = (back - dot3(slip(), n)) / (A.give(ra, n) + (B ? B.give(rb, n) : 0));
       const was = t.push;
-      t.push = Math.max(0, was + j);
+      t.push = clamp(was + j, 0, t.gives ? t.gives * dt / A.invMass : Infinity);
       j = t.push - was;
       if (j) shove(n, j);
       if (t.blow && pass) return;
@@ -5045,6 +5048,7 @@
       if (t.b) high.set(t.b.body, t.b.body.p[2]);
     }
     for (const t of all) {
+      if (t.gives && t.deep < 0.7) continue;
       const flat = Math.abs(t.n[2]) < 0.4, key = `${t.a.car.id}|${t.b?.car.id ?? "w"}|${flat ? Math.round(Math.atan2(t.n[1], t.n[0]) * 4) : "g"}`;
       const deep = Math.min(Math.max(t.deep - 0.01, 0) * (flat ? 0.5 : 0.25), OUT), left = deep - (moved.get(key) ?? 0);
       if (left <= 0) continue;
@@ -5121,6 +5125,7 @@
       this.quiet = 9;
       /** seconds until the same part can be hurt by the ground again: a slide along the roof is one injury, not two hundred */
       this.sore = /* @__PURE__ */ new Map();
+      this.sinceWall = 9;
       /** for each vehicle nearby and each wheel: whether it is over that one's bodywork, and if so on top of it or merely beside it */
       this.aboard = /* @__PURE__ */ new Map();
       this.near = { blocks: [], bare: true };
@@ -5217,6 +5222,12 @@
       this.din = Math.max(this.din, hit);
       if (loud) this.quiet = 0;
       return loud;
+    }
+    /** a wall that gives is hit over several steps: is this still the start of the blow, which is what does the damage? */
+    struck() {
+      const first = this.sinceWall === 0 || this.sinceWall > 0.25;
+      if (first) this.sinceWall = 0;
+      return first;
     }
     /** may this part (a wheel, or -1 for the bodywork) be hurt by a knock now? */
     bruise(part) {
@@ -5360,6 +5371,7 @@
       this.still = quiet && (this.over || this.poise?.resting && !c.controls.throttle && !c.controls.brake) ? this.still + dt : 0;
       this.din *= Math.exp(-dt / 3);
       this.quiet += dt;
+      this.sinceWall += dt;
       for (const [k, t] of this.sore) this.sore.set(k, t - dt);
       this.show();
     }
@@ -5394,7 +5406,7 @@
       for (let j = i + 1; j < rigs.length; j++) vehicleTouches(r, rigs[j], all);
       landTouches(r, land, r.near, r.gear.stops, all);
     });
-    settle(all);
+    settle(all, dt);
     for (const r of rigs) {
       r.touching = r.scraping = false;
       r.gear.pressed.fill(0);
@@ -5713,7 +5725,7 @@
         if (a.rig.bruise(t.wheel ?? -1)) this.knocked(a, { speed: t.hit, wheel: t.wheel, x: l[0], y: l[1], n }, rnd);
         return;
       }
-      if (t.hit < 1.8) return;
+      if (t.hit < 1.8 || t.gives && !a.rig.struck()) return;
       a.sinceContact = 0;
       if (b) {
         b.sinceContact = 0;

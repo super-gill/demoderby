@@ -316,7 +316,7 @@ export class World {
       if (a.rig!.bruise(t.wheel ?? -1)) this.knocked(a, { speed: t.hit, wheel: t.wheel, x: l[0], y: l[1], n }, rnd);
       return;
     }
-    if (t.hit < 1.8) return;
+    if (t.hit < 1.8 || (t.gives && !a.rig!.struck())) return;
     a.sinceContact = 0;
     if (b) { b.sinceContact = 0; if (t.hit > 2.5) a.sinceCarHit = b.sinceCarHit = 0; }
     let dmg = 0;

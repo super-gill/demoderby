@@ -144,6 +144,14 @@ export class Rig implements Solid {
     return loud;
   }
 
+  /** a wall that gives is hit over several steps: is this still the start of the blow, which is what does the damage? */
+  struck() {
+    const first = this.sinceWall === 0 || this.sinceWall > 0.25;
+    if (first) this.sinceWall = 0;
+    return first;
+  }
+  private sinceWall = 9;
+
   /** may this part (a wheel, or -1 for the bodywork) be hurt by a knock now? */
   bruise(part: number) {
     if ((this.sore.get(part) ?? 0) > 0) return false;
@@ -187,7 +195,8 @@ export class Rig implements Solid {
     this.poise?.act(this, dt);
     const { spec, load } = this.gear;
     if (spec.squat !== 1) {
-      // how its arms are hung makes it squat and dive, while there is an axle at each end to do it with
+      // long soft arms throw more of its weight back under power, and forward under braking, than its height alone would.
+      // It is what keeps the trophy truck's tail planted out of a corner
       const ends = clamp(Math.min(load[0] + load[1], load[2] + load[3]) / (c.mass * G * 0.2), 0, 1), t = c.mass * c.aLong * h.cgHeight * (spec.squat - 1) * ends * dt;
       b.twist([-b.Y[0] * t, -b.Y[1] * t, -b.Y[2] * t]);
     }
@@ -281,6 +290,7 @@ export class Rig implements Solid {
     this.still = quiet && (this.over || (this.poise?.resting && !c.controls.throttle && !c.controls.brake)) ? this.still + dt : 0;
     this.din *= Math.exp(-dt / 3);
     this.quiet += dt;
+    this.sinceWall += dt;
     for (const [k, t] of this.sore) this.sore.set(k, t - dt);
     this.show();
   }
@@ -316,7 +326,7 @@ export function stepRigs(rigs: Rig[], dt: number, land: Land, surface: (c: Car) 
     for (let j = i + 1; j < rigs.length; j++) vehicleTouches(r, rigs[j], all);
     landTouches(r, land, r.near, r.gear.stops, all);
   });
-  settle(all);
+  settle(all, dt);
   for (const r of rigs) { r.touching = r.scraping = false; r.gear.pressed.fill(0); }
   for (const t of all) {
     const a = t.a as Rig, b = t.b as Rig | null;
