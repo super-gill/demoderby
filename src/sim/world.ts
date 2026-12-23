@@ -72,6 +72,10 @@ export class World {
   /** races: laps to run (0 = open practice), finishing order, when the leader took the flag */
   raceLaps = 0;
   finishOrder: number[] = [];
+  /** a rule for towing races: whoever has lost what they were towing is placed behind everybody who has not */
+  mustTow = false;
+  /** out of the placings for losing it. Once over the line with it, nothing after that counts */
+  short(c: Car) { return this.mustTow && !(c.finished ? c.brought : c.towing); }
   flagAt = -1;
   /** freestyle: the run being scored, and how long the crowd gives it (Infinity = practice) */
   show: Freestyle | null = null;
@@ -102,6 +106,7 @@ export class World {
     const h = car.rig.tow;
     if (!h) return;
     h.part();
+    car.parted = car.laps + 1;
     this.hitches = this.hitches.filter((o) => o !== h);
     this.events.push({ t: 'unhitched', car: car.id, trailer: h.back.car.id });
   }
@@ -161,9 +166,9 @@ export class World {
           if (this.raceLaps && !c.finished && c.laps >= this.raceLaps) {
             c.finished = true;
             c.finishTime = this.time;
+            c.brought = !!c.towing;
             this.finishOrder.push(c.id);
-            if (this.flagAt < 0) this.flagAt = this.time;
-            this.events.push({ t: 'finish', car: c.id, pos: this.finishOrder.length, time: this.time });
+            this.events.push({ t: 'finish', car: c.id, pos: this.mustTow ? this.standings().indexOf(c) + 1 : this.finishOrder.length, time: this.time });
           }
         }
         if (this.raceLaps && !c.finished) {
@@ -172,6 +177,8 @@ export class World {
           while (cp >= 0 && sp.length <= cp) sp.push(this.time);
         }
       }
+      // the flag is for the winner: somebody home without what they were towing has not won while anyone still can
+      if (this.flagAt < 0 && this.finishOrder.some((id) => !this.short(this.car(id)!) || !this.racers.some((c) => !c.wrecked && !this.short(c)))) this.flagAt = this.time;
       if (this.raceLaps && this.flagAt >= 0) {
         const running = this.racers.filter((c) => !c.wrecked && !c.finished);
         // everyone still running gets to finish the lap they are on, within reason
@@ -233,6 +240,7 @@ export class World {
     return this.racers.sort((a, b) => {
       if (a.wrecked !== b.wrecked) return a.wrecked ? 1 : -1;
       if (a.wrecked) return this.progress(b) - this.progress(a);
+      if (this.short(a) !== this.short(b)) return this.short(a) ? 1 : -1;
       const fa = fin(a), fb = fin(b);
       if (fa >= 0 || fb >= 0) return fa < 0 ? 1 : fb < 0 ? -1 : fa - fb;
       return this.progress(b) - this.progress(a);

@@ -86,7 +86,7 @@ export class Hud {
       const pos = order.indexOf(me) + 1;
       if (w.raceLaps) {
         const lap = Math.min(me.laps + 1, w.raceLaps);
-        ctx.fillText(me.finished ? `FINISHED P${w.finishOrder.indexOf(me.id) + 1}` : `P${pos}/${w.racers.length}   LAP ${lap}/${w.raceLaps}`, x, 34);
+        ctx.fillText(me.finished ? `FINISHED P${pos}` : `P${pos}/${w.racers.length}   LAP ${lap}/${w.raceLaps}`, x, 34);
       } else ctx.fillText(`LAP ${me.laps + 1}  ${f(w.time - me.lapStart)}`, x, 34);
       ctx.font = '12px "Trebuchet MS", sans-serif';
       ctx.fillStyle = '#e8e2d0';
@@ -115,6 +115,7 @@ export class Hud {
       let right = String(c.score);
       if (racing) {
         if (c.wrecked) right = 'OUT';
+        else if (w.short(c)) right = 'NO CARAVAN';
         else if (c.finished) right = c === leader ? 'FLAG' : `+${(c.finishTime - leader.finishTime).toFixed(1)}`;
         else if (i === 0) right = 'LEADER';
         else {

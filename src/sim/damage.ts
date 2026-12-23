@@ -37,7 +37,7 @@ export const CARAVAN_NAMES: Record<PanelId, string> = { bonnet: 'FRONT WALL', bo
 /** the panels that hold up the roof of a hollow box */
 export const WALLS: PanelId[] = ['bonnet', 'boot', 'wingL', 'wingR', 'doorL', 'doorR'];
 /** J of work that tears each panel off a hollow box, before how it is fixed */
-const TEAR: Record<PanelId, number> = { bonnet: 8000, boot: 8000, wingL: 7000, wingR: 7000, doorL: 7000, doorR: 7000, bumperF: 6000, bumperR: 6000, roof: 9000 };
+const TEAR: Record<PanelId, number> = { bonnet: 4000, boot: 4000, wingL: 3500, wingR: 3500, doorL: 3500, doorR: 3500, bumperF: 3500, bumperR: 3500, roof: 4500 };
 export const panelName = (p: PanelId, m: CarModel) => (m.trailer ? CARAVAN_NAMES[p] : (m.cls === 'tank' && TANK_NAMES[p]) || (p === 'boot' && m.bus ? 'ENGINE COVER' : p === 'boot' && m.cls === 'trophy' ? 'REAR BODYWORK' : PANEL_NAMES[p]));
 /** how much crush a panel takes before its hinges or bolts let go (bigger = tougher) */
 const PANEL_TOUGH: Record<PanelId, number> = { bonnet: 3.2, boot: 2.8, wingL: 2.0, wingR: 2.0, doorL: 3.0, doorR: 3.0, bumperF: 2.3, bumperR: 2.3, roof: 3 };

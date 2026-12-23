@@ -82,6 +82,9 @@ export class Car {
   private halfway = false;
   get pastHalf() { return this.halfway; }
   finished = false;
+  /** the lap it was on when it lost what it was towing, 0 if it has not, and whether it still had it at the flag */
+  parted = 0;
+  brought = false;
   finishTime = 0;
   /** advance lap state from the centre-line index; returns true on a completed lap */
   trackProgress(idx: number, n: number, time: number) {

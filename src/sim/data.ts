@@ -267,7 +267,7 @@ export const CARAVAN: CarModel = {
   cabinFront: 2.28, cabinRear: -2.28, cabinInset: 0, cabinHeight: 1.75, rakeFront: 0.3, rakeRear: 0.15, tumble: 0.04, wheelRadius: 0.32,
   doorFrom: 0, grille: 0, bumper: 'black', build: 'caravan',
   trailer: {
-    bar: 1.25, high: 0.46, axles: [0], holds: 170000, swing: 1.25, tilt: 0.4, rub: 60, overrun: 5,
+    bar: 1.25, high: 0.46, axles: [0], holds: 130000, swing: 1.25, tilt: 0.4, rub: 60, overrun: 5,
     aboard: ['cushions', 'curtains', 'table', 'cushions', 'cupboard', 'telly', 'cushions', 'cooker', 'fridge', 'mattress', 'sink', 'toilet'],
   },
   handling: {
