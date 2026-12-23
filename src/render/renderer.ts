@@ -10,6 +10,7 @@ import { mix, rgb, RGB } from './color';
 import { LEVEL, buildCliff, buildRock, buildScenery, buildTerrain, shadeTerrain } from './desert';
 import { CROWD, Eye, GLOW, IDENTITY, Mat, Mesh, P3, Program, Tris, eyeAt, frame, ortho, perspective, toScreen } from './gl';
 import { Scene } from './scene';
+import { drawTracks } from './tank';
 
 const pack = Tris.pack;
 /** surfaces that show tyre marks: packed dirt, and the arena floor with its painted texture */
@@ -541,6 +542,7 @@ export class Renderer extends Scene {
         continue;
       }
       const W = (x: number, y: number, z: number) => [0, 1, 2].map((k) => at[k] * x + at[4 + k] * y + at[8 + k] * z + at[12 + k]);
+      if (c.model.monster!.tracks) { drawTracks(bits, c, W); continue; }
       const axles = c.model.monster!.light ? this.hubs(c, W) : this.axles(c, W);
       this.undercarriage(c, W, axles);
       const rate = this.rigs.get(c.id)!.rate;

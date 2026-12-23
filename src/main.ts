@@ -2,7 +2,7 @@ import { JUMP_LIP, JUMP_ZONE, SPRINT, bigJump, bowl, crushYard, jumpSafe, sprint
 import { desertLoop } from './sim/desert';
 import { rattlesnakeRun } from './sim/rattlesnake';
 import { Car } from './sim/car';
-import { CAR_MODELS, COACH, PLAYER_MODELS, MONSTER_TRUCK, TROPHY_TRUCK, DRIVER_NAMES, PAINTS, modelHandling } from './sim/data';
+import { CarModel, CAR_MODELS, COACH, PLAYER_MODELS, MONSTER_TRUCK, TANK, TROPHY_TRUCK, DRIVER_NAMES, PAINTS, modelHandling } from './sim/data';
 import { Damage, DEFAULT_LOADOUT, Loadout, panelName } from './sim/damage';
 import { PREP_BUDGET, prepSlots, prepCost, prepSummary, setPrep } from './game/prep';
 import { JumpTry, Sprint } from './sim/events';
@@ -79,8 +79,8 @@ const inDesert = (v: Venue) => v === 'desert' || v === 'rattlesnake' || v === 'b
 /** race length per track, aiming for two to three minutes */
 const RACE_LAPS: Partial<Record<Venue, number>> = { circuit: 6, figure8: 5, oval: 6, rallycross: 4, baja: 2 };
 let lastVenue: Venue = 'yard';
-/** the monster truck is a test vehicle with its own buttons, not one of the cars on the menu */
-let inTruck = false;
+/** the monster truck and the tank are test vehicles with their own buttons, not cars on the menu: the one being driven, if any */
+let special: CarModel | null = null;
 /** freestyle with no clock */
 let practice = false;
 /** the desert is too fast to drive from above, so it switches to the chase camera; the next venue switches back unless the driver has chosen for themselves */
@@ -99,9 +99,9 @@ const RIVALS = [0.95, 0.8, 0.6, 0.4, 0.2];
 const profileFor = (arena: Arena, mode: Mode): AIProfile =>
   mode === 'lcs' || mode === 'sandbox' ? DerbyProfile : arena.desert ? RoughProfile : arena.crossings?.length ? Figure8Profile : RaceProfile;
 
-function start(venue: Venue, nightEvent = false, truck = false, free = false) {
+function start(venue: Venue, nightEvent = false, truck: CarModel | null = null, free = false) {
   practice = free;
-  inTruck = truck && !nightEvent;
+  special = nightEvent ? null : truck;
   if (!nightEvent) { night = null; lastVenue = venue; }
   carEntrant.clear();
   const mode: Mode = venue === 'yard' || venue === 'crush' || (inDesert(venue) && venue !== 'baja') ? 'sandbox' : venue === 'pit' ? 'lcs' : venue === 'stadium' ? 'freestyle' : venue === 'jump' || venue === 'sprint' ? 'event' : 'track';
@@ -112,7 +112,7 @@ function start(venue: Venue, nightEvent = false, truck = false, free = false) {
   const seed = (Math.random() * 1e9) | 0;
   const w = new World(arena, mode, seed, venue === 'stadium' ? (practice ? Infinity : tune.show.secs) : undefined);
   const rng = new Rng(seed);
-  const model = inDesert(venue) ? TROPHY_TRUCK : inTruck ? MONSTER_TRUCK : PLAYER_MODELS[modelIdx];
+  const model = special ?? (inDesert(venue) ? TROPHY_TRUCK : PLAYER_MODELS[modelIdx]);
   const saved = tune.saved(model);
   let me: Car;
   if (night && nightEvent) {
@@ -210,6 +210,7 @@ function start(venue: Venue, nightEvent = false, truck = false, free = false) {
   else if (!w.show && arena.parked) hud.push('Drive over things. 1 brings in fresh cars', '#ffd23a');
   else if (venue === 'yard') { hud.push('The ramp by the top fence rolls it. Press 1 to wake the others', '#ffd23a'); hud.push('L changes the diff', '#58d16a'); }
   else if (mode === 'sandbox') hud.push('Test yard: the other cars are parked. Press 1 to wake them', '#ffd23a');
+  if (special?.monster?.tracks) hud.push('Steer with no pedal to turn on the spot. SPACE with steer stops the inside track', '#58d16a');
 }
 
 /** a coach on the start grid needs a longer slot than a car */
@@ -262,7 +263,7 @@ function showRaceResults(w: World) {
 function afterJump(t: JumpTry) {
   const r = t.result!;
   if (r.clear) { jump.best = t.cars; jump.far = Math.max(jump.far, r.dist); jump.cars += t.cars < 12 ? 2 : 1; } else jump.misses++;
-  if (jump.misses < MISSES) return start('jump', false, true);
+  if (jump.misses < MISSES) return start('jump', false, MONSTER_TRUCK);
   const key = 'demoderby.jump.best', best = +(store.get(key) ?? 0) || 0;
   if (jump.best > best) store.set(key, String(jump.best));
   $('resTitle').textContent = jump.best > best ? 'NEW RECORD' : 'THREE MISSES';
@@ -353,16 +354,22 @@ const fmtLap = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padSt
 const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
 $('playYard').onclick = () => start('yard');
-$('truckShow').onclick = () => start('stadium', false, true);
-$('truckPractice').onclick = () => start('stadium', false, true, true);
-const newJump = () => { jump = { cars: FIRST_CARS, misses: 0, best: 0, far: 0 }; start('jump', false, true); };
+$('truckShow').onclick = () => start('stadium', false, MONSTER_TRUCK);
+$('truckPractice').onclick = () => start('stadium', false, MONSTER_TRUCK, true);
+const newJump = () => { jump = { cars: FIRST_CARS, misses: 0, best: 0, far: 0 }; start('jump', false, MONSTER_TRUCK); };
 $('truckJump').onclick = newJump;
-$('truckSprint').onclick = () => { round = 0; start('sprint', false, true); };
-$('truckYard').onclick = () => start('crush', false, true);
+$('truckSprint').onclick = () => { round = 0; start('sprint', false, MONSTER_TRUCK); };
+$('truckYard').onclick = () => start('crush', false, MONSTER_TRUCK);
 $('playRattlesnake').onclick = () => start('rattlesnake');
 $('raceRattlesnake').onclick = () => start('baja');
 $('playDesert').onclick = () => start('desert');
-$('truckPit').onclick = () => start('pit', false, true);
+$('truckPit').onclick = () => start('pit', false, MONSTER_TRUCK);
+$('tankYard').onclick = () => start('crush', false, TANK);
+$('tankTest').onclick = () => start('yard', false, TANK);
+$('tankShow').onclick = () => start('stadium', false, TANK, true);
+$('tankPit').onclick = () => start('pit', false, TANK);
+$('tank8').onclick = () => start('figure8', false, TANK);
+$('tankDesert').onclick = () => start('rattlesnake', false, TANK);
 $('playPit').onclick = () => start('pit');
 $('playTrack').onclick = () => start('circuit');
 $('play8').onclick = () => start('figure8');
@@ -372,7 +379,7 @@ $('again').onclick = () => {
   if (night && !night.done) return showPits();
   if (night && night.done) return startNight();
   if (lastVenue === 'jump') return newJump();
-  start(lastVenue, false, inTruck, practice);
+  start(lastVenue, false, special, practice);
 };
 $('playNight').onclick = () => startNight();
 
@@ -505,7 +512,7 @@ function frame(now: number) {
   if (player.truck && lying && !player.wrecked && (w.mode === 'sandbox' || poseOf(player).settled) && kb.hit('KeyR')) {
     setUpright(player, w.arena, w.cars);
     w.show?.helped();
-    hud.push('Back on its wheels', '#58d16a');
+    hud.push(special?.monster?.tracks ? 'Back on its tracks' : 'Back on its wheels', '#58d16a');
   }
   // over in a derby, it has to stop rolling first; in a race R puts it back on the track, below
   if (!player.truck && player.rig.over && !player.wrecked && !w.raceLaps && (w.mode === 'sandbox' || player.rig.settled) && kb.hit('KeyR')) {
@@ -577,7 +584,7 @@ function frame(now: number) {
     else if (e.t === 'over' && e.car === player.id) hud.push('OVER SHE GOES', '#ff6a4a');
     else if (e.t === 'righted' && e.car === player.id) hud.push('BACK ON ITS WHEELS', '#58d16a');
     else if (e.t === 'wheeloff' && e.car === player.id) hud.push('LOST A WHEEL', '#ff6a4a');
-    else if (e.t === 'panel' && e.car === player.id) hud.push(`LOST THE ${panelName(e.panel, player.model.bus, player.model.cls === 'trophy')}`, '#ffb24a');
+    else if (e.t === 'panel' && e.car === player.id) hud.push(`LOST THE ${panelName(e.panel, player.model.bus, player.model.cls === 'trophy', player.model.cls === 'tank')}`, '#ffb24a');
     else if (e.t === 'lap' && e.car === player.id) {
       const of = w.raceLaps ? ` ${Math.min(player.laps, w.raceLaps)}/${w.raceLaps}` : '';
       hud.push(`LAP${of}  ${fmtLap(e.time)}${e.best ? '  BEST' : ''}`, e.best ? '#58d16a' : '#ffd23a');

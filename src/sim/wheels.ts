@@ -40,7 +40,10 @@ export interface Axle {
 
 /** How the body sits on its axles, worked out from the handling numbers. */
 export interface Chassis {
-  axles: Axle[]; centre: number; invI: V3; track: number;
+  axles: Axle[];
+  /** the wheels at the four corners of what stands on the ground: front left, front right, back left, back right */
+  corners: number[];
+  centre: number; invI: V3; track: number;
   /** how far a wheel hangs below where it rests, and how far above that it stops dead, m */
   droop: number; bump: number;
   /** where rubber bump stops start before then, and how much of a push they give back on the way out */
@@ -131,7 +134,7 @@ export function chassisOf(c: Car): Chassis {
     };
   };
   const sag = (m * G * a * b) / pitch.K;
-  return { axles: [axle(true), axle(false)], centre: h.diffCentre, invI: [1 / roll.I, 1 / pitch.I, c.invInertia], droop: clamp(sag * 0.7, 0.07, 0.2), bump: 0.14, track: t, rubber: Infinity, back: 1, blow: 3, closing: 1, opening: 1, most: 2.5, unsprung: 0, squat: 1, side: SIDEWALL, flywheel: WHEEL_MASS, heavy: false };
+  return { axles: [axle(true), axle(false)], corners: [0, 1, 2, 3], centre: h.diffCentre, invI: [1 / roll.I, 1 / pitch.I, c.invInertia], droop: clamp(sag * 0.7, 0.07, 0.2), bump: 0.14, track: t, rubber: Infinity, back: 1, blow: 3, closing: 1, opening: 1, most: 2.5, unsprung: 0, squat: 1, side: SIDEWALL, flywheel: WHEEL_MASS, heavy: false };
 }
 
 /** The same for wheels on long springs outside the bodywork. `pitchFreq` is how fast it bobs on them. */
@@ -157,7 +160,7 @@ function truckOf(c: Car): Chassis {
   };
   const rubber = s.travel - sag;
   return {
-    axles: t ? row(t) : [axle(true), axle(false)], belt: t, centre: h.diffCentre, invI: [1 / (m * s.spread[1]), 1 / (m * s.spread[0]), c.invInertia], track: 2 * s.wheelY,
+    axles: t ? row(t) : [axle(true), axle(false)], corners: t ? [2, 3, t.rollers * 2, t.rollers * 2 + 1] : [0, 1, 2, 3], belt: t, centre: h.diffCentre, invI: [1 / (m * s.spread[1]), 1 / (m * s.spread[0]), c.invInertia], track: 2 * s.wheelY,
     droop: s.droop, bump: rubber + 0.3, rubber, back: s.bounce ?? 0.3, blow: s.blowOff ?? Infinity, closing: 0.8, opening: 1.3, most: 3, unsprung: s.unsprung ?? 0, squat: s.squat, side: s.edge, flywheel: s.flywheel, heavy: true,
   };
 }

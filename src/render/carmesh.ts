@@ -4,6 +4,7 @@ import { Vec, clamp } from '../sim/vec';
 import { mix, rgb, RGB } from './color';
 import { GLOW, NONE, P3, Tris } from './gl';
 import { buildInside } from './inside';
+import { buildTank } from './tank';
 
 const pack = Tris.pack;
 type Fn = (x: number, y: number) => number;
@@ -156,6 +157,10 @@ export function buildBigTyre(T: Tris, c: Car, smear: number) {
  * missing panel and flattened patch it has.
  */
 export function buildBody(T: Tris, c: Car) {
+  if (c.model.cls === 'tank') {
+    const m = c.model, sq = c.damage.squash, waist = m.rideHeight + m.bodyHeight;
+    return buildTank(T, c, bolted(c, (x, y, z) => [x, y, sq ? sq.warp(x, y, z, waist) : z]), waist + m.cabinHeight);
+  }
   const d = c.damage, df = d.deform, m = c.model, hl = df.hl, hw = df.hw, sq = d.squash;
   const wreck = c.wrecked, wear = 1 - Math.min(d.chassis, 1);
   let body = mix(rgb(c.color), [45, 38, 32], wear * 0.4);
@@ -415,16 +420,20 @@ export function buildBody(T: Tris, c: Car) {
   }
 }
 
-/** what makes a pickup a trophy truck: high wide wings standing clear of the wheels, skid plate, light bar, and a cage at the back full of spare tyres */
-function trophyTrim(T: Tris, c: Car, V: (x: number, y: number, z: number) => P3, zr: number) {
-  // everything bolted to the body goes with the dents in it
+/** things bolted to the body go with the dents in it. `V` puts a point of it where the flattening has left it */
+function bolted(c: Car, V: (x: number, y: number, z: number) => P3) {
   const df = c.damage.deform, bent = df.cur.some((_, i) => df.intrusion(i) > 0.02);
-  const W = (x: number, y: number, z: number): P3 => {
+  return (x: number, y: number, z: number): P3 => {
     if (!bent) return V(x, y, z);
     let sx = 0, sy = 0, sw = 0.05;
     df.base.forEach((b, i) => { const w = Math.exp(-((b.x - x) ** 2 + (b.y - y) ** 2) / 0.18); sx += (df.cur[i].x - b.x) * w; sy += (df.cur[i].y - b.y) * w; sw += w; });
     return V(x + sx / sw, y + sy / sw, z);
   };
+}
+
+/** what makes a pickup a trophy truck: high wide wings standing clear of the wheels, skid plate, light bar, and a cage at the back full of spare tyres */
+function trophyTrim(T: Tris, c: Car, V: (x: number, y: number, z: number) => P3, zr: number) {
+  const W = bolted(c, V);
   const m = c.model, wreck = c.wrecked, hl = m.length / 2, hw = m.width / 2, wy = m.monster!.wheelY, zs = m.rideHeight, zt = zs + m.bodyHeight, R = m.wheelRadius;
   const paint = mix(rgb(c.color), [30, 26, 24], wreck ? 0.65 : 0), body = pack(paint), dark = pack(mix(paint, [0, 0, 0], 0.45)), white = pack(wreck ? [80, 76, 72] : [246, 240, 226]);
   const tube = pack(wreck ? [40, 38, 36] : [228, 226, 220]), alloy = pack(wreck ? [60, 58, 56] : [186, 188, 194]), black = pack([24, 24, 26]);

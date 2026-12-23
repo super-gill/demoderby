@@ -237,9 +237,15 @@ export class Hud {
       ['front', -Wd / 2, -L / 2, Wd, 26], ['rear', -Wd / 2, L / 2 - 26, Wd, 26], ['left', -Wd / 2, -L / 2 + 28, 14, L - 56], ['right', Wd / 2 - 14, -L / 2 + 28, 14, L - 56],
     ];
     for (const [z, x, y, w, h] of zones) { ctx.fillStyle = zoneColor(d.crush[z]); ctx.fillRect(x, y, w, h); }
-    // wheels: FL FR RL RR
+    // wheels: FL FR RL RR, or a track down each side
+    const { tracks } = c.model.monster ?? {};
     const wp = [[-Wd / 2 - 9, -L / 2 + 22], [Wd / 2 + 1, -L / 2 + 22], [-Wd / 2 - 9, L / 2 - 52], [Wd / 2 + 1, L / 2 - 52]];
-    wp.forEach(([x, y], i) => {
+    if (tracks) [-Wd / 2 - 13, Wd / 2 + 1].forEach((x, side) => {
+      // each roller, lit as it is damaged
+      const n = d.wheels.length / 2, h = (L + 10) / n;
+      for (let k = 0; k < n; k++) { const i = k * 2 + side; ctx.fillStyle = d.wheelOff[i] ? '#ff3b2a' : zoneColor((1 - d.wheels[i]) * 100); ctx.fillRect(x, -L / 2 - 5 + k * h, 12, h - 2); }
+    });
+    else wp.forEach(([x, y], i) => {
       if (d.wheelOff[i]) {
         ctx.strokeStyle = '#ff3b2a'; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 8, y + 30); ctx.moveTo(x + 8, y); ctx.lineTo(x, y + 30); ctx.stroke();

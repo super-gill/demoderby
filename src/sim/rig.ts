@@ -204,8 +204,7 @@ export class Rig implements Solid {
       under.slope = (x, y, z, on) => (flat || on || !under.gives!(x, y, z) ? firm(x, y, z, on) : dirt.lie(x, y, wide, tall, axle[0], axle[1], this.packed[wheel]));
     }
     if (land.arena.terrain) {
-      // (the wheels at the corners of what stands on the ground)
-      const n = c.wheels.length, g = (this.gear.spec.belt ? [2, 3, n - 4, n - 3] : [0, 1, 2, 3]).map((i) => land.floor(c.wheels[i].x, c.wheels[i].y));
+      const g = this.gear.spec.corners.map((i) => land.floor(c.wheels[i].x, c.wheels[i].y));
       this.slope = { pitch: Math.atan((g[0] + g[1] - g[2] - g[3]) / 2 / h.wheelbase), roll: Math.atan((g[1] + g[3] - g[0] - g[2]) / 2 / this.gear.spec.track) };
     }
     const pedals = this.poise?.look(this, dt);

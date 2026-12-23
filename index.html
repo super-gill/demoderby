@@ -90,6 +90,14 @@
       <button id="truckPit" style="background:#2f7d4a">TRUCK IN THE PIT</button>
     </div>
     <div class="row">
+      <button id="tankYard" style="background:#c9881a">TANK: CRUSH YARD</button>
+      <button id="tankTest" style="background:#2f7d4a">TEST YARD</button>
+      <button id="tankShow" style="background:#2f7d4a">STADIUM</button>
+      <button id="tankPit" style="background:#2f7d4a">THE PIT</button>
+      <button id="tank8" style="background:#2f7d4a">FIGURE 8</button>
+      <button id="tankDesert" style="background:#2f7d4a">RATTLESNAKE RUN</button>
+    </div>
+    <div class="row">
       <button id="playRattlesnake" style="background:#c9881a">TROPHY TRUCK: RATTLESNAKE RUN</button>
       <button id="raceRattlesnake" style="background:#c9881a">RACE FIVE RIVALS ON IT</button>
       <button id="playDesert" style="background:#2f7d4a">DESERT TEST LOOP</button>
@@ -1862,6 +1870,78 @@
       restitution: 0.18
     }
   };
+  var TANK = {
+    id: "beryl",
+    cls: "tank",
+    name: "Beryl",
+    blurb: "Ministry surplus. 26 tonnes on tracks, turns on the spot, and does not go round things.",
+    length: 5.3,
+    width: 1.7,
+    rideHeight: 0.5,
+    bodyHeight: 0.92,
+    shoulder: 0.1,
+    noseDrop: 0,
+    tailDrop: 0,
+    cabinFront: 1.15,
+    cabinRear: -1.15,
+    cabinInset: 0.05,
+    cabinHeight: 0.72,
+    rakeFront: 0.45,
+    rakeRear: 0.3,
+    tumble: 0.18,
+    wheelRadius: 0.36,
+    doorFrom: 0,
+    grille: 0,
+    bumper: "black",
+    build: "hull",
+    layout: "tail",
+    monster: {
+      wheelY: 1.2,
+      tyreWidth: 0.7,
+      halfL: 3.02,
+      halfW: 1.55,
+      droop: 0.1,
+      travel: 0.4,
+      spread: [3.2, 1.05],
+      rearSteer: 0,
+      bar: 0,
+      bounce: 0.1,
+      flywheel: 0.02,
+      edge: 0.5,
+      stunts: false,
+      bow: { rise: 0.9, run: 1.2 },
+      tracks: { rollers: 6, ends: [{ out: 0.74, up: 0.4 }, { out: 0.7, up: 0.3 }], spin: 1.2, arc: 0.8, corner: 5, effort: 13e4, scrub: 0.7, bite: 2 }
+    },
+    handling: {
+      mass: 26e3,
+      wheelbase: 3.9,
+      enginePower: 750,
+      maxDriveForce: 17e4,
+      drag: 100,
+      rolling: 12e3,
+      brakeForce: 19e4,
+      reverseForce: 11e4,
+      drive: "AWD",
+      cgFront: 0.5,
+      cgHeight: 0.95,
+      gripFront: 0.95,
+      gripRear: 0.95,
+      peakSlip: 0.2,
+      slideGrip: 0.9,
+      handbrakeGrip: 0.9,
+      loadSensitivity: 0.05,
+      relaxLength: 0.5,
+      inertiaScale: 1.3,
+      steerMax: 0.5,
+      steerSpeed: 3,
+      steerHighSpeed: 1,
+      counterSteer: 0,
+      pitchFreq: 1.6,
+      pitchDamping: 0.4,
+      revs: 6,
+      restitution: 0.05
+    }
+  };
   var COACH = {
     id: "coach",
     cls: "coach",
@@ -1928,6 +2008,12 @@
     }
   };
   var PLAYER_MODELS = [...CAR_MODELS, DRIVEN_COACH];
+  function axlesAt(m, h) {
+    const a = h.wheelbase * (1 - h.cgFront), b = h.wheelbase * h.cgFront, t = m.monster?.tracks;
+    if (!t) return [a, -b];
+    return [a + t.ends[0].out, ...Array.from({ length: t.rollers }, (_, k) => a - h.wheelbase * k / (t.rollers - 1)), -b - t.ends[1].out];
+  }
+  var wheelCount = (m) => m.monster?.tracks ? 2 * (m.monster.tracks.rollers + 2) : 4;
   var modelHandling = (m) => ({ ...DEFAULT_HANDLING, ...m.handling });
   var HANDLING_PRESETS = {
     "Model default": {},
@@ -2085,9 +2171,11 @@
     /** one-piece show bodywork on a monster truck */
     fibreglass: { hold: 1.6, fixings: 0.35 },
     /** thicker panels bolted to the tubes, as on desert racers and buggies */
-    composite: { hold: 1.9, fixings: 1.2 }
+    composite: { hold: 1.9, fixings: 1.2 },
+    /** thick plate, with what hangs on the outside of it bolted through */
+    armour: { hold: 9, fixings: 3 }
   };
-  var TUBES = { dents: 0.35, skin: 0.15, give: 260, slide: 0.35 };
+  var TUBES = { skin: 0.15, give: 260, slide: 0.35 };
   var CONSTRUCTIONS = {
     /** road car: the shell is the structure. Ends made to fold, a stiff cell round the driver */
     unibody: { name: "Unibody", strength: { nose: 0.95, middle: 1.05, tail: 0.93, roof: 1 }, skin: SKINS.steel },
@@ -2096,9 +2184,11 @@
     /** a light skeleton of thin posts and a great deal of weight for it to hold up */
     coach: { name: "Coach frame", strength: { nose: 0.52, middle: 0.52, tail: 0.5, roof: 0.2 }, skin: SKINS.steel },
     /** tubes all round under a show body: a brick in a plastic shell */
-    monster: { name: "Tubular chassis, plastic shell", strength: { nose: 2.6, middle: 3, tail: 2.6, roof: 3 }, skin: SKINS.fibreglass, tubes: TUBES },
+    monster: { name: "Tubular chassis, plastic shell", strength: { nose: 2.6, middle: 3, tail: 2.6, roof: 3 }, skin: SKINS.fibreglass, stiff: 0.35, tubes: TUBES },
     /** the same idea, smaller, with panels that are worth something: trophy trucks, truggies, buggies */
-    tubular: { name: "Tubular chassis", strength: { nose: 2.3, middle: 2.8, tail: 2.3, roof: 2.8 }, skin: SKINS.composite, tubes: TUBES }
+    tubular: { name: "Tubular chassis", strength: { nose: 2.3, middle: 2.8, tail: 2.3, roof: 2.8 }, skin: SKINS.composite, stiff: 0.35, tubes: TUBES },
+    /** a box of thick welded plate that is its own frame, thickest where it faces what it is driven at and thinnest on top */
+    hull: { name: "Armoured hull", strength: { nose: 6, middle: 4.5, tail: 3.5, roof: 3.5 }, skin: SKINS.armour, stiff: 0.12 }
   };
   var constructionOf = (m) => CONSTRUCTIONS[m.build];
   function reinforcement(l) {
@@ -2125,6 +2215,7 @@
       const c = constructionOf(m), r = reinforcement(l), g = m.gauge ?? 1;
       this.part = { nose: c.strength.nose * r.nose * g, middle: c.strength.middle * r.middle * g, tail: c.strength.tail * r.tail * g, roof: c.strength.roof * r.roof * g };
       this.skin = c.skin;
+      this.stiff = c.stiff;
       this.tubes = c.tubes;
       this.weight = (m.handling.mass ?? 1500) * 9.81;
     }
@@ -2179,7 +2270,8 @@
     bumperR: "REAR BUMPER",
     roof: "ROOF"
   };
-  var panelName = (p, bus, truck) => p === "boot" && bus ? "ENGINE COVER" : p === "boot" && truck ? "REAR BODYWORK" : PANEL_NAMES[p];
+  var TANK_NAMES = { bonnet: "SPARE TRACK LINKS", boot: "ENGINE COVER", wingL: "LEFT MUDGUARD", wingR: "RIGHT MUDGUARD", doorL: "LEFT SKIRTS", doorR: "RIGHT SKIRTS", bumperF: "NOSE PLATE", bumperR: "STOWAGE BOX" };
+  var panelName = (p, bus, truck, tank) => tank && TANK_NAMES[p] || (p === "boot" && bus ? "ENGINE COVER" : p === "boot" && truck ? "REAR BODYWORK" : PANEL_NAMES[p]);
   var PANEL_TOUGH = { bonnet: 3.2, boot: 2.8, wingL: 2, wingR: 2, doorL: 3, doorR: 3, bumperF: 2.3, bumperR: 2.3, roof: 3 };
   var Damage = class _Damage {
     constructor(loadout, model) {
@@ -2192,11 +2284,6 @@
       this.steering = 1;
       this.fuelTank = 1;
       this.chassis = 1;
-      this.wheels = [1, 1, 1, 1];
-      // FL FR RL RR
-      this.wheelOff = [false, false, false, false];
-      /** toe angle per wheel from bent suspension, rad */
-      this.toe = [0, 0, 0, 0];
       this.temp = 70;
       // engine temperature, C
       this.fire = 0;
@@ -2207,9 +2294,11 @@
       // seconds of misfire left
       /** 0..1 per panel; at 0 it falls off */
       this.panel = { bonnet: 1, boot: 1, wingL: 1, wingR: 1, doorL: 1, doorR: 1, bumperF: 1, bumperR: 1, roof: 1 };
-      /** how far each wheel's mount has been shoved by crushed structure, car-local m */
-      this.wheelShift = [0, 1, 2, 3].map(() => ({ x: 0, y: 0 }));
-      const m = model;
+      const m = model, n = wheelCount(m);
+      this.wheels = new Array(n).fill(1);
+      this.wheelOff = new Array(n).fill(false);
+      this.toe = new Array(n).fill(0);
+      this.wheelShift = Array.from({ length: n }, () => ({ x: 0, y: 0 }));
       this.cab = { front: m.cabinFront, rear: m.cabinRear, door: m.cabinRear + (m.cabinFront - m.cabinRear) * m.doorFrom };
       this.bus = !!m.bus;
       this.layout = m.layout ?? "nose";
@@ -2352,14 +2441,14 @@
       for (const pid of this.shed(added, () => 0.75 + rnd() * 0.5)) ev.push("panel:" + pid);
       const dur = L.tyres === "reinforced" ? 1.6 : L.tyres === "dirt" ? 0.9 : 1;
       this.pushMounts(wheelPos, wheelR);
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < this.wheels.length; i++) {
         if (this.wheelOff[i]) continue;
         if (Math.hypot(this.wheelShift[i].x, this.wheelShift[i].y) > 0.38) this.wheels[i] = 0;
         const hit = reach({ x: wheelPos[i].x + this.wheelShift[i].x, y: wheelPos[i].y + this.wheelShift[i].y }, 0.7);
         if (hit <= 1e-3) continue;
         this.wheels[i] -= hit * 0.28 / dur;
-        this.toe[i] = clamp(this.toe[i] + dy * hit * 0.06 * (i < 2 ? 1 : 0.6), -0.12, 0.12);
-        if (i < 2) this.steering -= hit * 0.06;
+        this.toe[i] = clamp(this.toe[i] + dy * hit * 0.06 * (wheelPos[i].x > 0 ? 1 : 0.6), -0.12, 0.12);
+        if (wheelPos[i].x > 0) this.steering -= hit * 0.06;
         if (this.wheels[i] <= 0) {
           this.wheels[i] = 0;
           this.wheelOff[i] = true;
@@ -2415,7 +2504,7 @@
      */
     pushMounts(wheelBase, R = 0.35) {
       const df = this.deform;
-      for (let w = 0; w < 4; w++) {
+      for (let w = 0; w < this.wheels.length; w++) {
         if (this.wheelOff[w]) continue;
         const sh = this.wheelShift[w];
         const cx = wheelBase[w].x + sh.x, cy = wheelBase[w].y + sh.y;
@@ -2477,7 +2566,7 @@
     /** how it is standing, from what touched last step: before the wheels turn. Returns what is to be done with the pedals, if anything */
     look(r, dt) {
       const c = r.car, b = r.body, { gear } = r, { F, Y, Z } = b, dead = c.wrecked, m = c.mass, h = c.handling;
-      const down = gear.load.map((q, i) => q > 0 || gear.pressed[i] > 0), loaded = down.some((q) => q), front = down.slice(0, 2).some((q) => q), back = down.slice(2).some((q) => q);
+      const down = gear.load.map((q, i) => q > 0 || gear.pressed[i] > 0), loaded = down.some((q) => q), ahead3 = gear.spec.axles.map((ax2) => ax2.x > 0), front = down.some((q, i) => q && ahead3[i >> 1]), back = down.some((q, i) => q && !ahead3[i >> 1]);
       if (!r.touching && !loaded) {
         if (this.slip === 0) this.flipT = this.how.stunts && F[2] > 0.3 && b.v[2] > 5 && b.v[2] > c.speed * 0.6 ? 0 : -1;
         this.slip += dt;
@@ -2495,7 +2584,7 @@
       const along2 = c.vel.x * Math.cos(c.angle) + c.vel.y * Math.sin(c.angle), out = { throttle: 1, brake: 1, along: along2 };
       const hold = way > 0 ? c.controls.throttle : c.controls.brake, other = way > 0 ? c.controls.brake : c.controls.throttle;
       if (this.resting || other) return out;
-      const ax = gear.spec.axles[way > 0 ? 1 : 0], hub = b.out(ax.x, 0, ax.radius - h.cgHeight), flat = Math.hypot(F[0], F[1]) || 1;
+      const ax = gear.spec.axles[way > 0 ? gear.spec.axles.length - 1 : 0], hub = b.out(ax.x, 0, ax.radius - h.cgHeight), flat = Math.hypot(F[0], F[1]) || 1;
       const tall = Math.max(0.5, ax.radius - hub[2]), arm = -way * (hub[0] * F[0] + hub[1] * F[1]) / flat, rate = -way * dot3(b.w, Y);
       const need = (want) => ((m * this.how.spread[0] + m * arm * arm) * clamp(8 * (want - rate), -6, 6) + m * 9.81 * arm) / tall;
       if (hold) {
@@ -2523,6 +2612,8 @@
   var G = 9.81;
   var DEG = Math.PI / 180;
   var WHEEL_MASS = 8e-3;
+  var EASED = 0.4;
+  var LOOSE = 1.5;
   var REV_FADE = 6;
   var CATCH_UP = 0.1;
   var TYRE_OUT = 0.115;
@@ -2568,6 +2659,7 @@
         grip: front ? h.gripFront : h.gripRear,
         lock: front ? h.diffFront : h.diffRear,
         load: m * G * (front ? b : a) / L / 2,
+        rated: m * G * (front ? b : a) / L / 2,
         spring,
         damp,
         bar: Math.max(-0.4 * spring, roll.K * share / (t * t) - spring / 2),
@@ -2575,11 +2667,12 @@
       };
     };
     const sag = m * G * a * b / pitch.K;
-    return { axles: [axle(true), axle(false)], centre: h.diffCentre, invI: [1 / roll.I, 1 / pitch.I, c.invInertia], droop: clamp(sag * 0.7, 0.07, 0.2), bump: 0.14, track: t, rubber: Infinity, back: 1, blow: 3, closing: 1, opening: 1, most: 2.5, unsprung: 0, squat: 1, side: SIDEWALL, flywheel: WHEEL_MASS, heavy: false };
+    return { axles: [axle(true), axle(false)], corners: [0, 1, 2, 3], centre: h.diffCentre, invI: [1 / roll.I, 1 / pitch.I, c.invInertia], droop: clamp(sag * 0.7, 0.07, 0.2), bump: 0.14, track: t, rubber: Infinity, back: 1, blow: 3, closing: 1, opening: 1, most: 2.5, unsprung: 0, squat: 1, side: SIDEWALL, flywheel: WHEEL_MASS, heavy: false };
   }
   function truckOf(c) {
     const h = c.handling, m = c.mass, s = { ...OFF_ROAD, ...c.model.monster }, L = h.wheelbase, a = L * (1 - h.cgFront), b = L * h.cgFront;
-    const w = 2 * Math.PI * h.pitchFreq, spring = m * w * w / 4, damp = 2 * h.pitchDamping * m * w / 4, sag = G / (w * w);
+    const t = s.tracks, carry = t ? t.rollers * 2 : 4;
+    const w = 2 * Math.PI * h.pitchFreq, spring = m * w * w / carry, damp = 2 * h.pitchDamping * m * w / carry, sag = G / (w * w);
     const axle = (front) => ({
       x: front ? a : -b,
       y: s.wheelY,
@@ -2594,14 +2687,44 @@
       grip: front ? h.gripFront : h.gripRear,
       lock: front ? h.diffFront : h.diffRear,
       load: m * G * (front ? b : a) / L / 2,
+      rated: m * G * (front ? b : a) / L / 2,
       spring,
       damp,
       bar: spring * s.bar / 2,
       barDamp: 0
     });
+    const row2 = (t2) => {
+      const xs = axlesAt(c.model, h), on = xs.slice(1, -1), mid = on.reduce((q, x) => q + x, 0) / on.length, wide = on.reduce((q, x) => q + (x - mid) ** 2, 0) / on.length, each = m * G / carry;
+      return xs.map((x, k) => {
+        const end = k === 0 ? t2.ends[0] : k === xs.length - 1 ? t2.ends[1] : null;
+        return {
+          x,
+          y: s.wheelY,
+          out: 0,
+          radius: c.model.wheelRadius,
+          width: s.tyreWidth,
+          steer: 0,
+          steerTo: Infinity,
+          drive: 1 / xs.length,
+          brake: 1 / xs.length,
+          hand: true,
+          grip: x > 0 ? h.gripFront : h.gripRear,
+          lock: 1,
+          load: end ? 0 : each * (1 - mid * (x - mid) / wide),
+          rated: each,
+          up: end?.up,
+          spring,
+          damp,
+          bar: 0,
+          barDamp: 0
+        };
+      });
+    };
     const rubber = s.travel - sag;
     return {
-      axles: [axle(true), axle(false)],
+      axles: t ? row2(t) : [axle(true), axle(false)],
+      corners: t ? [2, 3, t.rollers * 2, t.rollers * 2 + 1] : [0, 1, 2, 3],
+      belt: t,
       centre: h.diffCentre,
       invI: [1 / (m * s.spread[1]), 1 / (m * s.spread[0]), c.invInertia],
       track: 2 * s.wheelY,
@@ -2649,6 +2772,13 @@
       /** wind-up between the wheels of each axle, and between one driven axle and the next, m of tread */
       this.wind = [];
       this.shaft = [];
+      /** tracks: how far each has run, left then right, m; whether it is being told to turn; whether each is held still by the handbrake; and 1 steering as it does forwards, -1 as it does backwards */
+      this.run = [0, 0];
+      this.turning = false;
+      this.held = [false, false];
+      this.way = 1;
+      /** and how fast each is going over the ground, slipping or not, m/s */
+      this.over = [0, 0];
     }
     reset() {
       const n = this.spec.axles.length;
@@ -2656,6 +2786,10 @@
       if (this.turned.length !== n * 2) this.turned = new Array(n * 2).fill(0);
       this.wind = new Array(n).fill(0);
       this.shaft = new Array(n).fill(0);
+      this.run = [0, 0];
+      this.turning = false;
+      this.way = 1;
+      this.over = [0, 0];
       this.stops = [];
     }
     step(c, body, dt, under, flat, surface, pedals) {
@@ -2679,7 +2813,7 @@
         const st = this.steered[i] = c.steerAngle * ax.steer * clamp(1 - Math.abs(vF) / ax.steerTo, 0, 1) + (d.toe[i] ?? 0) * 0.45, cs = Math.cos(st), sn = Math.sin(st);
         const Fw = [F[0] * cs + Y[0] * sn, F[1] * cs + Y[1] * sn, F[2] * cs + Y[2] * sn], Lw = [Y[0] * cs - F[0] * sn, Y[1] * cs - F[1] * sn, Y[2] * cs - F[2] * sn];
         const wider = h.brace && Z[2] > 0 ? h.brace * clamp((s * -Y[2] - LEANT) / LEANT, 0, 1) : 0;
-        const hub = body.out(ax.x + shove.x, s * (ax.y + wider) + shove.y, ax.radius - H - droop);
+        const hub = body.out(ax.x + shove.x, s * (ax.y + wider) + shove.y, ax.radius + (ax.up ?? 0) - H - droop);
         const low = unit3([Lw[0] * Lw[2], Lw[1] * Lw[2], Lw[2] * Lw[2] - 1]), fore = cross3(low, Lw);
         const all = [];
         let most = 0, pen = 0, soft = null, best = null, bn = [0, 0, 1], bo = null;
@@ -2812,52 +2946,38 @@
       }
       if (pedals?.dab) brake = Math.max(brake, pedals.dab);
       let mean = 0;
-      axles.forEach((ax, k) => {
+      const { belt } = this.spec, one = belt && this.hold(c);
+      if (one) mean = this.tread[this.held[0] ? 1 : 0];
+      else axles.forEach((ax, k) => {
         mean += ax.drive * (this.tread[k * 2] + this.tread[k * 2 + 1]) / 2;
       });
       want *= clamp(1 - (Math.sign(want) * (mean - vF) - h.revs) / REV_FADE, 0, 1);
-      const Mw = m * this.spec.flywheel, stiff = Mw * 1800, ease3 = Mw * 42;
-      const feed = new Array(n).fill(0);
-      let last2 = -1;
-      axles.forEach((ax, k) => {
-        if (!ax.drive) return;
-        const l = k * 2, r = l + 1, own = want * ax.drive;
-        const holds = (lock2, load, pull) => lock2 >= 0.99 ? load * 1.5 : lock2 * (0.35 * load + 0.9 * Math.abs(pull));
-        const tie = (cap, wound, ahead3) => {
-          const w2 = clamp(wound + ahead3 * dt, -cap / stiff, cap / stiff);
-          return [w2, clamp(stiff * w2 + ease3 * ahead3, -cap, cap)];
-        };
-        const [w, f] = tie(holds(pedals ? 1 : ax.lock, ax.load, own / 2), this.wind[k], this.tread[l] - this.tread[r]);
-        this.wind[k] = w;
-        feed[l] += own / 2 - f;
-        feed[r] += own / 2 + f;
-        if (last2 >= 0) {
-          const p = last2 * 2, [w2, f2] = tie(holds(pedals ? 1 : this.spec.centre, ax.load * 2, own), this.shaft[k], (this.tread[p] + this.tread[p + 1] - this.tread[l] - this.tread[r]) / 2);
-          this.shaft[k] = w2;
-          feed[p] -= f2 / 2;
-          feed[p + 1] -= f2 / 2;
-          feed[l] += f2 / 2;
-          feed[r] += f2 / 2;
-        }
-        last2 = k;
-      });
+      const Mw = m * this.spec.flywheel / (belt ? axles.length : 1);
+      const part = belt ? bite.map((B, i) => {
+        let on2 = 0;
+        for (let j = i % 2; j < n; j += 2) on2 += bite[j];
+        return on2 ? B / on2 : 1 / axles.length;
+      }) : null;
+      const feed = belt ? this.steerTracks(c, belt, want, vF, power, bite.reduce((q, B, i) => q + B * axles[i >> 1].grip, 0) * surface * 0.5, part, dt) : this.diffs(want, Mw, dt, !!pedals);
+      const sums = [0, 1].map(() => ({ spare: 0, hold: 0, down: false, dirt: 0, along: 0 }));
+      const catches = belt ? 1 : CATCH_UP;
       for (let i = 0; i < n; i++) {
         const ax = axles[i >> 1], N = free[i] ? 0 : this.load[i], B = bite[i], ws = c.wheels[i], nn = norm[i], r = at[i], o = on[i];
-        ws.load = N / ax.load;
-        let mu = ax.grip * d.wheelGrip(i) * surface * clamp(1 - h.loadSensitivity * (B / ax.load - 1), 0.5, 1.35);
+        ws.load = N / ax.rated;
+        let mu = ax.grip * d.wheelGrip(i) * surface * clamp(1 - h.loadSensitivity * (B / ax.rated - 1), 0.5, 1.35);
         if (d.loadout.tyres === "dirt") mu *= 1.06;
         if (d.loadout.tyres === "reinforced") mu *= 0.96;
         const lw = Math.cos(this.steered[i]), sw = Math.sin(this.steered[i]);
         const across = [Y[0] * lw - F[0] * sw, Y[1] * lw - F[1] * sw, Y[2] * lw - F[2] * sw];
         mu *= treadOf(nn, across, this.spec.side);
         const flank = clamp((0.995 - Math.abs(dot3(nn, across))) / 0.045, 0, 1);
-        const hand = ctl.handbrake && ax.hand;
+        const hand = ctl.handbrake && (belt ? this.held[i % 2] : ax.hand);
         if (hand) mu *= h.handbrakeGrip;
         const most = mu * B;
         let hold = 0;
         if (c.wrecked) hold = Math.max(most, ax.load * 0.3) * (c.model.bus ? 0.12 : 0.7);
         else if (hand) hold = Math.max(most * 0.9, 1500);
-        else if (brake) hold = h.brakeForce * ax.brake * 0.5 * brake;
+        else if (brake) hold = h.brakeForce * (part ? part[i] : ax.brake) * 0.5 * brake;
         const locked = hold > most;
         if (d.wheelOff[i]) hold += N * 0.6 + 800;
         let got = 0, vl = vF;
@@ -2872,13 +2992,13 @@
             for (let k = 0; k < 3; k++) v[k] -= u[k];
           }
           vl = dot3(v, D);
-          const vs = dot3(v, S), slow = Math.abs(vl) * m * 0.25 / dt;
+          const vs = dot3(v, S), slow = Math.abs(vl) * (m / n) / dt;
           if (pedals?.feather) feed[i] = clamp(feed[i], -most * pedals.feather, most * pedals.feather);
           const sat = under.press && !o && !want ? N * SITS * clamp(1 - Math.hypot(vl, vs), 0, 1) : 0;
           let Fx = feed[i] * flank - Math.sign(vl) * Math.min(hold, slow);
           const slip = Math.atan2(vs, Math.max(Math.abs(vl), 1.5)), q = Math.abs(slip) / h.peakSlip;
           const curve = q < 1 ? Math.sin(q * Math.PI / 2) : Math.max(h.slideGrip, 1 - (1 - h.slideGrip) * Math.min(1, (q - 1) / 1.5));
-          const slammed = Math.max(0, this.pressed[i] - 6 * ax.load), pull = -Math.sign(slip) * curve * most, quick = B > 0 ? slammed / Math.max(B, slammed) : 0;
+          const slammed = Math.max(0, this.pressed[i] - 6 * ax.rated), pull = -Math.sign(slip) * curve * most * (belt ? belt.scrub : 1), quick = B > 0 ? slammed / Math.max(B, slammed) : 0;
           this.side[i] += (pull - this.side[i]) * quick;
           this.side[i] += (pull - this.side[i]) * Math.min(1, Math.hypot(vl, vs) * dt / Math.max(0.05, h.relaxLength) + dt * 4);
           let Fy = this.side[i];
@@ -2889,8 +3009,8 @@
             Fx *= k;
             Fy *= k;
           }
-          const lag = (this.tread[i] - vl) * Math.sign(vl), spare = Math.min(CATCH_UP * most, Math.sqrt(Math.max(0, most * most - Fy * Fy)) - Math.abs(Fx));
-          if ((!hold || lag > 0) && spare > 0) Fx += clamp((this.tread[i] - vl) * Mw * 0.5 / dt, -spare, spare);
+          const lag = (this.tread[i] - vl) * Math.sign(vl), spare2 = Math.min(catches * most, Math.sqrt(Math.max(0, most * most - Fy * Fy)) - Math.abs(Fx));
+          if ((!hold || lag > 0) && spare2 > 0) Fx += clamp((this.tread[i] - vl) * Mw * 0.5 / dt, -spare2, spare2);
           if (locked) ws.spin = 1;
           const cap = Math.abs(vs) / body.give(r, S) / dt;
           if (Math.abs(Fy) > cap) this.side[i] = Fy = Math.sign(Fy) * cap;
@@ -2898,7 +3018,7 @@
           const spin = dot3(body.w, nn) - (o ? dot3(o.body.w, nn) : 0), arm = ax.width * SCRUB, drag = Math.abs(spin) * arm;
           if (drag > 1e-4) {
             const I = body.invI, about = 1 / (dot3(nn, F) ** 2 * I[0] + dot3(nn, Y) ** 2 * I[1] + dot3(nn, Z) ** 2 * I[2]);
-            const twist = -Math.sign(spin) * Math.min(most * arm * drag * dt / (drag + Math.abs(this.tread[i] - vl) + Math.abs(vs) + 0.12 * Math.abs(vl)), Math.abs(spin) * about * 0.2);
+            const twist = -Math.sign(spin) * Math.min(most * arm * drag * dt / (drag + Math.abs(this.tread[i] - vl) + Math.abs(vs) + 0.12 * Math.abs(vl)), Math.abs(spin) * about * (0.8 / n));
             body.twist([nn[0] * twist, nn[1] * twist, nn[2] * twist]);
           }
           ws.slip = q > 1 ? Math.min(2, q - 0.7) : 0;
@@ -2938,18 +3058,101 @@
             body.push([v[0] * f, v[1] * f, 0], r);
           }
         } else this.side[i] = 0;
-        let t = this.tread[i] + (feed[i] - got) / Mw * dt;
-        const drop = hold / Mw * dt + (N + this.pressed[i] > 0 ? 0 : 0.6 * dt);
-        if (under.press && N > 0 && !o && !want && (t - vl) * Math.sign(t) > 1) t -= Math.sign(t - vl) * Math.min(N * SPENDS / Mw * dt, Math.abs(t - vl));
-        t = Math.abs(t) < drop ? 0 : t - Math.sign(t) * drop;
-        t = clamp(t, -45, 80);
-        if (this.spec.heavy) {
-          const q = (this.tread[i] - t) * Mw * ax.radius;
-          body.twist([Y[0] * q, Y[1] * q, Y[2] * q]);
+        const spare = feed[i] - got, down = N + this.pressed[i] > 0, dirt = under.press && N > 0 && !o && !want ? N : 0;
+        if (belt) {
+          const q = sums[i % 2];
+          q.spare += spare;
+          q.hold += hold;
+          q.down || (q.down = down);
+          q.dirt += dirt;
+          q.along += vl * part[i];
+          continue;
         }
-        this.tread[i] = t;
+        this.tread[i] = this.spun(this.tread[i], ax.radius, body, Mw, dt, spare, hold, down, dirt, vl);
         this.turned[i] = (this.turned[i] + this.tread[i] / ax.radius * dt) % (Math.PI * 2);
       }
+      if (belt) sums.forEach((q, side) => {
+        const t = this.spun(this.tread[side], axles[0].radius, body, m * this.spec.flywheel, dt, q.spare, q.hold, q.down, this.turning ? 0 : q.dirt, q.along);
+        this.run[side] += t * dt;
+        this.over[side] = q.down ? q.along : t;
+        for (let i = side; i < n; i += 2) {
+          this.tread[i] = t;
+          this.turned[i] = (this.turned[i] + t / axles[i >> 1].radius * dt) % (Math.PI * 2);
+        }
+      });
+    }
+    /** new speed of a tread `M` heavy after `dt`: what the ground did not take of the engine's push goes into spinning it, and the brakes take it out again */
+    spun(was, R, body, M, dt, spare, hold, down, dirt, vl) {
+      let t = was + spare / M * dt;
+      const drop = hold / M * dt + (down ? 0 : 0.6 * dt), { Y } = body;
+      if (dirt && (t - vl) * Math.sign(t) > 1) t -= Math.sign(t - vl) * Math.min(dirt * SPENDS / M * dt, Math.abs(t - vl));
+      t = Math.abs(t) < drop ? 0 : t - Math.sign(t) * drop;
+      t = clamp(t, -45, 80);
+      if (this.spec.heavy) {
+        const q = (was - t) * M * R;
+        body.twist([Y[0] * q, Y[1] * q, Y[2] * q]);
+      }
+      return t;
+    }
+    /** a shaft between two ends that winds up as one gets ahead of the other, and slips past what it can hold: how far it is wound now, and how hard it pulls. */
+    tie(cap, wound, ahead3, M, dt) {
+      const stiff = M * 1800, w = clamp(wound + ahead3 * dt, -cap / stiff, cap / stiff);
+      return [w, clamp(stiff * w + M * 42 * ahead3, -cap, cap)];
+    }
+    /** the engine's push `want` shared between wheels through the front, rear and centre diffs. All of them locked if `balancing` */
+    diffs(want, Mw, dt, balancing) {
+      const { axles } = this.spec, feed = new Array(axles.length * 2).fill(0);
+      let last2 = -1;
+      axles.forEach((ax, k) => {
+        if (!ax.drive) return;
+        const l = k * 2, r = l + 1, own = want * ax.drive;
+        const holds = (lock, load, pull) => lock >= 0.99 ? load * 1.5 : lock * (0.35 * load + 0.9 * Math.abs(pull));
+        const [w, f] = this.tie(holds(balancing ? 1 : ax.lock, ax.load, own / 2), this.wind[k], this.tread[l] - this.tread[r], Mw, dt);
+        this.wind[k] = w;
+        feed[l] += own / 2 - f;
+        feed[r] += own / 2 + f;
+        if (last2 >= 0) {
+          const p = last2 * 2, [w2, f2] = this.tie(holds(balancing ? 1 : this.spec.centre, ax.load * 2, own), this.shaft[k], (this.tread[p] + this.tread[p + 1] - this.tread[l] - this.tread[r]) / 2, Mw, dt);
+          this.shaft[k] = w2;
+          feed[p] -= f2 / 2;
+          feed[p + 1] -= f2 / 2;
+          feed[l] += f2 / 2;
+          feed[r] += f2 / 2;
+        }
+        last2 = k;
+      });
+      return feed;
+    }
+    /** the handbrake holds the track on the inside of the turn, or both if it is not turning. Is just one of them held? */
+    hold(c) {
+      const on = !c.wrecked && c.controls.handbrake, side = Math.abs(c.controls.steer) > 0.15 ? Math.sign(c.controls.steer) : 0;
+      this.held = [on && side <= 0, on && side >= 0];
+      return this.held[0] !== this.held[1];
+    }
+    /**
+     * The same for tracks. What joins them is a diff locked solid, which keeps it straight. Steering asks that diff for a
+     * difference in speed, over the ground and not just between treads that may be slipping, so one track runs ahead of the
+     * other, or backwards if it is standing still. A track can only grip
+     * so much (`grab`, N), and turning comes first: the driver eases off the power for it, or it would only plough straight on.
+     */
+    steerTracks(c, belt, want, vF, power, grab, part, dt) {
+      const { axles } = this.spec, ctl = c.controls, live = !c.wrecked, lever = live ? c.steerAngle / c.handling.steerMax : 0;
+      const back = vF < -1 || vF < 0.8 && ctl.brake > 0 && !ctl.throttle;
+      this.way = clamp(this.way + (back ? -dt : dt) * 5, -1, 1);
+      const ask = lever * this.way * Math.min(ctl.throttle || ctl.brake ? belt.arc : belt.spin, belt.corner / Math.max(0.1, Math.abs(vF))) * 2 * axles[0].y;
+      this.turning = live && Math.abs(lever) > 0.05;
+      let push = [want / 2, want / 2];
+      if (this.held[0] || this.held[1]) {
+        this.wind[0] = 0;
+        if (!this.held[0]) push = [want, 0];
+        else if (!this.held[1]) push = [0, want];
+      } else {
+        const [w, f] = this.tie(Math.min(belt.effort, power / Math.max(1, Math.abs(ask))), this.wind[0], this.over[0] - this.over[1] - ask, c.mass * this.spec.flywheel, dt);
+        this.wind[0] = w;
+        const room = Math.max(grab * EASED, grab - Math.abs(f)), own = clamp(want / 2, -room, room);
+        push = [own - f, own + f].map((q, i) => clamp(q, -grab, grab) * clamp(1 - (Math.sign(q) * (this.tread[i] - this.over[i]) - LOOSE) / LOOSE, 0, 1));
+      }
+      return part.map((q, i) => push[i % 2] * q);
     }
   };
 
@@ -3027,8 +3230,27 @@
     if (!pts.length) pts.push([(ca[0] + cb[0]) / 2, (ca[1] + cb[1]) / 2, (ca[2] + cb[2]) / 2]);
     return { n, deep, pts };
   }
-  var pillars = (s, q, by) => !!by.car.damage.structure.tubes && !s.car.damage.structure.tubes && q === s.boxes[1] && q.hi[2] - q.lo[2] > s.car.model.cabinHeight * 0.2;
+  var pillars = (s, q, by) => !!by.car.damage.structure.stiff && !s.car.damage.structure.stiff && q === s.boxes[1] && q.hi[2] - q.lo[2] > s.car.model.cabinHeight * 0.2;
   var PILLARS = 9e4;
+  function overBow(s, p, o, q, m, way) {
+    const { rise, run: run2 } = s.car.model.monster.bow, { F, Y, Z } = s.body;
+    if (Math.abs(dot3(m.n, Y)) > 0.7 || Z[2] < 0.3) return m;
+    const at = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
+      const c = corner(q, i), r = o.body.out(c[0], c[1], c[2]);
+      return s.body.into([o.body.p[0] + r[0] - s.body.p[0], o.body.p[1] + r[1] - s.body.p[1], o.body.p[2] + r[2] - s.body.p[2]]);
+    });
+    const up = Math.max(...at.map((c) => c[2])) - p.lo[2];
+    if (up > rise) return m;
+    const nose = p.hi[0] - Math.min(...at.map((c) => c[0])), tail = Math.max(...at.map((c) => c[0])) - p.lo[0], end = nose < tail ? 1 : -1;
+    const slope = Math.hypot(rise, run2), deep = ((up - rise) * run2 + rise * Math.min(nose, tail)) / slope;
+    if (deep <= 0) return null;
+    if (deep >= up) return m;
+    const f = -end * rise / slope, u = run2 / slope, n = [0, 1, 2].map((k) => way * (F[k] * f + Z[k] * u));
+    return { n, deep, slick: true, pts: m.pts.map((t) => {
+      const l = s.body.into([t[0] - s.body.p[0], t[1] - s.body.p[1], t[2] - s.body.p[2]]), r = s.body.out(l[0], l[1], p.lo[2] + up);
+      return [s.body.p[0] + r[0], s.body.p[1] + r[1], s.body.p[2] + r[2]];
+    }) };
+  }
   function vehicleTouches(a, b, out) {
     const dx = a.body.p[0] - b.body.p[0], dy = a.body.p[1] - b.body.p[1], dz = a.body.p[2] - b.body.p[2], r = a.reach + b.reach;
     if (dx * dx + dy * dy + dz * dz > r * r) return;
@@ -3036,7 +3258,9 @@
     let side = null, height2 = 0, pane = null;
     const all = (s, on) => s.tyres.length ? [...s.boxes, ...s.tyres.filter((_, i) => !s.standing(on, i))] : s.boxes, theirs = all(b, a);
     for (const p of all(a, b)) for (const q of theirs) {
-      const m = meet(a.body, p, b.body, q);
+      let m = meet(a.body, p, b.body, q);
+      if (m && a.car.model.monster?.bow && p === a.boxes[0]) m = overBow(a, p, b, q, m, 1);
+      if (m && b.car.model.monster?.bow && q === b.boxes[0]) m = overBow(b, q, a, p, m, -1);
       if (!m) continue;
       const folds = pillars(b, q, a) ? b : pillars(a, p, b) ? a : void 0;
       if (folds) {
@@ -3054,7 +3278,7 @@
         }
       } else {
         const pts = m.pts.length > 4 ? m.pts.filter((_, i) => i % 2 === 0) : m.pts;
-        for (const pt of pts) out.push({ a, b, p: pt, n: m.n, deep: m.deep, grip: 0.35, bounce: 0.05, hit: 0, rub: 0, push: 0 });
+        for (const pt of pts) out.push({ a, b, p: pt, n: m.n, deep: m.deep, grip: m.slick ? 0.1 : 0.35, bounce: 0.05, hit: 0, rub: 0, push: 0 });
       }
     }
     if (pane) out.push(pane);
@@ -3082,10 +3306,10 @@
     for (const x of [-0.7, -0.35, 0, 0.35, 0.7]) for (const y of [-1, 0, 1]) add([x * hull.hi[0], y * hull.hi[1], hull.lo[2]]);
     if (body.Z[2] < (big ? 0.35 : 0.6)) {
       const c = s.car, R = c.model.wheelRadius, H = c.handling.cgHeight, half = big ? c.model.monster.tyreWidth / 2 : 0.12;
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < c.wheels.length; i++) {
         if (c.damage.wheelOff[i]) continue;
-        const w = c.wheelLocal(i), y = w.y + (i % 2 ? half : -half);
-        for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) add([w.x + x * R, y, R + z * R - H], i);
+        const w = c.wheelLocal(i), up = s.car.rig.gear.spec.axles[i >> 1].up ?? 0, y = w.y + (i % 2 ? half : -half);
+        for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) add([w.x + x * R, y, R + up + z * R - H], i);
       }
     }
     const lowest = Math.min(...pts.slice(0, solid).map((q) => q.p[2])), highest = Math.max(...pts.slice(0, solid).map((q) => q.p[2])), shoulder = span(body, hull)[1];
@@ -3245,7 +3469,7 @@
     for (let i = 0; i < axles.length * 2; i++) {
       const ax = axles[i >> 1], w = i % 2 ? 1 : -1, R = ax.radius, st = gear.steered[i] ?? 0, cs = Math.cos(st), sn = Math.sin(st), comp = gear.comp[i];
       const at = (x, y, z) => {
-        const r = body.out(ax.x + x * cs - y * sn, w * ax.y + x * sn + y * cs, R - c.handling.cgHeight + comp + z);
+        const r = body.out(ax.x + x * cs - y * sn, w * ax.y + x * sn + y * cs, R + (ax.up ?? 0) - c.handling.cgHeight + comp + z);
         return [body.p[0] + r[0], body.p[1] + r[1], body.p[2] + r[2]];
       };
       const reach = Math.min(bump, Math.max(0, comp) + STEP_UP) - comp, up = rig.follows(i);
@@ -3526,8 +3750,8 @@
       this.dent();
     }
     dent() {
-      const f = this.car.damage.structure.tubes, d = this.car.damage.deform;
-      if (f) d.limit = d.stock.map((l) => l * f.dents);
+      const f = this.car.damage.structure.stiff, d = this.car.damage.deform;
+      if (f) d.limit = d.stock.map((l) => l * f);
       this.boxes = boxesOf(this.car);
     }
     /** stand it upright on whatever ground is where the car says it is */
@@ -3538,7 +3762,7 @@
     }
     /** the highest bit of ground under its wheels */
     highest(land) {
-      return Math.max(...[0, 1, 2, 3].map((i) => {
+      return Math.max(...this.car.wheels.map((_, i) => {
         const w = this.car.wheelBase(i), p = this.car.toWorld(w.x, w.y);
         return land.floor(p.x, p.y);
       }));
@@ -3571,7 +3795,7 @@
       c.angVel = 0;
       let z = Math.max(land.height(b.p[0], b.p[1], b.p[2], land.patch(b.p[0], b.p[1], this.reach)), land.arena.terrain ? this.highest(land) : 0);
       if (this.tyres.length) {
-        for (const o of others) if (o !== c && Math.hypot(o.pos.x - c.pos.x, o.pos.y - c.pos.y) < o.rig.reach + this.reach) for (let i = 0; i < 4; i++) for (const x of [-0.6, 0, 0.6]) {
+        for (const o of others) if (o !== c && Math.hypot(o.pos.x - c.pos.x, o.pos.y - c.pos.y) < o.rig.reach + this.reach) for (let i = 0; i < c.wheels.length; i++) for (const x of [-0.6, 0, 0.6]) {
           const w = c.wheelBase(i), l = o.toLocal(c.toWorld(w.x + x, w.y));
           z = Math.max(z, carTop(o, l.x, l.y));
         }
@@ -3632,7 +3856,7 @@
         tyre: (i, foot, along2, across, radius, width) => {
           decks = below.filter((o) => this.standsOn(o, i, foot, along2, across, radius, width));
           up = this.follows(i);
-          lift = Math.max(0.5, radius * 1.5);
+          lift = Math.max(0.5, radius * 1.5 * this.bite);
           wide = width;
           tall = radius;
           axle = across;
@@ -3662,7 +3886,7 @@
         under.slope = (x, y, z, on) => flat || on || !under.gives(x, y, z) ? firm(x, y, z, on) : dirt.lie(x, y, wide, tall, axle[0], axle[1], this.packed[wheel]);
       }
       if (land.arena.terrain) {
-        const g = [0, 1, 2, 3].map((i) => land.floor(c.wheels[i].x, c.wheels[i].y));
+        const g = this.gear.spec.corners.map((i) => land.floor(c.wheels[i].x, c.wheels[i].y));
         this.slope = { pitch: Math.atan((g[0] + g[1] - g[2] - g[3]) / 2 / h.wheelbase), roll: Math.atan((g[1] + g[3] - g[0] - g[2]) / 2 / this.gear.spec.track) };
       }
       const pedals = this.poise?.look(this, dt);
@@ -3688,7 +3912,7 @@
       }
       c.aLong = ((b.v[0] - was[0]) * b.F[0] + (b.v[1] - was[1]) * b.F[1]) / dt;
       c.aLat = ((b.v[0] - was[0]) * b.Y[0] + (b.v[1] - was[1]) * b.Y[1]) / dt;
-      if (speed < 1 && this.gear.down) b.w[2] *= 1 - 3 * dt;
+      if (speed < 1 && this.gear.down && !this.gear.turning) b.w[2] *= 1 - 3 * dt;
       b.v[2] -= G2 * dt;
     }
     /**
@@ -3700,7 +3924,7 @@
       const c = o.car, e = c.ext, was = this.aboard.get(o) ?? [];
       this.aboard.set(o, was);
       if (o.body.Z[2] < 0.9) {
-        was[i] = this.clambers(o, was[i], foot, along2, across, radius, width);
+        was[i] = this.clambers(o, i, was[i], foot, along2, across, radius, width);
         return !!was[i];
       }
       let l = c.toLocal({ x: foot[0], y: foot[1] });
@@ -3720,12 +3944,20 @@
       if (was[i] === void 0) {
         const x = clamp(l.x, RIM2 - e.rear, e.front - RIM2), y = clamp(l.y, RIM2 - e.left, e.right - RIM2), m = c.model;
         const top = this.tyres.length ? Math.min(carTop(c, x, y), c.z + (m.rideHeight + m.bodyHeight) * (c.damage.squash?.bodyAt(x, y) ?? 1) + 0.1) : carTop(c, x, y);
-        was[i] = top - foot[2] < SCUFF2 + radius * (this.tyres.length ? GRAB : 1) * Math.abs(dot3(face, along2));
+        was[i] = this.dragged(was, i) || top - foot[2] < SCUFF2 + radius * (this.tyres.length ? GRAB * this.bite : 1) * Math.abs(dot3(face, along2));
       }
       return was[i];
     }
+    /** how much better than a lugged tyre its tread bites into bodywork: the cleats of a track dig in and drag it down */
+    get bite() {
+      return this.gear.spec.belt?.bite ?? 1;
+    }
+    /** in a track, the rest of the belt follows whichever part of it got up there first */
+    dragged(up, i) {
+      return !!this.gear.spec.belt && up.some((q, j) => q && j !== i && j % 2 === i % 2);
+    }
     /** the same for a car lying on its side or roof, which only a big tyre gets up on. Undefined while it is clear of it */
-    clambers(o, was, foot, along2, across, radius, width) {
+    clambers(o, i, was, foot, along2, across, radius, width) {
       const b = o.body, up = o.lid;
       if (!this.tyres.length || up[2] < LYING) return void 0;
       const inside = (x2, y2) => Math.min(...o.edges(x2, y2).map((q) => q.in));
@@ -3739,9 +3971,10 @@
       }
       if (inside(x, y) <= 0) return void 0;
       if (was !== void 0) return was;
+      if (this.dragged(this.aboard.get(o), i)) return true;
       const face = o.edges(x, y).reduce((q, r) => r.in < q.in ? r : q).a;
       const top = Math.max(...o.boxes.flatMap((q) => [0, 1, 2, 3, 4, 5, 6, 7].map((k) => b.p[2] + b.out(k & 1 ? q.hi[0] : q.lo[0], k & 2 ? q.hi[1] : q.lo[1], k & 4 ? q.hi[2] : q.lo[2])[2])));
-      return top - foot[2] < SCUFF2 + radius * CLAW * Math.abs(dot3(face, along2));
+      return top - foot[2] < SCUFF2 + radius * CLAW * (b.Z[2] < -LYING ? this.bite : 1) * Math.abs(dot3(face, along2));
     }
     /** lying over, the two of its axes that are flat on the ground, and how far in from the nearer end of each a point is */
     edges(x, y) {
@@ -3781,7 +4014,7 @@
     /** things the other axles are already up on, that this wheel's tyre is big enough to be dragged up after them */
     follows(i) {
       if (!this.stood.some((b) => b)) return NONE;
-      const R = this.gear.spec.axles[i >> 1].radius;
+      const R = this.gear.spec.axles[i >> 1].radius * (this.gear.spec.belt ? 2 : 1);
       return new Set(this.stood.filter((b, j) => !!b && j >> 1 !== i >> 1 && b.box !== void 0 && b.top(this.car.wheels[j].x, this.car.wheels[j].y) < R * 1.3));
     }
     /** how high its bodywork is under a point, tipped as it is; 0 off the side of it */
@@ -3907,7 +4140,7 @@
   function tyresOf(r) {
     const H = r.car.handling.cgHeight;
     return r.gear.spec.axles.flatMap((ax, k) => [-1, 1].map((s, j) => {
-      const z = ax.radius - H + (r.gear.comp[k * 2 + j] ?? 0), R = ax.radius, y = s * ax.y;
+      const z = ax.radius + (ax.up ?? 0) - H + (r.gear.comp[k * 2 + j] ?? 0), R = ax.radius, y = s * ax.y;
       return { lo: [ax.x - R, y - ax.width / 2, z - R * 0.8], hi: [ax.x + R, y + ax.width / 2, z + R * 0.8] };
     }));
   }
@@ -3936,7 +4169,6 @@
       this.rollRate = 0;
       this.pitch = 0;
       this.pitchRate = 0;
-      this.wheels = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, slip: 0, spin: 0, load: 1 }));
       this.score = 0;
       this.lastHitBy = -1;
       this.lastHitTime = -99;
@@ -3959,6 +4191,7 @@
       this.finishTime = 0;
       this.id = nextId++;
       this.model = model;
+      this.wheels = Array.from({ length: wheelCount(model) }, () => ({ x: 0, y: 0, slip: 0, spin: 0, load: 1 }));
       this.name = name;
       this.color = color;
       this.number = number;
@@ -4039,7 +4272,6 @@
       const c = Math.cos(this.angle), s = Math.sin(this.angle);
       return { x: dx * c + dy * s, y: -dx * s + dy * c };
     }
-    /** Wheel positions in local coords: FL FR RL RR */
     /** wheel position with any shove from crushed structure */
     wheelLocal(i) {
       const b = this.wheelBase(i), s = this.damage.wheelShift[i];
@@ -4047,10 +4279,7 @@
     }
     /** where the wheel is mounted on an undamaged frame */
     wheelBase(i) {
-      const h = this.handling;
-      const a = h.wheelbase * (1 - h.cgFront);
-      const b = h.wheelbase * h.cgFront;
-      const x = i < 2 ? a : -b;
+      const x = axlesAt(this.model, this.handling)[i >> 1];
       const y = (i % 2 === 0 ? -1 : 1) * (this.model.monster?.wheelY ?? this.halfW - 0.22);
       return { x, y };
     }
@@ -5154,12 +5383,12 @@
         if (over <= 0) return;
         d.wheels[i] = Math.max(KNOCK.wheelLeft, d.wheels[i] - over * 0.045 * (0.7 + rnd() * 0.6));
         d.toe[i] = clamp(d.toe[i] + (rnd() - 0.5) * over * 0.03, -0.12, 0.12);
-        if (i < 2) {
+        if (c.wheelBase(i).x > 0) {
           d.steering = Math.max(Math.min(d.steering, 0.5), d.steering - over * 0.015);
-          if (d.steering < 0.85 && !d.steerPull) d.steerPull = i ? -1 : 1;
+          if (d.steering < 0.85 && !d.steerPull) d.steerPull = i % 2 ? -1 : 1;
         }
         d.chassis -= over * 4e-3;
-        if (k.n[2] < 0.6) this.loosen(c, i > 1 ? "boot" : i ? "wingR" : "wingL", over * 0.12 * (0.6 + rnd() * 0.8));
+        if (k.n[2] < 0.6) this.loosen(c, c.wheelBase(i).x < 0 ? "boot" : i % 2 ? "wingR" : "wingL", over * 0.12 * (0.6 + rnd() * 0.8));
         if (d.wrecked) this.wreck(c);
         return;
       }
@@ -5201,12 +5430,12 @@
       const dl = { x: pushDir.x * ca + pushDir.y * sa, y: -pushDir.x * sa + pushDir.y * ca };
       const E = c.ext;
       const lp = c.truck ? { x: clamp(l.x, -c.halfL, c.halfL), y: clamp(l.y, -c.halfW, c.halfW) } : { x: clamp(l.x, -E.rear, E.front), y: clamp(l.y, -E.left, E.right) };
-      const wheels = [0, 1, 2, 3].map((i) => c.wheelBase(i));
+      const wheels = c.wheels.map((_, i) => c.wheelBase(i));
       const res = c.damage.applyImpact(speed, massFactor, lp.x, lp.y, dl.x, dl.y, wheels, rnd, c.model.wheelRadius, this.mode === "lcs" ? 1.35 : 1);
       c.updateExtents();
       if (c.truck) {
         const d = c.damage;
-        for (let i = 0; i < 4; i++) {
+        for (let i = 0; i < d.wheels.length; i++) {
           d.wheelOff[i] = false;
           d.wheels[i] = Math.max(0.4, d.wheels[i]);
           d.wheelShift[i] = { x: 0, y: 0 };
@@ -5983,6 +6212,7 @@
       const dmg = 1 - c.damage.engine;
       if (c.damage.sputter > 0) base *= 0.5;
       if (c.model.monster?.light) base *= c.air > 0.15 && thr ? 1.15 : 0.85;
+      else if (c.model.monster?.tracks) base = c.wrecked ? 0 : (base + (c.rig.gear.turning ? 14 : 0)) * 0.42;
       else if (c.truck) base *= 0.62;
       if (c.model.bus) base *= 0.5;
       base *= 1 + (Math.random() - 0.5) * dmg * 0.25;
@@ -6333,14 +6563,15 @@
       const f = c.forward, r = c.right;
       const vF = c.vel.x * f.x + c.vel.y * f.y, vR = c.vel.x * r.x + c.vel.y * r.y;
       const beta = Math.abs(vF) > 1 ? Math.atan2(vR, Math.abs(vF)) * 180 / Math.PI : 0;
+      const rows = (say, gap2) => c.wheels.length > 4 ? [0, 1].map((s) => c.wheels.filter((_, i) => i % 2 === s).map(say).join(gap2)).join("\n        ") : c.wheels.map(say).join(gap2);
       t.textContent = `speed   ${(c.speed * 3.6).toFixed(0).padStart(4)} km/h
 slip    ${beta.toFixed(1).padStart(6)} deg
 yaw     ${(c.angVel * 180 / Math.PI).toFixed(0).padStart(6)} deg/s
 steer   ${(c.steerAngle * 180 / Math.PI).toFixed(1).padStart(6)} deg
 g long  ${(c.aLong / 9.81).toFixed(2).padStart(6)}   lat ${(c.aLat / 9.81).toFixed(2)}
 roll    ${(c.roll * 180 / Math.PI).toFixed(1).padStart(6)} deg  pitch ${(c.pitch * 180 / Math.PI).toFixed(1)}
-load    ${c.wheels.map((w) => w.load.toFixed(2)).join(" ")}
-tyres   ${c.wheels.map((w) => w.slip > 0 ? "S" : w.spin > 0.1 ? "W" : ".").join("")}  (S slide, W spin/lock)
+load    ${rows((w) => w.load.toFixed(2), " ")}
+tyres   ${rows((w) => w.slip > 0 ? "S" : w.spin > 0.1 ? "W" : ".", "")}  (S slide, W spin/lock)
 mass    ${c.mass.toFixed(0)} kg`;
     }
   };
@@ -6659,8 +6890,218 @@ mass    ${c.mass.toFixed(0)} kg`;
     T.box(W, xf - 0.16, xf + 0.16, -0.32, 0.32, zl, zl + 0.26, cell);
   }
 
-  // src/render/carmesh.ts
+  // src/render/tank.ts
   var pack2 = Tris.pack;
+  var LINK = 0.17;
+  var PLATE = 0.82;
+  var GUARD = 1.2;
+  var SKIRT = 0.74;
+  function slab(T, W, side, y0, y1, col, ends) {
+    const a = side.map(([x, z]) => W(x, y0, z)), b = side.map(([x, z]) => W(x, y1, z));
+    T.loft(a, b, col);
+    if (ends !== NONE2) {
+      T.fan(a, ends);
+      T.fan(b, ends);
+    }
+  }
+  function buildTank(T, c, W, cab) {
+    const m = c.model, d = c.damage, o = m.monster, wreck = c.wrecked, hl = m.length / 2, hw = m.width / 2, zs = m.rideHeight - 0.06, zt = m.rideHeight + m.bodyHeight;
+    const wear = 1 - Math.min(d.chassis, 1), soot = [28, 25, 22], out = o.wheelY + o.tyreWidth / 2, rise = o.bow.rise, run2 = o.bow.run;
+    const paint2 = mix(mix(rgb(c.color), [92, 88, 62], 0.42), soot, wreck ? 0.7 : wear * 0.4);
+    const P = (k) => pack2(paint2, k), dark = P(0.5), steel = pack2(wreck ? [44, 42, 40] : [104, 102, 98]), black = pack2([24, 24, 26]), worn = pack2(wreck ? [40, 36, 33] : [120, 86, 58]);
+    const cream = pack2(wreck ? [74, 70, 64] : [236, 226, 200]), amber = pack2(wreck ? [60, 50, 30] : [226, 178, 48]), lead = pack2([30, 29, 28]);
+    const nose = zs + rise, deck = hl - 0.95;
+    const n = 6, along2 = (a, b) => Array.from({ length: n }, (_, k) => [a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]);
+    const line = [...along2([hl - run2, zs], [-hl + run2, zs]), [-hl, nose], [-hl, zt - 0.02], ...along2([-hl + 0.1, zt], [deck, zt]), [hl, nose + 0.02], [hl, nose - 0.02]];
+    slab(T, W, line, -hw, hw, (i) => i < n ? dark : i < n + 2 ? P(0.72) : i < 2 * n + 2 ? P(0.96) : i === 2 * n + 2 ? P(1.08) : P(0.68), P(0.62));
+    for (const s2 of [-1, 1]) slab(T, W, [...along2([deck, GUARD + 0.03], [-hl + 0.25, GUARD + 0.03]), [-hl + 0.12, GUARD + 0.03], ...along2([-hl + 0.25, zt], [deck - 0.2, zt]), [deck - 0.2, zt]], s2 * (hw - 0.02), s2 * (out - 0.06), (i) => i < n ? dark : i === 2 * n + 1 ? P(1.05) : P(0.94), P(0.8));
+    const [front, rear] = [o.halfL + 0.06, -o.halfL - 0.02], plate = (x0, x1, s2, z0, z12, col) => {
+      const y = s2 * (out + 0.02), a = W(x0, y, z12), b = W(x1, y, z12), e = W(x1, y, z0), f = W(x0, y, z0);
+      T.quad(a, b, e, f, col);
+      T.quad(W(x0, y, z12), W(x1, y, z12), W(x1, y - s2 * 0.05, z12), W(x0, y - s2 * 0.05, z12), col);
+      T.quad(f, e, W(x1, y - s2 * 0.05, z0), W(x0, y - s2 * 0.05, z0), dark);
+      for (const x of [x0 + 0.1, x1 - 0.1]) T.box(W, x - 0.025, x + 0.025, Math.min(y, y + s2 * 0.015), Math.max(y, y + s2 * 0.015), z12 - 0.1, z12 - 0.05, steel);
+    };
+    for (const s2 of [-1, 1]) {
+      const L = s2 < 0, wing = d.attached(L ? "wingL" : "wingR"), door = d.attached(L ? "doorL" : "doorR"), y0 = s2 * (hw - 0.01), y1 = s2 * (out + 0.02);
+      const sheet2 = (line2, col) => {
+        const p = (y, dz) => line2.map(([x, z]) => W(x, y, z + dz));
+        T.loft(p(y0, 0), p(y1, 0), col, false);
+        T.loft(p(y0, -0.035), p(y1, -0.035), () => dark, false);
+        T.loft(p(y1, 0), p(y1, -0.035), () => P(0.8), false);
+      };
+      if (wing) {
+        sheet2([[deck - 0.25, GUARD + 0.03], [2.1, GUARD + 0.03], [front - 0.35, GUARD + 0.01], [front, GUARD - 0.12], [front + 0.06, GUARD - 0.32]], (i) => i === 3 ? cream : P(0.98));
+        plate(1.05, 1.95, s2, SKIRT, GUARD + 0.02, P(0.88));
+        plate(0.1, 1.01, s2, SKIRT, GUARD + 0.02, P(0.84));
+      }
+      sheet2([[-hl + 0.3, GUARD + 0.03], [rear + 0.2, GUARD + 0.02], [rear, GUARD - 0.14]], () => P(0.9));
+      if (door) {
+        plate(-0.85, 0.06, s2, SKIRT, GUARD + 0.02, P(0.88));
+        plate(-1.8, -0.89, s2, SKIRT, GUARD + 0.02, P(0.84));
+      }
+      if (door) {
+        T.box(W, -1.75, -0.95, Math.min(s2 * (out - 0.42), s2 * (out - 0.1)), Math.max(s2 * (out - 0.42), s2 * (out - 0.1)), zt, zt + 0.2, P(0.76));
+        for (const x of [-1.6, -1.1]) T.box(W, x - 0.02, x + 0.02, Math.min(s2 * (out - 0.43), s2 * (out - 0.09)), Math.max(s2 * (out - 0.43), s2 * (out - 0.09)), zt, zt + 0.21, steel);
+      }
+      if (wing) {
+        T.rod(W(0.2, s2 * (out - 0.22), zt + 0.05), W(1.2, s2 * (out - 0.22), zt + 0.05), 0.04, worn);
+        T.box(W, 1.2, 1.42, s2 * (out - 0.22) - 0.09, s2 * (out - 0.22) + 0.09, zt + 0.03, zt + 0.07, steel);
+      }
+    }
+    const slope = (u, up) => [deck + (hl - deck) * u + up * 0.35, zt + (nose + 0.02 - zt) * u + up];
+    if (d.attached("bonnet")) for (let k = 0; k < 7; k++) {
+      const y = -0.72 + k * 0.24, [xa, za] = slope(0.3, 0.05), [xb, zb] = slope(0.75, 0.05), [xc, zc] = slope(0.3, 0), [xe, ze] = slope(0.75, 0), q = (x, z, e) => W(x, y + e, z);
+      T.quad(q(xa, za, -0.1), q(xa, za, 0.1), q(xb, zb, 0.1), q(xb, zb, -0.1), k % 2 ? steel : pack2(wreck ? [38, 36, 34] : [88, 84, 80]));
+      T.quad(q(xb, zb, -0.1), q(xb, zb, 0.1), q(xe, ze, 0.1), q(xe, ze, -0.1), black);
+      T.quad(q(xa, za, -0.1), q(xb, zb, -0.1), q(xe, ze, -0.1), q(xc, zc, -0.1), black);
+      T.quad(q(xa, za, 0.1), q(xb, zb, 0.1), q(xe, ze, 0.1), q(xc, zc, 0.1), black);
+    }
+    const low = (u) => [hl - run2 * u + 0.02, nose - rise * u - 0.02];
+    if (d.attached("bumperF")) {
+      const [x0, z0] = low(0.02), [x1, z12] = low(0.3);
+      for (let k = 0; k < 12; k++) {
+        const y = -hw + k * hw / 6;
+        T.quad(W(x0, y, z0), W(x0, y + hw / 6, z0), W(x1, y + hw / 6, z12), W(x1, y, z12), k % 2 ? black : amber);
+      }
+      for (const y of [-0.55, 0.55]) T.rod(W(hl + 0.06, y - 0.07, nose - 0.06), W(hl + 0.06, y + 0.07, nose - 0.06), 0.11, steel);
+    }
+    for (const y of [-0.98, 0.98]) if (!wreck && d.crush.front < 45) {
+      T.box(W, deck + 0.02, deck + 0.2, y - 0.1, y + 0.1, GUARD + 0.05, GUARD + 0.24, P(0.7));
+      T.box(W, deck + 0.2, deck + 0.22, y - 0.08, y + 0.08, GUARD + 0.07, GUARD + 0.22, pack2([255, 240, 190]), GLOW);
+    }
+    const xr = -hl + 0.18, xg = m.cabinRear - 0.18;
+    if (d.attached("boot")) {
+      T.box(W, xr, xg, -0.66, 0.66, zt, zt + 0.05, P(0.84));
+      for (let k = 0; k < 6; k++) {
+        const x = xr + 0.1 + (xg - xr - 0.2) * k / 5.4;
+        for (const s2 of [-1, 1]) T.box(W, x, x + 0.08, Math.min(s2 * 0.1, s2 * 0.58), Math.max(s2 * 0.1, s2 * 0.58), zt + 0.045, zt + 0.065, black);
+      }
+    } else {
+      const hot = d.fire > 0 ? pack2([190, 90, 30]) : pack2(mix([122, 120, 116], [42, 32, 26], 1 - Math.max(0, d.engine)));
+      T.box(W, xr, xg, -0.64, 0.64, zt, zt + 0.012, black);
+      T.box(W, xr + 0.15, xg - 0.12, -0.3, 0.3, zt, zt + 0.07, hot);
+      for (let k = 0; k < 4; k++) T.rod(W(xr + 0.25 + k * 0.2, -0.42, zt + 0.05), W(xr + 0.25 + k * 0.2, 0.42, zt + 0.05), 0.07, steel);
+    }
+    for (const s2 of [-1, 1]) {
+      T.rod(W(-hl - 0.04, s2 * 0.5, nose - 0.05), W(-hl - 0.04, s2 * 0.5, zt + 0.32), 0.17, worn);
+      T.rod(W(-hl - 0.04, s2 * 0.5, zt + 0.32), W(-hl - 0.2, s2 * 0.5, zt + 0.42), 0.15, worn);
+    }
+    if (d.attached("bumperR")) {
+      T.box(W, -hl - 0.22, -hl - 0.02, -0.34, 0.34, nose - 0.02, nose + 0.3, P(0.7));
+      T.rod(W(-hl - 0.2, 0, nose - 0.16), W(-hl, 0, nose - 0.16), 0.13, steel);
+    }
+    if (!wreck) for (const s2 of [-1, 1]) T.box(W, -hl - 0.05, -hl - 0.01, s2 * 0.74 - 0.06, s2 * 0.74 + 0.06, nose + 0.12, nose + 0.2, pack2(c.controls.brake > 0 ? [255, 48, 32] : [150, 28, 20]), c.controls.brake > 0 ? GLOW : void 0);
+    const w = hw - m.shoulder - m.cabinInset, cf = m.cabinFront, cr = m.cabinRear, N = 20, z1 = cab;
+    const ring = (front2, rear2, half, z) => Array.from({ length: N }, (_, k) => {
+      const t = (k + 0.5) / N * Math.PI * 2, x = Math.cos(t), y = Math.sin(t), e = x > 0 ? 0.8 : 0.5, sg = (q, p) => Math.sign(q) * Math.abs(q) ** p;
+      return W((front2 + rear2) / 2 + sg(x, e) * (front2 - rear2) / 2, sg(y, e) * half, z);
+    });
+    const h = z1 - zt, tub = [ring(cf - 0.12, cr + 0.1, w - 0.1, zt), ring(cf, cr, w, zt + h * 0.22), ring(cf - m.rakeFront * 0.62, cr + m.rakeRear * 0.55, w - m.tumble * 0.6, zt + h * 0.75), ring(cf - m.rakeFront, cr + m.rakeRear, w - m.tumble - 0.06, z1)];
+    T.loft(tub[0], tub[1], () => P(0.6));
+    T.loft(tub[1], tub[2], (i) => P(0.92 + i % 2 * 0.02));
+    T.loft(tub[2], tub[3], () => P(1.02));
+    T.fan(tub[3], P(1.06));
+    const gx = cf - 0.12, gz = zt + h * 0.42;
+    T.box(W, gx - 0.12, gx + 0.16, -0.34, 0.34, gz - 0.2, gz + 0.2, P(0.82));
+    T.rod(W(gx + 0.1, 0, gz), W(gx + 0.42, 0, gz), 0.3, steel);
+    T.rod(W(gx + 0.4, 0, gz), W(gx + 0.52, 0, gz), 0.24, pack2(wreck ? [60, 40, 34] : [206, 66, 44]));
+    T.rod(W(gx + 0.1, 0.24, gz + 0.06), W(gx + 0.2, 0.24, gz + 0.06), 0.09, black);
+    T.box(W, cr - 0.3, cr + 0.1, -w * 0.62, w * 0.62, zt + h * 0.24, zt + h * 0.76, P(0.78));
+    T.rod(W(cr - 0.32, -w * 0.5, zt + h * 0.84), W(cr - 0.32, w * 0.5, zt + h * 0.84), 0.2, pack2(wreck ? [44, 42, 36] : [138, 128, 92]));
+    const lid = (r, z) => Array.from({ length: 10 }, (_, k) => W(-0.4 + Math.cos(k * 0.6283) * r, w * 0.42 + Math.sin(k * 0.6283) * r, z));
+    T.loft(lid(0.27, z1 - 0.02), lid(0.25, z1 + 0.1), () => P(0.86));
+    T.fan(lid(0.25, z1 + 0.1), P(0.98));
+    T.fan(lid(0.15, z1 + 0.112), P(0.8));
+    T.rod(W(-0.62, -w * 0.5, z1 - 0.03), W(-0.86, -w * 0.52, z1 + 1.25), 0.025, lead);
+    if (!wreck) T.box((x, y, z) => W(x, y, z), -0.94, -0.7, -w * 0.52 - 0.01, -w * 0.52 + 0.01, z1 + 0.86, z1 + 1.02, pack2([206, 66, 44]));
+    const s = String(c.number), ink = pack2([17, 17, 17]), white = pack2(wreck ? [68, 68, 68] : [244, 240, 230]);
+    const disc = Array.from({ length: 16 }, (_, k) => W(0.22 + Math.cos(k * 0.3927) * 0.33, -0.16 + Math.sin(k * 0.3927) * 0.33, z1 + 0.012)), dw = 0.33 * (s.length > 1 ? 0.76 : 0.95), dh = dw * 1.5;
+    T.fan(disc, white);
+    const digits = (at) => [...s].forEach((g, i) => {
+      const y0 = (i - s.length / 2) * dw, u = +g / 10, p = [at(y0, dh / 2), at(y0 + dw, dh / 2), at(y0 + dw, -dh / 2), at(y0, -dh / 2)], uv = [[u, 0], [u + 0.1, 0], [u + 0.1, 1], [u, 1]];
+      for (const k of [0, 1, 2, 0, 2, 3]) T.vert(p[k], ink, uv[k][0], uv[k][1], wreck ? 0.27 : 0.95);
+    });
+    digits((u, v) => W(0.22 + v, -0.16 + u, z1 + 0.022));
+  }
+  function drawTracks(T, c, W) {
+    const { gear } = c.rig, { axles } = gear.spec, o = c.model.monster, half = o.tyreWidth / 2, wreck = c.wrecked, last2 = axles.length - 1;
+    const link = pack2(wreck ? [40, 37, 35] : [82, 78, 74]), edge = pack2(wreck ? [30, 28, 26] : [52, 49, 47]), cleat = pack2(wreck ? [48, 44, 42] : [112, 106, 100]), inner = pack2([34, 32, 31]);
+    const rubber = pack2([32, 32, 34]), face = pack2(mix(mix(rgb(c.color), [92, 88, 62], 0.42), [28, 25, 22], wreck ? 0.7 : 0.25)), hub = pack2(wreck ? [54, 50, 48] : [132, 130, 126]);
+    for (const side of [0, 1]) {
+      const s = side ? 1 : -1, y = s * o.wheelY;
+      const at = axles.map((ax, k) => ({ x: ax.x, z: ax.radius + (ax.up ?? 0) + Math.max(-0.12, Math.min(0.42, gear.comp[k * 2 + side])), r: ax.radius })).filter((_, k) => k === 0 || k === last2 || !c.damage.wheelOff[k * 2 + side]);
+      for (const q of at) {
+        const end = q === at[0] || q === at[at.length - 1], r = q.r - 0.05, t = -gear.run[side] / q.r, C = Math.cos(t), S = Math.sin(t), w = half * 0.62;
+        const ring = (yy, R) => Array.from({ length: 12 }, (_, k) => {
+          const a = k * 0.5236 + t;
+          return W(q.x + Math.cos(a) * R, y + yy, q.z + Math.sin(a) * R);
+        });
+        T.loft(ring(-w, r), ring(w, r), () => end ? hub : rubber);
+        const outer = ring(s * w, r), rim = ring(s * w, r * 0.78), dish = ring(s * (w - 0.07), r * 0.34);
+        T.loft(outer, rim, () => end ? hub : rubber);
+        T.loft(rim, dish, (k) => end && k % 2 ? inner : face);
+        T.fan(ring(s * (w - 0.02), r * 0.3), hub);
+        if (end) for (let k = 0; k < 12; k += 2) {
+          const a = k * 0.5236 + t, p = (R) => W(q.x + Math.cos(a) * R, y + s * w, q.z + Math.sin(a) * R);
+          T.rod(p(r * 0.85), p(r + 0.07), 0.07, hub);
+        }
+        else T.rod(W(q.x - C * r * 0.62, y + s * (w - 0.02), q.z - S * r * 0.62), W(q.x + C * r * 0.62, y + s * (w - 0.02), q.z + S * r * 0.62), 0.05, hub);
+      }
+      const F = at[0], B = at[at.length - 1], low = at.slice(1, -1), path = [];
+      const arc = (q, a, b, n = 5) => {
+        for (let k = 0; k <= n; k++) {
+          const t = a + (b - a) * k / n;
+          path.push([q.x + Math.cos(t) * q.r, q.z + Math.sin(t) * q.r]);
+        }
+      };
+      const tight = (p, q) => Math.atan2(q.z - p.z, q.x - p.x) + Math.PI / 2 + Math.asin(Math.max(-1, Math.min(1, (q.r - p.r) / Math.hypot(q.x - p.x, q.z - p.z) || 0)));
+      const top = tight(B, F), down = tight(F, low[0] ?? B), up = tight(low[low.length - 1] ?? F, B), wrap = (a, near) => a - Math.round((a - near) / (2 * Math.PI)) * 2 * Math.PI;
+      const tf = wrap(top, Math.PI / 2), df = wrap(down, -Math.PI / 4), ub = wrap(up, -3 * Math.PI / 4);
+      const a0 = [B.x + Math.cos(tf) * B.r, B.z + Math.sin(tf) * B.r], a1 = [F.x + Math.cos(tf) * F.r, F.z + Math.sin(tf) * F.r];
+      for (let k = 0; k < 6; k++) {
+        const u = k / 6;
+        path.push([a0[0] + (a1[0] - a0[0]) * u, a0[1] + (a1[1] - a0[1]) * u - Math.abs(Math.sin(u * Math.PI)) * 0.05]);
+      }
+      arc(F, tf, df, 7);
+      low.forEach((q, k) => arc(q, k ? -Math.PI / 2 : df, k < low.length - 1 ? -Math.PI / 2 : ub, k === 0 || k === low.length - 1 ? 3 : 1));
+      arc(B, ub, tf - 2 * Math.PI, 7);
+      const long = path.map((p, i2) => {
+        const q = path[(i2 + 1) % path.length];
+        return Math.hypot(q[0] - p[0], q[1] - p[1]);
+      }), total = long.reduce((a, b) => a + b, 0), count = Math.round(total / LINK), step = total / count;
+      let i = 0, gone = 0;
+      const point = (d) => {
+        while (d > gone + long[i] && i < path.length * 2) {
+          gone += long[i];
+          i = (i + 1) % path.length;
+          if (gone > total * 1.5) break;
+        }
+        const p = path[i], q = path[(i + 1) % path.length], u = long[i] > 1e-6 ? (d - gone) / long[i] : 0;
+        return [p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u];
+      };
+      const run2 = (gear.run[side] % step + step) % step, odd = Math.floor(gear.run[side] / step);
+      for (let k = 0; k < count; k++) {
+        const a = point(run2 + k * step), b = point(run2 + (k + PLATE) * step), l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        const nx = -(b[1] - a[1]) / l, nz = (b[0] - a[0]) / l, on = (p, yy, h) => W(p[0] + nx * h, y + yy, p[1] + nz * h), t = 0.05, dull = (k - odd) % 2 !== 0;
+        const A = on(a, -half, 0), A2 = on(a, half, 0), Bb = on(b, -half, 0), B2 = on(b, half, 0), Ai = on(a, -half, -t), Ai2 = on(a, half, -t), Bi = on(b, -half, -t), Bi2 = on(b, half, -t);
+        T.quad(A, A2, B2, Bb, link);
+        T.quad(Ai, Ai2, Bi2, Bi, inner);
+        T.quad(A, Bb, Bi, Ai, edge);
+        T.quad(A2, B2, Bi2, Ai2, edge);
+        T.quad(A, A2, Ai2, Ai, edge);
+        T.quad(Bb, B2, Bi2, Bi, edge);
+        const m0 = [a[0] + (b[0] - a[0]) * 0.35, a[1] + (b[1] - a[1]) * 0.35], m1 = [a[0] + (b[0] - a[0]) * 0.65, a[1] + (b[1] - a[1]) * 0.65], g = 0.03, e = half * (dull ? 0.96 : 0.9);
+        const c0 = on(m0, -e, g), c1 = on(m0, e, g), c2 = on(m1, e, g), c3 = on(m1, -e, g);
+        T.quad(c0, c1, c2, c3, cleat);
+        T.quad(on(m0, -e, 0), on(m0, e, 0), c1, c0, edge);
+        T.quad(on(m1, -e, 0), on(m1, e, 0), c2, c3, edge);
+      }
+    }
+  }
+
+  // src/render/carmesh.ts
+  var pack3 = Tris.pack;
   function bodyLook(c) {
     const d = c.damage;
     let h = 0, k = 1;
@@ -6785,13 +7226,13 @@ mass    ${c.mass.toFixed(0)} kg`;
     }
   }
   function buildWheel(T, c) {
-    const R = c.model.wheelRadius, rim = pack2(c.wrecked ? [60, 55, 50] : [150, 150, 155]), bar3 = pack2(c.wrecked ? [40, 38, 36] : [96, 96, 102]);
-    drum(T, [0, 0, 0], [1, 0, 0], [0, 0, 1], [0, 1, 0], R, 0.135, pack2([26, 26, 28]), pack2([34, 34, 36]), rim);
+    const R = c.model.wheelRadius, rim = pack3(c.wrecked ? [60, 55, 50] : [150, 150, 155]), bar3 = pack3(c.wrecked ? [40, 38, 36] : [96, 96, 102]);
+    drum(T, [0, 0, 0], [1, 0, 0], [0, 0, 1], [0, 1, 0], R, 0.135, pack3([26, 26, 28]), pack3([34, 34, 36]), rim);
     for (const y of [-0.137, 0.137]) for (const [x, z] of [[1, 0], [0, 1]]) T.rod([-x * R * 0.55, y, -z * R * 0.55], [x * R * 0.55, y, z * R * 0.55], 0.05, bar3);
   }
   function buildBigTyre(T, c, smear) {
     const m = c.model, R = m.wheelRadius, h = m.monster.tyreWidth / 2, N = 24;
-    const mid = [41, 40, 40], lug = pack2(mix([58, 56, 54], mid, smear)), gap2 = pack2(mix([24, 24, 26], mid, smear));
+    const mid = [41, 40, 40], lug = pack3(mix([58, 56, 54], mid, smear)), gap2 = pack3(mix([24, 24, 26], mid, smear));
     const ring = (y, r, ph = 0) => Array.from({ length: N }, (_, k) => {
       const t = k / N * Math.PI * 2 + ph;
       return [Math.cos(t) * r, y, Math.sin(t) * r];
@@ -6815,17 +7256,21 @@ mass    ${c.mass.toFixed(0)} kg`;
     const silver = c.wrecked ? [60, 55, 50] : [205, 205, 208], dish = [122, 122, 127];
     for (const e of [-1, 1]) {
       const wall2 = ring(e * h, R * 0.86), lip = ring(e * h, R * 0.54), well = ring(e * (h - 0.16), R * 0.46);
-      T.loft(wall2, lip, () => pack2([36, 36, 38]));
-      T.loft(lip, well, () => pack2(silver, 0.95));
-      T.fan(well, pack2(mix([70, 70, 76], dish, smear)));
+      T.loft(wall2, lip, () => pack3([36, 36, 38]));
+      T.loft(lip, well, () => pack3(silver, 0.95));
+      T.fan(well, pack3(mix([70, 70, 76], dish, smear)));
       const hub = ring(e * (h - 0.06), R * 0.12), out = ring(e * (h - 0.1), R * 0.47);
-      if (smear < 0.95) for (let k = 0; k < N; k += 4) T.rod(hub[k], out[k], 0.1, pack2(mix(silver, dish, smear)));
+      if (smear < 0.95) for (let k = 0; k < N; k += 4) T.rod(hub[k], out[k], 0.1, pack3(mix(silver, dish, smear)));
       const cap = ring(e * (h - 0.02), R * 0.16);
-      T.loft(cap, ring(e * (h - 0.16), R * 0.16), () => pack2(rgb(c.color), 0.8));
-      T.fan(cap, pack2(rgb(c.color)));
+      T.loft(cap, ring(e * (h - 0.16), R * 0.16), () => pack3(rgb(c.color), 0.8));
+      T.fan(cap, pack3(rgb(c.color)));
     }
   }
   function buildBody(T, c) {
+    if (c.model.cls === "tank") {
+      const m2 = c.model, sq2 = c.damage.squash, waist2 = m2.rideHeight + m2.bodyHeight;
+      return buildTank(T, c, bolted(c, (x, y, z) => [x, y, sq2 ? sq2.warp(x, y, z, waist2) : z]), waist2 + m2.cabinHeight);
+    }
     const d = c.damage, df = d.deform, m = c.model, hl = df.hl, hw = df.hw, sq = d.squash;
     const wreck = c.wrecked, wear = 1 - Math.min(d.chassis, 1);
     let body = mix(rgb(c.color), [45, 38, 32], wear * 0.4);
@@ -6874,10 +7319,10 @@ mass    ${c.mass.toFixed(0)} kg`;
       if (lower && x > hl * 0.88 && Math.abs(y) < hw * m.grille && e < 0.2) return wreck ? [20, 20, 20] : [36, 36, 38];
       return e > 0.04 ? mix(body, metal, Math.min(0.75, e * 1.6)) : body;
     };
-    if (!tubes) T.fan(ring0, pack2([44, 41, 39]));
-    T.loft(ring0, ring1, (i) => tubes && gone(i) ? NONE2 : pack2(body, 0.55));
-    T.loft(ring1, ring2, (i) => gone(i) ? NONE2 : pack2(panelCol(i, true)));
-    T.loft(ring2, ring3, (i) => gone(i) ? NONE2 : pack2(panelCol(i, false)));
+    if (!tubes) T.fan(ring0, pack3([44, 41, 39]));
+    T.loft(ring0, ring1, (i) => tubes && gone(i) ? NONE2 : pack3(body, 0.55));
+    T.loft(ring1, ring2, (i) => gone(i) ? NONE2 : pack3(panelCol(i, true)));
+    T.loft(ring2, ring3, (i) => gone(i) ? NONE2 : pack3(panelCol(i, false)));
     const blend = (v) => (x, y) => {
       let s = 0, w = 0;
       for (let i = 0; i < n; i++) {
@@ -6913,23 +7358,23 @@ mass    ${c.mass.toFixed(0)} kg`;
       return z + wave * Math.min(0.075, dentAt(x, y) * 0.16);
     };
     sheet(T, edge, xs, ys, W, deckZ, (x, y) => {
-      if (inCab(x, y)) return pack2(floor);
+      if (inCab(x, y)) return pack3(floor);
       if (tubes && (x > cf ? bonnetOff : x < cr ? bootOff : !d.attached("roof"))) return NONE2;
-      if (bed(x, y)) return pack2(body, bootOff && x < -hl + 0.4 ? 0.2 : 0.55);
-      if (bay(x, y) || boot(x, y)) return pack2(cabinDark);
-      if (Math.abs(x - cf - 0.1) < 0.02 || bootDeck && Math.abs(x - cr + 0.1) < 0.02) return pack2(body, 0.8);
+      if (bed(x, y)) return pack3(body, bootOff && x < -hl + 0.4 ? 0.2 : 0.55);
+      if (bay(x, y) || boot(x, y)) return pack3(cabinDark);
+      if (Math.abs(x - cf - 0.1) < 0.02 || bootDeck && Math.abs(x - cr + 0.1) < 0.02) return pack3(body, 0.8);
       const base2 = Math.abs(y) > 0.07 && Math.abs(y) < 0.22 && x > stripeEnd ? stripe : body;
-      return hurt ? (u, v) => pack2(mix(base2, metal, Math.min(0.65, Math.max(0, dentAt(u, v) - 0.05) * 1.2))) : pack2(base2);
+      return hurt ? (u, v) => pack3(mix(base2, metal, Math.min(0.65, Math.max(0, dentAt(u, v) - 0.05) * 1.2))) : pack3(base2);
     }, sink, (x, y) => {
-      if (x > cr + 0.05 && x < cf - 0.05 && Math.abs(y) < cwh) return x > d.cab.door && !d.attached(y < 0 ? "doorL" : "doorR") && Math.abs(y) > cwh - 0.15 || tubes && !d.attached("roof") ? NONE2 : pack2(trim);
+      if (x > cr + 0.05 && x < cf - 0.05 && Math.abs(y) < cwh) return x > d.cab.door && !d.attached(y < 0 ? "doorL" : "doorR") && Math.abs(y) > cwh - 0.15 || tubes && !d.attached("roof") ? NONE2 : pack3(trim);
       if (tubes && (x > cf ? bonnetOff : x < cr && bootOff)) return NONE2;
-      return pack2(bonnetOff || bootOff ? mix(body, black, 0.6) : body, m.bed ? 0.7 : 1);
+      return pack3(bonnetOff || bootOff ? mix(body, black, 0.6) : body, m.bed ? 0.7 : 1);
     });
     if (d.loadout.engineTune === "hot" && !bonnetOff && hl - cf > 0.7) {
       const x = cf + (hl - cf) * 0.3, z = zt - drop(x);
-      T.box(W, x, x + Math.min(0.7, (hl - cf) * 0.45), -0.28, 0.28, z - 0.05, z + 0.1, pack2([28, 28, 30]));
+      T.box(W, x, x + Math.min(0.7, (hl - cf) * 0.45), -0.28, 0.28, z - 0.05, z + 0.1, pack3([28, 28, 30]));
     }
-    if (boot((cr - hl) / 2, 0)) drum(T, W((cr - hl) / 2, 0, zt - 0.28), [1, 0, 0], [0, 1, 0], [0, 0, 1], Math.max(0.12, Math.min(0.3, (cr + hl) / 2 - 0.2)), 0.07, pack2([44, 44, 46]), pack2([44, 44, 46]), pack2([90, 90, 94]));
+    if (boot((cr - hl) / 2, 0)) drum(T, W((cr - hl) / 2, 0, zt - 0.28), [1, 0, 0], [0, 1, 0], [0, 0, 1], Math.max(0.12, Math.min(0.3, (cr + hl) / 2 - 0.2)), 0.07, pack3([44, 44, 46]), pack3([44, 44, 46]), pack3([90, 90, 94]));
     const bumperCol = wreck ? [30, 30, 30] : m.bumper === "chrome" ? [196, 196, 200] : m.bumper === "bar" ? [72, 72, 76] : [40, 40, 43];
     for (const end of [1, -1]) {
       if (!d.attached(end > 0 ? "bumperF" : "bumperR")) continue;
@@ -6941,7 +7386,7 @@ mass    ${c.mass.toFixed(0)} kg`;
         const p = inset(i, -o);
         return W(p.x, p.y, z);
       });
-      const col = pack2(bar3 ? [80, 80, 84] : bumperCol), lo = line(out, z0), hi = line(out, z1);
+      const col = pack3(bar3 ? [80, 80, 84] : bumperCol), lo = line(out, z0), hi = line(out, z1);
       T.loft(lo, hi, () => col, false);
       T.loft(line(-0.02, z1), hi, () => col, false);
       T.loft(line(-0.02, z0), lo, () => col, false);
@@ -6952,11 +7397,11 @@ mass    ${c.mass.toFixed(0)} kg`;
       const p = { x: mid((k) => shape[k].x), y: mid((k) => shape[k].y) }, e = Math.sign(x), z = zt - m.shoulder - drop(p.x) - mid((k) => sag[k]);
       if (Math.max(intr[i], intr[j]) > 0.15 || tubes && !d.attached(x > 0 ? "bonnet" : "boot")) continue;
       const col = x > 0 ? [255, 246, 200] : c.controls.brake > 0 ? [255, 48, 32] : [150, 28, 20];
-      T.box(W, Math.min(p.x - e * 0.1, p.x + e * 0.025), Math.max(p.x - e * 0.1, p.x + e * 0.025), p.y - 0.16, p.y + 0.16, z - 0.17, z + 0.01, pack2(col), x > 0 || c.controls.brake > 0 ? GLOW : void 0);
+      T.box(W, Math.min(p.x - e * 0.1, p.x + e * 0.025), Math.max(p.x - e * 0.1, p.x + e * 0.025), p.y - 0.16, p.y + 0.16, z - 0.17, z + 0.01, pack3(col), x > 0 || c.controls.brake > 0 ? GLOW : void 0);
     }
     const weld = d.loadout.plating;
     if (weld === "doors" || weld === "full") {
-      const steel = pack2(wreck ? [44, 40, 38] : [134, 128, 122]), seam = pack2(wreck ? [34, 31, 29] : [98, 84, 74]), at = (i, o, z) => {
+      const steel = pack3(wreck ? [44, 40, 38] : [134, 128, 122]), seam = pack3(wreck ? [34, 31, 29] : [98, 84, 74]), at = (i, o, z) => {
         const p = inset(i % n, -o);
         return W(p.x, p.y, z);
       };
@@ -6999,14 +7444,14 @@ mass    ${c.mass.toFixed(0)} kg`;
         const t = s / 12 * Math.PI;
         return W(wl.x + Math.cos(t) * R, y, clamp(m.wheelRadius + Math.sin(t) * R, zs, top));
       });
-      T.fan(arc, pack2([16, 15, 15]));
+      T.fan(arc, pack3([16, 15, 15]));
       const lip = arc.map((p) => [p[0], p[1] + side * 0.03, p[2]]), up = lip.map((p) => [wl.x + (p[0] - wl.x) * 1.09, p[1], p[2] + 0.035]);
-      T.loft(lip, up, () => pack2(mix(body, black, 0.3)), false);
-      T.loft(arc, lip, () => pack2(mix(body, black, 0.5)), false);
+      T.loft(lip, up, () => pack3(mix(body, black, 0.3)), false);
+      T.loft(arc, lip, () => pack3(mix(body, black, 0.5)), false);
     }
     if (d.loadout.cage !== "none") for (const side of [-1, 1]) {
       if (d.attached(side < 0 ? "doorL" : "doorR")) continue;
-      const x0 = d.cab.door + 0.1, x1 = cf - 0.05, bar3 = pack2([170, 170, 168]);
+      const x0 = d.cab.door + 0.1, x1 = cf - 0.05, bar3 = pack3([170, 170, 168]);
       const P = (x, z) => W(x, shape[nearest(x, side * hw)].y + side * 0.03, z);
       const seg = (xa2, za, xb2, zb) => {
         for (let s = 0; s < 3; s++) T.rod(P(xa2 + (xb2 - xa2) * s / 3, za + (zb - za) * s / 3), P(xa2 + (xb2 - xa2) * (s + 1) / 3, za + (zb - za) * (s + 1) / 3), 0.07, bar3);
@@ -7024,18 +7469,18 @@ mass    ${c.mass.toFixed(0)} kg`;
       const x0 = cf + 0.2, x1 = Math.max(x0 + 0.25, Math.min(hl - 0.3, nose - 0.2)), len = x1 - x0;
       const L = Math.min(0.85, len * 0.62, len - 0.1), ex = x0 + L / 2 + 0.02;
       const eng = d.fire > 0 ? [190, 90, 30] : mix([122, 120, 116], [42, 32, 26], 1 - Math.max(0, d.engine));
-      if (d.loadout.radiator !== "relocated" && x1 - ex - L / 2 > 0.1) T.box(W, x1 - 0.08, x1, -hw + 0.32, hw - 0.32, zt - 0.4, zt - 0.08, pack2(mix([168, 118, 62], [60, 44, 30], 1 - d.radiator)));
-      T.box(W, ex - L / 2, ex + L / 2, -0.34, 0.34, zt - 0.4, zt - 0.06, pack2(eng));
-      T.box(W, ex - L * 0.3, ex + L * 0.3, -0.18, 0.18, zt - 0.06, zt + 0.04, pack2(eng, 0.7));
+      if (d.loadout.radiator !== "relocated" && x1 - ex - L / 2 > 0.1) T.box(W, x1 - 0.08, x1, -hw + 0.32, hw - 0.32, zt - 0.4, zt - 0.08, pack3(mix([168, 118, 62], [60, 44, 30], 1 - d.radiator)));
+      T.box(W, ex - L / 2, ex + L / 2, -0.34, 0.34, zt - 0.4, zt - 0.06, pack3(eng));
+      T.box(W, ex - L * 0.3, ex + L * 0.3, -0.18, 0.18, zt - 0.06, zt + 0.04, pack3(eng, 0.7));
     }
     if (m.bus && bootOff) {
       const x = shape[nearest(-hl, 0)].x, eng = d.fire > 0 ? [190, 90, 30] : mix([122, 120, 116], [42, 32, 26], 1 - Math.max(0, d.engine));
-      T.box(W, x - 0.05, x + 0.2, -0.5, 0.5, zs + 0.25, zt - 0.2, pack2(eng));
-      T.box(W, x - 0.07, x + 0.2, 0.58, 0.95, zs + 0.3, zt - 0.25, pack2(mix([168, 118, 62], [60, 44, 30], 1 - d.radiator)));
+      T.box(W, x - 0.05, x + 0.2, -0.5, 0.5, zs + 0.25, zt - 0.2, pack3(eng));
+      T.box(W, x - 0.07, x + 0.2, 0.58, 0.95, zs + 0.3, zt - 0.25, pack3(mix([168, 118, 62], [60, 44, 30], 1 - d.radiator)));
     }
     if (m.spare && !bootOff) {
       const r = m.wheelRadius;
-      drum(T, W(shape[nearest(-hl, 0)].x - 0.12, 0, Math.max(zs + r * 0.8, zs + m.bodyHeight * 0.5)), [0, 1, 0], [0, 0, 1], [1, 0, 0], r, 0.1, pack2([26, 26, 28]), pack2([30, 30, 32]), pack2([120, 120, 124]), 14);
+      drum(T, W(shape[nearest(-hl, 0)].x - 0.12, 0, Math.max(zs + r * 0.8, zs + m.bodyHeight * 0.5)), [0, 1, 0], [0, 0, 1], [1, 0, 0], r, 0.1, pack3([26, 26, 28]), pack3([30, 30, 32]), pack3([120, 120, 124]), 14);
     }
     const roofF = cf - m.rakeFront, roofR = cr + m.rakeRear;
     const caged = Math.max(0.62, d.structure.keeps);
@@ -7080,7 +7525,7 @@ mass    ${c.mass.toFixed(0)} kg`;
     const roofOff = !d.attached("roof");
     if (!roofOff) T.loft(base.map((p) => W(p.x, p.y, zt - drop(p.x) - 0.06)), g1, (i) => {
       const c2 = glassCol(i);
-      return c2 ? pack2(c2) : NONE2;
+      return c2 ? pack3(c2) : NONE2;
     });
     buildInside(T, c, (x, y, z) => {
       const q = shove({ x, y });
@@ -7088,30 +7533,30 @@ mass    ${c.mass.toFixed(0)} kg`;
     }, zr);
     const rcx = (roofF + roofR) / 2, rw = cwh - m.tumble;
     if (!roofOff) {
-      T.loft(g1, roof.map((p) => W(p.x, p.y, zr)), () => pack2(body));
+      T.loft(g1, roof.map((p) => W(p.x, p.y, zr)), () => pack3(body));
       const span2 = (k, s) => s * Math.max(...roof.map((p) => p[k] * s));
       const rx = lines([], span2("x", -1), span2("x", 1), 0.4), ry = lines([], span2("y", -1), span2("y", 1), 0.45);
-      sheet(T, roof, rx, ry, W, () => zr, () => pack2(mix(body, [255, 255, 255], 0.06)));
+      sheet(T, roof, rx, ry, W, () => zr, () => pack3(mix(body, [255, 255, 255], 0.06)));
       const disc = Math.max(0.2, Math.min(0.62, rw - 0.08, (roofF - roofR) / 2 - 0.05));
-      sheet(T, Array.from({ length: 16 }, (_, k) => ({ x: rcx + Math.cos(k * 0.3927) * disc, y: Math.sin(k * 0.3927) * disc })), rx, ry, W, () => zr + (sq ? 0.03 : 0.012), () => pack2(wreck ? [68, 68, 68] : [244, 240, 230]));
+      sheet(T, Array.from({ length: 16 }, (_, k) => ({ x: rcx + Math.cos(k * 0.3927) * disc, y: Math.sin(k * 0.3927) * disc })), rx, ry, W, () => zr + (sq ? 0.03 : 0.012), () => pack3(wreck ? [68, 68, 68] : [244, 240, 230]));
       const digits = String(c.number), dw = disc * (digits.length > 1 ? 0.76 : 0.95), dh = dw * 1.5;
       [...digits].forEach((g, i) => {
-        const y0 = (i - digits.length / 2) * dw, u = +g / 10, z = zr + (sq ? 0.05 : 0.02), ink = pack2([17, 17, 17]);
+        const y0 = (i - digits.length / 2) * dw, u = +g / 10, z = zr + (sq ? 0.05 : 0.02), ink = pack3([17, 17, 17]);
         const p = [W(rcx + dh / 2, y0, z), W(rcx + dh / 2, y0 + dw, z), W(rcx - dh / 2, y0 + dw, z), W(rcx - dh / 2, y0, z)], uv = [[u, 0], [u + 0.1, 0], [u + 0.1, 1], [u, 1]];
         for (const k of [0, 1, 2, 0, 2, 3]) T.vert(p[k], ink, uv[k][0], uv[k][1], wreck ? 0.27 : 0.95);
       });
     }
-    if (m.roofRails) for (const side of [-1, 1]) T.rod(W(roofR + 0.15, side * (rw - 0.1), zr + 0.07), W(roofF - 0.15, side * (rw - 0.1), zr + 0.07), 0.07, pack2(wreck ? [30, 30, 30] : [44, 44, 46]));
+    if (m.roofRails) for (const side of [-1, 1]) T.rod(W(roofR + 0.15, side * (rw - 0.1), zr + 0.07), W(roofF - 0.15, side * (rw - 0.1), zr + 0.07), 0.07, pack3(wreck ? [30, 30, 30] : [44, 44, 46]));
     if (m.cls === "trophy") return trophyTrim(T, c, W, zr);
     if (!c.truck) return;
     if (!wreck && !roofOff) {
-      for (const y of [-0.6, -0.2, 0.2, 0.6]) if (!sq || sq.cabinAt(roofF - 0.15, y) > 0.94) T.box(W, roofF - 0.22, roofF - 0.05, y - 0.13, y + 0.13, zr, zr + 0.2, pack2([255, 232, 140]), GLOW);
+      for (const y of [-0.6, -0.2, 0.2, 0.6]) if (!sq || sq.cabinAt(roofF - 0.15, y) > 0.94) T.box(W, roofF - 0.22, roofF - 0.05, y - 0.13, y + 0.13, zr, zr + 0.2, pack3([255, 232, 140]), GLOW);
     }
     for (const y of [-0.62, 0.62]) {
-      T.rod(W(cr - 0.2, y, zt - 0.1), W(cr - 0.2, y, zr + 0.25), 0.13, pack2([190, 190, 196]));
-      T.rod(W(cr - 0.2, y, zr + 0.25), W(cr - 0.38, y, zr + 0.4), 0.13, pack2([190, 190, 196]));
+      T.rod(W(cr - 0.2, y, zt - 0.1), W(cr - 0.2, y, zr + 0.25), 0.13, pack3([190, 190, 196]));
+      T.rod(W(cr - 0.2, y, zr + 0.25), W(cr - 0.38, y, zr + 0.4), 0.13, pack3([190, 190, 196]));
     }
-    const paint2 = pack2(wreck ? [50, 46, 42] : [245, 236, 214]), teeth = 18, xa = hl - 0.4, xb = -hl + 0.3;
+    const paint2 = pack3(wreck ? [50, 46, 42] : [245, 236, 214]), teeth = 18, xa = hl - 0.4, xb = -hl + 0.3;
     for (const side of [-1, 1]) {
       const P = (k, z) => {
         const x = xa + (xb - xa) * k / teeth;
@@ -7131,9 +7576,9 @@ mass    ${c.mass.toFixed(0)} kg`;
       return shape[nearest(x, side * hw)].y;
     }
   }
-  function trophyTrim(T, c, V, zr) {
+  function bolted(c, V) {
     const df = c.damage.deform, bent = df.cur.some((_, i) => df.intrusion(i) > 0.02);
-    const W = (x, y, z) => {
+    return (x, y, z) => {
       if (!bent) return V(x, y, z);
       let sx = 0, sy = 0, sw = 0.05;
       df.base.forEach((b, i) => {
@@ -7144,9 +7589,12 @@ mass    ${c.mass.toFixed(0)} kg`;
       });
       return V(x + sx / sw, y + sy / sw, z);
     };
+  }
+  function trophyTrim(T, c, V, zr) {
+    const W = bolted(c, V);
     const m = c.model, wreck = c.wrecked, hl = m.length / 2, hw = m.width / 2, wy = m.monster.wheelY, zs = m.rideHeight, zt = zs + m.bodyHeight, R = m.wheelRadius;
-    const paint2 = mix(rgb(c.color), [30, 26, 24], wreck ? 0.65 : 0), body = pack2(paint2), dark = pack2(mix(paint2, [0, 0, 0], 0.45)), white = pack2(wreck ? [80, 76, 72] : [246, 240, 226]);
-    const tube = pack2(wreck ? [40, 38, 36] : [228, 226, 220]), alloy = pack2(wreck ? [60, 58, 56] : [186, 188, 194]), black = pack2([24, 24, 26]);
+    const paint2 = mix(rgb(c.color), [30, 26, 24], wreck ? 0.65 : 0), body = pack3(paint2), dark = pack3(mix(paint2, [0, 0, 0], 0.45)), white = pack3(wreck ? [80, 76, 72] : [246, 240, 226]);
+    const tube = pack3(wreck ? [40, 38, 36] : [228, 226, 220]), alloy = pack3(wreck ? [60, 58, 56] : [186, 188, 194]), black = pack3([24, 24, 26]);
     for (let i = 0; i < 4; i++) {
       const s = i % 2 ? 1 : -1, front = i < 2, x = c.wheelBase(i).x, y0 = s * (hw - 0.08), y1 = s * (wy + 0.2);
       if (!c.damage.attached(!front ? "boot" : s < 0 ? "wingL" : "wingR")) continue;
@@ -7167,7 +7615,7 @@ mass    ${c.mass.toFixed(0)} kg`;
     for (let k = 0; k < 6; k++) {
       const y = -0.5 + k * 0.2;
       if (sq && sq.cabinAt(lx, y) < 0.94) continue;
-      T.box(W, lx - 0.04, lx + 0.09, y - 0.085, y + 0.085, zr + 0.03, zr + 0.2, wreck ? black : pack2([255, 240, 170]), wreck ? void 0 : GLOW);
+      T.box(W, lx - 0.04, lx + 0.09, y - 0.085, y + 0.085, zr + 0.03, zr + 0.2, wreck ? black : pack3([255, 240, 170]), wreck ? void 0 : GLOW);
     }
     const xa = m.cabinRear - 0.05, xb = -hl + 0.2, zc = zr - 0.06;
     for (const y of [-0.6, 0.6]) {
@@ -7179,15 +7627,15 @@ mass    ${c.mass.toFixed(0)} kg`;
     T.rod(W(xa, -0.6, zc), W(xa, 0.6, zc), 0.08, tube);
     T.rod(W(xb, -0.6, zt + 0.12), W(xb, 0.6, zt + 0.12), 0.08, tube);
     T.rod(W(xa, -0.6, zc), W((xa + xb) / 2, 0.6, (zc + zt + 0.12) / 2), 0.06, tube);
-    for (const k of [0, 1]) drum(T, W(-1.62 - k * 0.12, 0, zt + 0.02 + k * 0.26), [1, 0, 0.12], [0, 1, 0], [-0.12, 0, 1], R * 0.94, 0.13, black, pack2([38, 38, 40]), alloy, 14);
-    for (const s of [-1, 1]) for (const [d, col] of [[0, white], [0.3, pack2(wreck ? [50, 46, 42] : [30, 30, 34])]])
+    for (const k of [0, 1]) drum(T, W(-1.62 - k * 0.12, 0, zt + 0.02 + k * 0.26), [1, 0, 0.12], [0, 1, 0], [-0.12, 0, 1], R * 0.94, 0.13, black, pack3([38, 38, 40]), alloy, 14);
+    for (const s of [-1, 1]) for (const [d, col] of [[0, white], [0.3, pack3(wreck ? [50, 46, 42] : [30, 30, 34])]])
       T.quad(W(0.55 - d, s * (hw + 0.015), zt - 0.12), W(0.35 - d, s * (hw + 0.015), zt - 0.12), W(-0.05 - d, s * (hw + 0.015), zs + 0.12), W(0.15 - d, s * (hw + 0.015), zs + 0.12), col);
   }
 
   // src/render/desert.ts
-  var pack3 = Tris.pack;
+  var pack4 = Tris.pack;
   var LEVEL3 = 0.84;
-  var tint = (k) => pack3([255 * k, 255 * k * (0.97 + 0.03 * k), 255 * k * (0.9 + 0.1 * k)]);
+  var tint = (k) => pack4([255 * k, 255 * k * (0.97 + 0.03 * k), 255 * k * (0.9 + 0.1 * k)]);
   function shadeTerrain(g) {
     const { nx, ny, cell, h } = g, out = new Float32Array(nx * ny);
     const at = (i, j) => h[Math.max(0, Math.min(ny - 1, j)) * nx + Math.max(0, Math.min(nx - 1, i))];
@@ -7264,8 +7712,8 @@ mass    ${c.mass.toFixed(0)} kg`;
   function buildScenery(t, a) {
     const rng = new Rng(21), b = a.bounds;
     (a.flags ?? []).forEach((p, i) => {
-      const z = groundAt(a, p), col = pack3(i % 2 ? [235, 74, 40] : [250, 205, 60]);
-      t.rod([p.x, p.y, z - 0.2], [p.x, p.y, z + 2], 0.07, pack3([232, 228, 218]));
+      const z = groundAt(a, p), col = pack4(i % 2 ? [235, 74, 40] : [250, 205, 60]);
+      t.rod([p.x, p.y, z - 0.2], [p.x, p.y, z + 2], 0.07, pack4([232, 228, 218]));
       t.quad([p.x, p.y, z + 2], [p.x - 0.8, p.y + 0.12, z + 1.88], [p.x - 0.8, p.y + 0.12, z + 1.42], [p.x, p.y, z + 1.36], col);
     });
     if (a.sections) buildGate(t, a);
@@ -7275,16 +7723,16 @@ mass    ${c.mass.toFixed(0)} kg`;
       const z = groundAt(a, p), r = 0.3 + rng.next() * 0.55, green = mix([112, 116, 62], [150, 128, 78], rng.next());
       for (let k = 0; k < 7; k++) {
         const u = rng.next() * 6.28, l = r * (0.7 + rng.next() * 0.6), x = Math.cos(u), y = Math.sin(u), w = r * 0.3;
-        t.tri([p.x - y * w, p.y + x * w, z - 0.05], [p.x + y * w, p.y - x * w, z - 0.05], [p.x + x * l, p.y + y * l, z + r * (0.8 + rng.next() * 0.7)], pack3(green, 0.75 + rng.next() * 0.4));
+        t.tri([p.x - y * w, p.y + x * w, z - 0.05], [p.x + y * w, p.y - x * w, z - 0.05], [p.x + x * l, p.y + y * l, z + r * (0.8 + rng.next() * 0.7)], pack4(green, 0.75 + rng.next() * 0.4));
       }
     }
   }
   function buildGate(t, a) {
-    const [p, q] = a.centerline, l = Math.hypot(q.x - p.x, q.y - p.y), nx = -(q.y - p.y) / l, ny = (q.x - p.x) / l, half = a.trackWidth / 2 + 2, z = groundAt(a, p) + 5.2, steel = pack3([70, 66, 64]);
+    const [p, q] = a.centerline, l = Math.hypot(q.x - p.x, q.y - p.y), nx = -(q.y - p.y) / l, ny = (q.x - p.x) / l, half = a.trackWidth / 2 + 2, z = groundAt(a, p) + 5.2, steel = pack4([70, 66, 64]);
     const at = (d, h) => [p.x + nx * d, p.y + ny * d, h];
     for (const s of [-1, 1]) t.rod(at(half * s, groundAt(a, { x: p.x + nx * half * s, y: p.y + ny * half * s }) - 0.3), at(half * s, z + 1.7), 0.22, steel);
     const n = 20, w = half * 2 / n;
-    for (let k = 0; k < n; k++) for (let r = 0; r < 2; r++) t.quad(at(-half + k * w, z + r * 0.8), at(-half + (k + 1) * w, z + r * 0.8), at(-half + (k + 1) * w, z + (r + 1) * 0.8), at(-half + k * w, z + (r + 1) * 0.8), pack3((k + r) % 2 ? [28, 26, 26] : [244, 238, 224]));
+    for (let k = 0; k < n; k++) for (let r = 0; r < 2; r++) t.quad(at(-half + k * w, z + r * 0.8), at(-half + (k + 1) * w, z + r * 0.8), at(-half + (k + 1) * w, z + (r + 1) * 0.8), at(-half + k * w, z + (r + 1) * 0.8), pack4((k + r) % 2 ? [28, 26, 26] : [244, 238, 224]));
   }
   function buildRock(t, p, r, z) {
     const n = r > 6 ? 18 : 9, tall = r > 6 ? 17 + r * 0.4 : r * (2 + 1.4 * Math.abs(Math.sin(p.x * 3.1 + p.y)));
@@ -7298,11 +7746,11 @@ mass    ${c.mass.toFixed(0)} kg`;
       const next = ring(k), under = last2;
       for (let i = 0; i < n; i++) {
         const j = (i + 1) % n, lit = 0.82 + 0.26 * Math.cos(i / n * Math.PI * 2 - 2.4);
-        t.quad(under[i], under[j], next[j], next[i], pack3(bands[k][2], lit), PLAIN);
+        t.quad(under[i], under[j], next[j], next[i], pack4(bands[k][2], lit), PLAIN);
       }
       last2 = next;
     }
-    t.fan(last2, pack3([206, 142, 96]), PLAIN);
+    t.fan(last2, pack4([206, 142, 96]), PLAIN);
   }
   function buildCliff(t, back, long, z, deep) {
     const n = Math.max(1, Math.round(long / 5)), seed = (p, k) => {
@@ -7320,7 +7768,7 @@ mass    ${c.mass.toFixed(0)} kg`;
     let last2 = column(0);
     for (let i = 1; i <= n; i++) {
       const next = column(i);
-      for (let k = 1; k < bands.length; k++) t.quad(last2[k - 1], next[k - 1], next[k], last2[k], pack3(bands[k][2], 0.9 + 0.2 * seed(back(deep, (i - 0.5) / n), k)), PLAIN);
+      for (let k = 1; k < bands.length; k++) t.quad(last2[k - 1], next[k - 1], next[k], last2[k], pack4(bands[k][2], 0.9 + 0.2 * seed(back(deep, (i - 0.5) / n), k)), PLAIN);
       last2 = next;
     }
   }
@@ -7659,10 +8107,10 @@ mass    ${c.mass.toFixed(0)} kg`;
     carEffects(c, dt) {
       const prev = this.prevWheels.get(c.id);
       const cur = c.wheels.map((w) => ({ x: w.x, y: w.y }));
-      const d = c.damage;
+      const d = c.damage, ends = c.rig.gear.spec.corners;
       if (prev) {
         const dirt = this.arena.terrain instanceof SoftGround ? this.arena.terrain : null;
-        for (let i = 0; i < 4; i++) {
+        for (const i of ends) {
           const w = c.wheels[i];
           if (dirt?.ruts(w.x, w.y)) continue;
           const off = d.wheelOff[i];
@@ -7671,15 +8119,15 @@ mass    ${c.mass.toFixed(0)} kg`;
           if ((mark > 0.12 || off) && c.speed > 1 && !(up2 > 0.1 && up2 - Math.max(groundAt(this.arena, w), wallTopAt(this.arena, w)) > 0.1))
             this.skid(prev[i], cur[i], off ? 0.12 : c.truck ? c.model.monster.tyreWidth * 0.93 : 0.28, off ? [200, 190, 170] : [35, 25, 15], off ? 0.35 : Math.min(0.32, mark * 0.3));
         }
-        if (this.arena.desert && c.truck && !rolling(c)) for (let i = 0; i < 4; i++) {
+        if (this.arena.desert && c.truck && !rolling(c)) for (const i of ends) {
           const w = c.wheels[i];
           if (c.speed < 1 || footOf(c, i) - groundAt(this.arena, w) > 0.1) continue;
           if (!dirt?.ruts(w.x, w.y)) this.skid(prev[i], cur[i], c.model.monster.tyreWidth * 0.9, [96, 62, 36], 0.13);
           const side = i % 2 ? 1 : -1, r = c.right;
-          if (i > 1 && Math.random() < dt * Math.min(45, c.speed * 1.6))
+          if (i >= ends[2] && Math.random() < dt * Math.min(45, c.speed * 1.6))
             this.emit("dust", w.x, w.y, 0.2 + footOf(c, i), c.vel.x * 0.12 + r.x * side + (Math.random() - 0.5) * 2, c.vel.y * 0.12 + r.y * side + (Math.random() - 0.5) * 2, 1 + Math.random() * 1.2, 0.9 + Math.random() * 1.3, 0.8 + c.speed * 0.02, this.dirt);
         }
-        for (let i = 0; i < 4; i++) {
+        for (const i of ends) {
           const w = c.wheels[i];
           if ((w.slip > 0.4 || w.spin > 0.3) && Math.random() < 0.35 * Math.min(1.5, w.slip + w.spin) && c.speed > 3)
             this.emit("dust", w.x, w.y, 0.2 + (c.truck ? footOf(c, i) : Math.max(0, c.z)), -c.vel.x * 0.1 + (Math.random() - 0.5), -c.vel.y * 0.1 + (Math.random() - 0.5), 0.8, 1 + Math.random(), 0.7, this.dirt);
@@ -7928,7 +8376,7 @@ mass    ${c.mass.toFixed(0)} kg`;
   Scene.ROLL_VIS = 1.8;
 
   // src/render/renderer.ts
-  var pack4 = Tris.pack;
+  var pack5 = Tris.pack;
   var DIRT2 = -4;
   var FLOOR = -5;
   var SUN = [0.26, -0.2, 0.945];
@@ -8160,7 +8608,7 @@ void main() {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       const t = this.tris, [x, y, aw, ah] = this.area;
       t.reset();
-      const land = arena.terrain, sheet2 = (x0, y0, x1, y1, k) => t.quad([x0, y0, 0], [x1, y0, 0], [x1, y1, 0], [x0, y1, 0], pack4([255, 255, 255], k), FLOOR);
+      const land = arena.terrain, sheet2 = (x0, y0, x1, y1, k) => t.quad([x0, y0, 0], [x1, y0, 0], [x1, y1, 0], [x0, y1, 0], pack5([255, 255, 255], k), FLOOR);
       this.squares = [];
       if (land instanceof SoftGround) this.loadDirt(land);
       if (land instanceof SoftGround && !land.base) {
@@ -8184,7 +8632,7 @@ void main() {
       t.reset();
       for (const { wall: wall2, pts } of this.walls) {
         const c = rgb(wall2.color);
-        t.prism(pts, 0, wall2.height, pack4(c), pack4(mix(c, [255, 255, 255], 0.15)));
+        t.prism(pts, 0, wall2.height, pack5(c), pack5(mix(c, [255, 255, 255], 0.15)));
       }
       this.buildBanks(t);
       for (const p of arena.posts) if (p.kind === "rock") buildRock(t, p.p, p.r, groundAt(arena, p.p));
@@ -8197,7 +8645,7 @@ void main() {
     }
     /** heights of soft ground as a texture, and one square of its grid as a mesh, cut into the same triangles the wheels feel */
     loadDirt(land) {
-      const gl = this.gl, t = new Tris(), g = land.base, white = pack4([255, 255, 255]);
+      const gl = this.gl, t = new Tris(), g = land.base, white = pack5([255, 255, 255]);
       gl.bindTexture(gl.TEXTURE_2D, this.heights);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, land.nx, land.ny, 0, gl.RED, gl.FLOAT, land.h);
       this.clampTex(gl.LINEAR);
@@ -8247,7 +8695,7 @@ void main() {
     }
     /** the tops of walls trucks can land on: packed dirt behind the fence, or all over an island */
     buildBanks(t) {
-      const dirt = pack4(mix(rgb(this.arena.floorColor), [255, 236, 200], 0.1));
+      const dirt = pack5(mix(rgb(this.arena.floorColor), [255, 236, 200], 0.1));
       for (const w of this.arena.tops ?? []) {
         if (w.sheer) continue;
         const n = w.poly.length, z = w.height;
@@ -8271,19 +8719,19 @@ void main() {
     buildPost(t, p, r, kind) {
       const oct = (rad) => Array.from({ length: 8 }, (_, i) => ({ x: p.x + Math.cos(i / 8 * 6.283) * rad, y: p.y + Math.sin(i / 8 * 6.283) * rad }));
       if (kind === "tyres") {
-        for (let i = 0; i < 4; i++) t.prism(oct(r), i * 0.28, i * 0.28 + 0.26, pack4([28, 28, 30]), pack4([45, 45, 48]));
-        t.fan(oct(r * 0.5).map((q) => [q.x, q.y, 1.11]), pack4([17, 17, 17]));
+        for (let i = 0; i < 4; i++) t.prism(oct(r), i * 0.28, i * 0.28 + 0.26, pack5([28, 28, 30]), pack5([45, 45, 48]));
+        t.fan(oct(r * 0.5).map((q) => [q.x, q.y, 1.11]), pack5([17, 17, 17]));
       } else {
-        t.prism(oct(r), 0, 2.2, pack4([170, 165, 155]), pack4([200, 195, 185]));
-        t.prism(oct(r * 1.02), 1.2, 1.6, pack4([200, 160, 20]), pack4([220, 180, 30]));
+        t.prism(oct(r), 0, 2.2, pack5([170, 165, 155]), pack5([200, 195, 185]));
+        t.prism(oct(r * 1.02), 1.2, 1.6, pack5([200, 160, 20]), pack5([220, 180, 30]));
       }
     }
     /** a dirt hump with every side on it: run-up, crest, landing slope, and banked or sheer flanks */
     buildHump(t, j) {
       const pr = profileOf(j), hw = j.width / 2, k = j.side, dirt = rgb(this.arena.floorColor);
       const at = (s, u, z) => Scene.onHump(j, s, u, z);
-      const topCol = mix(dirt, [255, 236, 200], k ? 0.12 : 0.26), top = pack4(topCol), side = pack4(mix(dirt, [40, 26, 14], 0.16)), wall2 = pack4(mix(dirt, [0, 0, 0], 0.1));
-      const track = pack4(mix(topCol, [50, 34, 20], 0.22)), two = (j.flat ?? 0) > 0 && j.down > j.up * 0.6;
+      const topCol = mix(dirt, [255, 236, 200], k ? 0.12 : 0.26), top = pack5(topCol), side = pack5(mix(dirt, [40, 26, 14], 0.16)), wall2 = pack5(mix(dirt, [0, 0, 0], 0.1));
+      const track = pack5(mix(topCol, [50, 34, 20], 0.22)), two = (j.flat ?? 0) > 0 && j.down > j.up * 0.6;
       for (let i = 0; i < pr.length - 1; i++) {
         const [s0, z0] = pr[i], [s1, z1] = pr[i + 1], up = 0.012;
         t.quad(at(s0, -hw, z0), at(s1, -hw, z1), at(s1, hw, z1), at(s0, hw, z0), top, DIRT2);
@@ -8300,7 +8748,7 @@ void main() {
         const lips = [];
         if (s1 === 0) lips.push([1 - Math.min(0.9, 0.9 / (s1 - s0)), 1]);
         if (two && s0 === j.flat) lips.push([0, 0.9 / j.down]);
-        for (const [u0, u1] of lips) for (let q = 0; q < 10; q++) strip(u0, u1, -hw + q / 10 * j.width, -hw + (q + 1) / 10 * j.width, up * 2, pack4(q % 2 ? [30, 28, 26] : [235, 190, 40]));
+        for (const [u0, u1] of lips) for (let q = 0; q < 10; q++) strip(u0, u1, -hw + q / 10 * j.width, -hw + (q + 1) / 10 * j.width, up * 2, pack5(q % 2 ? [30, 28, 26] : [235, 190, 40]));
       }
     }
     /** seating all the way round; whichever stands are between the camera and the action are left out as it moves */
@@ -8311,7 +8759,7 @@ void main() {
       const same = (p, q) => Math.hypot(p.x - q.x, p.y - q.y) < 0.01;
       const shirts = ["#d8d2c4", "#c33333", "#3366cc", "#eecc33", "#33aa33", "#222222", "#ff8800", "#aa44cc", "#eeeeee"].map((s) => rgb(s));
       const bank = this.arena.tops?.find((w) => w.bank), deep = bank?.bank ?? 0;
-      const side = pack4(rgb("#5d5f66")), top = pack4(rgb("#74767d")), skin = pack4([217, 179, 140]);
+      const side = pack5(rgb("#5d5f66")), top = pack5(rgb("#74767d")), skin = pack5([217, 179, 140]);
       for (const w of walls) {
         const from2 = t.n, before = walls.find((o) => o !== w && same(o.b, w.a)), after = walls.find((o) => o !== w && same(o.a, w.b));
         const back = (p, o, d) => {
@@ -8341,12 +8789,12 @@ void main() {
               for (let q = 0; q < 4; q++) t.quad(lo[q], lo[(q + 1) % 4], hi[(q + 1) % 4], hi[q], col, CROWD, ph);
               t.quad(hi[0], hi[1], hi[2], hi[3], col, CROWD, ph);
             };
-            lump(0.18, 0, 0.55, pack4(rng.pick(shirts)));
+            lump(0.18, 0, 0.55, pack5(rng.pick(shirts)));
             lump(0.12, 0.55, 0.82, skin);
           }
         }
         if (deep) {
-          const steel = pack4([128, 132, 138]), wire = pack4([92, 96, 104]), z = bank.height, H = 3.6;
+          const steel = pack5([128, 132, 138]), wire = pack5([92, 96, 104]), z = bank.height, H = 3.6;
           const a = back(w.a, before, deep), b = back(w.b, after, deep), n = Math.max(1, Math.round(Math.hypot(b.x - a.x, b.y - a.y) / 4));
           const at = (u, up, lean = 0) => [a.x + (b.x - a.x) * u + w.n.x * lean, a.y + (b.y - a.y) * u + w.n.y * lean, z + up];
           for (let i = 0; i < n; i++) {
@@ -8374,7 +8822,7 @@ void main() {
       const gl = this.gl, t = this.tris, [x, y, w, h] = this.area;
       t.reset();
       for (const m of this.marks) {
-        const l = Math.hypot(m.b.x - m.a.x, m.b.y - m.a.y), r = m.w / 2 * (m.cap ? 1.16 : 1), col = pack4(m.c, 1, m.alpha);
+        const l = Math.hypot(m.b.x - m.a.x, m.b.y - m.a.y), r = m.w / 2 * (m.cap ? 1.16 : 1), col = pack5(m.c, 1, m.alpha);
         const ux = l > 1e-4 ? (m.b.x - m.a.x) / l * r : r, uy = l > 1e-4 ? (m.b.y - m.a.y) / l * r : 0, e = m.round || m.cap ? 1 : 0, disc = m.round ? 1 : 0;
         const p = [[m.a.x - ux * e - uy, m.a.y - uy * e + ux], [m.b.x + ux * e - uy, m.b.y + uy * e + ux], [m.b.x + ux * e + uy, m.b.y + uy * e - ux], [m.a.x - ux * e + uy, m.a.y - uy * e - ux]];
         const c = [[-1, 1], [1, 1], [1, -1], [-1, -1]];
@@ -8392,7 +8840,7 @@ void main() {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
     bar(a, b, c, width) {
-      this.rods.rod(a, b, width, pack4(c));
+      this.rods.rod(a, b, width, pack5(c));
     }
     /** how much of its weight is on its wheels, 0 to 1. Eased, so what is drawn never jumps as a wheel leaves the ground */
     sat(c) {
@@ -8467,6 +8915,10 @@ void main() {
           continue;
         }
         const W = (x, y, z) => [0, 1, 2].map((k) => at[k] * x + at[4 + k] * y + at[8 + k] * z + at[12 + k]);
+        if (c.model.monster.tracks) {
+          drawTracks(bits, c, W);
+          continue;
+        }
         const axles = c.model.monster.light ? this.hubs(c, W) : this.axles(c, W);
         this.undercarriage(c, W, axles);
         const rate = this.rigs.get(c.id).rate;
@@ -8489,10 +8941,10 @@ void main() {
           const a = k * 0.5236;
           return [O[0] + c * Math.cos(a) * r - s * y, O[1] + s * Math.cos(a) * r + c * y, O[2] + Math.sin(a) * r];
         });
-        bits.loft(ring(-0.14, 0.35), ring(0.14, 0.35), () => pack4([26, 26, 28]));
+        bits.loft(ring(-0.14, 0.35), ring(0.14, 0.35), () => pack5([26, 26, 28]));
         for (const e of [-1, 1]) {
-          bits.fan(ring(e * 0.14, 0.35), pack4([36, 36, 38]));
-          bits.fan(ring(e * 0.15, 0.2), pack4([150, 150, 155]));
+          bits.fan(ring(e * 0.14, 0.35), pack5([36, 36, 38]));
+          bits.fan(ring(e * 0.15, 0.2), pack5([150, 150, 155]));
         }
       }
       for (const p of this.panels) {
@@ -8501,11 +8953,11 @@ void main() {
         bits.box((x, y, z) => {
           const a = x * fc - z * fl;
           return [p.x + a * c - y * s, p.y + a * s + y * c, g + x * fl + z * fc];
-        }, -p.l / 2, p.l / 2, -p.w / 2, p.w / 2, 0, 0.05, pack4(p.col));
+        }, -p.l / 2, p.l / 2, -p.w / 2, p.w / 2, 0, 0.05, pack5(p.col));
       }
       for (const p of this.parts) if (p.k === "debris" || p.k === "glass") {
         const s = p.size / 2, z = p.z + 0.015 + lift(p), a = p.vx * 7 + p.vy * 3, q = p.z > 0.02 ? Math.sin(a + p.z * 6) * s : 0;
-        bits.quad([p.x - s, p.y - s * 0.7, z + s + q], [p.x + s, p.y - s * 0.7, z + s - q], [p.x + s, p.y + s * 0.7, z + s - q], [p.x - s, p.y + s * 0.7, z + s + q], pack4(p.c));
+        bits.quad([p.x - s, p.y - s * 0.7, z + s + q], [p.x + s, p.y - s * 0.7, z + s - q], [p.x + s, p.y + s * 0.7, z + s - q], [p.x - s, p.y + s * 0.7, z + s + q], pack5(p.c));
         if (p.z <= 0.02) for (let k = 1; k <= 6; k++) bits.f[(bits.n - k) * 7 + 2] = z;
       }
       if (bits.n) out.push({ m: this.live.set(bits), at: IDENTITY });
@@ -8521,13 +8973,13 @@ void main() {
         const g = Math.max(groundAt(this.arena, p), wallTopAt(this.arena, p)), at = [p.x, p.y, Math.max(p.z, g)];
         if (p.k === "spark") {
           const v = [p.vx * 0.03, p.vy * 0.03, p.vz * 0.03], a = v[0] * R[0] + v[1] * R[1] + v[2] * R[2], b = v[0] * U[0] + v[1] * U[1] + v[2] * U[2], l = Math.hypot(a, b) || 1;
-          const side = [0, 1, 2].map((q) => (U[q] * a - R[q] * b) / l * 0.035), end = at.map((q, i) => q - v[i]), col2 = pack4([255, 180 + 70 * k, 60 + 120 * k], 1, k);
+          const side = [0, 1, 2].map((q) => (U[q] * a - R[q] * b) / l * 0.035), end = at.map((q, i) => q - v[i]), col2 = pack5([255, 180 + 70 * k, 60 + 120 * k], 1, k);
           const c2 = [at.map((q, i) => q + side[i]), at.map((q, i) => q - side[i]), end.map((q, i) => q - side[i]), end.map((q, i) => q + side[i])];
           for (const i of [0, 1, 2, 0, 2, 3]) t.vert(c2[i], col2, 0, 0, -99);
           continue;
         }
         const alpha = p.k === "steam" ? 0.45 * k : p.k === "dust" ? 0.3 * k : p.k === "fire" ? 0.85 * k : 0.55 * k;
-        const col = pack4(p.k === "fire" ? [255, 120 + 120 * k, 30] : p.c, 1, alpha), r = p.size * 0.55;
+        const col = pack5(p.k === "fire" ? [255, 120 + 120 * k, 30] : p.c, 1, alpha), r = p.size * 0.55;
         const c = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
         for (const i of [0, 1, 2, 0, 2, 3]) t.vert(at.map((q, a) => q + (R[a] * c[i][0] + U[a] * c[i][1]) * r), col, c[i][0], c[i][1], g);
       }
@@ -8957,8 +9409,17 @@ void main() {
         ctx.fillStyle = zoneColor(d.crush[z]);
         ctx.fillRect(x, y, w, h);
       }
+      const { tracks } = c.model.monster ?? {};
       const wp = [[-Wd / 2 - 9, -L / 2 + 22], [Wd / 2 + 1, -L / 2 + 22], [-Wd / 2 - 9, L / 2 - 52], [Wd / 2 + 1, L / 2 - 52]];
-      wp.forEach(([x, y], i) => {
+      if (tracks) [-Wd / 2 - 13, Wd / 2 + 1].forEach((x, side) => {
+        const n = d.wheels.length / 2, h = (L + 10) / n;
+        for (let k = 0; k < n; k++) {
+          const i = k * 2 + side;
+          ctx.fillStyle = d.wheelOff[i] ? "#ff3b2a" : zoneColor((1 - d.wheels[i]) * 100);
+          ctx.fillRect(x, -L / 2 - 5 + k * h, 12, h - 2);
+        }
+      });
+      else wp.forEach(([x, y], i) => {
         if (d.wheelOff[i]) {
           ctx.strokeStyle = "#ff3b2a";
           ctx.lineWidth = 2;
@@ -9351,7 +9812,7 @@ void main() {
   var inDesert = (v) => v === "desert" || v === "rattlesnake" || v === "baja";
   var RACE_LAPS = { circuit: 6, figure8: 5, oval: 6, rallycross: 4, baja: 2 };
   var lastVenue = "yard";
-  var inTruck = false;
+  var special = null;
   var practice = false;
   var lentChase = false;
   var timer = null;
@@ -9363,9 +9824,9 @@ void main() {
   var round = 0;
   var RIVALS = [0.95, 0.8, 0.6, 0.4, 0.2];
   var profileFor = (arena, mode) => mode === "lcs" || mode === "sandbox" ? DerbyProfile : arena.desert ? RoughProfile : arena.crossings?.length ? Figure8Profile : RaceProfile;
-  function start(venue, nightEvent = false, truck = false, free = false) {
+  function start(venue, nightEvent = false, truck = null, free = false) {
     practice = free;
-    inTruck = truck && !nightEvent;
+    special = nightEvent ? null : truck;
     if (!nightEvent) {
       night = null;
       lastVenue = venue;
@@ -9379,7 +9840,7 @@ void main() {
     const seed = Math.random() * 1e9 | 0;
     const w = new World(arena, mode, seed, venue === "stadium" ? practice ? Infinity : tune.show.secs : void 0);
     const rng = new Rng(seed);
-    const model = inDesert(venue) ? TROPHY_TRUCK : inTruck ? MONSTER_TRUCK : PLAYER_MODELS[modelIdx];
+    const model = special ?? (inDesert(venue) ? TROPHY_TRUCK : PLAYER_MODELS[modelIdx]);
     const saved = tune.saved(model);
     let me;
     if (night && nightEvent) {
@@ -9488,6 +9949,7 @@ void main() {
       hud.push("The ramp by the top fence rolls it. Press 1 to wake the others", "#ffd23a");
       hud.push("L changes the diff", "#58d16a");
     } else if (mode === "sandbox") hud.push("Test yard: the other cars are parked. Press 1 to wake them", "#ffd23a");
+    if (special?.monster?.tracks) hud.push("Steer with no pedal to turn on the spot. SPACE with steer stops the inside track", "#58d16a");
   }
   function makeRoom(arena, slot) {
     if (arena.centerline) arena.spawns = grid(arena.centerline, arena.trackWidth, slot);
@@ -9535,7 +9997,7 @@ void main() {
       jump.far = Math.max(jump.far, r.dist);
       jump.cars += t.cars < 12 ? 2 : 1;
     } else jump.misses++;
-    if (jump.misses < MISSES) return start("jump", false, true);
+    if (jump.misses < MISSES) return start("jump", false, MONSTER_TRUCK);
     const key = "demoderby.jump.best", best = +(store.get(key) ?? 0) || 0;
     if (jump.best > best) store.set(key, String(jump.best));
     $("resTitle").textContent = jump.best > best ? "NEW RECORD" : "THREE MISSES";
@@ -9608,22 +10070,28 @@ void main() {
   var fmtLap = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, "0")}`;
   var fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
   $("playYard").onclick = () => start("yard");
-  $("truckShow").onclick = () => start("stadium", false, true);
-  $("truckPractice").onclick = () => start("stadium", false, true, true);
+  $("truckShow").onclick = () => start("stadium", false, MONSTER_TRUCK);
+  $("truckPractice").onclick = () => start("stadium", false, MONSTER_TRUCK, true);
   var newJump = () => {
     jump = { cars: FIRST_CARS, misses: 0, best: 0, far: 0 };
-    start("jump", false, true);
+    start("jump", false, MONSTER_TRUCK);
   };
   $("truckJump").onclick = newJump;
   $("truckSprint").onclick = () => {
     round = 0;
-    start("sprint", false, true);
+    start("sprint", false, MONSTER_TRUCK);
   };
-  $("truckYard").onclick = () => start("crush", false, true);
+  $("truckYard").onclick = () => start("crush", false, MONSTER_TRUCK);
   $("playRattlesnake").onclick = () => start("rattlesnake");
   $("raceRattlesnake").onclick = () => start("baja");
   $("playDesert").onclick = () => start("desert");
-  $("truckPit").onclick = () => start("pit", false, true);
+  $("truckPit").onclick = () => start("pit", false, MONSTER_TRUCK);
+  $("tankYard").onclick = () => start("crush", false, TANK);
+  $("tankTest").onclick = () => start("yard", false, TANK);
+  $("tankShow").onclick = () => start("stadium", false, TANK, true);
+  $("tankPit").onclick = () => start("pit", false, TANK);
+  $("tank8").onclick = () => start("figure8", false, TANK);
+  $("tankDesert").onclick = () => start("rattlesnake", false, TANK);
   $("playPit").onclick = () => start("pit");
   $("playTrack").onclick = () => start("circuit");
   $("play8").onclick = () => start("figure8");
@@ -9633,7 +10101,7 @@ void main() {
     if (night && !night.done) return showPits();
     if (night && night.done) return startNight();
     if (lastVenue === "jump") return newJump();
-    start(lastVenue, false, inTruck, practice);
+    start(lastVenue, false, special, practice);
   };
   $("playNight").onclick = () => startNight();
   function startNight() {
@@ -9775,7 +10243,7 @@ void main() {
     if (player.truck && lying && !player.wrecked && (w.mode === "sandbox" || poseOf(player).settled) && kb.hit("KeyR")) {
       setUpright(player, w.arena, w.cars);
       w.show?.helped();
-      hud.push("Back on its wheels", "#58d16a");
+      hud.push(special?.monster?.tracks ? "Back on its tracks" : "Back on its wheels", "#58d16a");
     }
     if (!player.truck && player.rig.over && !player.wrecked && !w.raceLaps && (w.mode === "sandbox" || player.rig.settled) && kb.hit("KeyR")) {
       player.rig.right(landOf(w.arena));
@@ -9842,7 +10310,7 @@ void main() {
       else if (e.t === "over" && e.car === player.id) hud.push("OVER SHE GOES", "#ff6a4a");
       else if (e.t === "righted" && e.car === player.id) hud.push("BACK ON ITS WHEELS", "#58d16a");
       else if (e.t === "wheeloff" && e.car === player.id) hud.push("LOST A WHEEL", "#ff6a4a");
-      else if (e.t === "panel" && e.car === player.id) hud.push(`LOST THE ${panelName(e.panel, player.model.bus, player.model.cls === "trophy")}`, "#ffb24a");
+      else if (e.t === "panel" && e.car === player.id) hud.push(`LOST THE ${panelName(e.panel, player.model.bus, player.model.cls === "trophy", player.model.cls === "tank")}`, "#ffb24a");
       else if (e.t === "lap" && e.car === player.id) {
         const of = w.raceLaps ? ` ${Math.min(player.laps, w.raceLaps)}/${w.raceLaps}` : "";
         hud.push(`LAP${of}  ${fmtLap(e.time)}${e.best ? "  BEST" : ""}`, e.best ? "#58d16a" : "#ffd23a");
