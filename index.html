@@ -7065,7 +7065,7 @@ mass    ${c.mass.toFixed(0)} kg`;
         g.fill();
       }
       g.lineWidth = 0.35;
-      for (let i = 0; i < (a.centerline ? 0 : 40); i++) {
+      for (let i = 0; i < (a.centerline || a.terrain instanceof SoftGround ? 0 : 40); i++) {
         g.strokeStyle = css(base, 0.6, 0.18);
         const cx = b.minX + rng.next() * (b.maxX - b.minX), cy = b.minY + rng.next() * (b.maxY - b.minY);
         const r = 5 + rng.next() * 20, a0 = rng.next() * 6.28;

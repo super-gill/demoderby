@@ -184,9 +184,9 @@ export abstract class Scene {
       const r = 0.1 + rng.next() * 0.9;
       g.beginPath(); g.ellipse(x, y, r, r * (0.5 + rng.next()), rng.next() * 3, 0, 6.29); g.fill();
     }
-    // old ruts
+    // old ruts, only painted on, so not where the ground can have real ones
     g.lineWidth = 0.35;
-    for (let i = 0; i < (a.centerline ? 0 : 40); i++) {
+    for (let i = 0; i < (a.centerline || a.terrain instanceof SoftGround ? 0 : 40); i++) {
       g.strokeStyle = css(base, 0.6, 0.18);
       const cx = b.minX + rng.next() * (b.maxX - b.minX), cy = b.minY + rng.next() * (b.maxY - b.minY);
       const r = 5 + rng.next() * 20, a0 = rng.next() * 6.28;
