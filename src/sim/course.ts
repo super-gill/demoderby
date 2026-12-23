@@ -96,10 +96,14 @@ export interface Course {
   /** half the size of the place, and how its corners are rounded */
   half: [number, number]; round: number;
   width: number;
+  /** water or mud away from the course, for whoever goes looking for it */
+  lakes?: Lake[];
 }
+/** an oval of it, `rx` by `ry` m from the middle to the edge and `deep` m at the bottom, with `bank` m of slope from there to the edge all the way round */
+export interface Lake { of: Pool['of']; x: number; y: number; rx: number; ry: number; deep: number; bank: number }
 
 /** Rolling country with a course laid through it, the fence round it on the level */
-export function layCourse({ corners, start, half: [X, Y], round, width }: Course) {
+export function layCourse({ corners, start, half: [X, Y], round, width, lakes = [] }: Course) {
   const marks = survey(corners, start), n = marks.length, few = marks.filter((_, i) => i % 6 === 0);
   const depth = (x: number, y: number) => { const qx = Math.abs(x) - (X - round), qy = Math.abs(y) - (Y - round); return round - (Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0)); };
   const height = (x: number, y: number) => {
@@ -124,7 +128,13 @@ export function layCourse({ corners, start, half: [X, Y], round, width }: Course
     const wild = sum / weight + Math.max(1.5 * dunes, brim(leg, u));
     return land * (LAID + lerp(wild, track, Math.max(on, out > 0 ? Math.min(1, bank * 2) * (1 - ease((d - 14) / 12)) : 0)) + rise);
   };
-  const cell = 0.9, terrain = new Terrain(-X, -Y, Math.ceil((X * 2) / cell) + 1, Math.ceil((Y * 2) / cell) + 1, cell, height);
+  // a lake stands a little above the land, with a low bank thrown up round it to hold it in
+  const full = LAID + 0.6, dug = (x: number, y: number) => lakes.reduce((h, l) => {
+    const far = Math.hypot((x - l.x) / l.rx, (y - l.y) / l.ry), out = (far - 1) * Math.min(l.rx, l.ry), rim = full + SHORT;
+    if (out > 14) return h;
+    return out > 0 ? lerp(Math.max(rim, h), h, ease(out / 14)) : rim - (l.deep + SHORT) * ease(-out / l.bank);
+  }, height(x, y));
+  const cell = 0.9, terrain = new Terrain(-X, -Y, Math.ceil((X * 2) / cell) + 1, Math.ceil((Y * 2) / cell) + 1, cell, lakes.length ? dug : height);
   const line: Vec[] = marks.map(({ x, y }) => ({ x, y }));
   const sections: NonNullable<Arena['sections']> = [];
   marks.forEach((q, i) => { const name = corners[q.leg][4]?.name; if (name && !sections.some((s) => s.name === name)) sections.push({ name, from: sections.length ? i : 0 }); });
@@ -132,6 +142,6 @@ export function layCourse({ corners, start, half: [X, Y], round, width }: Course
     const [bx, by] = corners[(i + 1) % corners.length], flat = Math.abs(bx - ax) >= Math.abs(by - ay), w = width / 2 + 7, at = (u: number, s: number): Vec => (flat ? { x: u, y: ay + s } : { x: ax + s, y: u });
     const poly = [at(d.from, -w), at(d.to, -w), at(d.to, w), at(d.from, w)], brink = (u: number) => { const p = at(u, 0); return terrain.at(p.x, p.y); };
     return pool(d.of, poly, Math.min(brink(d.from), brink(d.to)) - SHORT);
-  }));
+  })).concat(lakes.map((l) => pool(l.of, Array.from({ length: 32 }, (_, k) => ({ x: l.x + Math.cos((k / 16) * Math.PI) * l.rx, y: l.y + Math.sin((k / 16) * Math.PI) * l.ry })), full)));
   return { line, terrain, depth, sections, pools, flags: [width / 2 + 1, -width / 2 - 1].flatMap((d) => offsetLine(line, d).filter((_, i) => i % 6 === 4)) };
 }

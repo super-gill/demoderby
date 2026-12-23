@@ -10,6 +10,7 @@ import { landOf } from './land';
 import { type Rig, stepRigs } from './rig';
 import { SHELL, type Touch } from './solid';
 import { Squash } from './squash';
+import { inPool } from './pool';
 import { type Vec, Rng, clamp } from './vec';
 
 export type SimEvent =
@@ -215,7 +216,9 @@ export class World {
       const n = line.length, tail = c.towing ? c.model.length / 2 + c.towing.model.length : 0;
       // not on top of anything, and nor is whatever it is towing: a little further back until there is room, round behind the start line if need be
       const free = (at: Vec) => !this.cars.some((o) => o !== c && o !== c.towing && Math.hypot(o.pos.x - at.x, o.pos.y - at.y) < 6);
-      const room = (i: number) => { const p = line[i], q = line[(i + 2) % n], d = Math.hypot(q.x - p.x, q.y - p.y) || 1; return free(p) && (!tail || free({ x: p.x - ((q.x - p.x) / d) * tail, y: p.y - ((q.y - p.y) / d) * tail })); };
+      // (nor standing in the middle of a bog that it needed a run at)
+      const dry = (at: Vec) => !this.arena.pools?.some((q) => inPool(q, at.x, at.y));
+      const room = (i: number) => { const p = line[i], q = line[(i + 2) % n], d = Math.hypot(q.x - p.x, q.y - p.y) || 1; return free(p) && dry(p) && (!tail || free({ x: p.x - ((q.x - p.x) / d) * tail, y: p.y - ((q.y - p.y) / d) * tail })); };
       let idx = c.trackIdx;
       for (let k = 0; k * 4 < n && !room(idx); k++) idx = (idx - 4 + n) % n;
       const a = line[idx], b = line[(idx + 2) % n];

@@ -4260,7 +4260,7 @@
       const space = q.round ? q.round ** 2 * (Math.acos(cos) - cos * Math.sqrt(1 - cos * cos)) * q.wide * SEALED : area * under * TIGHT;
       const up = heavy * G2 * space + skim + slam + ride;
       const lifted = Math.min(up * dt, q.tread >= 0 ? gear.bears(q.tread, -v[2]) * dt : (Math.max(0, -v[2]) + G2 * dt * 2) / body.give(r, [0, 0, 1]));
-      const { Z } = body, mid = [r[0] + Z[0] * q.round, r[1] + Z[1] * q.round, r[2] + Z[2] * q.round];
+      const { Z } = body, rise = q.round || Math.max(0, -q.z), mid = [r[0] + Z[0] * rise, r[1] + Z[1] * rise, r[2] + Z[2] * rise];
       body.push([0, 0, lifted], mid);
       if (q.tread >= 0) gear.buoy[q.tread] = lifted / dt;
       const back = (speed, front2) => {
@@ -5435,7 +5435,7 @@
   }
   var hollow = (leg, u) => (leg?.dips ?? []).reduce((h, d) => h + d.deep * ease2((u - d.from) / (d.ramp ?? 8)) * ease2((d.to - u) / (d.ramp ?? 8)), 0);
   var brim = (leg, u) => (leg?.dips ?? []).reduce((h, d) => Math.max(h, 0.7 - Math.max(0, d.from - u, u - d.to) * 0.3), -9);
-  function layCourse({ corners, start: start2, half: [X, Y], round: round2, width }) {
+  function layCourse({ corners, start: start2, half: [X, Y], round: round2, width, lakes = [] }) {
     const marks = survey(corners, start2), n = marks.length, few = marks.filter((_, i) => i % 6 === 0);
     const depth = (x, y) => {
       const qx = Math.abs(x) - (X - round2), qy = Math.abs(y) - (Y - round2);
@@ -5474,7 +5474,12 @@
       const wild = sum / weight + Math.max(1.5 * dunes, brim(leg, u));
       return land * (LAID + lerp(wild, track, Math.max(on, out > 0 ? Math.min(1, bank * 2) * (1 - ease2((d - 14) / 12)) : 0)) + rise);
     };
-    const cell = 0.9, terrain = new Terrain(-X, -Y, Math.ceil(X * 2 / cell) + 1, Math.ceil(Y * 2 / cell) + 1, cell, height2);
+    const full = LAID + 0.6, dug = (x, y) => lakes.reduce((h, l) => {
+      const far = Math.hypot((x - l.x) / l.rx, (y - l.y) / l.ry), out = (far - 1) * Math.min(l.rx, l.ry), rim = full + SHORT;
+      if (out > 14) return h;
+      return out > 0 ? lerp(Math.max(rim, h), h, ease2(out / 14)) : rim - (l.deep + SHORT) * ease2(-out / l.bank);
+    }, height2(x, y));
+    const cell = 0.9, terrain = new Terrain(-X, -Y, Math.ceil(X * 2 / cell) + 1, Math.ceil(Y * 2 / cell) + 1, cell, lakes.length ? dug : height2);
     const line = marks.map(({ x, y }) => ({ x, y }));
     const sections = [];
     marks.forEach((q, i) => {
@@ -5488,7 +5493,7 @@
         return terrain.at(p.x, p.y);
       };
       return pool(d.of, poly, Math.min(brink(d.from), brink(d.to)) - SHORT);
-    }));
+    })).concat(lakes.map((l) => pool(l.of, Array.from({ length: 32 }, (_, k) => ({ x: l.x + Math.cos(k / 16 * Math.PI) * l.rx, y: l.y + Math.sin(k / 16 * Math.PI) * l.ry })), full)));
     return { line, terrain, depth, sections, pools, flags: [width / 2 + 1, -width / 2 - 1].flatMap((d) => offsetLine(line, d).filter((_, i) => i % 6 === 4)) };
   }
 
@@ -5512,12 +5517,13 @@
     [180, 114, 38, 0.9, { name: "THE PLUNGE", dips: [{ of: "water", from: 18, to: 68, deep: 1, ramp: 7 }, { of: "mud", from: -134, to: -74, deep: 0.65 }], bumps: (x) => kicker(x, 80, -1, 18, 10, 2.7, 1.6) + table(x, -14, -1, 18, 8, 26, 2.6, 1.6) }],
     [-180, 114, 42, 0.5, { name: "THE FORD", dips: [{ of: "water", from: -6, to: 18, deep: 0.6, ramp: 6 }], bumps: (y) => 1.2 * swell(y, 44, 26) + 1.2 * swell(y, -34, 26) }]
   ];
+  var LAKE = { of: "water", x: -132, y: 4, rx: 21, ry: 40, deep: 1.9, bank: 11 };
   function provingGround(soft = 0) {
-    const { line, terrain, depth, sections, flags, pools } = layCourse({ corners: COURSE, start: -126, half: [HALF_X2, HALF_Y2], round: ROUND3, width: WIDTH }), outer = roundedRect(HALF_X2 * 2, HALF_Y2 * 2, ROUND3, 8);
+    const { line, terrain, depth, sections, flags, pools } = layCourse({ corners: COURSE, start: -126, half: [HALF_X2, HALF_Y2], round: ROUND3, width: WIDTH, lakes: [LAKE] }), outer = roundedRect(HALF_X2 * 2, HALF_Y2 * 2, ROUND3, 8);
     const posts = [], rng = new Rng(11);
     for (let k = 0; k < 900 && posts.length < 16; k++) {
       const p = { x: (rng.next() * 2 - 1) * (HALF_X2 - 14), y: (rng.next() * 2 - 1) * (HALF_Y2 - 14) }, r = 1.2 + rng.next() * 1.8;
-      if (depth(p.x, p.y) > 18 && distToLine(line, p).d > WIDTH / 2 + 9 + r && posts.every((o) => Math.hypot(o.p.x - p.x, o.p.y - p.y) > o.r + r + 14)) posts.push({ p, r, kind: "rock" });
+      if (depth(p.x, p.y) > 18 && Math.hypot((p.x - LAKE.x) / (LAKE.rx + 9), (p.y - LAKE.y) / (LAKE.ry + 9)) > 1 && distToLine(line, p).d > WIDTH / 2 + 9 + r && posts.every((o) => Math.hypot(o.p.x - p.x, o.p.y - p.y) > o.r + r + 14)) posts.push({ p, r, kind: "rock" });
     }
     const clear = (x, y) => pools.some((q) => q.of === "water" && inPool(q, x, y)) ? 0 : posts.reduce((d, q) => Math.min(d, Math.hypot(q.p.x - x, q.p.y - y) - q.r - DRY), depth(x, y) - DRY);
     return {
@@ -5824,8 +5830,8 @@
   var STEP2 = 2;
   var TOP = 34;
   var SLOWEST = 9;
-  var WHEELS = { nerve: 1, slow: 1, loose: 0.3, gather: 1, settle: 1.8 };
-  var TRACKS = { nerve: 1.3, slow: 0.8, loose: 0.9, gather: 0.5, settle: 0.6, slides: [0.27, 0.6] };
+  var WHEELS = { nerve: 1, slow: 1, loose: 0.3, gather: 1, settle: 1.8, sees: 30, closes: 0.6 };
+  var TRACKS = { nerve: 1.3, slow: 0.8, loose: 0.9, gather: 0.5, settle: 0.6, sees: 45, closes: 0.45, slides: [0.27, 0.6] };
   var mannerOf = (c) => c.model.monster?.tracks ? TRACKS : WHEELS;
   var FINE = 4;
   var courses = /* @__PURE__ */ new WeakMap();
@@ -5997,7 +6003,7 @@
       for (const o2 of w.cars) {
         if (o2 === me) continue;
         const fwd = ahead2(i, o2.trackIdx, n), back = ahead2(o2.trackIdx, i, n), lon = fwd <= back ? fwd : -back;
-        if (lon < -7 || lon > 30) continue;
+        if (lon < -7 || lon > t.sees) continue;
         const lat = at(o2), gap2 = lat - here;
         if (Math.abs(lon) < 7 && Math.abs(gap2) < 3.6) nudge -= Math.sign(gap2 || 1) * (3.6 - Math.abs(gap2)) * (1.1 - p.aggression * 0.6);
         if (lon < 3 || Math.abs(lat - (c.off[(i + Math.round(lon / STEP2)) % n] + (m.lane ?? 0))) > 3) continue;
@@ -6005,7 +6011,7 @@
         if (theirs > speed + 1.5) continue;
         const side = lat > 0 ? -1 : 1;
         shift = clamp(lat + side * 4 - c.off[(i + Math.round(lon / STEP2)) % n], -half * 1.5, half * 1.5);
-        if (Math.abs(gap2) < 2.8) cap = Math.min(cap, Math.max(5, theirs + (lon - 6.5 - p.caution * 5) * 0.6));
+        if (Math.abs(gap2) < 2.8) cap = Math.min(cap, Math.max(5, theirs + (lon - 6.5 - p.caution * 5) * t.closes));
       }
       if (tracks) m.lane ?? (m.lane = here - c.off[i]);
       m.lane = (m.lane ?? 0) + (shift + nudge - (m.lane ?? 0)) * Math.min(1, dt * (shift || nudge ? 1.8 : t.settle));
@@ -6675,9 +6681,10 @@
       if (line) {
         const n = line.length, tail = c.towing ? c.model.length / 2 + c.towing.model.length : 0;
         const free = (at) => !this.cars.some((o) => o !== c && o !== c.towing && Math.hypot(o.pos.x - at.x, o.pos.y - at.y) < 6);
+        const dry = (at) => !this.arena.pools?.some((q) => inPool(q, at.x, at.y));
         const room = (i) => {
           const p = line[i], q = line[(i + 2) % n], d = Math.hypot(q.x - p.x, q.y - p.y) || 1;
-          return free(p) && (!tail || free({ x: p.x - (q.x - p.x) / d * tail, y: p.y - (q.y - p.y) / d * tail }));
+          return free(p) && dry(p) && (!tail || free({ x: p.x - (q.x - p.x) / d * tail, y: p.y - (q.y - p.y) / d * tail }));
         };
         let idx = c.trackIdx;
         for (let k = 0; k * 4 < n && !room(idx); k++) idx = (idx - 4 + n) % n;
@@ -9666,7 +9673,7 @@ mass    ${c.mass.toFixed(0)} kg`;
       for (const [out, alpha] of [[7, 0.12], [4.5, 0.18], [2.5, 0.25], [0.5, 0.35]]) {
         g.fillStyle = `rgba(${dark},${alpha})`;
         g.beginPath();
-        g.roundRect(x0 - out, y0 - out, w + out * 2, h + out * 2, 5);
+        g.roundRect(x0 - out, y0 - out, w + out * 2, h + out * 2, q.poly.length > 4 ? Math.min(w, h) / 2 + out : 5);
         g.fill();
       }
       for (let i = 0; i < 500; i++) {
@@ -9897,6 +9904,7 @@ void main() {
     }
     disturb(s, c, dt) {
       const { pool: pool2, nx, ny, at, v } = s, mud = pool2.of === "mud", { body, gear } = c.rig, H = c.handling.cgHeight, m = c.model, reach = c.halfL + 2.5, f = c.forward, r = c.right, fast = Math.min(1, c.speed / 14);
+      const dent = mud ? 1 : fast, churn = Math.min(1, Math.abs(gear.tread[0] ?? 0) / 14);
       const belly = body.p[2] - H + m.rideHeight - pool2.level, foot = body.p[2] - H - pool2.level, lane = gear.spec.axles[0], [x0, y0] = pool2.box;
       const i0 = Math.max(1, Math.floor((c.pos.x - reach - x0) / CELL)), i1 = Math.min(nx - 2, Math.ceil((c.pos.x + reach - x0) / CELL)), j0 = Math.max(1, Math.floor((c.pos.y - reach - y0) / CELL)), j1 = Math.min(ny - 2, Math.ceil((c.pos.y + reach - y0) / CELL));
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
@@ -9904,13 +9912,13 @@ void main() {
         if (at[q + 1] < -0.1) continue;
         const beyond = Math.max(Math.abs(a) - c.halfL, b - c.halfW), under = beyond < 0, tread = Math.abs(b - lane.y - lane.out) < lane.width / 2 + 0.15;
         if (under) {
-          const to = clamp(tread ? foot : belly, -Math.min(MOST3, Math.max(0, at[q + 1]) * 0.9), 0);
+          const to = clamp((tread ? foot : belly) * dent, -Math.min(MOST3, Math.max(0, at[q + 1]) * 0.9), 0);
           if (to < 0) {
             const was = at[q];
             at[q] = Math.min(was, was + (to - was) * Math.min(1, dt * (mud ? 14 : 9)));
             v[k] *= 0.5;
           }
-          at[q + 2] = Math.min(1, at[q + 2] + dt * (mud ? 6 : 1 + 7 * fast));
+          at[q + 2] = Math.min(1, at[q + 2] + dt * (mud ? 6 : 8 * Math.max(fast, tread ? churn : 0)));
         } else if (beyond < 1.3) {
           const w = (1 - beyond / 1.3) * (a > c.halfL * 0.4 ? 1.5 : 0.8) * Math.min(1, c.speed / 5);
           if (mud) at[q] = Math.min(0.2, at[q] + w * dt * 1.4);
