@@ -179,7 +179,8 @@ export function vehicleTouches(a: Solid, b: Solid, out: Touch[]) {
       }
     } else {
       // one on top of the other: held up at each point
-      const pts = m.pts.length > 4 ? m.pts.filter((_, i) => i % 2 === 0) : m.pts;
+      // (a sloping plate bears on the middle of the edge under it with all it has, which is what folds it)
+      const pts: V3[] = m.slick ? [[0, 1, 2].map((k) => m.pts.reduce((q, r) => q + r[k], 0) / m.pts.length) as V3] : m.pts.length > 4 ? m.pts.filter((_, i) => i % 2 === 0) : m.pts;
       for (const pt of pts) out.push({ a, b, p: pt, n: m.n, deep: m.deep, grip: m.slick ? 0.1 : 0.35, bounce: 0.05, hit: 0, rub: 0, push: 0 });
     }
   }
@@ -209,9 +210,14 @@ export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], ou
   const slide = frame ? SKID + (frame.slide - SKID) * clamp((0.9 - body.Z[2]) / 0.4, 0, 1) : big && body.Z[2] > 0.7 ? SKID : 0.45;
   const pts: { p: V3; wheel?: number }[] = [];
   const add = (l: V3, wheel?: number) => { const r = body.out(l[0], l[1], l[2]); pts.push({ p: [mid[0] + r[0], mid[1] + r[1], mid[2] + r[2]], wheel }); };
-  for (const b of boxes) for (let i = 0; i < 8; i++) add(corner(b, i));
+  // (a hull that slopes up to its ends has its lowest corners further in, and more where the slope stops)
+  const bow = s.car.model.monster?.bow, flat = bow ? hull.hi[0] - bow.run : hull.hi[0] * 0.7;
+  for (const b of boxes) for (let i = 0; i < 8; i++) {
+    const l = corner(b, i);
+    if (bow && b === hull && !(i & 4)) { add([l[0] - Math.sign(l[0]) * bow.run, l[1], l[2]]); add([l[0], l[1], l[2] + bow.rise]); } else add(l);
+  }
   const solid = pts.length;
-  for (const x of [-0.7, -0.35, 0, 0.35, 0.7]) for (const y of [-1, 0, 1]) add([x * hull.hi[0], y * hull.hi[1], hull.lo[2]]);
+  for (const x of [-1, -0.5, 0, 0.5, 1]) for (const y of [-1, 0, 1]) add([x * flat, y * hull.hi[1], hull.lo[2]]);
   // tyres on their sides
   if (body.Z[2] < (big ? 0.35 : 0.6)) {
     const c = s.car, R = c.model.wheelRadius, H = c.handling.cgHeight, half = big ? c.model.monster!.tyreWidth / 2 : 0.12;
@@ -283,6 +289,12 @@ export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], ou
         // body and cab are one piece: there is no way out through where they join
         if (q === cab) gaps[5] = 9; else if (l[0] > cab.lo[0] && l[0] < cab.hi[0] && Math.abs(l[1]) < cab.hi[1]) gaps[4] = 9;
         const ax = [body.F, body.Y, body.Z];
+        // under the slope of the nose or the tail it is still outside, and just inside that it bears on the slope
+        if (bow && q === hull && Math.min(gaps[0], gaps[1]) < bow.run) {
+          const end = gaps[0] < gaps[1] ? 1 : -1, long = Math.hypot(bow.rise, bow.run), d = (bow.run * gaps[5] - bow.rise * (bow.run - Math.min(gaps[0], gaps[1]))) / long;
+          if (d <= 0) continue;
+          if (line && d < LIFT && d < gaps[5]) { out.push({ a: s, b: null, p, n: [0, 1, 2].map((k) => (body.Z[k] * bow.run - body.F[k] * end * bow.rise) / long) as V3, deep: d, grip: slide, bounce: 0.05, hit: 0, rub: 0, push: 0 }); continue; }
+        }
         // no way out along the edge itself, there is more of it there, nor back through the block it is the edge of
         const way = (k: number) => {
           const a = ax[k >> 1], w = k % 2 ? 1 : -1;
@@ -359,13 +371,15 @@ function tyreWalls(s: Solid, near: Patch, side: (p: V3, n: Vec, deep: number, gi
   for (let i = 0; i < axles.length * 2; i++) {
     const ax = axles[i >> 1], w = i % 2 ? 1 : -1, R = ax.radius, st = gear.steered[i] ?? 0, cs = Math.cos(st), sn = Math.sin(st), comp = gear.comp[i];
     const at = (x: number, y: number, z: number) => { const r = body.out(ax.x + x * cs - y * sn, w * ax.y + x * sn + y * cs, R + (ax.up ?? 0) - c.handling.cgHeight + comp + z); return [body.p[0] + r[0], body.p[1] + r[1], body.p[2] + r[2]] as V3; };
+    // (inside a track, it is the track that would touch it: along the bottom, and all of the nose)
+    const round = ax.skin ? [...ax.skin.map(([f, d]) => [f, -d]), ...(ax.up === undefined ? [] : [[Math.sign(ax.x) * R, 0]])] : [[0, -1], [-0.7, -0.7], [0.7, -0.7], [-1, 0], [1, 0]].map(([x, z]) => [x * R, z * R]);
     // the same reach that decides what it can roll up
     const reach = Math.min(bump, Math.max(0, comp) + STEP_UP) - comp, up = rig.follows(i);
     for (const b of near.blocks) {
       if (up.has(b)) continue;
       let deep = 0, n: Vec | null = null, where: V3 | null = null;
-      for (const y of [-ax.width / 2, ax.width / 2]) for (const [x, z] of [[0, -1], [-0.7, -0.7], [0.7, -0.7], [-1, 0], [1, 0]]) {
-        const p = at(x * R, y, z * R), h = b.top(p[0], p[1]);
+      for (const y of [-ax.width / 2, ax.width / 2]) for (const [x, z] of round) {
+        const p = at(x, y, z), h = b.top(p[0], p[1]);
         if (!h || h <= p[2]) continue;
         const out = b.out(p[0], p[1], p[2]).filter((o) => o.d > 0), gap = h - p[2] - reach;
         if (!out.length || (!b.tall && (gap <= 0 || !out.some((o) => o.d < gap)))) continue;

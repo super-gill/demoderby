@@ -50,10 +50,21 @@ Rivals on rolling ground are `RoughProfile` in `src/game/ai/rough.ts`. It reads 
 
 `TANK` in `src/sim/data.ts` (Beryl) has its own menu buttons and is kept out of `CAR_MODELS`. It has no working gun. Nothing in the physics knows it is a tank: it is an `OffRoad` vehicle whose spec has two more things in it, which any vehicle can have.
 
-- `tracks`: a row of sprung wheels on each side (a raised one at each end, `rollers` between) that share one tread, so the row lies over whatever is under it. The engine drives and the brakes hold each side separately. Steering asks for a difference in speed over the ground between the two sides and pushes one forward and the other back to get it (`Wheels.steerTracks`): on the spot with no pedal, round an arc with one, and gently at speed. Reversing steers as a car does. The handbrake with steer holds only the inside track. `bite` is how tall a thing its cleats climb.
-- `bow`: the hull slopes up to its nose and tail, so it bears down on what is lower than that and rides over it (`overBow` in `solid.ts`).
+- `tracks`: a row of sprung wheels on each side (a raised one at each end, `rollers` between) that share one tread, so the row lies over whatever is under it. The engine drives and the brakes hold each side separately. Steering asks for a difference in speed over the ground between the two sides and pushes one forward and the other back to get it (`Wheels.steerTracks`): on the spot with no pedal, round an arc with one, and gently at speed. Reversing steers as a car does. The handbrake with steer holds only the inside track. `bite` is how tall a thing its cleats climb. The tread touches with its whole outline (`Axle.skin`), so the sloped run up to the front and back wheels bears on a ledge and pulls, and it crawls up steep ramp ends either way round. A sheer face much over half a metre is still a wall.
+- `bow`: the hull slopes up to its nose and tail, so it bears down on what is lower than that and rides over it (`overBow` in `solid.ts`). The same slope meets the ground, so the nose does not catch on what the tracks are climbing.
 
 Its weight does the flattening, through the same `crush` as everything else, and its strength is the `hull` construction in `build.ts`. `src/render/tank.ts` draws it, laying each track link by link round the wheels where their springs have them.
+
+## Towing
+
+A trailer is an ordinary `Car` whose model has a `trailer` (`src/sim/data.ts`): no engine, any number of axles, and a drawbar. So it collides, sinks into ruts, rolls and gets damaged like everything else. `World.hook(car, trailer)` joins it to the back of anything else, and `World.racers` is everything that has a driver.
+
+- **The coupling** (`src/sim/hitch.ts`) is a ball joint, worked out in the same passes as everything that is touching (`settle`), so a knock at one end is felt at the other. It lets the trailer swing, up to where the drawbar meets the bumper, and wears out and lets go when it is overloaded. `holds` is how strong it is, `rub` how much it calms a sway, `overrun` how hard the trailer brakes itself.
+- **Another trailer** is numbers in `data.ts` plus a body. `CarModel.hitch` moves the ball, for something like a lorry's fifth wheel. Trailers can be hitched behind trailers, though nothing does that yet.
+- **The caravan** is a `hollow` construction (`build.ts`): thin walls on a flat chassis, with nothing behind them. Things go through the walls, and what that takes tears them off (`Damage.tear`, `World.torn`). The solid block above the chassis is only as big as the walls still standing. `src/render/caravan.ts` draws it, and what is in it.
+- **An event** gives everybody one with `tow`. `World.mustTow` is the caravan race's rule: anyone who has lost theirs is placed behind everyone who has not.
+
+`node checks/go.mjs tow` tows a caravan with every vehicle, then crashes into one.
 
 ## Freestyle arena
 
@@ -112,6 +123,7 @@ Nothing in it may depend on the game mode or the venue. Put differences in the v
 - `node checks/go.mjs race oval 3` whole races between rivals (`oval`, `figure8`, `circuit`, `rallycross` or `all`).
 - `node checks/go.mjs truck doris` what the trucks are loved for: wheelies, nose stands, saving a roll on the tyre edges, landings, and crawling over a crest (`dustdevil` for the trophy truck; add part of a test's name to run just that).
 - `node checks/go.mjs crush` Big Doris driven at parked cars from every angle, and at cars on their side or roof: does she get over, and are they flattened? (`crush bison list` for one car, naming the bad ones; `crush beryl` for the tank).
+- `node checks/go.mjs crawl` the tank at steep ramp ends and sheer walls from a near standstill, both ways round: it has to climb the first and refuse the second.
 - `node checks/go.mjs weight` every weight and build of vehicle dropped on every other from three heights: how flat, how hurt and how often wrecked is each? Slow; name some to run just those, such as `weight doris longhorn,full` (the one on top, then the ones underneath; `half` and `full` are a Longhorn with a cage).
 - `node checks/go.mjs show 20` crooked ramp hits in the Dirt Dome, scored: tips, saves, crash flips.
 - `node checks/go.mjs events` rivals in the sprint and the desert race, and the big jump at five speeds (`events sprint 6` for one of them).
