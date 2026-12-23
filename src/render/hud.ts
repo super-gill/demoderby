@@ -1,3 +1,4 @@
+import { steersAllRound } from '../sim/data';
 import type { LapTimer } from '../game/laptimer';
 import { Car } from '../sim/car';
 import { PanelId, WALLS } from '../sim/damage';
@@ -61,7 +62,7 @@ export class Hud {
     ctx.fillStyle = 'rgba(10,10,12,0.6)';
     // a yard of parked scrap needs a tally, not a leaderboard
     const show = w.show, board = w.event?.board();
-    const scrap = w.arena.parked && !w.raceLaps ? w.racers.filter((c) => c !== me) : null;
+    const left = w.mode === 'sandbox' ? w.cars.filter((c) => c.scrap) : [], scrap = left.length ? left : null;
     ctx.fillRect(x - 10, 10, 220, show ? 84 : board ? 56 + board.rows.length * 17 : timer && w.mode === 'sandbox' ? 74 + timer.names.length * 18 : scrap ? 56 : 46 + w.racers.length * 18);
     ctx.fillStyle = '#ffd23a';
     ctx.font = 'bold 18px Impact, sans-serif';
@@ -101,10 +102,10 @@ export class Hud {
       ctx.font = '12px "Trebuchet MS", sans-serif'; ctx.fillStyle = '#e8e2d0';
       ctx.fillText(me.bestLap ? `best ${f(me.bestLap)}   last ${f(me.lastLap)}` : 'no lap yet', x, 54);
       if (timer) this.drawSections(ctx, timer, x);
-    } else ctx.fillText(scrap ? `FLATTENED ${scrap.filter((c) => c.damage.squash?.flat).length}/${scrap.length}` : 'TEST YARD', x, 34);
+    } else ctx.fillText(scrap ? `FLATTENED ${scrap.filter((c) => c.damage.squash?.flat).length}/${scrap.length}` : w.arena.name.toUpperCase(), x, 34);
     if (scrap && me && !show && !board && !w.arena.centerline) { ctx.font = '12px "Trebuchet MS", sans-serif'; ctx.fillStyle = '#e8e2d0'; ctx.fillText(`${me.score} points`, x, 54); }
     const racing = w.mode === 'track' && w.raceLaps > 0;
-    const sorted = scrap || board ? [] : racing ? w.standings() : w.racers.sort((a, b) => b.score - a.score);
+    const sorted = scrap || show || board ? [] : racing ? w.standings() : w.racers.sort((a, b) => b.score - a.score);
     const leader = sorted[0];
     ctx.font = '12px "Trebuchet MS", sans-serif';
     sorted.forEach((c, i) => {
@@ -299,6 +300,12 @@ export class Hud {
     ctx.textAlign = 'right';
     ctx.fillText(`${Math.round(t)}°C`, bx + bw, 199);
     ctx.textAlign = 'left';
+    // which wheels steer, for a driver with the choice
+    if (steersAllRound(c.model)) {
+      const on = !c.controls.frontOnly;
+      ctx.fillStyle = on ? '#58d16a' : '#f2b630';
+      ctx.fillText('4-WHEEL STEER', 18, 212); ctx.fillText(on ? 'ON (C)' : 'OFF (C)', 18, 225);
+    }
     // speed
     ctx.font = 'bold 30px Impact, sans-serif';
     ctx.fillStyle = '#ffd23a';

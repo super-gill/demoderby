@@ -1,6 +1,7 @@
 import { softFloor, stadium } from '../src/sim/arena';
 import { Car } from '../src/sim/car';
-import { MONSTER_TRUCK, TROPHY_TRUCK } from '../src/sim/data';
+import { MONSTER_TRUCK } from '../src/sim/data';
+import { EVERYTHING } from '../src/sim/garage';
 import { poseOf } from '../src/sim/pose';
 import { ControlInput, NO_INPUT } from '../src/sim/types';
 import { World } from '../src/sim/world';
@@ -8,9 +9,9 @@ import { openGround } from './drives';
 
 /**
  * What a truck is loved for: wheelies, nose stands, saving a roll on the edges of the
- * tyres, and crash flips. node checks/go.mjs truck [doris|dustdevil] [part of a test's name] [soft: on ground that ruts]
+ * tyres, and crash flips. node checks/go.mjs truck [a truck's id, such as doris or dustdevil] [part of a test's name] [soft: on ground that ruts]
  */
-const model = process.argv[2] === 'dustdevil' ? TROPHY_TRUCK : MONSTER_TRUCK;
+const model = EVERYTHING.find((m) => m.id === process.argv[2]) ?? MONSTER_TRUCK;
 const ground = () => { const a = openGround(), q = 400; if (process.argv[4] === 'soft') a.terrain = softFloor([{ x: -q, y: -90 }, { x: q, y: -90 }, { x: q, y: 90 }, { x: -q, y: 90 }], [], 1); return a; };
 type Start = { v: number; pitch?: number; roll?: number; z?: number; vz?: number; slide?: number; rollRate?: number; pitchRate?: number };
 type Keys = (c: Car, t: number) => Partial<ControlInput>;

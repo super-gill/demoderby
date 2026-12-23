@@ -1,5 +1,6 @@
 import { Body, V3, cross3, dot3 } from './body';
 import type { Car } from './car';
+import { pairAt } from './data';
 import { SoftGround } from './dirt';
 import type { Hitch } from './hitch';
 import type { Block, Exit, Land, Patch } from './land';
@@ -181,7 +182,7 @@ export function vehicleTouches(a: Solid, b: Solid, out: Touch[]) {
       // one on top of the other: held up at each point
       // (a sloping plate bears on the middle of the edge under it with all it has, which is what folds it)
       const pts: V3[] = m.slick ? [[0, 1, 2].map((k) => m.pts.reduce((q, r) => q + r[k], 0) / m.pts.length) as V3] : m.pts.length > 4 ? m.pts.filter((_, i) => i % 2 === 0) : m.pts;
-      for (const pt of pts) out.push({ a, b, p: pt, n: m.n, deep: m.deep, grip: m.slick ? 0.1 : 0.35, bounce: 0.05, hit: 0, rub: 0, push: 0 });
+      for (const pt of pts) out.push({ a, b, p: pt, n: m.n, deep: m.deep, grip: m.slick ? (a.car.model.monster?.bow && b.car.model.monster?.bow ? 0.5 : 0.1) : 0.35, bounce: 0.05, hit: 0, rub: 0, push: 0 });
     }
   }
   if (pane) out.push(pane);
@@ -220,10 +221,10 @@ export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], ou
   for (const x of [-1, -0.5, 0, 0.5, 1]) for (const y of [-1, 0, 1]) add([x * flat, y * hull.hi[1], hull.lo[2]]);
   // tyres on their sides
   if (body.Z[2] < (big ? 0.35 : 0.6)) {
-    const c = s.car, R = c.model.wheelRadius, H = c.handling.cgHeight, half = big ? c.model.monster!.tyreWidth / 2 : 0.12;
+    const c = s.car, H = c.handling.cgHeight;
     for (let i = 0; i < c.wheels.length; i++) {
       if (c.damage.wheelOff[i]) continue;
-      const w = c.wheelLocal(i), up = s.car.rig.gear.spec.axles[i >> 1].up ?? 0, y = w.y + (i % 2 ? half : -half);
+      const w = c.wheelLocal(i), { radius: R, width } = pairAt(c.model, i >> 1), half = width / 2, up = s.car.rig.gear.spec.axles[i >> 1].up ?? 0, y = w.y + (i % 2 ? half : -half);
       for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) add([w.x + x * R, y, R + up + z * R - H], i);
     }
   }

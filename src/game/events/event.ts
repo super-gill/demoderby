@@ -20,9 +20,7 @@ export interface ShowSettings { secs: number; size: number }
 /** Who else turns up */
 export interface Rivals {
   count: number;
-  /** all of them in one of these, as standard. Left out, any ordinary car with parts picked at random */
-  model?: CarModel;
-  /** or a mixture: they take these in turn, starting anywhere */
+  /** each of them gets any one of these, as standard. Left out, any ordinary car with parts picked at random */
   models?: CarModel[];
   /** what is fixed about the driver of the nth, quickest first; the rest of them is rolled */
   driver?(i: number): Partial<Personality>;
@@ -50,14 +48,13 @@ export interface Run {
 }
 
 /**
- * Everything there is to say about one event. The menu, the start, the keys, the messages and the results all read
- * this, so a new event is one of these and a place in `MENU` (index.ts), and nothing about the others changes.
+ * Everything there is to say about one event. The start, the keys, the messages and the results all read this.
+ * What the menu offers is made into one of these by `eventFor` (arcade.ts).
  */
 export interface EventDef {
   id: string;
-  /** on its button, and what colour that is: the main events and the practice ones stand out from the rest */
+  /** what it is called */
   label: string;
-  tone?: 'main' | 'practice';
 
   /** the rules the world itself keeps. An event with rules of its own is `event`, and sets `w.event` in `setup` */
   mode: Mode;
@@ -66,13 +63,15 @@ export interface EventDef {
   timeLimit?(show: ShowSettings): number;
   /** for a race */
   laps?: number;
-  /** what everybody drives. Left out, the player drives what they picked in the menu */
-  vehicle?: CarModel;
   rivals?: Rivals;
   /** what everybody has on the back, the player too */
   tow?: CarModel;
+  /** on a track, everybody starts in two rows behind the line. `facing` has half of them come the other way instead */
+  lineUp?: 'facing';
   /** how rivals drive here */
   ai: AIProfile;
+  /** and what drives differently from the rest of them, if anything does */
+  aiFor?(m: CarModel): AIProfile | undefined;
   /** too fast to drive from above: switches to the chase camera, unless the driver has chosen for themselves */
   chase?: boolean;
 
@@ -116,4 +115,4 @@ export interface Series {
 }
 
 /** for an event where parked cars are there to be wrecked: nobody needs telling */
-export const scrapNews = (e: SimEvent, { w }: Run) => e.t === 'wreck' && !w.car(e.car)!.truck;
+export const scrapNews = (e: SimEvent, { w }: Run) => e.t === 'wreck' && w.car(e.car)!.scrap;
