@@ -285,7 +285,7 @@ export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], ou
 }
 /** The flanks of the tyres, hanging beside something too tall for them to climb: up against it, not inside it */
 function tyreSides(s: Solid, near: Patch, side: (p: V3, n: Vec, deep: number) => void) {
-  const { car: c, body } = s, { gear } = c.rig!, { axles, bump } = gear.spec;
+  const { car: c, body } = s, { gear } = c.rig, { axles, bump } = gear.spec;
   if (!near.blocks.length || body.Z[2] < 0.6) return;
   for (let i = 0; i < axles.length * 2; i++) {
     if (c.damage.wheelOff[i]) continue;
@@ -305,7 +305,7 @@ function tyreSides(s: Solid, near: Patch, side: (p: V3, n: Vec, deep: number) =>
 
 /** Big tyres stand clear of the bodywork, so they are what meets a wall: anywhere round them, unless it is low enough to roll up */
 function tyreWalls(s: Solid, near: Patch, side: (p: V3, n: Vec, deep: number, gives: number) => void) {
-  const { car: c, body } = s, rig = c.rig!, { gear } = rig, { axles, bump } = gear.spec;
+  const { car: c, body } = s, rig = c.rig, { gear } = rig, { axles, bump } = gear.spec;
   if (!near.blocks.length || body.Z[2] < 0.35) return;
   for (let i = 0; i < axles.length * 2; i++) {
     const ax = axles[i >> 1], w = i % 2 ? 1 : -1, R = ax.radius, st = gear.steered[i] ?? 0, cs = Math.cos(st), sn = Math.sin(st), comp = gear.comp[i];

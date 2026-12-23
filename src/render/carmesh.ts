@@ -105,18 +105,6 @@ export function drum(T: Tris, O: P3, F: P3, U: P3, A: P3, R: number, half: numbe
   for (const e of [-1, 1]) { T.fan(e < 0 ? a : b, side); T.fan(ring(e * (half + 0.012), R * 0.58), hub); }
 }
 
-/** the ordinary car's four wheels, in the car's own frame */
-export function buildWheels(T: Tris, c: Car) {
-  const d = c.damage, R = c.model.wheelRadius;
-  for (let i = 0; i < 4; i++) {
-    if (d.wheelOff[i]) continue;
-    const wl = c.wheelLocal(i), side = i % 2 ? 1 : -1, ang = (i < 2 ? c.steerAngle : 0) + d.toe[i];
-    const flat = d.squash ? d.squash.bodyAt(wl.x, wl.y) : 1, ca = Math.cos(ang), sa = Math.sin(ang);
-    // set out so the tyre fills its arch and just clears the bodywork
-    drum(T, [wl.x, wl.y + side * 0.115, R * flat], [ca, sa, 0], [0, 0, flat], [-sa, ca, 0], R, 0.135, pack([26, 26, 28]), pack([34, 34, 36]), pack(c.wrecked ? [60, 55, 50] : [150, 150, 155]));
-  }
-}
-
 /** One ordinary wheel lying along its axle (local y), for vehicles whose wheels each go their own way. A bar across the rim shows it turning */
 export function buildWheel(T: Tris, c: Car) {
   const R = c.model.wheelRadius, rim = pack(c.wrecked ? [60, 55, 50] : [150, 150, 155]), bar = pack(c.wrecked ? [40, 38, 36] : [96, 96, 102]);
@@ -268,7 +256,7 @@ export function buildBody(T: Tris, c: Car) {
   }
 
   // --- wheel arches: a dark opening on the skin, with the tyre standing just proud of it ---
-  if (!c.mon) for (let i = 0; i < 4; i++) {
+  if (!c.truck) for (let i = 0; i < 4; i++) {
     const side = i % 2 ? 1 : -1, wl = c.wheelLocal(i), wb = c.wheelBase(i), y = shape[nearest(wb.x, side * hw)].y + side * 0.012;
     const R = m.wheelRadius + 0.07, top = zt - m.shoulder - 0.06;
     const arc = Array.from({ length: 13 }, (_, s) => { const t = (s / 12) * Math.PI; return W(wl.x + Math.cos(t) * R, y, clamp(m.wheelRadius + Math.sin(t) * R, zs, top)); });
@@ -359,7 +347,7 @@ export function buildBody(T: Tris, c: Car) {
   if (m.roofRails) for (const side of [-1, 1]) T.rod(W(roofR + 0.15, side * (rw - 0.1), zr + 0.07), W(roofF - 0.15, side * (rw - 0.1), zr + 0.07), 0.07, pack(wreck ? [30, 30, 30] : [44, 44, 46]));
 
   if (m.cls === 'trophy') return trophyTrim(T, c, W, zr);
-  if (!c.mon) return;
+  if (!c.truck) return;
   // --- monster truck trimmings: roof lamps, exhaust stacks behind the cab, jagged stripe down the side ---
   if (!wreck) for (const y of [-0.6, -0.2, 0.2, 0.6]) if (!sq || sq.cabinAt(roofF - 0.15, y) > 0.94) T.box(W, roofF - 0.22, roofF - 0.05, y - 0.13, y + 0.13, zr, zr + 0.2, pack([255, 232, 140]), GLOW);
   for (const y of [-0.62, 0.62]) { T.rod(W(cr - 0.2, y, zt - 0.1), W(cr - 0.2, y, zr + 0.25), 0.13, pack([190, 190, 196])); T.rod(W(cr - 0.2, y, zr + 0.25), W(cr - 0.38, y, zr + 0.4), 0.13, pack([190, 190, 196])); }

@@ -24,7 +24,7 @@ const NONE: Set<Block> = new Set();
 /** a tyre this little below the top of something still came over the top of it, m */
 const SCUFF = 0.12;
 /**
- * A vehicle on the one physics engine: a rigid body, whatever it stands on, and how solid it is. It is the same thing
+ * A vehicle as the physics sees it: a rigid body, whatever it stands on, and how solid it is. It is the same thing
  * driving, flying, on its side and on its roof; nothing takes over from anything else. `Car` keeps the flat view of it
  * (heading, speed, lean) that rivals, scoring and the camera read.
  */
@@ -71,12 +71,12 @@ export class Rig implements Solid {
   /** seconds until the same part can be hurt by the ground again: a slide along the roof is one injury, not two hundred */
   private sore = new Map<number, number>();
 
-  constructor(public car: Car, land?: Land) {
+  /** it has been stood on the ground of the world it is in */
+  placed = false;
+
+  constructor(public car: Car) {
     if (car.model.monster) this.poise = new Balance(car.model.monster);
-    // the skin can only be pushed in as far as the frame
-    const f = car.model.frame, d = car.damage.deform;
-    if (f) d.limit = d.stock.map((l) => l * f.dents);
-    this.fit(); this.set(land);
+    this.fit();
   }
 
   /** take up the car's handling, dents and weight; called when any of those has changed */
@@ -90,10 +90,15 @@ export class Rig implements Solid {
     this.tyres = c.truck ? tyresOf(this) : [];
     this.dent();
   }
-  dent() { this.boxes = boxesOf(this.car); }
+  dent() {
+    // the skin can only be pushed in as far as the frame
+    const f = this.car.model.frame, d = this.car.damage.deform;
+    if (f) d.limit = d.stock.map((l) => l * f.dents);
+    this.boxes = boxesOf(this.car);
+  }
 
   /** stand it upright on whatever ground is where the car says it is */
-  set(land?: Land) { this.place(land?.arena.terrain ? this.highest(land) + 0.05 : 0); }
+  set(land: Land) { this.fit(); this.place(land.arena.terrain ? this.highest(land) + 0.05 : 0); this.placed = true; }
   /** the highest bit of ground under its wheels */
   private highest(land: Land) { return Math.max(...[0, 1, 2, 3].map((i) => { const w = this.car.wheelBase(i), p = this.car.toWorld(w.x, w.y); return land.floor(p.x, p.y); })); }
 
@@ -121,19 +126,11 @@ export class Rig implements Solid {
     c.vel = { x: 0, y: 0 }; c.angVel = 0;
     let z = Math.max(land.height(b.p[0], b.p[1], b.p[2], land.patch(b.p[0], b.p[1], this.reach)), land.arena.terrain ? this.highest(land) : 0);
     // lying on top of a car, it comes up on its wheels up there
-    if (this.tyres.length) for (const o of others) if (o !== c && o.rig && Math.hypot(o.pos.x - c.pos.x, o.pos.y - c.pos.y) < o.rig.reach + this.reach) for (let i = 0; i < 4; i++) for (const x of [-0.6, 0, 0.6]) {
+    if (this.tyres.length) for (const o of others) if (o !== c && Math.hypot(o.pos.x - c.pos.x, o.pos.y - c.pos.y) < o.rig.reach + this.reach) for (let i = 0; i < 4; i++) for (const x of [-0.6, 0, 0.6]) {
       const w = c.wheelBase(i), l = o.toLocal(c.toWorld(w.x + x, w.y));
       z = Math.max(z, carTop(o, l.x, l.y));
     }
     this.place(z + 0.25);
-  }
-
-  /** off this engine and back on the old one, flat on the floor */
-  leave() {
-    const c = this.car;
-    c.z = c.vz = c.air = c.airPitch = c.roll = c.pitch = c.rollRate = c.pitchRate = 0;
-    c.rig = undefined;
-    c.damage.deform.limit = [...c.damage.deform.stock];
   }
 
   get over() { return this.body.Z[2] < OVER && !this.poise?.stand; }

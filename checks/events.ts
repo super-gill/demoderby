@@ -11,13 +11,13 @@ import { NO_INPUT } from '../src/sim/types';
 import { Rng } from '../src/sim/vec';
 import { World } from '../src/sim/world';
 
-/** The truck events on both physics: node checks/go.mjs events [sprint|jump|baja] [how many] */
+/** The truck events: node checks/go.mjs events [sprint|jump|baja] [how many] */
 const only = process.argv[2] ?? 'all', many = +(process.argv[3] ?? 0);
 const f = (x: number, d = 1) => x.toFixed(d);
-const on = (name: string, go: (now: boolean) => string) => { if (only === 'all' || only === name) for (const now of [false, true]) console.log(`${name.padEnd(7)}${now ? 'NEW' : 'OLD'}: ${go(now)}`); };
+const on = (name: string, go: () => string) => { if (only === 'all' || only === name) console.log(`${name}: ${go()}`); };
 
 // how quick rivals of each round are, and whether they get home
-on('sprint', (now) => [0, 0.4, 1].map((skill) => {
+on('sprint', () => [0, 0.4, 1].map((skill) => {
   const times: number[] = []; let lost = 0, over = 0;
   for (let seed = 1; seed <= (many || 6); seed++) {
     const arena = sprintTrack(), w = new World(arena, 'event', seed), ai = [0, 1].map((k) => {
@@ -29,7 +29,7 @@ on('sprint', (now) => [0, 0.4, 1].map((skill) => {
     const rng = new Rng(seed);
     for (const q of arena.parked!) { const u = new Car(rng.pick(CAR_MODELS), 'Scrap', '#888', 1, q.p, q.angle); u.controls = { throttle: 0, brake: 0, steer: 0, handbrake: true }; w.cars.push(u); }
     const race = (w.event = new Sprint(w, SPRINT.postX, SPRINT.postY, SPRINT.startX + 4));
-    if (now) w.useRigs();
+    w.stand();
     while (!w.finished && w.time < 125) { w.step(1 / 60, new Map(ai.map((a) => [a.carId, a.update(w, 1 / 60)]))); over += w.events.splice(0).filter((e) => e.t === 'over').length; }
     times.push(...race.times.values()); lost += 2 - race.times.size;
   }
@@ -37,20 +37,20 @@ on('sprint', (now) => [0, 0.4, 1].map((skill) => {
 }).join(' | '));
 
 // flat out from further and further back along the run-up: how far it flies, and which of them count
-on('jump', (now) => [6, 10, 14].map((cars) => `${cars} cars ` + [14, 18, 22, 26, 40].map((lift) => {
+on('jump', () => [6, 10, 14].map((cars) => `${cars} cars ` + [14, 18, 22, 26, 40].map((lift) => {
   const arena = bigJump(cars), w = new World(arena, 'event', 3), rng = new Rng(4), s = arena.spawns[0], c = new Car(MONSTER_TRUCK, 'You', '#fff', 7, s.p, s.angle);
-  c.isPlayer = true; w.cars.push(c); c.mon!.settle(c, arena);
+  c.isPlayer = true; w.cars.push(c);
   for (const q of arena.parked!) { const p = new Car(rng.pick(CAR_MODELS), 'Scrapper', '#888', 1, q.p, q.angle); p.controls = { ...NO_INPUT, handbrake: true }; w.cars.push(p); }
   const e = new JumpTry(w, c, cars, JUMP_LIP, jumpSafe(cars) - 1.5, JUMP_ZONE + 1.5);
   w.event = e;
-  if (now) w.useRigs();
+  w.stand();
   while (!w.finished && w.time < 40) { w.step(1 / 60, new Map([[c.id, { ...NO_INPUT, throttle: c.speed < lift && c.air === 0 ? 1 : 0 }]])); w.events = []; }
   const r = e.result;
   return r ? `${f(r.launch, 0)}m/s ${f(r.dist, 0)}m ${r.why.replace(/^\d+ CARS /, '').toLowerCase()}` : 'no result';
 }).join(', ')).join(' | '));
 
 // the desert race
-on('baja', (now) => {
+on('baja', () => {
   const t = { best: [] as number[], home: 0, wrecked: 0, over: 0, chassis: 0, win: 0, ms: 0, n: 0 }, runs = many || 1;
   for (let seed = 1; seed <= runs; seed++) {
     const arena = rattlesnakeRun(), w = new World(arena, 'track', seed), rng = new Rng(seed * 31), ai: AIDriver[] = [];
@@ -60,7 +60,7 @@ on('baja', (now) => {
       const s = arena.spawns[i], c = new Car(TROPHY_TRUCK, 'D' + i, '#fff', i, s.p, s.angle);
       w.cars.push(c); ai.push(new AIDriver(c.id, seed + i * 77, rollPersonality(rng, { skill }), RoughProfile));
     });
-    if (now) w.useRigs();
+    w.stand();
     while (!w.finished && w.time < 420) {
       const keys = new Map(ai.map((a) => [a.carId, a.update(w, 1 / 60)])), at = performance.now();
       w.step(1 / 60, keys); t.ms += performance.now() - at; t.n++;

@@ -41,11 +41,11 @@ function sunk(r: Rig, near: Block[]) {
 }
 interface Line { name: string; make: () => Arena; x: number; y: number; dir: number; half: number; up?: number; secs: number }
 const LINES: Line[] = [
-  { name: 'roll ramp', make: () => testYard(true), x: -3.5, y: 32, dir: 0, half: 1.1, secs: 1.6 },
+  { name: 'roll ramp', make: () => testYard(), x: -3.5, y: 32, dir: 0, half: 1.1, secs: 1.6 },
   { name: 'crush yard ramp', make: crushYard, x: -23.5, y: 0, dir: 0, half: 3.5, secs: 1.6 },
   // already up on it, one side hanging over
-  { name: 'along the box', make: () => testYard(true), x: -5, y: 0, dir: 0, half: 5, up: 0.9, secs: 1.2 },
-  { name: 'along the fence', make: () => testYard(true), x: -30, y: -40, dir: 0, half: 0, up: 1.1, secs: 1.6 },
+  { name: 'along the box', make: () => testYard(), x: -5, y: 0, dir: 0, half: 5, up: 0.9, secs: 1.2 },
+  { name: 'along the fence', make: () => testYard(), x: -30, y: -40, dir: 0, half: 0, up: 1.1, secs: 1.6 },
 ];
 let bad = 0;
 const models: CarModel[] = [...CAR_MODELS, DRIVEN_COACH].filter((m) => !ids.length || ids.includes(m.id));
@@ -59,8 +59,8 @@ for (const m of models) {
       const off = side * (line.half + (share * m.width) / 2), back = line.up ? 0 : m.length / 2 + 1.5;
       const at = { x: line.x - back, y: line.y + off - (line.up ? 0 : Math.tan(a) * back) };
       const w = new World(arena, 'sandbox', 5), c = new Car(m, 'T', '#fff', 0, at, line.dir + a);
-      w.cars.push(c); c.vel = { x: Math.cos(a) * v, y: Math.sin(a) * v }; w.useRigs(); w.invincible.add(0);
-      const r = c.rig!, b = r.body; r.place(line.up ?? 0); if (line.up) b.p[2] += 0.03;
+      w.cars.push(c); c.vel = { x: Math.cos(a) * v, y: Math.sin(a) * v }; w.stand(); w.invincible.add(0);
+      const r = c.rig, b = r.body; r.place(line.up ?? 0); if (line.up) b.p[2] += 0.03;
       const note = `${line.name}, ${off.toFixed(2)} m off the middle, ${v} m/s, ${((a * 180) / Math.PI).toFixed(0)} degrees`;
       runs++; let most = 0, slid = 0;
       for (let i = 0; i < line.secs * 60; i++) {

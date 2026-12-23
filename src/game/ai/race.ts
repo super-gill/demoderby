@@ -46,7 +46,7 @@ function buildPlan(arena: Arena, me: Car, d: AIDriver): Plan {
   // grip this car can count on, and how close to it this driver dares to go
   const h = me.handling;
   // (a tall one goes up on two wheels before its tyres let go)
-  const tips = me.rig ? (0.8 * (me.model.width / 2 - 0.22)) / h.cgHeight : Infinity;
+  const tips = (0.8 * (me.model.width / 2 - 0.22)) / h.cgHeight;
   const mu = Math.min(Math.min(h.gripFront, h.gripRear) * arena.surfaceGrip * 0.92, tips);
   const pace = 0.74 + d.p.skill * 0.22;
   const vmax = new Float32Array(n);
@@ -119,7 +119,7 @@ export function makeRaceProfile(opts: RaceOptions): AIProfile {
       }
       // whichever way it was trying to go is blocked, so try the other
       const backing = Math.abs(headingErr) > 2.0 && speed < 9;
-      if (d.stuckCheck(me, dt, 1.2)) { m.unstick = 1.1; m.unstickFwd = backing && me.rig ? 1 : 0; m.unstickSteer = headingErr > 0 ? -1 : 1; }
+      if (d.stuckCheck(me, dt, 1.2)) { m.unstick = 1.1; m.unstickFwd = backing ? 1 : 0; m.unstickSteer = headingErr > 0 ? -1 : 1; }
       if (backing) {
         // facing the wrong way: reverse-steer round (three-point turn)
         return { throttle: 0, brake: 1, steer: headingErr > 0 ? -1 : 1, handbrake: false };
@@ -239,11 +239,11 @@ export function makeRaceProfile(opts: RaceOptions): AIProfile {
       const rearSpin = Math.max(me.wheels[2].spin, me.wheels[3].spin);
       const vR = me.vel.x * -f.y + me.vel.y * f.x;
       const beta = Math.abs(Math.atan2(vR, Math.max(Math.abs(vF), 1)));
-      // (on the new engine a slide builds instead of settling by itself, so it is caught sooner)
-      const loose = me.rig ? 0.15 : 0.25;
+      // (a slide builds instead of settling by itself, so it is caught early)
+      const loose = 0.15;
       if (rearSpin > 0.25 || beta > loose + 0.1) throttle *= 0.35 + 0.4 * (1 - p.skill);
       // and feed the power in gently while cornering hard: the back wheels only have so much to give
-      if (me.rig && me.handling.drive === 'RWD' && speed > 6) throttle *= 1 - (me.handling.gripRear < me.handling.gripFront ? 0.7 : 0.35) * clamp((Math.abs(me.angVel) * speed) / (Math.min(me.handling.gripFront, me.handling.gripRear) * w.arena.surfaceGrip * G) / 0.35 - 1.4, 0, 1);
+      if (me.handling.drive === 'RWD' && speed > 6) throttle *= 1 - (me.handling.gripRear < me.handling.gripFront ? 0.7 : 0.35) * clamp((Math.abs(me.angVel) * speed) / (Math.min(me.handling.gripFront, me.handling.gripRear) * w.arena.surfaceGrip * G) / 0.35 - 1.4, 0, 1);
       // catch a slide: steer toward where the car is actually going (beta > 0 = sliding to its left)
       const slide = Math.atan2(vR, Math.max(Math.abs(vF), 1));
       if (beta > loose && speed > 5) {

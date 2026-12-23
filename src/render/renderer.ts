@@ -4,7 +4,7 @@ import { Car } from '../sim/car';
 import { rolling } from '../sim/pose';
 import { Rng, Vec } from '../sim/vec';
 import { World } from '../sim/world';
-import { bodyLook, buildBigTyre, buildBody, buildWheel, buildWheels } from './carmesh';
+import { bodyLook, buildBigTyre, buildBody, buildWheel } from './carmesh';
 import { mix, rgb, RGB } from './color';
 import { LEVEL, buildCliff, buildRock, buildScenery, buildTerrain } from './desert';
 import { CROWD, Eye, GLOW, IDENTITY, Mat, Mesh, P3, Program, Tris, eyeAt, frame, ortho, perspective, toScreen } from './gl';
@@ -76,7 +76,7 @@ void main() {
   o = vec4(vCol.rgb * a, a);
 }`;
 
-type Models = { body: Mesh; look: number; wheels: Mesh | null; stance: number };
+type Models = { body: Mesh; look: number };
 
 /**
  * Draws the scene in 3D with WebGL2. The simulation knows nothing about it. Its canvas sits under a clear one that
@@ -187,7 +187,7 @@ export class Renderer extends Scene {
 
   setArena(arena: Arena) {
     super.setArena(arena);
-    for (const m of this.models.values()) { m.body.free(); m.wheels?.free(); }
+    for (const m of this.models.values()) { m.body.free(); }
     this.models.clear();
     this.marks = [];
     this.resetView();
@@ -379,15 +379,9 @@ export class Renderer extends Scene {
 
   protected bar(a: P3, b: P3, c: RGB, width: number) { this.rods.rod(a, b, width, pack(c)); }
 
-  /** an ordinary car's wheels: square to the slope they stand on, however the body above them leans */
-  private stance(c: Car, hang = 0): Mat {
-    const cs = Math.cos(c.angle), sn = Math.sin(c.angle), a = Math.atan(c.airPitch), sa = Math.sin(a), ca = Math.cos(a);
-    return frame([cs * ca, sn * ca, sa], [-sn, cs, 0], [-cs * sa, -sn * sa, ca], [c.pos.x, c.pos.y, c.z - hang]);
-  }
-
   /** how much of its weight is on its wheels, 0 to 1. Eased, so what is drawn never jumps as a wheel leaves the ground */
   private sat(c: Car) {
-    const rig = c.rig!, over = (x: number, y: number) => rig.near.blocks.some((b) => b.top(x, y) > 0), { F, Y, p } = rig.body, l = c.halfL, w = c.halfW;
+    const rig = c.rig, over = (x: number, y: number) => rig.near.blocks.some((b) => b.top(x, y) > 0), { F, Y, p } = rig.body, l = c.halfL, w = c.halfW;
     // only on open ground: beside or astride something solid, a bigger lean would put the bodywork through it
     const clear = ![[l, w], [l, -w], [-l, w], [-l, -w], [0, w], [0, -w], [0, 0]].some(([x, y]) => over(p[0] + F[0] * x + Y[0] * y, p[1] + F[1] * x + Y[1] * y));
     const now = rig.gear.down > 2 && clear ? 1 : 0, was = this.seat.get(c.id) ?? now, v = was + (now - was) * 0.12;
@@ -398,50 +392,22 @@ export class Renderer extends Scene {
 
   /** where the car's own axes point: x forward, y right, z up from the ground it stands on */
   private place(c: Car): Mat {
-    const cs = Math.cos(c.angle), sn = Math.sin(c.angle), z = c.z;
-    if (c.rig && c.truck) {
-      const { F, Y, Z, p } = c.rig.body, H = c.handling.cgHeight;
-      return frame(F, Y, Z, p.map((q, k) => q - Z[k] * H));
-    }
-    if (c.rig) {
-      // the lean on its springs is drawn larger than life, as it always has been. Slopes and rolls are drawn as they are
-      const { F, Y, Z, p } = c.rig.body, H = c.handling.cgHeight, [l, r, rl, rr] = c.rig.gear.comp, down = this.sat(c) * (Scene.ROLL_VIS - 1);
-      const nose = ((rl + rr - l - r) / 2 / c.handling.wheelbase) * down, tip = ((l + rl - r - rr) / 2 / (c.model.width - 0.44)) * down, h = c.model.wheelRadius;
-      const sp = Math.sin(nose), cp = Math.cos(nose), sr = Math.sin(tip), cr = Math.cos(tip);
-      const on = (x: number, y: number, q: number) => [0, 1, 2].map((k) => F[k] * x + Y[k] * y + Z[k] * q);
-      const up = on(-cr * sp, -sr, cr * cp);
-      return frame(on(cp, 0, sp), on(-sr * sp, cr, sr * cp), up, [0, 1, 2].map((k) => p[k] + Z[k] * (h - H) - up[k] * h));
-    }
-    if (!c.mon) {
-      // the body leans on its springs as one stiff piece, about the height of its axles, over whatever the wheels stand on
-      const S = this.stance(c), h = c.model.wheelRadius, p = c.pitch * Scene.ROLL_VIS, r = c.roll * Scene.ROLL_VIS;
-      const sp = Math.sin(p), cp = Math.cos(p), sr = Math.sin(r), cr = Math.cos(r);
-      const on = (x: number, y: number, z: number) => [0, 1, 2].map((k) => S[k] * x + S[4 + k] * y + S[8 + k] * z);
-      const Z = on(-cr * sp, -sr, cr * cp), O = on(0, 0, h);
-      return frame(on(cp, 0, sp), on(-sr * sp, cr, sr * cp), Z, O.map((q, k) => q + S[12 + k] - Z[k] * h));
-    }
-    const H = c.handling.cgHeight, tb = c.mon.tumble;
-    let F: P3, Y: P3, Z: P3;
-    if (tb) { F = tb.F; Y = tb.Y; Z = tb.Z; } else {
-      const sp = Math.sin(c.pitch), cp = Math.cos(c.pitch), sr = Math.sin(c.roll), cr = Math.cos(c.roll);
-      F = [cp * cs, cp * sn, sp];
-      Y = [-sr * sp * cs - cr * sn, -sr * sp * sn + cr * cs, sr * cp];
-      Z = [-cr * sp * cs + sr * sn, -cr * sp * sn - sr * cs, cr * cp];
-    }
-    return frame(F, Y, Z, [c.pos.x - Z[0] * H, c.pos.y - Z[1] * H, H + z - Z[2] * H]);
+    const { F, Y, Z, p } = c.rig.body, H = c.handling.cgHeight;
+    if (c.truck) return frame(F, Y, Z, p.map((q, k) => q - Z[k] * H));
+    // the lean on its springs is drawn larger than life, as it always has been. Slopes and rolls are drawn as they are
+    const [l, r, rl, rr] = c.rig.gear.comp, down = this.sat(c) * (Scene.ROLL_VIS - 1);
+    const nose = ((rl + rr - l - r) / 2 / c.handling.wheelbase) * down, tip = ((l + rl - r - rr) / 2 / (c.model.width - 0.44)) * down, h = c.model.wheelRadius;
+    const sp = Math.sin(nose), cp = Math.cos(nose), sr = Math.sin(tip), cr = Math.cos(tip);
+    const on = (x: number, y: number, q: number) => [0, 1, 2].map((k) => F[k] * x + Y[k] * y + Z[k] * q);
+    const up = on(-cr * sp, -sr, cr * cp);
+    return frame(on(cp, 0, sp), on(-sr * sp, cr, sr * cp), up, [0, 1, 2].map((k) => p[k] + Z[k] * (h - H) - up[k] * h));
   }
 
   private modelOf(c: Car): Models {
     let m = this.models.get(c.id);
-    if (!m) this.models.set(c.id, m = { body: new Mesh(this.gl), look: NaN, wheels: c.mon ? null : new Mesh(this.gl), stance: NaN });
+    if (!m) this.models.set(c.id, m = { body: new Mesh(this.gl), look: NaN });
     const look = bodyLook(c), t = this.tris;
     if (look !== m.look) { m.look = look; t.reset(); buildBody(t, c); m.body.set(t); }
-    if (m.wheels) {
-      const d = c.damage;
-      let s = Math.round(c.steerAngle * 50) + look * 1e3;
-      for (let i = 0; i < 4; i++) s += (d.wheelOff[i] ? 17 : 0) * (i + 1) + d.toe[i] * (i + 3) + d.wheelShift[i].x * (i + 5) + d.wheelShift[i].y * (i + 11);
-      if (s !== m.stance) { m.stance = s; t.reset(); buildWheels(t, c); m.wheels.set(t); }
-    }
     return m;
   }
 
@@ -468,7 +434,7 @@ export class Renderer extends Scene {
       seen.add(c.id);
       const m = this.modelOf(c), at = this.place(c);
       out.push({ m: m.body, at });
-      if (c.rig && !c.truck) {
+      if (!c.truck) {
         const { body, gear } = c.rig, { F, Y, Z } = body;
         gear.spec.axles.forEach((ax, k) => [0, 1].forEach((side) => {
           const i = k * 2 + side, s = side ? 1 : -1, sh = c.damage.wheelShift[i];
@@ -478,23 +444,20 @@ export class Renderer extends Scene {
           const f = F.map((q, j) => q * ca + Y[j] * sa), y = Y.map((q, j) => q * ca - F[j] * sa);
           out.push({ m: this.wheel(c), at: frame(f.map((q, j) => q * sc - Z[j] * ss), y, f.map((q, j) => q * ss + Z[j] * sc), o.map((q, j) => q + body.p[j])) });
         }));
-      } else if (m.wheels) {
-        // the wheels stay on the ground while the body leans; in the air they hang a little
-        out.push({ m: m.wheels, at: this.stance(c, c.grounded ? 0 : 0.06) });
+        continue;
       }
-      if (!c.mon) continue;
       const W = (x: number, y: number, z: number) => [0, 1, 2].map((k) => at[k] * x + at[4 + k] * y + at[8 + k] * z + at[12 + k]);
       const axles = c.model.monster!.light ? this.hubs(c, W) : this.axles(c, W);
       this.undercarriage(c, W, axles);
       const rate = this.rigs.get(c.id)!.rate;
       for (let i = 0; i < 4; i++) {
-        const ax = axles.length > 2 ? axles[i] : axles[i >> 1], a = c.rig ? c.rig.gear.steered[i] : i < 2 ? c.steerAngle : c.mon.rearSteer, ca = Math.cos(a), sa = Math.sin(a), wy = c.model.monster!.wheelY * (i % 2 ? 1 : -1);
+        const ax = axles.length > 2 ? axles[i] : axles[i >> 1], a = c.rig.gear.steered[i], ca = Math.cos(a), sa = Math.sin(a), wy = c.model.monster!.wheelY * (i % 2 ? 1 : -1);
         const F = ax.F.map((q, k) => q * ca + ax.L[k] * sa), L = ax.L.map((q, k) => q * ca - ax.F[k] * sa);
-        const turn = (c.rig?.gear.turned ?? c.mon.spin)[i], sc = Math.cos(turn), ss = Math.sin(turn);
+        const turn = c.rig.gear.turned[i], sc = Math.cos(turn), ss = Math.sin(turn);
         out.push({ m: this.tyre(c, Math.max(0, Math.min(1, (rate[i] - 6) / 6))), at: frame(F.map((q, k) => q * sc - ax.U[k] * ss), L, F.map((q, k) => q * ss + ax.U[k] * sc), ax.o.map((q, k) => q + ax.L[k] * wy)) });
       }
     }
-    for (const [id, m] of this.models) if (!seen.has(id)) { m.body.free(); m.wheels?.free(); this.models.delete(id); }
+    for (const [id, m] of this.models) if (!seen.has(id)) { m.body.free(); this.models.delete(id); }
 
     const lift = (p: Vec) => Math.max(groundAt(this.arena, p), wallTopAt(this.arena, p));
     for (const w of this.loose) {

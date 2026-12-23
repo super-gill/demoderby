@@ -158,7 +158,7 @@ export class Hud {
       ctx.fillText(`HIT SOMEONE OR YOU'RE OUT  ${left}`, W / 2, 96);
     }
     // on its side or roof: R rights it, in a round only once it has stopped and before time runs out
-    const lying = me && rolling(me) ? me.rig && !me.truck ? me.rig : poseOf(me) : null;
+    const lying = me && rolling(me) ? (me.truck ? poseOf(me) : me.rig) : null;
     if (me && lying && !me.wrecked && lying.overFor > 0.8) {
       ctx.font = 'bold 26px Impact, sans-serif';
       ctx.fillStyle = Math.floor(time * 3) % 2 ? '#ff4a32' : '#ffd23a';

@@ -24,9 +24,7 @@ export interface OffRoad {
   squat?: number;
   /** share of a bottomed-out landing the bump stops give back */
   bounce?: number;
-  /** how firmly it levels itself in the air, and how hard throttle and brake swing the nose there */
-  steady?: number; trim?: number;
-  /** on the new physics: how hard each wheel is to spin up, as weight at its rim (share of the truck's). In the air it is what throttle and brake turn the truck with */
+  /** how hard each wheel is to spin up, as weight at its rim (share of the truck's). In the air it is what throttle and brake turn the truck with */
   flywheel?: number;
   /** grip of the edges and sidewalls of its tyres, as a share of the tread's. Big lugs all the way round dig in even better */
   edge?: number;
@@ -39,9 +37,9 @@ export interface OffRoad {
   /** too light to climb over cars: it runs into them like anything else */
   light?: boolean;
 }
-export const OFF_ROAD = { droop: 0.38, travel: 0.62, spread: [2.9, 1.25] as [number, number], rearSteer: 0.55, bar: 0, squat: 1, steady: 1, trim: 1.6, flywheel: 0.038, edge: 1.35, stunts: true, dig: 0, fragile: 'body' as 'body' | 'all', light: false };
+export const OFF_ROAD = { droop: 0.38, travel: 0.62, spread: [2.9, 1.25] as [number, number], rearSteer: 0.55, bar: 0, squat: 1, flywheel: 0.038, edge: 1.35, stunts: true, dig: 0, fragile: 'body' as 'body' | 'all', light: false };
 
-/** What a tube frame does for a vehicle (new physics only) */
+/** What a tube frame does for a vehicle */
 export interface Frame {
   /** how far the bodywork can be pushed in before it meets the frame, as a share of what an ordinary car's would fold */
   dents: number;
@@ -90,7 +88,7 @@ export interface CarModel {
   bumper: 'chrome' | 'black' | 'bar';
   wheelRadius: number;
   armor: number; // damage divisor
-  /** stands on four separately sprung wheels and can roll over (monster.ts, tumble.ts) */
+  /** stands on four separately sprung wheels and can roll over (wheels.ts, balance.ts) */
   monster?: OffRoad;
   /** a coach somebody drives: engine and radiator in the tail, and long enough that walls and ramps are felt along its length */
   bus?: boolean;
@@ -175,7 +173,7 @@ export const TROPHY_TRUCK: CarModel = {
   armor: 2.2, frame: { dents: 0.35, cage: 0.8, skin: 0.15, give: 260, slide: 0.35 },
   monster: {
     wheelY: 1.0, tyreWidth: 0.36, halfL: 2.5, halfW: 1.16,
-    droop: 0.3, travel: 1.05, spread: [2.3, 0.75], rearSteer: 0, unsprung: 130, blowOff: 4, bar: 0.2, squat: 1.8, bounce: 0.15, steady: 1, trim: 0.8, flywheel: 0.013, edge: 0.6, stunts: false, dig: 0.45, fragile: 'all', light: true,
+    droop: 0.3, travel: 1.05, spread: [2.3, 0.75], rearSteer: 0, unsprung: 130, blowOff: 4, bar: 0.2, squat: 1.8, bounce: 0.15, flywheel: 0.013, edge: 0.6, stunts: false, dig: 0.45, fragile: 'all', light: true,
   },
   handling: {
     mass: 2500, wheelbase: 3.3, enginePower: 520, maxDriveForce: 17500, drag: 3.6, rolling: 350, brakeForce: 30000, reverseForce: 9000, drive: 'AWD',

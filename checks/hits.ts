@@ -23,10 +23,10 @@ function energy(r: Rig) {
 }
 interface Spot { name: string; make: () => Arena; x: number; y: number; /** a car parked there */ car?: boolean }
 const SPOTS: Spot[] = [
-  { name: 'roll ramp', make: () => testYard(true), x: 2, y: 32 }, { name: 'ramp lip', make: () => testYard(true), x: 4, y: 33 }, { name: 'ramp foot', make: () => testYard(true), x: -2, y: 31 },
-  { name: 'crest', make: () => testYard(true), x: 0, y: -34 }, { name: 'box', make: () => testYard(true), x: 0, y: 0 }, { name: 'box side', make: () => testYard(true), x: 3, y: 5 }, { name: 'box corner', make: () => testYard(true), x: 8, y: 5 },
-  { name: 'pillar', make: () => testYard(true), x: 30, y: 22 }, { name: 'tyres', make: () => testYard(true), x: 1, y: -26 },
-  { name: 'fence', make: () => testYard(true), x: 55, y: 0 }, { name: 'fence corner', make: () => testYard(true), x: 52, y: 37 }, { name: 'crush yard ramp', make: crushYard, x: -15, y: 0 },
+  { name: 'roll ramp', make: () => testYard(), x: 2, y: 32 }, { name: 'ramp lip', make: () => testYard(), x: 4, y: 33 }, { name: 'ramp foot', make: () => testYard(), x: -2, y: 31 },
+  { name: 'crest', make: () => testYard(), x: 0, y: -34 }, { name: 'box', make: () => testYard(), x: 0, y: 0 }, { name: 'box side', make: () => testYard(), x: 3, y: 5 }, { name: 'box corner', make: () => testYard(), x: 8, y: 5 },
+  { name: 'pillar', make: () => testYard(), x: 30, y: 22 }, { name: 'tyres', make: () => testYard(), x: 1, y: -26 },
+  { name: 'fence', make: () => testYard(), x: 55, y: 0 }, { name: 'fence corner', make: () => testYard(), x: 52, y: 37 }, { name: 'crush yard ramp', make: crushYard, x: -15, y: 0 },
   { name: 'parked car', make: openGround, x: 0, y: 0, car: true }, { name: 'figure 8 middle', make: figureEight, x: 0, y: 0 },
 ];
 let bad = 0;
@@ -47,14 +47,14 @@ for (const m of models) {
       const w = new World(arena, 'sandbox', 5), c = new Car(m, 'T', '#fff', 0, at, a + slew);
       w.cars.push(c); c.vel = { x: Math.cos(a) * v, y: Math.sin(a) * v }; 
       if (spot.car) w.cars.push(new Car(CAR_MODELS[1], 'T', '#fff', 1, { x: spot.x, y: spot.y }, 0.4));
-      w.useRigs(); w.cars.forEach((q) => w.invincible.add(q.id));
-      c.rig!.place(0);
-      const r = c.rig!, b = r.body;
+      w.stand(); w.cars.forEach((q) => w.invincible.add(q.id));
+      c.rig.place(0);
+      const r = c.rig, b = r.body;
       const m0 = c.mass; let least = Infinity; runs++;
       for (let i = 0; i < 110; i++) {
         const p = [...b.p], v0 = [...b.v];
         w.step(1 / 60, new Map(w.cars.map((q) => [q.id, { throttle: 0, brake: 0, steer: 0, handbrake: false }])));
-        const e = w.cars.reduce((t, q) => t + energy(q.rig!) * q.mass, 0) / m0, gain = e - least, note = `${spot.name}, ${v} m/s, heading ${((a * 180) / Math.PI).toFixed(0)}, slew ${((slew * 180) / Math.PI).toFixed(0)}`;
+        const e = w.cars.reduce((t, q) => t + energy(q.rig) * q.mass, 0) / m0, gain = e - least, note = `${spot.name}, ${v} m/s, heading ${((a * 180) / Math.PI).toFixed(0)}, slew ${((slew * 180) / Math.PI).toFixed(0)}`;
         if (gain > (spots[spot.name] ?? 0)) spots[spot.name] = gain;
         if (gain > worst.gain) { worst.gain = gain; where.gain = `${note}, at ${(i / 60).toFixed(2)} s`; }
         if (i > 1) least = Math.min(least, e);

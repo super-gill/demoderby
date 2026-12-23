@@ -49,7 +49,7 @@ export const DRIVES: Drive[] = [
   { name: 'ram corner', secs: 3, speed: 13, other: { x: 12, y: 1.4, angle: Math.PI }, keys: () => [1, 0, 0] },
 ];
 
-/** Only for vehicles that can already leave flat ground. */
+/** For Big Doris: cars to drive over, and the shows. */
 const TRUCK_DRIVES: Drive[] = [
   { name: 'over parked cars', secs: 8, arena: crushYard, keys: () => [1, 0, 0] },
   { name: 'crush yard, turning', secs: 14, arena: crushYard, keys: (t) => [1, 0, Math.sin(t * 0.9)] },
@@ -78,8 +78,8 @@ export interface Run { trace: Sample[]; peak: { yaw: number; slip: number; lean:
 
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
 
-/** One drive, start to finish. `fit` readies the car, for instance to put it on other physics. */
-export function run(model: CarModel, d: Drive, fit?: (c: Car, w: World) => void): Run {
+/** One drive, start to finish. */
+export function run(model: CarModel, d: Drive): Run {
   const arena = d.arena?.() ?? openGround(), w = new World(arena, 'sandbox', 99);
   const at = d.at ?? { ...(arena.spawns[0]?.p ?? { x: 0, y: 0 }), angle: arena.spawns[0]?.angle ?? 0 };
   const me = new Car(model, 'Test', '#fff', 1, at, at.angle);
@@ -90,9 +90,8 @@ export function run(model: CarModel, d: Drive, fit?: (c: Car, w: World) => void)
     // clear of the front of whatever is coming, however long it is
     w.cars.push(other = new Car(CAR_MODELS[2], 'Other', '#fff', 2, { x: d.other.x + model.length / 2 - 2.5, y: d.other.y }, d.other.angle));
   }
-  me.mon?.settle(me, arena);
   me.vel = { x: Math.cos(at.angle) * (d.speed ?? 0), y: Math.sin(at.angle) * (d.speed ?? 0) };
-  if (fit) for (const c of w.cars) fit(c, w); else w.useRigs();
+  w.stand();
   const out: Run = { trace: [], peak: { yaw: 0, slip: 0, lean: 0, dive: 0, spin: 0 }, dist: 0, chassis: 1 };
   let turned = at.angle, was = at.angle;
   for (let i = 0; i <= d.secs * 60; i++) {
