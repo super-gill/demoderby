@@ -218,6 +218,8 @@ export class TunePanel {
     const f = c.forward, r = c.right;
     const vF = c.vel.x * f.x + c.vel.y * f.y, vR = c.vel.x * r.x + c.vel.y * r.y;
     const beta = Math.abs(vF) > 1 ? (Math.atan2(vR, Math.abs(vF)) * 180) / Math.PI : 0;
+    // a long row of wheels goes on two lines, one for each side
+    const rows = (say: (w: Car['wheels'][number]) => string, gap: string) => (c.wheels.length > 4 ? [0, 1].map((s) => c.wheels.filter((_, i) => i % 2 === s).map(say).join(gap)).join('\n        ') : c.wheels.map(say).join(gap));
     t.textContent =
       `speed   ${(c.speed * 3.6).toFixed(0).padStart(4)} km/h\n` +
       `slip    ${beta.toFixed(1).padStart(6)} deg\n` +
@@ -225,8 +227,8 @@ export class TunePanel {
       `steer   ${((c.steerAngle * 180) / Math.PI).toFixed(1).padStart(6)} deg\n` +
       `g long  ${(c.aLong / 9.81).toFixed(2).padStart(6)}   lat ${(c.aLat / 9.81).toFixed(2)}\n` +
       `roll    ${((c.roll * 180) / Math.PI).toFixed(1).padStart(6)} deg  pitch ${((c.pitch * 180) / Math.PI).toFixed(1)}\n` +
-      `load    ${c.wheels.map((w) => w.load.toFixed(2)).join(' ')}\n` +
-      `tyres   ${c.wheels.map((w) => (w.slip > 0 ? 'S' : w.spin > 0.1 ? 'W' : '.')).join('')}  (S slide, W spin/lock)\n` +
+      `load    ${rows((w) => w.load.toFixed(2), ' ')}\n` +
+      `tyres   ${rows((w) => (w.slip > 0 ? 'S' : w.spin > 0.1 ? 'W' : '.'), '')}  (S slide, W spin/lock)\n` +
       `mass    ${c.mass.toFixed(0)} kg`;
   }
 }

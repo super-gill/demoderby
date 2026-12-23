@@ -53,6 +53,7 @@ export class Audio {
     const dmg = 1 - c.damage.engine;
     if (c.damage.sputter > 0) base *= 0.5;
     if (c.model.monster?.light) base *= c.air > 0.15 && thr ? 1.15 : 0.85; // race V8, spinning up with its wheels off the ground
+    else if (c.model.monster?.tracks) base = c.wrecked ? 0 : (base + (c.rig.gear.turning ? 14 : 0)) * 0.42; // a very big diesel, working hard to turn
     else if (c.truck) base *= 0.62; // big lazy V8
     if (c.model.bus) base *= 0.5; // slow-revving diesel
     base *= 1 + (Math.random() - 0.5) * dmg * 0.25; // rough running
@@ -75,7 +76,8 @@ export class Audio {
       } else if (e.t === 'crush' || e.t === 'land') {
         const d = Math.hypot(e.x - listener.pos.x, e.y - listener.pos.y);
         this.crash(Math.min(e.t === 'crush' ? 0.5 : 0.8, 0.12 + e.s * 0.08) * Math.min(1, 12 / (d + 4)));
-      } else if (e.t === 'wheeloff' || e.t === 'fire') this.crash(0.4);
+      } else if (e.t === 'spill') this.thump(0.5 * Math.min(1, 14 / (Math.hypot(e.x - listener.pos.x, e.y - listener.pos.y) + 4)));
+      else if (e.t === 'wheeloff' || e.t === 'fire') this.crash(0.4);
     }
   }
 

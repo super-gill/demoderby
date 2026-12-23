@@ -1,0 +1,165 @@
+import { Car } from '../sim/car';
+import { CarModel, modelHandling } from '../sim/data';
+import { DEFAULT_LOADOUT, Loadout } from '../sim/damage';
+import type { Handling } from '../sim/types';
+import { Rng } from '../sim/vec';
+import { AIDriver } from './ai/driver';
+import type { Controller } from './controllers';
+import { PIT } from './events/derby';
+import { EventDef, Results, Run, Series, Store, YELLOW } from './events/event';
+import { FIGURE8, OVAL } from './events/race';
+import { MINE, OUT, driver, head, rankLcs, row } from './events/results';
+import { makeRoom } from './events/start';
+import { Job, NIGHT_EVENTS, Night, NightVenue, PIT_MINUTES, jobsFor, restBetweenEvents } from './night';
+import { PREP_BUDGET, prepCost, prepSlots, prepSummary, setPrep } from './prep';
+
+const VENUES: Record<NightVenue, EventDef> = { oval: OVAL, figure8: FIGURE8, pit: PIT };
+const $ = (id: string) => document.getElementById(id)!;
+
+/** What a night needs from the game around it */
+export interface Host {
+  store: Store;
+  launch(def: EventDef, series: Series): void;
+  menu(): void;
+  /** a new one, once this is over */
+  another(): void;
+  tuned(m: CarModel): Partial<Handling> | undefined;
+}
+
+/** The banger night as it is played: prep, three events with the damage carried through, and the pits in between. The rules of it are in night.ts */
+export class BangerNight implements Series {
+  private night: Night;
+  /** which entrant each car in the current event is */
+  private entrant = new Map<number, number>();
+
+  constructor(private host: Host, model: CarModel, color: string) {
+    this.night = new Night({ model, color, loadout: DEFAULT_LOADOUT }, (Math.random() * 1e9) | 0);
+  }
+
+  private go() { this.host.launch(VENUES[this.night.event.venue], this); }
+  next() { if (this.night.done) this.host.another(); else this.pits(); }
+  get laps() { return this.night.event.laps; }
+
+  /** same cars, same dents: rebuild each entrant's car around the damage it brought from the last event */
+  field({ def, w, rng, seed, controllers }: Omit<Run, 'me'>, drive: (c: Car) => Controller): Car {
+    const { night, host } = this, { arena } = w;
+    this.entrant.clear();
+    const order = night.idx === 0 ? night.entrants.map((_, i) => i).sort(() => rng.next() - 0.5) : night.standings().reverse().map((e) => night.entrants.indexOf(e));
+    const long = order.findIndex((ei) => night.entrants[ei].model.bus);
+    if (long >= 0) makeRoom(arena, long);
+    let player: Car | undefined;
+    order.forEach((ei, slot) => {
+      const e = night.entrants[ei], sp = arena.spawns[slot % arena.spawns.length], sv = e.isPlayer ? host.tuned(e.model) : null;
+      const c = new Car(e.model, e.name, e.color, e.number, sp.p, sp.angle, e.loadout, sv ? { ...modelHandling(e.model), ...sv } : undefined);
+      restBetweenEvents(e.damage);
+      c.damage = e.damage;
+      c.updateExtents();
+      c.applyHandling();
+      c.isPlayer = e.isPlayer;
+      c.tag = e.tag ?? '';
+      w.cars.push(c);
+      this.entrant.set(c.id, ei);
+      if (e.isPlayer) player = c;
+      controllers.push(e.isPlayer ? drive(c) : new AIDriver(c.id, seed + slot * 77, e.pers!, def.ai));
+    });
+    return player!;
+  }
+
+  intro({ say }: Run) { say.push(`BANGER NIGHT ${this.night.idx + 1}/${NIGHT_EVENTS.length}: ${this.night.event.title}`, YELLOW); }
+
+  results({ w, me }: Run): Results {
+    const n = this.night, ev = n.event, order = w.raceLaps ? w.standings() : rankLcs(w), who = (c: Car) => this.entrant.get(c.id)!;
+    const before = new Map(n.entrants.map((e) => [e, e.points]));
+    n.record(order.map(who), new Set(order.filter((c) => c.wrecked).map(who)));
+    const champ = n.standings()[0];
+    if (n.done) return {
+      title: champ.isPlayer ? 'YOU WON THE NIGHT!' : `${champ.name.toUpperCase()} TAKES THE NIGHT`, again: 'NEW NIGHT',
+      table: head('#', 'Driver', 'Car', 'Heat · Figure 8 · Final', '', 'Points') + n.standings().map((e, i) => row(e.isPlayer ? MINE : '', i + 1, e.name, e.model.name, e.places.join(' · '), '', e.points)).join(''),
+    };
+    return {
+      title: `${ev.title.split(':')[0]}: P${order.indexOf(me) + 1}`, again: 'TO THE PITS', menu: 'QUIT NIGHT',
+      table: head('Pos', 'Driver', 'Car', 'Status', 'Pts', 'Night') + order.map((c, i) => {
+        const e = n.entrants[who(c)];
+        return row(c.isPlayer ? MINE : c.wrecked ? OUT : '', i + 1, driver(c), c.model.name, c.wrecked ? 'Wrecked' : c.finished || !w.raceLaps ? 'Finished' : 'Running', `+${e.points - before.get(e)!}`, e.points);
+      }).join(''),
+    };
+  }
+
+  /** Car prep before the heat: a fixed budget, every mod has a downside, it all has to last the night. */
+  prep() {
+    const n = this.night, { store } = this.host;
+    let lo: Loadout = (() => { try { const s = JSON.parse(store.get('demoderby.prep.v1') || 'null'); return s && prepCost({ ...DEFAULT_LOADOUT, ...s }) <= PREP_BUDGET ? { ...DEFAULT_LOADOUT, ...s } : { ...DEFAULT_LOADOUT }; } catch { return { ...DEFAULT_LOADOUT }; } })();
+    const cur = (k: keyof Loadout) => String(lo[k] ?? false);
+    const render = () => {
+      const left = PREP_BUDGET - prepCost(lo);
+      $('prepCash').textContent = `£${left} of £${PREP_BUDGET} left`;
+      $('prepSlots').innerHTML = prepSlots(n.player.model.bus).map((s) => {
+        const chosen = s.options.find((o) => o.value === cur(s.key))!;
+        const btns = s.options.map((o) => {
+          const on = o.value === cur(s.key);
+          const afford = on || o.cost - chosen.cost <= left;
+          return `<button class="pj${on ? ' on' : ''}" data-k="${s.key}" data-v="${o.value}" ${afford ? '' : 'disabled'}>${o.label}${o.cost ? ' · £' + o.cost : ''}</button>`;
+        }).join(' ');
+        return `<tr><td><b>${s.label}</b></td><td>${btns}<br><small class="hint">${chosen.hint}</small></td></tr>`;
+      }).join('');
+      $('prepSlots').querySelectorAll('button.pj').forEach((b) => b.addEventListener('click', () => {
+        const el = b as HTMLElement;
+        lo = setPrep(lo, el.dataset.k as keyof Loadout, el.dataset.v!);
+        render();
+      }));
+    };
+    $('prepRivals').innerHTML = n.entrants.filter((e) => !e.isPlayer).map((e) => `<div><b>${e.name}</b> <small>(${e.tag})</small><br><small>${prepSummary(e.loadout)}</small></div>`).join('');
+    render();
+    $('prepGo').onclick = () => {
+      store.set('demoderby.prep.v1', JSON.stringify(lo));
+      n.setPlayerPrep(lo);
+      this.go();
+    };
+    $('prepBack').onclick = this.host.menu;
+    $('menu').classList.add('hidden');
+    $('results').classList.add('hidden');
+    $('prep').classList.remove('hidden');
+  }
+
+  /** The pits: limited time, every problem is fix, bodge or leave. */
+  private pits() {
+    const n = this.night;
+    n.pitRivals(new Rng((Math.random() * 1e9) | 0));
+    const d = n.player.damage;
+    const jobs = jobsFor(d).sort((a, b) => b.urgency - a.urgency);
+    const choice = new Map<string, 'leave' | 'fix' | 'bodge'>(jobs.map((j) => [j.id, 'leave']));
+    const used = () => jobs.reduce((s, j) => s + (choice.get(j.id) === 'fix' ? j.fix!.mins : choice.get(j.id) === 'bodge' ? j.bodge!.mins : 0), 0);
+    $('pitTitle').textContent = `THE PITS · NEXT: ${n.event.title}`;
+    const render = () => {
+      const left = PIT_MINUTES - used();
+      $('pitClock').textContent = `${left} of ${PIT_MINUTES} minutes left`;
+      const dead = (d.engine <= 0 && choice.get('engine') === 'leave') || (d.chassis <= 0 && choice.get('chassis') === 'leave');
+      $('pitWarn').textContent = dead ? "As it stands the car won't run. You'll be out of the next event." : '';
+      const btn = (j: Job, kind: 'fix' | 'bodge') => {
+        const f = j[kind];
+        if (!f) return '<td></td>';
+        const on = choice.get(j.id) === kind;
+        const afford = on || f.mins <= left + (choice.get(j.id) !== 'leave' ? (choice.get(j.id) === 'fix' ? j.fix!.mins : j.bodge!.mins) : 0);
+        return `<td><button class="pj${on ? ' on' : ''}" data-j="${j.id}" data-k="${kind}" ${afford ? '' : 'disabled'}>${f.label} · ${f.mins}m</button></td>`;
+      };
+      $('pitJobs').innerHTML = jobs.length
+        ? jobs.map((j) => `<tr><td><b>${j.label}</b><br><small>${j.state}</small></td><td class="hint">${j.hint}</td>${btn(j, 'fix')}${btn(j, 'bodge')}</tr>`).join('')
+        : '<tr><td>Not a scratch on it. Go racing.</td></tr>';
+      $('pitJobs').querySelectorAll('button.pj').forEach((b) => b.addEventListener('click', () => {
+        const id = (b as HTMLElement).dataset.j!, k = (b as HTMLElement).dataset.k as 'fix' | 'bodge';
+        choice.set(id, choice.get(id) === k ? 'leave' : k);
+        render();
+      }));
+    };
+    $('pitRivals').innerHTML = n.rivalNotes.length ? n.rivalNotes.map((t) => `<div>${t}</div>`).join('') : '<div>The other crews are having a smoke.</div>';
+    $('pitStand').innerHTML = n.standings().map((e, i) => `<div style="${e.isPlayer ? 'color:#ffd23a' : ''}">${i + 1}. ${e.name} <span style="float:right">${e.points}</span></div>`).join('');
+    render();
+    $('rollOut').onclick = () => {
+      for (const j of jobs) { const c = choice.get(j.id); if (c === 'fix') j.fix!.apply(d); else if (c === 'bodge') j.bodge!.apply(d); }
+      d.updateCrush();
+      this.go();
+    };
+    $('results').classList.add('hidden');
+    $('pits').classList.remove('hidden');
+  }
+}

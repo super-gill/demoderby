@@ -17,7 +17,16 @@ Run `npm run build` and commit `index.html` along with source changes so the liv
 
 - `src/sim/` deterministic simulation: car dynamics, tyres and suspension, collisions, deformable bodies, damage systems, arenas. Driven only by per-car `ControlInput`, so it can run in lockstep or on a server for multiplayer later.
 - `src/render/` WebGL2 renderer, no library. `scene.ts` follows the action and throws off dust, sparks and loose parts, `renderer.ts` draws it, `carmesh.ts` builds the cars, `gl.ts` holds the WebGL helpers. The HUD is a 2D canvas on top.
-- `src/game/` keyboard and AI controllers, synthesised audio, live tuning panel.
+- `src/game/` keyboard and AI controllers, synthesised audio, live tuning panel, and the events (`src/game/events/`).
+- `src/main.ts` the page itself: menu, keys, the frame loop and the messages every event shares. It knows nothing about any particular event.
+
+## Events
+
+An event is one `EventDef` (`src/game/events/event.ts`): its button, arena, vehicle, rivals, what R and 1 do, what it says and its results. To add one, write a definition and put it in `MENU` in `src/game/events/index.ts`; nothing else changes. Spread a similar one and change what differs, as the races do from `RACE`. Then run `node checks/go.mjs modes`.
+
+If it needs rules of its own, give it `mode: 'event'` and set `w.event` in `setup` to something with `step`, `done` and `board` (`EventRules` in `src/sim/events.ts`): the world steps it and the scoreboard draws `board`. `fresh` is for forgetting rounds or misses when it is picked from the menu, and `results` can return `'again'` to go straight into another go.
+
+A `Series` strings events together and carries something between them. It puts its own field on the grid, borrows the events' definitions as they are, and has its own results. `BangerNight` (`src/game/banger.ts`) is the only one so far; its rules are in `src/game/night.ts`. A career would be another.
 
 ## Monster truck
 
@@ -35,7 +44,27 @@ An arena can carry a `Terrain` (`src/sim/terrain.ts`), a grid of heights read by
 
 `rattlesnakeRun()` in `src/sim/rattlesnake.ts` is the full course: 2.4 km in six named sections. `COURSE` is a table of corners, each with its radius, its banking and the leg out of it (how high the land is and what bumps are on it). `course: true` on an arena means it has to be followed: cutting across to another part does not count, and R goes back to where the course was left. `sections` turns on the section clock (`src/game/laptimer.ts`), which keeps the best lap and best sections in the browser. Posts of kind `rock` are solid and too tall to land on.
 
-Rivals on rolling ground are `RoughProfile` in `src/game/ai/rough.ts`. It reads the terrain along the course once: corner speed from grip, and over every crest the fastest take-off whose landing is not too hard, then the braking for both. Skill moves those limits, consistency sets how often one is misjudged. It rights itself after a roll and is put back on the course if lost, no quicker than a driver with an R key. The race on Rattlesnake Run is two laps against five of them (`RIVALS` in `src/main.ts`).
+Rivals on rolling ground are `RoughProfile` in `src/game/ai/rough.ts`. It reads the terrain along the course once: corner speed from grip, and over every crest the fastest take-off whose landing is not too hard, then the braking for both. Skill moves those limits, consistency sets how often one is misjudged. It rights itself after a roll and is put back on the course if lost, no quicker than a driver with an R key. The race on Rattlesnake Run is two laps against five of them (`DESERT_RACE` in `src/game/events/race.ts`).
+
+## Tank
+
+`TANK` in `src/sim/data.ts` (Beryl) has its own menu buttons and is kept out of `CAR_MODELS`. It has no working gun. Nothing in the physics knows it is a tank: it is an `OffRoad` vehicle whose spec has two more things in it, which any vehicle can have.
+
+- `tracks`: a row of sprung wheels on each side (a raised one at each end, `rollers` between) that share one tread, so the row lies over whatever is under it. The engine drives and the brakes hold each side separately. Steering asks for a difference in speed over the ground between the two sides and pushes one forward and the other back to get it (`Wheels.steerTracks`): on the spot with no pedal, round an arc with one, and gently at speed. Reversing steers as a car does. The handbrake with steer holds only the inside track. `bite` is how tall a thing its cleats climb. The tread touches with its whole outline (`Axle.skin`), so the sloped run up to the front and back wheels bears on a ledge and pulls, and it crawls up steep ramp ends either way round. A sheer face much over half a metre is still a wall.
+- `bow`: the hull slopes up to its nose and tail, so it bears down on what is lower than that and rides over it (`overBow` in `solid.ts`). The same slope meets the ground, so the nose does not catch on what the tracks are climbing.
+
+Its weight does the flattening, through the same `crush` as everything else, and its strength is the `hull` construction in `build.ts`. `src/render/tank.ts` draws it, laying each track link by link round the wheels where their springs have them.
+
+## Towing
+
+A trailer is an ordinary `Car` whose model has a `trailer` (`src/sim/data.ts`): no engine, any number of axles, and a drawbar. So it collides, sinks into ruts, rolls and gets damaged like everything else. `World.hook(car, trailer)` joins it to the back of anything else, and `World.racers` is everything that has a driver.
+
+- **The coupling** (`src/sim/hitch.ts`) is a ball joint, worked out in the same passes as everything that is touching (`settle`), so a knock at one end is felt at the other. It lets the trailer swing, up to where the drawbar meets the bumper, and wears out and lets go when it is overloaded. `holds` is how strong it is, `rub` how much it calms a sway, `overrun` how hard the trailer brakes itself.
+- **Another trailer** is numbers in `data.ts` plus a body. `CarModel.hitch` moves the ball, for something like a lorry's fifth wheel. Trailers can be hitched behind trailers, though nothing does that yet.
+- **The caravan** is a `hollow` construction (`build.ts`): thin walls on a flat chassis, with nothing behind them. Things go through the walls, and what that takes tears them off (`Damage.tear`, `World.torn`). The solid block above the chassis is only as big as the walls still standing. `src/render/caravan.ts` draws it, and what is in it.
+- **An event** gives everybody one with `tow`. `World.mustTow` is the caravan race's rule: anyone who has lost theirs is placed behind everyone who has not.
+
+`node checks/go.mjs tow` tows a caravan with every vehicle, then crashes into one.
 
 ## Freestyle arena
 
@@ -60,7 +89,7 @@ How deep it goes, how much weight matters to that and how hard it drags are one 
 One engine runs every sit-in vehicle on every map. `src/sim/rig.ts` is a vehicle as the physics sees it, one per `Car`; `Car` itself keeps a flat view of it (place, heading, lean) for rivals, scoring and the camera. `World.stand` puts new vehicles on the ground. A new vehicle is a new entry in `data.ts` plus testing.
 
 - `body.ts` one rigid body, the same model whichever way up it is.
-- `wheels.ts` what touches the ground: axles of sprung wheels, each spinning at its own speed, joined by front, rear and centre diffs (`diffFront`, `diffRear`, `diffCentre`: 0 open, 1 welded). It sits behind the `Gear` interface, so tracks could be another one. `revs` is how far the wheels can spin past road speed before the engine gives up, and `brace` keeps tall vehicles from tripping over their own tyres. A tyre grips with its tread and only scrapes with its sidewall (`treadOf`), and `Rig.standsOn` decides whether it can get up on another vehicle: only from above, or by rolling its tread up an edge no higher than its axle. The suspension settings (`rollGain`, `rollFreq` and so on) are turned into springs, bars and inertias in `chassisOf`.
+- `wheels.ts` what touches the ground: axles of sprung wheels, each spinning at its own speed, joined by front, rear and centre diffs (`diffFront`, `diffRear`, `diffCentre`: 0 open, 1 welded). Tracks are rows of the same wheels (see Tank). `revs` is how far the wheels can spin past road speed before the engine gives up, and `brace` keeps tall vehicles from tripping over their own tyres. A tyre grips with its tread and only scrapes with its sidewall (`treadOf`), and `Rig.standsOn` decides whether it can get up on another vehicle: only from above, or by rolling its tread up an edge no higher than its axle. The suspension settings (`rollGain`, `rollFreq` and so on) are turned into springs, bars and inertias in `chassisOf`.
 - `land.ts` the ground under a point: humps, terrain, and the tops of walls, worked out from the walls themselves on any arena.
 - `balance.ts` what a truck's driver does with the pedals beyond on and off: easing the power to hold a wheelie or a nose stand, and feeding it in gently on two side wheels. It never pushes on the body; grip, power, brakes and weight do the lifting. The one exception is the driver's flips off a steep ramp. In the air a truck is turned only by its own wheels speeding up and slowing down (`flywheel`).
 - `pose.ts` how a vehicle is lying or standing.
@@ -68,7 +97,7 @@ One engine runs every sit-in vehicle on every map. `src/sim/rig.ts` is a vehicle
 
 ### How vehicles are built
 
-`build.ts` is the one place that says how strong anything is. A model names its construction (`build` in `data.ts`): `unibody`, `ladder` (pickups, big 4x4s), `coach`, `monster` (tubes in a plastic shell) or `tubular` (trophy trucks, and later buggies and truggies). Each has a strength for its nose, middle, tail and roof, for its own weight, and a skin. `gauge` is thicker or thinner metal than others of its kind. Whatever is fitted in the pits multiplies those strengths (`reinforcement`), and `Structure` is the result for one vehicle.
+`build.ts` is the one place that says how strong anything is. A model names its construction (`build` in `data.ts`): `unibody`, `ladder` (pickups, big 4x4s), `coach`, `monster` (tubes in a plastic shell), `tubular` (trophy trucks, and later buggies and truggies) or `hull` (welded armour plate). Each has a strength for its nose, middle, tail and roof, for its own weight, and a skin. `gauge` is thicker or thinner metal than others of its kind. Whatever is fitted in the pits multiplies those strengths (`reinforcement`), and `Structure` is the result for one vehicle.
 
 What is drawn follows it: `src/render/inside.ts` puts the seats, wheel, dash, cage and frame of tubes inside the body, bent by the same dents and flattening. Over tubes a lost panel is a gap you see the frame through, and the roof is a panel too. `fixings` is how readily a skin tears off.
 
@@ -85,6 +114,7 @@ Nothing in it may depend on the game mode or the venue. Put differences in the v
 `npm run check` drives every vehicle through scripted key presses and says if anything drives differently from `checks/recorded`. `npm run check -- --record` keeps a deliberate change. The rest:
 
 - `node checks/go.mjs balance` grip and balance as a keyboard drives: full lock, pedals all or nothing, on dirt and tarmac. Fails if a car corners, turns or slides differently from `checks/recorded/balance.json`, grips differently beside a wall, or tips itself over. Run it after any change to `wheels.ts` or the handling numbers (`balance longhorn all` lists every test, `balance all --record` keeps a deliberate change).
+- `node checks/go.mjs modes` every event in the menu, in every vehicle it lets you pick: does it start, run, and give results? Slow; name one by its id, such as `modes sprint`. Run it after adding or changing an event.
 - `node checks/go.mjs climb` cars driven into and leant on each other: none may ride up. A car dropped on a roof must stay there, and a tall enough wheel must still climb over one.
 - `node checks/go.mjs hits` every car driven badly into every ramp face, wall, edge and corner, from all round. No hit may add energy or move a car out of nowhere. Name a car to run just that one.
 - `node checks/go.mjs edges` every car half on and half off ramps, walls and fences: no shove sideways, nothing solid showing through the bodywork or tyres.
@@ -92,7 +122,8 @@ Nothing in it may depend on the game mode or the venue. Put differences in the v
 - `node checks/go.mjs derby 6` rounds of The Pit between rivals.
 - `node checks/go.mjs race oval 3` whole races between rivals (`oval`, `figure8`, `circuit`, `rallycross` or `all`).
 - `node checks/go.mjs truck doris` what the trucks are loved for: wheelies, nose stands, saving a roll on the tyre edges, landings, and crawling over a crest (`dustdevil` for the trophy truck; add part of a test's name to run just that).
-- `node checks/go.mjs crush` Big Doris driven at parked cars from every angle, and at cars on their side or roof: does she get over, and are they flattened? (`crush bison list` for one car, naming the bad ones).
+- `node checks/go.mjs crush` Big Doris driven at parked cars from every angle, and at cars on their side or roof: does she get over, and are they flattened? (`crush bison list` for one car, naming the bad ones; `crush beryl` for the tank).
+- `node checks/go.mjs crawl` the tank at steep ramp ends and sheer walls from a near standstill, both ways round: it has to climb the first and refuse the second.
 - `node checks/go.mjs weight` every weight and build of vehicle dropped on every other from three heights: how flat, how hurt and how often wrecked is each? Slow; name some to run just those, such as `weight doris longhorn,full` (the one on top, then the ones underneath; `half` and `full` are a Longhorn with a cage).
 - `node checks/go.mjs show 20` crooked ramp hits in the Dirt Dome, scored: tips, saves, crash flips.
 - `node checks/go.mjs events` rivals in the sprint and the desert race, and the big jump at five speeds (`events sprint 6` for one of them).

@@ -1,7 +1,7 @@
 import { clamp } from './vec';
 import { Deform } from './deform';
 import { Structure } from './build';
-import type { CarModel, Layout } from './data';
+import { type CarModel, type Layout, wheelCount } from './data';
 import type { Squash } from './squash';
 
 export type Zone = 'front' | 'rear' | 'left' | 'right';
@@ -30,7 +30,15 @@ export const PANELS: PanelId[] = ['bonnet', 'boot', 'wingL', 'wingR', 'doorL', '
 export const PANEL_NAMES: Record<PanelId, string> = {
   bonnet: 'BONNET', boot: 'BOOT LID', wingL: 'LEFT WING', wingR: 'RIGHT WING', doorL: 'LEFT DOOR', doorR: 'RIGHT DOOR', bumperF: 'FRONT BUMPER', bumperR: 'REAR BUMPER', roof: 'ROOF',
 };
-export const panelName = (p: PanelId, bus?: boolean, truck?: boolean) => (p === 'boot' && bus ? 'ENGINE COVER' : p === 'boot' && truck ? 'REAR BODYWORK' : PANEL_NAMES[p]);
+/** the same bolts on a tank hold these */
+const TANK_NAMES: Partial<Record<PanelId, string>> = { bonnet: 'SPARE TRACK LINKS', boot: 'ENGINE COVER', wingL: 'LEFT MUDGUARD', wingR: 'RIGHT MUDGUARD', doorL: 'LEFT SKIRTS', doorR: 'RIGHT SKIRTS', bumperF: 'NOSE PLATE', bumperR: 'STOWAGE BOX' };
+/** and on a caravan they hold the walls up */
+export const CARAVAN_NAMES: Record<PanelId, string> = { bonnet: 'FRONT WALL', boot: 'BACK WALL', wingL: 'LEFT FRONT WALL', wingR: 'RIGHT FRONT WALL', doorL: 'LEFT BACK WALL', doorR: 'RIGHT BACK WALL', bumperF: 'GAS BOTTLES', bumperR: 'BACK BUMPER', roof: 'ROOF' };
+/** the panels that hold up the roof of a hollow box */
+export const WALLS: PanelId[] = ['bonnet', 'boot', 'wingL', 'wingR', 'doorL', 'doorR'];
+/** J of work that tears each panel off a hollow box, before how it is fixed */
+const TEAR: Record<PanelId, number> = { bonnet: 4000, boot: 4000, wingL: 3500, wingR: 3500, doorL: 3500, doorR: 3500, bumperF: 3500, bumperR: 3500, roof: 4500 };
+export const panelName = (p: PanelId, m: CarModel) => (m.trailer ? CARAVAN_NAMES[p] : (m.cls === 'tank' && TANK_NAMES[p]) || (p === 'boot' && m.bus ? 'ENGINE COVER' : p === 'boot' && m.cls === 'trophy' ? 'REAR BODYWORK' : PANEL_NAMES[p]));
 /** how much crush a panel takes before its hinges or bolts let go (bigger = tougher) */
 const PANEL_TOUGH: Record<PanelId, number> = { bonnet: 3.2, boot: 2.8, wingL: 2.0, wingR: 2.0, doorL: 3.0, doorR: 3.0, bumperF: 2.3, bumperR: 2.3, roof: 3 };
 
@@ -43,10 +51,11 @@ export class Damage {
   steering = 1;
   fuelTank = 1;
   chassis = 1;
-  wheels = [1, 1, 1, 1]; // FL FR RL RR
-  wheelOff = [false, false, false, false];
+  /** left then right on each axle, front to back */
+  wheels: number[];
+  wheelOff: boolean[];
   /** toe angle per wheel from bent suspension, rad */
-  toe = [0, 0, 0, 0];
+  toe: number[];
   deform: Deform;
   /** flattening from being driven over; only exists once that has happened */
   squash?: Squash;
@@ -57,7 +66,7 @@ export class Damage {
   /** 0..1 per panel; at 0 it falls off */
   panel: Record<PanelId, number> = { bonnet: 1, boot: 1, wingL: 1, wingR: 1, doorL: 1, doorR: 1, bumperF: 1, bumperR: 1, roof: 1 };
   /** how far each wheel's mount has been shoved by crushed structure, car-local m */
-  wheelShift = [0, 1, 2, 3].map(() => ({ x: 0, y: 0 }));
+  wheelShift: { x: number; y: number }[];
 
   static forModel(loadout: Loadout, m: CarModel) {
     return new Damage(loadout, m);
@@ -66,8 +75,10 @@ export class Damage {
   readonly cab: { front: number; rear: number; door: number };
   readonly bus: boolean;
   readonly layout: Layout;
-  constructor(public loadout: Loadout, private model: CarModel) {
-    const m = model;
+  constructor(public loadout: Loadout, readonly model: CarModel) {
+    const m = model, n = wheelCount(m);
+    this.wheels = new Array(n).fill(1); this.wheelOff = new Array(n).fill(false); this.toe = new Array(n).fill(0);
+    this.wheelShift = Array.from({ length: n }, () => ({ x: 0, y: 0 }));
     // doors run from the windscreen back; a panel van only has doors on the cab
     this.cab = { front: m.cabinFront, rear: m.cabinRear, door: m.cabinRear + (m.cabinFront - m.cabinRear) * m.doorFrom };
     this.bus = !!m.bus;
@@ -85,6 +96,48 @@ export class Damage {
     if (this.built?.for !== this.loadout) this.built = { for: this.loadout, as: new Structure(this.model, this.loadout) };
     return this.built!.as;
   }
+
+  /** what is left standing of a hollow box, as shares of its half length and half width, or null once there is nothing but the chassis */
+  get shell(): { x0: number; x1: number; y0: number; y1: number } | null {
+    const s = { x0: 1, x1: -1, y0: 1, y1: -1 }, wall = (id: PanelId, x0: number, x1: number, y0: number, y1: number) => {
+      if (this.attached(id)) { s.x0 = Math.min(s.x0, x0); s.x1 = Math.max(s.x1, x1); s.y0 = Math.min(s.y0, y0); s.y1 = Math.max(s.y1, y1); }
+    };
+    wall('bonnet', 0.94, 1, -1, 1); wall('boot', -1, -0.94, -1, 1);
+    wall('wingL', 0, 1, -1, -0.9); wall('doorL', -1, 0, -1, -0.9); wall('wingR', 0, 1, 0.9, 1); wall('doorR', -1, 0, 0.9, 1);
+    return s.x1 < s.x0 ? null : s;
+  }
+  /** is there anything above the body? Always, unless it was a hollow box and the walls have gone */
+  get stands() { return !this.structure.hollow || WALLS.some((w) => this.attached(w)) ? 1 : 0; }
+
+  /** which part of a hollow box a push lands on: where, and which way it goes, in its own axes */
+  private wallAt(x: number, y: number, n: readonly number[]): PanelId {
+    if (n[2] < -0.6) return 'roof';
+    const { hl, hw } = this.deform, end = Math.abs(n[0]) > 0.7 || (Math.abs(n[1]) < 0.7 && Math.abs(x) / hl > Math.abs(y) / hw);
+    return end ? (x > 0 ? 'bonnet' : 'boot') : (((x > 0 ? 'wing' : 'door') + (y < 0 ? 'L' : 'R')) as PanelId);
+  }
+
+  /**
+   * Work done on a hollow box at a point, J: it tears whatever is there off its fixings and shakes the rest. `low` is a hit
+   * down at the chassis. Returns what came off.
+   */
+  tear(work: number, x: number, y: number, n: readonly number[], low: boolean, rnd: () => number): PanelId[] {
+    const off: PanelId[] = [], hit = (id: PanelId, J: number) => {
+      if (!this.attached(id) || J <= 0) return;
+      // walls lean on the roof and on each other
+      const loose = id !== 'roof' && !this.attached('roof') ? 1.6 : 1;
+      this.panel[id] = Math.max(0, this.panel[id] - (J * loose * (0.7 + rnd() * 0.6)) / (TEAR[id] * this.structure.skin.fixings));
+      if (!this.attached(id)) off.push(id);
+    };
+    const at = this.wallAt(x, y, n), cover: PanelId | null = low && (at === 'bonnet' || at === 'boot') ? (at === 'bonnet' ? 'bumperF' : 'bumperR') : null, bare = !cover || !this.attached(cover);
+    if (cover) hit(cover, work * 0.7);
+    hit(at, work * (bare ? 0.75 : 0.35));
+    for (const id of WALLS) if (id !== at) hit(id, work * 0.05);
+    hit('roof', work * (at === 'roof' ? 0 : 0.1));
+    if (this.attached('roof') && WALLS.filter((w) => this.attached(w)).length < 3) { this.panel.roof = 0; off.push('roof'); }
+    return off;
+  }
+  /** how many of the things that were in it have fallen out */
+  spilt = 0;
 
   attached(p: PanelId) { return this.panel[p] > 0; }
 
@@ -224,7 +277,7 @@ export class Damage {
 
     const dur = L.tyres === 'reinforced' ? 1.6 : L.tyres === 'dirt' ? 0.9 : 1;
     this.pushMounts(wheelPos, wheelR);
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < this.wheels.length; i++) {
       if (this.wheelOff[i]) continue;
       // a mount shoved this far has torn the suspension off the frame
       if (Math.hypot(this.wheelShift[i].x, this.wheelShift[i].y) > 0.38) this.wheels[i] = 0;
@@ -232,8 +285,8 @@ export class Damage {
       if (hit <= 0.001) continue;
       this.wheels[i] -= (hit * 0.28) / dur;
       // bent suspension: wheel toes in the direction it was shoved
-      this.toe[i] = clamp(this.toe[i] + dy * hit * 0.06 * (i < 2 ? 1 : 0.6), -0.12, 0.12);
-      if (i < 2) this.steering -= hit * 0.06;
+      this.toe[i] = clamp(this.toe[i] + dy * hit * 0.06 * (wheelPos[i].x > 0 ? 1 : 0.6), -0.12, 0.12);
+      if (wheelPos[i].x > 0) this.steering -= hit * 0.06;
       if (this.wheels[i] <= 0) { this.wheels[i] = 0; this.wheelOff[i] = true; ev.push('wheeloff:' + i); }
     }
     if (this.steering < 0.85 && this.steerPull === 0) this.steerPull = ly >= 0 ? -1 : 1;
@@ -283,7 +336,7 @@ export class Damage {
    */
   pushMounts(wheelBase: { x: number; y: number }[], R = 0.35) {
     const df = this.deform;
-    for (let w = 0; w < 4; w++) {
+    for (let w = 0; w < this.wheels.length; w++) {
       if (this.wheelOff[w]) continue;
       const sh = this.wheelShift[w];
       const cx = wheelBase[w].x + sh.x, cy = wheelBase[w].y + sh.y;

@@ -2,8 +2,8 @@ import type { Car } from './car';
 import { poseOf, setUpright } from './pose';
 import type { World } from './world';
 
-/** An event with its own idea of when it is over. The world steps it; the HUD reads `board`. */
-export interface TruckEvent {
+/** The rules of an event that has its own: when it is over, and what the scoreboard says. The world steps it; the HUD reads `board`. */
+export interface EventRules {
   done: boolean;
   step(dt: number): void;
   /** big line, small line, and rows underneath */
@@ -13,7 +13,7 @@ export interface TruckEvent {
 export type JumpResult = { clear: boolean; dist: number; launch: number; why: string };
 
 /** One go at the big jump: over the cars, onto the landing ramp, and still on its wheels at the end. */
-export class JumpTry implements TruckEvent {
+export class JumpTry implements EventRules {
   done = false;
   result: JumpResult | null = null;
   private x0 = 0;
@@ -71,7 +71,7 @@ export class JumpTry implements TruckEvent {
 const RIGHTING = 1.2;
 
 /** Two trucks, mirrored lanes: out, round the tyres at the end, and back over the line. */
-export class Sprint implements TruckEvent {
+export class Sprint implements EventRules {
   done = false;
   winner: Car | null = null;
   times = new Map<number, number>();

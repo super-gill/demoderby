@@ -14,7 +14,10 @@ interface Plan {
   off: Float32Array; // racing line, metres left (+) of the centre line
   vmax: Float32Array; // corner speed limit after braking pass
 }
-const plans = new WeakMap<AIDriver, { arena: Arena; plan: Plan }>();
+const plans = new WeakMap<AIDriver, { arena: Arena; tow: boolean; plan: Plan }>();
+
+/** share of the usual grip a driver counts on with something on the back, which wants to go straight on */
+const TOWING = 0.88;
 
 function buildPlan(arena: Arena, me: Car, d: AIDriver): Plan {
   const line = arena.centerline!;
@@ -47,7 +50,7 @@ function buildPlan(arena: Arena, me: Car, d: AIDriver): Plan {
   const h = me.handling;
   // (a tall one goes up on two wheels before its tyres let go)
   const tips = (0.8 * (me.model.width / 2 - 0.22)) / h.cgHeight;
-  const mu = Math.min(Math.min(h.gripFront, h.gripRear) * arena.surfaceGrip * 0.92, tips);
+  const mu = Math.min(Math.min(h.gripFront, h.gripRear) * arena.surfaceGrip * 0.92, tips) * (me.towing ? TOWING : 1);
   const pace = 0.74 + d.p.skill * 0.22;
   const vmax = new Float32Array(n);
   for (let i = 0; i < n; i++) {
@@ -67,9 +70,9 @@ function buildPlan(arena: Arena, me: Car, d: AIDriver): Plan {
 
 function planFor(d: AIDriver, w: World, me: Car) {
   const c = plans.get(d);
-  if (c && c.arena === w.arena) return c.plan;
+  if (c && c.arena === w.arena && c.tow === !!me.towing) return c.plan;
   const plan = buildPlan(w.arena, me, d);
-  plans.set(d, { arena: w.arena, plan });
+  plans.set(d, { arena: w.arena, tow: !!me.towing, plan });
   return plan;
 }
 
@@ -139,7 +142,7 @@ export function makeRaceProfile(opts: RaceOptions): AIProfile {
       let push = 0;
       const alongside: number[] = []; // lateral offsets of cars beside me
       for (const o of w.cars) {
-        if (o === me) continue;
+        if (o === me || o === me.towing) continue;
         const fwd = ahead(idx, o.trackIdx, n), back = ahead(o.trackIdx, idx, n);
         const lon = fwd <= back ? fwd : -back;
         if (lon < -8 || lon > 40) continue;
@@ -196,7 +199,7 @@ export function makeRaceProfile(opts: RaceOptions): AIProfile {
       for (let k = react; k < react + 6; k++) vt = Math.min(vt, plan.vmax[(idx + k) % n]);
       // learn this car's real limit: a solo brush with the wall means I was carrying too much speed
       m.pace = m.pace ?? 1;
-      if (me.sinceContact < dt * 1.5 && !w.cars.some((o) => o !== me && Math.hypot(o.pos.x - me.pos.x, o.pos.y - me.pos.y) < 6)) {
+      if (me.sinceContact < dt * 1.5 && !w.cars.some((o) => o !== me && o !== me.towing && Math.hypot(o.pos.x - me.pos.x, o.pos.y - me.pos.y) < 6)) {
         if ((m.wallCool ?? 0) <= 0) { m.pace = Math.max(0.78, m.pace * (0.95 - (1 - p.skill) * 0.02)); m.wallCool = 1.5; }
       }
       m.wallCool = (m.wallCool ?? 0) - dt;
@@ -216,7 +219,7 @@ export function makeRaceProfile(opts: RaceOptions): AIProfile {
           const tMe = mine / Math.max(speed, 6);
           let danger = 0;
           for (const o of w.cars) {
-            if (o === me || o.wrecked) continue;
+            if (o === me || o === me.towing || o.wrecked) continue;
             const dO = ahead(o.trackIdx, theirIdx, n);
             // the back half of a coach is still in the way after its middle has gone through
             if (o.extra && ahead(theirIdx, o.trackIdx, n) < o.halfL + 1 && tMe < 1.5) danger = 1;

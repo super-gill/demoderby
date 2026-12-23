@@ -190,7 +190,7 @@ export function jobsFor(d: Damage): Job[] {
   const missing = PANELS.filter((p) => !d.attached(p));
   if (missing.length) {
     jobs.push({
-      id: 'panels', label: 'Missing panels', state: missing.map((p) => panelName(p, d.bus).toLowerCase()).join(', '), urgency: missing.length * 0.3,
+      id: 'panels', label: 'Missing panels', state: missing.map((p) => panelName(p, d.model).toLowerCase()).join(', '), urgency: missing.length * 0.3,
       hint: `${!d.attached(d.bus ? 'boot' : 'bonnet') ? `No ${d.bus ? 'engine cover' : 'bonnet'}: engine takes more from every hit. ` : ''}${!d.attached('doorL') || !d.attached('doorR') ? 'No door: side hits hurt more. ' : ''}${!d.attached('bumperF') || !d.attached('bumperR') ? 'No bumper: that end crumples sooner.' : ''}`.trim() || 'Cosmetic, mostly.',
       fix: { label: 'Refit them', mins: 2 * missing.length, apply: (x) => { for (const p of missing) x.panel[p] = 1; } },
     });

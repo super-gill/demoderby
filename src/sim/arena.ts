@@ -482,11 +482,11 @@ export function resample(pts: Vec[], step: number): Vec[] {
 }
 
 /** Start grid in pairs behind the line. `long` is the slot of a coach, if there is one: it and the rows behind it sit further back. */
-export function grid(line: Vec[], width: number, long = Infinity): Spawn[] {
+export function grid(line: Vec[], width: number, long = Infinity, gap = 4): Spawn[] {
   const n = line.length;
   return Array.from({ length: 8 }, (_, i) => {
     const row = Math.floor(i / 2), col = i % 2 ? 1 : -1, back = i === long ? 1 : row > Math.floor(long / 2) ? 2 : 0;
-    const bi = (n - 3 - row * 4 - back) % n;
+    const bi = (n - 3 - row * gap - back) % n;
     const base = line[bi], nxt = line[(bi + 1) % n];
     const dir = Math.atan2(nxt.y - base.y, nxt.x - base.x);
     const px = -Math.sin(dir), py = Math.cos(dir);

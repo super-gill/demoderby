@@ -1,5 +1,5 @@
-import { CarModel, modelHandling } from './data';
-import { Damage, Loadout, DEFAULT_LOADOUT, loadoutMass } from './damage';
+import { CarModel, axlesAt, modelHandling, wheelCount } from './data';
+import { Damage, Loadout, DEFAULT_LOADOUT, WALLS, loadoutMass } from './damage';
 import { Rig } from './rig';
 import { ControlInput, Handling, NO_INPUT } from './types';
 import { Vec, clamp } from './vec';
@@ -18,6 +18,10 @@ export class Car {
   id: number;
   name: string;
   isPlayer = false;
+  /** the driver answerable for it: itself, or for a trailer whoever brought it, still hitched up or not */
+  owner: Car = this;
+  get towing(): Car | null { return this.rig.tow?.back.car ?? null; }
+  get towedBy(): Car | null { return this.rig.tug?.front.car ?? null; }
   /** AI personality label for display */
   tag = '';
   color: string;
@@ -52,7 +56,8 @@ export class Car {
   rollRate = 0;
   pitch = 0;
   pitchRate = 0;
-  wheels: WheelState[] = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, slip: 0, spin: 0, load: 1 }));
+  /** left then right on each axle, front to back */
+  wheels: WheelState[];
 
   score = 0;
   lastHitBy = -1;
@@ -77,6 +82,9 @@ export class Car {
   private halfway = false;
   get pastHalf() { return this.halfway; }
   finished = false;
+  /** the lap it was on when it lost what it was towing, 0 if it has not, and whether it still had it at the flag */
+  parted = 0;
+  brought = false;
   finishTime = 0;
   /** advance lap state from the centre-line index; returns true on a completed lap */
   trackProgress(idx: number, n: number, time: number) {
@@ -97,6 +105,7 @@ export class Car {
   constructor(model: CarModel, name: string, color: string, number: number, pos: Vec, angle: number, loadout: Loadout = DEFAULT_LOADOUT, handling?: Handling) {
     this.id = nextId++;
     this.model = model;
+    this.wheels = Array.from({ length: wheelCount(model) }, () => ({ x: 0, y: 0, slip: 0, spin: 0, load: 1 }));
     this.name = name;
     this.color = color;
     this.number = number;
@@ -113,7 +122,9 @@ export class Car {
 
   applyHandling() {
     const h = this.handling;
-    this.mass = h.mass + loadoutMass(this.damage.loadout);
+    // half of what a caravan weighs is what can fall off or out of it
+    const t = this.model.trailer, gone = t ? 0.25 * (this.damage.spilt / Math.max(1, t.aboard.length)) + 0.04 * WALLS.filter((w) => !this.damage.attached(w)).length : 0;
+    this.mass = (h.mass + loadoutMass(this.damage.loadout)) * (1 - gone);
     this.invMass = 1 / this.mass;
     const L = this.model.length, W = this.model.width;
     this.invInertia = 1 / ((this.mass * (L * L + W * W)) / 12 * h.inertiaScale);
@@ -149,7 +160,6 @@ export class Car {
     return { x: dx * c + dy * s, y: -dx * s + dy * c };
   }
 
-  /** Wheel positions in local coords: FL FR RL RR */
   /** wheel position with any shove from crushed structure */
   wheelLocal(i: number): Vec {
     const b = this.wheelBase(i), s = this.damage.wheelShift[i];
@@ -158,10 +168,7 @@ export class Car {
 
   /** where the wheel is mounted on an undamaged frame */
   wheelBase(i: number): Vec {
-    const h = this.handling;
-    const a = h.wheelbase * (1 - h.cgFront);
-    const b = h.wheelbase * h.cgFront;
-    const x = i < 2 ? a : -b;
+    const x = axlesAt(this.model, this.handling)[i >> 1];
     const y = (i % 2 === 0 ? -1 : 1) * (this.model.monster?.wheelY ?? this.halfW - 0.22);
     return { x, y };
   }

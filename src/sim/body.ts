@@ -61,6 +61,11 @@ export class Body {
   /** speed gained at offset `r` along `n` for each N s along `n` there */
   give(r: V3, n: V3) { return this.invMass + dot3(cross3(this.spun(cross3(r, n)), r), n); }
 
+  /** the whole change of speed at offset `r` for one N s along `n` there, not just the part along `n` */
+  moves(r: V3, n: V3): V3 { const q = cross3(this.spun(cross3(r, n)), r); return [q[0] + n[0] * this.invMass, q[1] + n[1] * this.invMass, q[2] + n[2] * this.invMass]; }
+  /** spin gained about `n` for each N m s about it */
+  turns(n: V3) { return dot3(this.spun(n), n); }
+
   move(dt: number) {
     const { p, v, invI } = this;
     for (let k = 0; k < 3; k++) p[k] += v[k] * dt;

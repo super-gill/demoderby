@@ -1,6 +1,7 @@
 import { Body, V3, cross3, dot3 } from './body';
 import type { Car } from './car';
 import { SoftGround } from './dirt';
+import type { Hitch } from './hitch';
 import type { Block, Exit, Land, Patch } from './land';
 import { STEP_UP, Stop, TYRE_OUT, treadOf } from './wheels';
 import { Vec, clamp } from './vec';
@@ -53,10 +54,20 @@ export function boxesOf(c: Car): Box[] {
   const waist = Math.max(m.rideHeight + 0.15, sill * (sq ? Math.min(1, Math.max(...[-0.6, -0.2, 0.2, 0.6].flatMap((x) => [-0.4, 0.4].map((y) => sq.bodyAt(x * e.front, y * e.right)))) / slack) : 1));
   const crushed = (x: number) => (sq ? Math.max(0.12, Math.min(sq.cabinAt(x, -0.3), sq.cabinAt(x, 0.3))) : 1);
   const rf = m.cabinFront - m.rakeFront * 0.6, rr = m.cabinRear + m.rakeRear * 0.6, y = m.width / 2 - m.shoulder - m.cabinInset - m.tumble * 0.6;
-  return [
+  const t = m.trailer, out: Box[] = [
     { lo: [-e.rear, -e.left, m.rideHeight - 0.06 - H], hi: [e.front, e.right, waist - H] },
-    { lo: [Math.max(rr, -e.rear), -Math.min(y, e.left), waist - H], hi: [Math.min(rf, e.front), Math.min(y, e.right), waist + m.cabinHeight * crushed((rf + rr) / 2) - H] },
+    { lo: [Math.max(rr, -e.rear), -Math.min(y, e.left), waist - H], hi: [Math.min(rf, e.front), Math.min(y, e.right), waist + m.cabinHeight * crushed((rf + rr) / 2) * c.damage.stands - H] },
   ];
+  const { shell, structure } = c.damage;
+  if (structure.hollow) {
+    // the walls stand on a chassis that keeps its shape, and take up the room that those still standing do
+    out[0] = { lo: [-m.length / 2, -m.width / 2, m.rideHeight - 0.06 - H], hi: [m.length / 2, m.width / 2, sill - H] };
+    const s = shell ?? { x0: -1, x1: 1, y0: -1, y1: 1 }, l = m.length / 2 - 0.02, w = m.width / 2 - 0.02;
+    out[1] = { lo: [s.x0 * l, s.y0 * w, sill - H], hi: [s.x1 * l, s.y1 * w, sill + (shell ? m.cabinHeight * crushed(((s.x0 + s.x1) / 2) * l) : 0.02) - H] };
+  }
+  // the drawbar, which is what it comes down on when it is let go
+  if (t) out.push({ lo: [m.length / 2 - 0.05, -0.08, t.high - 0.14 - H], hi: [m.length / 2 + t.bar, 0.08, t.high - 0.02 - H] });
+  return out;
 }
 
 const corner = (b: Box, i: number): V3 => [i & 1 ? b.hi[0] : b.lo[0], i & 2 ? b.hi[1] : b.lo[1], i & 4 ? b.hi[2] : b.lo[2]];
@@ -67,8 +78,10 @@ const span = (T: Body, b: Box): [number, number] => {
   return [Math.min(...z), Math.max(...z)];
 };
 
+/** `slick`: smooth plate at a slant, which slides over things */
+type Meet = { n: V3; deep: number; pts: V3[]; slick?: boolean };
 /** two blocks: which way apart is shortest, and the points where they overlap. Null if there is daylight between them */
-function meet(A: Body, a: Box, B: Body, b: Box): { n: V3; deep: number; pts: V3[] } | null {
+function meet(A: Body, a: Box, B: Body, b: Box): Meet | null {
   const half = (q: Box): V3 => [(q.hi[0] - q.lo[0]) / 2, (q.hi[1] - q.lo[1]) / 2, (q.hi[2] - q.lo[2]) / 2];
   const mid = (T: Body, q: Box): V3 => { const r = T.out((q.hi[0] + q.lo[0]) / 2, (q.hi[1] + q.lo[1]) / 2, (q.hi[2] + q.lo[2]) / 2); return [T.p[0] + r[0], T.p[1] + r[1], T.p[2] + r[2]]; };
   const ha = half(a), hb = half(b), ca = mid(A, a), cb = mid(B, b), d: V3 = [ca[0] - cb[0], ca[1] - cb[1], ca[2] - cb[2]];
@@ -109,20 +122,45 @@ function meet(A: Body, a: Box, B: Body, b: Box): { n: V3; deep: number; pts: V3[
   return { n, deep, pts };
 }
 
-/** is this block the cab of an ordinary car, with some height left to lose, and is what it met built on a stiff frame? */
-const pillars = (s: Solid, q: Box, by: Solid) => !!by.car.damage.structure.tubes && !s.car.damage.structure.tubes && q === s.boxes[1] && q.hi[2] - q.lo[2] > s.car.model.cabinHeight * 0.2;
+/** is this block the cab of an ordinary car, with some height left to lose, and is what it met built on something that does not fold? */
+const pillars = (s: Solid, q: Box, by: Solid) => (s.car.damage.structure.hollow && q === s.boxes[1]) || !!by.car.damage.structure.stiff && !s.car.damage.structure.stiff && q === s.boxes[1] && q.hi[2] - q.lo[2] > s.car.model.cabinHeight * 0.2;
 /** what the pillars of a plain road car hold before they fold, N */
 const PILLARS = 90000;
+
+/**
+ * A hull that slopes up to its nose and tail rides over what is lower than the top of the slope: it bears down on it and is
+ * lifted by it, instead of meeting it like a wall. `m` is where the block `p` of `s` meets the block `q` of `o`, taken as
+ * square ends, with `m.n` pointing `way` (1 out of `o`, -1 out of `s`). Returns the same for the real shape, or null for daylight.
+ */
+function overBow(s: Solid, p: Box, o: Solid, q: Box, m: Meet, way: number): Meet | null {
+  const { rise, run } = s.car.model.monster!.bow!, { F, Y, Z } = s.body;
+  if (Math.abs(dot3(m.n, Y)) > 0.7 || Z[2] < 0.3) return m;
+  const at = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => { const c = corner(q, i), r = o.body.out(c[0], c[1], c[2]); return s.body.into([o.body.p[0] + r[0] - s.body.p[0], o.body.p[1] + r[1] - s.body.p[1], o.body.p[2] + r[2] - s.body.p[2]]); });
+  const up = Math.max(...at.map((c) => c[2])) - p.lo[2];
+  if (up > rise) return m;
+  // how far in from each end it has got
+  const nose = p.hi[0] - Math.min(...at.map((c) => c[0])), tail = Math.max(...at.map((c) => c[0])) - p.lo[0], end = nose < tail ? 1 : -1;
+  const slope = Math.hypot(rise, run), deep = ((up - rise) * run + rise * Math.min(nose, tail)) / slope;
+  if (deep <= 0) return null;
+  if (deep >= up) return m;
+  const f = (-end * rise) / slope, u = run / slope, n = [0, 1, 2].map((k) => way * (F[k] * f + Z[k] * u)) as V3;
+  // it bears on the edge that is under the slope
+  return { n, deep, slick: true, pts: m.pts.map((t) => { const l = s.body.into([t[0] - s.body.p[0], t[1] - s.body.p[1], t[2] - s.body.p[2]]), r = s.body.out(l[0], l[1], p.lo[2] + up); return [s.body.p[0] + r[0], s.body.p[1] + r[1], s.body.p[2] + r[2]] as V3; }) };
+}
 
 /** Two vehicles, at any angle to each other. */
 export function vehicleTouches(a: Solid, b: Solid, out: Touch[]) {
   const dx = a.body.p[0] - b.body.p[0], dy = a.body.p[1] - b.body.p[1], dz = a.body.p[2] - b.body.p[2], r = a.reach + b.reach;
   if (dx * dx + dy * dy + dz * dz > r * r) return;
   const bounce = (a.car.handling.restitution + b.car.handling.restitution) / 2;
-  let side: { n: V3; deep: number; pts: V3[] } | null = null, height = 0, pane: Touch | null = null;
-  const all = (s: Solid, on: Solid) => (s.tyres.length ? [...s.boxes, ...s.tyres.filter((_, i) => !s.standing(on, i))] : s.boxes), theirs = all(b, a);
+  let side: Meet | null = null, height = 0, pane: Touch | null = null;
+  // what it is towing hangs on its tail by the drawbar, which is not something it is up against
+  const joined = a.car.towing === b.car || b.car.towing === a.car, solid = (s: Solid) => (joined && s.car.model.trailer ? s.boxes.slice(0, 2) : s.boxes);
+  const all = (s: Solid, on: Solid) => (s.tyres.length ? [...s.boxes, ...s.tyres.filter((_, i) => !s.standing(on, i))] : solid(s)), theirs = all(b, a);
   for (const p of all(a, b)) for (const q of theirs) {
-    const m = meet(a.body, p, b.body, q);
+    let m = meet(a.body, p, b.body, q);
+    if (m && a.car.model.monster?.bow && p === a.boxes[0]) m = overBow(a, p, b, q, m, 1);
+    if (m && b.car.model.monster?.bow && q === b.boxes[0]) m = overBow(b, q, a, p, m, -1);
     if (!m) continue;
     const folds = pillars(b, q, a) ? b : pillars(a, p, b) ? a : undefined;
     if (folds) {
@@ -141,8 +179,9 @@ export function vehicleTouches(a: Solid, b: Solid, out: Touch[]) {
       }
     } else {
       // one on top of the other: held up at each point
-      const pts = m.pts.length > 4 ? m.pts.filter((_, i) => i % 2 === 0) : m.pts;
-      for (const pt of pts) out.push({ a, b, p: pt, n: m.n, deep: m.deep, grip: 0.35, bounce: 0.05, hit: 0, rub: 0, push: 0 });
+      // (a sloping plate bears on the middle of the edge under it with all it has, which is what folds it)
+      const pts: V3[] = m.slick ? [[0, 1, 2].map((k) => m.pts.reduce((q, r) => q + r[k], 0) / m.pts.length) as V3] : m.pts.length > 4 ? m.pts.filter((_, i) => i % 2 === 0) : m.pts;
+      for (const pt of pts) out.push({ a, b, p: pt, n: m.n, deep: m.deep, grip: m.slick ? 0.1 : 0.35, bounce: 0.05, hit: 0, rub: 0, push: 0 });
     }
   }
   if (pane) out.push(pane);
@@ -171,16 +210,21 @@ export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], ou
   const slide = frame ? SKID + (frame.slide - SKID) * clamp((0.9 - body.Z[2]) / 0.4, 0, 1) : big && body.Z[2] > 0.7 ? SKID : 0.45;
   const pts: { p: V3; wheel?: number }[] = [];
   const add = (l: V3, wheel?: number) => { const r = body.out(l[0], l[1], l[2]); pts.push({ p: [mid[0] + r[0], mid[1] + r[1], mid[2] + r[2]], wheel }); };
-  for (const b of boxes) for (let i = 0; i < 8; i++) add(corner(b, i));
+  // (a hull that slopes up to its ends has its lowest corners further in, and more where the slope stops)
+  const bow = s.car.model.monster?.bow, flat = bow ? hull.hi[0] - bow.run : hull.hi[0] * 0.7;
+  for (const b of boxes) for (let i = 0; i < 8; i++) {
+    const l = corner(b, i);
+    if (bow && b === hull && !(i & 4)) { add([l[0] - Math.sign(l[0]) * bow.run, l[1], l[2]]); add([l[0], l[1], l[2] + bow.rise]); } else add(l);
+  }
   const solid = pts.length;
-  for (const x of [-0.7, -0.35, 0, 0.35, 0.7]) for (const y of [-1, 0, 1]) add([x * hull.hi[0], y * hull.hi[1], hull.lo[2]]);
+  for (const x of [-1, -0.5, 0, 0.5, 1]) for (const y of [-1, 0, 1]) add([x * flat, y * hull.hi[1], hull.lo[2]]);
   // tyres on their sides
   if (body.Z[2] < (big ? 0.35 : 0.6)) {
     const c = s.car, R = c.model.wheelRadius, H = c.handling.cgHeight, half = big ? c.model.monster!.tyreWidth / 2 : 0.12;
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < c.wheels.length; i++) {
       if (c.damage.wheelOff[i]) continue;
-      const w = c.wheelLocal(i), y = w.y + (i % 2 ? half : -half);
-      for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) add([w.x + x * R, y, R + z * R - H], i);
+      const w = c.wheelLocal(i), up = s.car.rig.gear.spec.axles[i >> 1].up ?? 0, y = w.y + (i % 2 ? half : -half);
+      for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) add([w.x + x * R, y, R + up + z * R - H], i);
     }
   }
   const lowest = Math.min(...pts.slice(0, solid).map((q) => q.p[2])), highest = Math.max(...pts.slice(0, solid).map((q) => q.p[2])), shoulder = span(body, hull)[1];
@@ -245,6 +289,12 @@ export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], ou
         // body and cab are one piece: there is no way out through where they join
         if (q === cab) gaps[5] = 9; else if (l[0] > cab.lo[0] && l[0] < cab.hi[0] && Math.abs(l[1]) < cab.hi[1]) gaps[4] = 9;
         const ax = [body.F, body.Y, body.Z];
+        // under the slope of the nose or the tail it is still outside, and just inside that it bears on the slope
+        if (bow && q === hull && Math.min(gaps[0], gaps[1]) < bow.run) {
+          const end = gaps[0] < gaps[1] ? 1 : -1, long = Math.hypot(bow.rise, bow.run), d = (bow.run * gaps[5] - bow.rise * (bow.run - Math.min(gaps[0], gaps[1]))) / long;
+          if (d <= 0) continue;
+          if (line && d < LIFT && d < gaps[5]) { out.push({ a: s, b: null, p, n: [0, 1, 2].map((k) => (body.Z[k] * bow.run - body.F[k] * end * bow.rise) / long) as V3, deep: d, grip: slide, bounce: 0.05, hit: 0, rub: 0, push: 0 }); continue; }
+        }
         // no way out along the edge itself, there is more of it there, nor back through the block it is the edge of
         const way = (k: number) => {
           const a = ax[k >> 1], w = k % 2 ? 1 : -1;
@@ -320,14 +370,16 @@ function tyreWalls(s: Solid, near: Patch, side: (p: V3, n: Vec, deep: number, gi
   if (!near.blocks.length || body.Z[2] < 0.35) return;
   for (let i = 0; i < axles.length * 2; i++) {
     const ax = axles[i >> 1], w = i % 2 ? 1 : -1, R = ax.radius, st = gear.steered[i] ?? 0, cs = Math.cos(st), sn = Math.sin(st), comp = gear.comp[i];
-    const at = (x: number, y: number, z: number) => { const r = body.out(ax.x + x * cs - y * sn, w * ax.y + x * sn + y * cs, R - c.handling.cgHeight + comp + z); return [body.p[0] + r[0], body.p[1] + r[1], body.p[2] + r[2]] as V3; };
+    const at = (x: number, y: number, z: number) => { const r = body.out(ax.x + x * cs - y * sn, w * ax.y + x * sn + y * cs, R + (ax.up ?? 0) - c.handling.cgHeight + comp + z); return [body.p[0] + r[0], body.p[1] + r[1], body.p[2] + r[2]] as V3; };
+    // (inside a track, it is the track that would touch it: along the bottom, and all of the nose)
+    const round = ax.skin ? [...ax.skin.map(([f, d]) => [f, -d]), ...(ax.up === undefined ? [] : [[Math.sign(ax.x) * R, 0]])] : [[0, -1], [-0.7, -0.7], [0.7, -0.7], [-1, 0], [1, 0]].map(([x, z]) => [x * R, z * R]);
     // the same reach that decides what it can roll up
     const reach = Math.min(bump, Math.max(0, comp) + STEP_UP) - comp, up = rig.follows(i);
     for (const b of near.blocks) {
       if (up.has(b)) continue;
       let deep = 0, n: Vec | null = null, where: V3 | null = null;
-      for (const y of [-ax.width / 2, ax.width / 2]) for (const [x, z] of [[0, -1], [-0.7, -0.7], [0.7, -0.7], [-1, 0], [1, 0]]) {
-        const p = at(x * R, y, z * R), h = b.top(p[0], p[1]);
+      for (const y of [-ax.width / 2, ax.width / 2]) for (const [x, z] of round) {
+        const p = at(x, y, z), h = b.top(p[0], p[1]);
         if (!h || h <= p[2]) continue;
         const out = b.out(p[0], p[1], p[2]).filter((o) => o.d > 0), gap = h - p[2] - reach;
         if (!out.length || (!b.tall && (gap <= 0 || !out.some((o) => o.d < gap)))) continue;
@@ -364,14 +416,15 @@ const RIM = 0.4;
 const from = (p: V3, b: Body): V3 => [p[0] - b.p[0], p[1] - b.p[1], p[2] - b.p[2]];
 
 /** Push everything that is touching apart. Several passes, so a pile settles instead of sinking into itself. */
-export function settle(all: Touch[], dt: number, passes = 4) {
+export function settle(all: Touch[], dt: number, passes = 4, hitches: Hitch[] = []) {
   for (const t of all) {
     const A = t.a.body, B = t.b?.body, v = A.at(from(t.p, A)), u = B ? B.at(from(t.p, B)) : [0, 0, 0], rel: V3 = [v[0] - u[0], v[1] - u[1], v[2] - u[2]], vn = dot3(rel, t.n);
     t.hit = Math.max(0, -vn);
     t.rub = Math.hypot(rel[0] - t.n[0] * vn, rel[1] - t.n[1] * vn, rel[2] - t.n[2] * vn);
   }
   const slid: V3[] = all.map(() => [0, 0, 0]);
-  for (let pass = 0; pass < passes; pass++) all.forEach((t, i) => {
+  for (const h of hitches) h.begin();
+  for (let pass = 0; pass < passes; pass++) { all.forEach((t, i) => {
     const A = t.a.body, B = t.b?.body, n = t.n, ra = from(t.p, A), rb = B ? from(t.p, B) : null;
     const slip = (): V3 => { const v = A.at(ra), u = B ? B.at(rb!) : [0, 0, 0]; return [v[0] - u[0], v[1] - u[1], v[2] - u[2]]; };
     const shove = (d: V3, j: number) => { A.push([d[0] * j, d[1] * j, d[2] * j], ra); if (B) B.push([-d[0] * j, -d[1] * j, -d[2] * j], rb!); };
@@ -393,7 +446,8 @@ export function settle(all: Touch[], dt: number, passes = 4) {
     if (l > cap) for (let k = 0; k < 3; k++) s[k] *= cap / l;
     const move: V3 = [s[0] - had[0], s[1] - had[1], s[2] - had[2]];
     shove(move, 1);
-  });
+  }); for (const h of hitches) h.solve(dt); }
+  for (const h of hitches) h.after(dt);
   // and out of each other a little at a time, without that counting as speed. A deep overlap takes a few steps to undo:
   // correcting it all at once is a jump the driver can see
   const moved = new Map<string, number>(), high = new Map<Body, number>();

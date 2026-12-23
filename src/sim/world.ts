@@ -2,9 +2,10 @@ import { Arena, distToLine, distToLineNear } from './arena';
 import { Car } from './car';
 import { ControlInput } from './types';
 import { heft } from './build';
-import type { PanelId } from './damage';
-import type { TruckEvent } from './events';
+import { type PanelId, WALLS } from './damage';
+import type { EventRules } from './events';
 import { Freestyle } from './freestyle';
+import { Hitch } from './hitch';
 import { landOf } from './land';
 import { type Rig, stepRigs } from './rig';
 import { SHELL, type Touch } from './solid';
@@ -17,6 +18,9 @@ export type SimEvent =
   | { t: 'scrape'; x: number; y: number; s: number; a: number }
   | { t: 'wheeloff'; car: number; i: number }
   | { t: 'panel'; car: number; panel: PanelId }
+  /** something fell out of it, from there */
+  | { t: 'spill'; car: number; what: string; x: number; y: number; z: number }
+  | { t: 'unhitched'; car: number; trailer: number }
   | { t: 'fire'; car: number }
   | { t: 'crush'; car: number; by: number; x: number; y: number; s: number }
   | { t: 'flat'; car: number; by: number }
@@ -45,6 +49,11 @@ const KNOCK = { wheel: 6.5, body: 2.2, dent: 1.7, wheelLeft: 0.4 };
 
 export type Mode = 'sandbox' | 'lcs' | 'track' | 'freestyle' | 'event';
 
+/** share of the work done on a hollow box that its walls take, rather than its chassis: something driven into them, the chassis hit, sliding along on its side, and a wheel at the end of its travel */
+const TORN = { wall: 1, chassis: 0.45, slide: 0.05, jolt: 0.12 };
+/** how much less running into one hurts than running into a car */
+const FLIMSY = 0.35;
+
 /**
  * The whole simulation. Pure and deterministic given the same inputs and seed, so a future
  * multiplayer build can run it in lockstep or on a server and send only ControlInputs.
@@ -63,11 +72,15 @@ export class World {
   /** races: laps to run (0 = open practice), finishing order, when the leader took the flag */
   raceLaps = 0;
   finishOrder: number[] = [];
+  /** a rule for towing races: whoever has lost what they were towing is placed behind everybody who has not */
+  mustTow = false;
+  /** out of the placings for losing it. Once over the line with it, nothing after that counts */
+  short(c: Car) { return this.mustTow && !(c.finished ? c.brought : c.towing); }
   flagAt = -1;
   /** freestyle: the run being scored, and how long the crowd gives it (Infinity = practice) */
   show: Freestyle | null = null;
   /** big jump or sprint: decides for itself when it is over */
-  event: TruckEvent | null = null;
+  event: EventRules | null = null;
   /** per car: time it passed each 10-sample checkpoint of race distance, for live gaps */
   private splits = new Map<number, number[]>();
 
@@ -77,7 +90,26 @@ export class World {
   }
 
   car(id: number) { return this.cars.find((c) => c.id === id); }
-  get alive() { return this.cars.filter((c) => !c.wrecked); }
+  /** everything with a driver, and so not what they are towing */
+  get racers() { return this.cars.filter((c) => !c.model.trailer); }
+  get alive() { return this.racers.filter((c) => !c.wrecked); }
+  hitches: Hitch[] = [];
+  /** couple a trailer that is in this world to the back of something else in it, straight behind */
+  hook(car: Car, trailer: Car) {
+    const h = new Hitch(car.rig, trailer.rig);
+    trailer.owner = car.owner;
+    this.hitches.push(h);
+    return h;
+  }
+  /** let go of whatever is hitched on behind */
+  unhook(car: Car) {
+    const h = car.rig.tow;
+    if (!h) return;
+    h.part();
+    car.parted = car.laps + 1;
+    this.hitches = this.hitches.filter((o) => o !== h);
+    this.events.push({ t: 'unhitched', car: car.id, trailer: h.back.car.id });
+  }
 
   step(dt: number, inputs: Map<number, ControlInput>) {
     if (this.finished) return;
@@ -96,13 +128,15 @@ export class World {
     const rnd = () => this.rng.next();
     const rigs = this.cars.map((c) => c.rig), land = landOf(this.arena);
     for (let s = 0; s < this.substeps; s++) {
-      for (const t of stepRigs(rigs, h, land, (c) => (this.arena.gripAt ? this.arena.gripAt(c.trackIdx) : this.arena.surfaceGrip))) this.touched(t, rnd);
+      for (const t of stepRigs(rigs, h, land, (c) => (this.arena.gripAt ? this.arena.gripAt(c.trackIdx) : this.arena.surfaceGrip), this.hitches)) this.touched(t, rnd);
+      for (const x of this.hitches) if (x.broken) this.unhook(x.front.car);
       for (const r of rigs) this.after(r, h, rnd);
     }
 
     this.rightRivals(dt);
     for (const c of this.cars) {
       c.sinceContact += dt;
+      if (c.model.trailer) { this.shake(c, dt, rnd); continue; }
       if (c.wrecked) continue;
       if (this.mode === 'lcs' && this.countdown <= 0) {
         if (c.rig.overFor > OVER_LIMIT) { this.wreck(c, 'over'); continue; }
@@ -123,6 +157,7 @@ export class World {
         // search near the last known index so a figure 8 crossover cannot teleport progress to the other branch
         const near = distToLineNear(line, c.pos, c.trackIdx);
         const idx = this.arena.course ? (near.d < this.arena.trackWidth! * 1.4 ? near.idx : c.trackIdx) : near.d < (this.arena.trackWidth ?? 15) ? near.idx : distToLine(line, c.pos).idx;
+        if (c.model.trailer) { c.trackIdx = idx; continue; }
         const keepBest = c.finished ? c.bestLap : -1;
         const lapped = c.trackProgress(idx, line.length, this.time);
         if (keepBest >= 0) c.bestLap = keepBest; // laps after the flag are a cool-down, not race laps
@@ -131,9 +166,9 @@ export class World {
           if (this.raceLaps && !c.finished && c.laps >= this.raceLaps) {
             c.finished = true;
             c.finishTime = this.time;
+            c.brought = !!c.towing;
             this.finishOrder.push(c.id);
-            if (this.flagAt < 0) this.flagAt = this.time;
-            this.events.push({ t: 'finish', car: c.id, pos: this.finishOrder.length, time: this.time });
+            this.events.push({ t: 'finish', car: c.id, pos: this.mustTow ? this.standings().indexOf(c) + 1 : this.finishOrder.length, time: this.time });
           }
         }
         if (this.raceLaps && !c.finished) {
@@ -142,8 +177,10 @@ export class World {
           while (cp >= 0 && sp.length <= cp) sp.push(this.time);
         }
       }
+      // the flag is for the winner: somebody home without what they were towing has not won while anyone still can
+      if (this.flagAt < 0 && this.finishOrder.some((id) => !this.short(this.car(id)!) || !this.racers.some((c) => !c.wrecked && !this.short(c)))) this.flagAt = this.time;
       if (this.raceLaps && this.flagAt >= 0) {
-        const running = this.cars.filter((c) => !c.wrecked && !c.finished);
+        const running = this.racers.filter((c) => !c.wrecked && !c.finished);
         // everyone still running gets to finish the lap they are on, within reason
         if (!running.length || this.time - this.flagAt > (this.arena.course ? 120 : 40)) this.finished = true;
       }
@@ -176,7 +213,7 @@ export class World {
       const n = line.length;
       let idx = c.trackIdx;
       // not on top of another truck: a little further back until there is room
-      for (let k = 0; k < 6 && this.cars.some((o) => o !== c && Math.hypot(o.pos.x - line[idx].x, o.pos.y - line[idx].y) < 6); k++) idx = Math.max(0, idx - 4);
+      for (let k = 0; k < 6 && this.cars.some((o) => o !== c && o !== c.towing && Math.hypot(o.pos.x - line[idx].x, o.pos.y - line[idx].y) < 6); k++) idx = Math.max(0, idx - 4);
       const a = line[idx], b = line[(idx + 2) % n];
       c.pos = { ...a };
       c.angle = Math.atan2(b.y - a.y, b.x - a.x);
@@ -200,9 +237,10 @@ export class World {
   /** current running order: finishers first, then by distance, wrecked cars last */
   standings(): Car[] {
     const fin = (c: Car) => this.finishOrder.indexOf(c.id);
-    return [...this.cars].sort((a, b) => {
+    return this.racers.sort((a, b) => {
       if (a.wrecked !== b.wrecked) return a.wrecked ? 1 : -1;
       if (a.wrecked) return this.progress(b) - this.progress(a);
+      if (this.short(a) !== this.short(b)) return this.short(a) ? 1 : -1;
       const fa = fin(a), fb = fin(b);
       if (fa >= 0 || fb >= 0) return fa < 0 ? 1 : fb < 0 ? -1 : fa - fb;
       return this.progress(b) - this.progress(a);
@@ -253,7 +291,7 @@ export class World {
     const line = this.arena.centerline;
     for (const c of this.cars) {
       const r = c.rig;
-      if (c.isPlayer || c.wrecked || this.arena.parked || this.arena.desert) continue;
+      if (c.isPlayer || c.model.trailer || c.wrecked || this.arena.parked || this.arena.desert) continue;
       // up on the bank beside a track: nothing to race on up there
       r.lost = line && !this.arena.inside(c.pos, 0) ? r.lost + dt : 0;
       // or wedged in a heap that nobody in it can drive out of
@@ -288,6 +326,9 @@ export class World {
   private touched(t: Touch, rnd: () => number) {
     const a = t.a.car, b = t.b?.car ?? null, [x, y] = t.p, up = Math.abs(t.n[2]) > 0.4;
     if (t.rub > 4 && t.hit < 3 && t.wheel === undefined && (t.push * a.invMass > 0.02 || !up)) this.events.push({ t: 'scrape', x, y, s: t.rub * (up ? 0.6 : 1), a: a.id });
+    for (const [s, way] of [[t.a, 1], [t.b, -1]] as const) if (s?.car.damage.structure.hollow) this.torn(t, s as Rig, way, rnd);
+    // walls that something is going through do nothing to it
+    if (t.folds?.car.damage.structure.hollow) return;
     const rolling = (c: Car | null) => (c?.rig.over ? c.rig : null);
     if (!b && up) {
       // the ground: a wheel at the end of its travel, or bodywork coming down
@@ -310,11 +351,56 @@ export class World {
       }
     } else {
       const n = { x: t.n[0], y: t.n[1] }, p = { x, y };
-      dmg = this.damageCar(a, p, n, t.hit, b ? heft(a.mass, b.mass) : 1.15, rnd, b);
-      if (b) dmg += this.damageCar(b, p, { x: -n.x, y: -n.y }, t.hit, heft(b.mass, a.mass), rnd, a);
+      dmg = this.damageCar(a, p, n, t.hit, b ? heft(a.mass, b.mass) * (b.damage.structure.hollow ? FLIMSY : 1) : 1.15, rnd, b);
+      if (b) dmg += this.damageCar(b, p, { x: -n.x, y: -n.y }, t.hit, heft(b.mass, a.mass) * (a.damage.structure.hollow ? FLIMSY : 1), rnd, a);
     }
     const r = rolling(a) ?? rolling(b), loud = r ? r.thump(t.hit * 0.6) : 1;
     if (loud) this.events.push({ t: 'impact', x, y, s: t.hit, a: a.id, b: b ? b.id : -1, dmg, loud });
+  }
+
+  /** what a touch does to a box of thin walls: all of it is a matter of how much work was done on them */
+  private torn(t: Touch, r: Rig, way: number, rnd: () => number) {
+    const c = r.car, b = r.body;
+    if (this.invincible.has(c.id) || !t.push) return;
+    const l = b.into([t.p[0] - b.p[0], t.p[1] - b.p[1], t.p[2] - b.p[2]]), n = b.into([t.n[0] * way, t.n[1] * way, t.n[2] * way]), low = l[2] < r.boxes[0].hi[2] + 0.02, by = t.a === r ? t.b?.car : t.a.car;
+    const blow = t.hit > 1.5 ? (t.push * t.hit) / 2 : 0, walls = t.folds === r;
+    const work = walls ? t.push * t.hit * TORN.wall : t.wheel !== undefined ? (t.hit > 2.5 ? blow * TORN.jolt : 0) : blow * (low ? TORN.chassis : TORN.wall * 0.5) + (low || t.rub < 2 ? 0 : t.push * t.grip * t.rub * TORN.slide);
+    if (work <= 0) return;
+    if (by && t.hit > 1.8) c.sinceContact = 0;
+    if (walls && t.hit > 1.5 && r.crunch()) this.events.push({ t: 'impact', x: t.p[0], y: t.p[1], s: Math.min(6, t.hit), a: t.a.car.id, b: t.b?.car.id ?? -1, dmg: 0, loud: 0.5 });
+    // a wheel only comes off when something hits it, hard
+    if (low && t.wheel === undefined && blow > 9000) c.wheels.forEach((_, i) => {
+      const w = c.wheelBase(i), d = c.damage;
+      if (d.wheelOff[i] || Math.hypot(w.x - l[0], w.y - l[1]) > 1.1) return;
+      d.wheels[i] -= (blow - 9000) / 30000;
+      if (d.wheels[i] <= 0) { d.wheels[i] = 0; d.wheelOff[i] = true; this.events.push({ t: 'wheeloff', car: c.id, i }); }
+    });
+    this.gone(c, c.damage.tear(work, l[0], l[1], n, low, rnd), by ?? null, rnd);
+  }
+  /** panels that have just come off a trailer, and whatever they were keeping in */
+  private gone(c: Car, off: PanelId[], by: Car | null, rnd: () => number) {
+    if (!off.length) return;
+    for (const panel of off) this.events.push({ t: 'panel', car: c.id, panel });
+    const walls = off.filter((p) => WALLS.includes(p)).length, who = by?.owner;
+    for (let i = 0; i < walls; i++) this.spill(c, rnd);
+    if (walls && who && who !== c.owner && !who.wrecked && this.countdown <= 0) this.award(who, c.damage.stands ? 100 : 500, (c.damage.stands ? 'WALL OFF ' : 'FLATTENED ') + c.name.toUpperCase());
+    c.applyHandling();
+    c.rig.dent();
+  }
+  private spill(c: Car, rnd: () => number) {
+    const d = c.damage, all = c.model.trailer!.aboard;
+    if (d.spilt >= all.length) return;
+    // out of whichever wall has gone
+    const open = WALLS.filter((w) => !d.attached(w)), w = open[Math.floor(rnd() * open.length)] ?? 'boot', { hl, hw } = d.deform;
+    const p = w === 'bonnet' ? [hl, 0] : w === 'boot' ? [-hl, 0] : [(w.startsWith('wing') ? 0.5 : -0.5) * hl, (w.endsWith('L') ? -1 : 1) * hw], q = c.toWorld(p[0], p[1]);
+    this.events.push({ t: 'spill', car: c.id, what: all[d.spilt++], x: q.x, y: q.y, z: c.z + c.model.rideHeight + 0.5 });
+  }
+  /** things sliding about in a trailer with a wall gone find the way out */
+  private shake(c: Car, dt: number, rnd: () => number) {
+    const d = c.damage, open = WALLS.filter((w) => !d.attached(w)).length;
+    if (!open || d.spilt >= c.model.trailer!.aboard.length || this.invincible.has(c.id)) return;
+    const thrown = clamp((Math.hypot(c.aLong, c.aLat) - 4) / 10, 0, 1) + (c.rig.over ? 1 : 0);
+    if (rnd() < thrown * open * 0.12 * dt) { this.spill(c, rnd); c.applyHandling(); }
   }
 
   /** something standing on a car, folding it up from above */
@@ -325,6 +411,7 @@ export class World {
       const p = c.toWorld(lx, ly);
       this.events.push({ t: 'crush', car: c.id, by: by.id, x: p.x, y: p.y, s: Math.max(...by.rig.gear.load) / 9000 });
     }
+    if (d.structure.hollow) { this.gone(c, d.tear(lost.cabin * 60000, lx, ly, [0, 0, -1], false, rnd).concat(d.attached('roof') ? [] : d.tear(lost.cabin * 60000, lx, ly, [0, 0, 0], false, rnd)), by, rnd); return; }
     const pop = (id: PanelId) => {
       if (!d.attached(id)) return;
       d.panel[id] = Math.max(0, d.panel[id] - (lost.cabin * 14 + lost.body * 20) * (0.6 + rnd() * 0.8));
@@ -356,20 +443,20 @@ export class World {
 
   /** a roll or a hard landing (what it hurts depends on `OffRoad.fragile`): bends the suspension, dents whatever met the ground, folds the roof, shakes panels loose */
   private knocked(c: Car, k: Knock, rnd: () => number) {
-    if (c.wrecked || this.invincible.has(c.id)) return;
+    if (c.wrecked || c.damage.structure.hollow || this.invincible.has(c.id)) return;
     const d = c.damage;
     if (k.wheel !== undefined) {
       const over = k.speed - KNOCK.wheel, i = k.wheel;
       if (over <= 0) return;
       d.wheels[i] = Math.max(KNOCK.wheelLeft, d.wheels[i] - over * 0.045 * (0.7 + rnd() * 0.6));
       d.toe[i] = clamp(d.toe[i] + (rnd() - 0.5) * over * 0.03, -0.12, 0.12);
-      if (i < 2) {
+      if (c.wheelBase(i).x > 0) {
         d.steering = Math.max(Math.min(d.steering, 0.5), d.steering - over * 0.015);
-        if (d.steering < 0.85 && !d.steerPull) d.steerPull = i ? -1 : 1;
+        if (d.steering < 0.85 && !d.steerPull) d.steerPull = i % 2 ? -1 : 1;
       }
       d.chassis -= over * 0.004;
       // rolling over a corner takes the bodywork round that wheel with it
-      if (k.n[2] < 0.6) this.loosen(c, i > 1 ? 'boot' : i ? 'wingR' : 'wingL', over * 0.12 * (0.6 + rnd() * 0.8));
+      if (k.n[2] < 0.6) this.loosen(c, c.wheelBase(i).x < 0 ? 'boot' : i % 2 ? 'wingR' : 'wingL', over * 0.12 * (0.6 + rnd() * 0.8));
       if (d.wrecked) this.wreck(c);
       return;
     }
@@ -406,7 +493,7 @@ export class World {
   }
 
   private damageCar(c: Car, p: { x: number; y: number }, pushDir: { x: number; y: number }, speed: number, massFactor: number, rnd: () => number, other: Car | null) {
-    if (c.wrecked || this.invincible.has(c.id)) return 0;
+    if (c.wrecked || c.damage.structure.hollow || this.invincible.has(c.id)) return 0;
     const l = c.toLocal(p);
     // n pushes `a` away from `b`; for the car being dented, the push direction is into its body
     const ca = Math.cos(c.angle), sa = Math.sin(c.angle);
@@ -414,13 +501,13 @@ export class World {
     // snap the contact point onto the body outline so the dent starts at the skin
     const E = c.ext;
     const lp = c.truck ? { x: clamp(l.x, -c.halfL, c.halfL), y: clamp(l.y, -c.halfW, c.halfW) } : { x: clamp(l.x, -E.rear, E.front), y: clamp(l.y, -E.left, E.right) };
-    const wheels = [0, 1, 2, 3].map((i) => c.wheelBase(i));
+    const wheels = c.wheels.map((_, i) => c.wheelBase(i));
     const res = c.damage.applyImpact(speed, massFactor, lp.x, lp.y, dl.x, dl.y, wheels, rnd, c.model.wheelRadius, this.mode === 'lcs' ? 1.35 : 1);
     c.updateExtents();
     if (c.truck) {
       // axles like these don't come off
       const d = c.damage;
-      for (let i = 0; i < 4; i++) { d.wheelOff[i] = false; d.wheels[i] = Math.max(0.4, d.wheels[i]); d.wheelShift[i] = { x: 0, y: 0 }; }
+      for (let i = 0; i < d.wheels.length; i++) { d.wheelOff[i] = false; d.wheels[i] = Math.max(0.4, d.wheels[i]); d.wheelShift[i] = { x: 0, y: 0 }; }
       res.ev = res.ev.filter((e) => !e.startsWith('wheeloff'));
     }
     for (const e of res.ev) {
@@ -428,7 +515,9 @@ export class World {
       if (e === 'fire') this.events.push({ t: 'fire', car: c.id });
       if (e.startsWith('panel:')) this.events.push({ t: 'panel', car: c.id, panel: e.slice(6) as PanelId });
     }
-    if (other && res.dmg > 0.5) {
+    // what somebody's trailer does is down to them
+    other = other?.owner ?? null;
+    if (other && other !== c && res.dmg > 0.5) {
       c.lastHitBy = other.id;
       c.lastHitTime = this.time;
       if (!other.wrecked && this.countdown <= 0) {
