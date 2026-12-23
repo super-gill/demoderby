@@ -1,5 +1,6 @@
 import { crushYard, testYard } from '../../sim/arena';
 import { desertLoop } from '../../sim/desert';
+import { provingGround } from '../../sim/proving';
 import { rattlesnakeRun } from '../../sim/rattlesnake';
 import { DerbyProfile } from '../ai/derby';
 import { EventDef, GREEN, YELLOW } from './event';
@@ -32,4 +33,8 @@ export const RATTLESNAKE: EventDef = {
 export const DESERT_LOOP: EventDef = {
   ...DESERT, id: 'desert', label: 'DESERT TEST LOOP', tone: 'practice', arena: () => desertLoop(1),
   intro: ({ say }) => { say.push('Follow the flags. Find the speed that floats the whoops, and lift where a jump would throw you too far', YELLOW); say.push(camera, GREEN); },
+};
+export const PROVING: EventDef = {
+  ...DESERT, id: 'proving', label: 'PROVING GROUND', tone: 'practice', arena: () => provingGround(1),
+  intro: ({ say }) => { say.push('Hit the water flat out and it holds you up. Slow down in it and you sink', YELLOW); say.push(camera, GREEN); },
 };

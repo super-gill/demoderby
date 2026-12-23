@@ -44,7 +44,7 @@ An arena can carry a `Terrain` (`src/sim/terrain.ts`), a grid of heights read by
 
 `rattlesnakeRun()` in `src/sim/rattlesnake.ts` is the full course: 2.4 km in six named sections. `COURSE` is a table of corners, each with its radius, its banking and the leg out of it (how high the land is and what bumps are on it). `course: true` on an arena means it has to be followed: cutting across to another part does not count, and R goes back to where the course was left. `sections` turns on the section clock (`src/game/laptimer.ts`), which keeps the best lap and best sections in the browser. Posts of kind `rock` are solid and too tall to land on.
 
-Rivals on rolling ground are `RoughProfile` in `src/game/ai/rough.ts`. It reads the terrain along the course once: corner speed from grip, and over every crest the fastest take-off whose landing is not too hard, then the braking for both. Skill moves those limits, consistency sets how often one is misjudged. It rights itself after a roll and is put back on the course if lost, no quicker than a driver with an R key. The race on Rattlesnake Run is two laps against five of them (`DESERT_RACE` in `src/game/events/race.ts`).
+Rivals on rolling ground are `RoughProfile` in `src/game/ai/rough.ts`. It reads the terrain along the course once: corner speed from grip, and over every crest the fastest take-off whose landing is not too hard, then the braking for both. Skill moves those limits, consistency sets how often one is misjudged. It rights itself after a roll and is put back on the course if lost, no quicker than a driver with an R key. The race on Rattlesnake Run is two laps against five of them (`DESERT_RACE` in `src/game/events/race.ts`). How each kind of vehicle likes to be driven is a `Manner`: on tracks they keep the power on in a slide, take harder landings and ease the steering at a crawl, so they can pull themselves out of a bog.
 
 ## Tank
 
@@ -54,6 +54,8 @@ Rivals on rolling ground are `RoughProfile` in `src/game/ai/rough.ts`. It reads 
 - `bow`: the hull slopes up to its nose and tail, so it bears down on what is lower than that and rides over it (`overBow` in `solid.ts`). The same slope meets the ground, so the nose does not catch on what the tracks are climbing.
 
 Its weight does the flattening, through the same `crush` as everything else, and its strength is the `hull` construction in `build.ts`. `src/render/tank.ts` draws it, laying each track link by link round the wheels where their springs have them.
+
+`RACING_TANK` (Gladys) is a second set of numbers on the same tracks, with its own menu row. What makes it slide where Beryl grips is that `corner` asks for harder turning than `scrub` leaves its tracks able to hold, so with the power on it settles into a drift, and `counterSteer` keeps that from winding up into a spin. More `corner` or less `scrub` is looser. `open` leaves the driver out in a roll cage (`src/render/racingtank.ts`), and `pipes` are open exhausts, which are louder and spit flame on any vehicle that has them. `TANK_RACE` puts five more of them against you for three laps of the Proving Ground; its other races are the ordinary ones, against cars.
 
 ## Towing
 
@@ -69,6 +71,16 @@ A trailer is an ordinary `Car` whose model has a `trailer` (`src/sim/data.ts`): 
 ## Freestyle arena
 
 `stadium()` in `src/sim/arena.ts` lays out the dirt and scrap: humps can have flat tops, sloped sides and curved run-ups. `src/sim/freestyle.ts` watches the truck and scores the run; every value is in `TRICKS`. A truck with `stunts` can be turned over by its driver off a steep enough ramp, on any map. Run length and ramp height are in the tuning panel (T).
+
+Both tracks are joined by a diff locked solid, so they turn together until the driver steers. The steering goes by speed over the ground, except when the tank is hung up with one track in the air or its belly on something: then it goes by the treads themselves, and whichever has hold gets all of the engine (`steerTracks`).
+
+## Water and mud
+
+An arena can have `pools`: hollows with water or mud standing in them (`src/sim/pool.ts`). `wade` pushes on every wheel, stretch of track and piece of belly that is under the surface: it floats a little, is held back by the front it shows, is lifted by what it skims on, and is paddled along by its treads. Nothing in it knows one vehicle from another. Whether something skims, ploughs or bogs down is its weight against the size of what it rides on, and grip goes because the weight has come off the wheels. Every number is in `WATER` and `MUD`. Any vehicle can meet a pool on any map.
+
+The surface is only for show (`src/render/pools.ts`): a sheet of points with waves in water and slow-closing furrows in mud. Splashes, clods and mud sticking to paintwork are in `scene.ts`.
+
+Courses over rolling country are laid out by `layCourse` (`src/sim/course.ts`) from a table of corners and what lies between them: Rattlesnake Run, and the Proving Ground (`src/sim/proving.ts`), which has the water, the bogs and the big jumps. A leg's `dips` are its pools.
 
 ## Soft ground
 
@@ -122,12 +134,15 @@ Nothing in it may depend on the game mode or the venue. Put differences in the v
 - `node checks/go.mjs derby 6` rounds of The Pit between rivals.
 - `node checks/go.mjs race oval 3` whole races between rivals (`oval`, `figure8`, `circuit`, `rallycross` or `all`).
 - `node checks/go.mjs truck doris` what the trucks are loved for: wheelies, nose stands, saving a roll on the tyre edges, landings, and crawling over a crest (`dustdevil` for the trophy truck; add part of a test's name to run just that).
-- `node checks/go.mjs crush` Big Doris driven at parked cars from every angle, and at cars on their side or roof: does she get over, and are they flattened? (`crush bison list` for one car, naming the bad ones; `crush beryl` for the tank).
-- `node checks/go.mjs crawl` the tank at steep ramp ends and sheer walls from a near standstill, both ways round: it has to climb the first and refuse the second.
+- `node checks/go.mjs crush` Big Doris driven at parked cars from every angle, and at cars on their side or roof: does she get over, and are they flattened? (`crush bison list` for one car, naming the bad ones; `crush beryl` or `crush gladys` for a tank).
+- `node checks/go.mjs crawl` both tanks at steep ramp ends and sheer walls from a near standstill, both ways round: it has to climb the first and refuse the second.
 - `node checks/go.mjs weight` every weight and build of vehicle dropped on every other from three heights: how flat, how hurt and how often wrecked is each? Slow; name some to run just those, such as `weight doris longhorn,full` (the one on top, then the ones underneath; `half` and `full` are a Longhorn with a cage).
 - `node checks/go.mjs show 20` crooked ramp hits in the Dirt Dome, scored: tips, saves, crash flips.
 - `node checks/go.mjs events` rivals in the sprint and the desert race, and the big jump at five speeds (`events sprint 6` for one of them).
 - `node checks/go.mjs freak doris dome 5` minutes of a truck thrown about at random, flagging any frame where speed, spin, place or energy changes by more than something real could do.
+- `node checks/go.mjs beached` both tanks set down on top of a car at every sort of angle: do both tracks turn, and do they get themselves off?
+- `node checks/go.mjs tanks` whole races between racing tanks: lap times by skill, how often each goes over or is fetched back, and who gets home (`tanks baja 1` for the trophy trucks, `tanks proving 1 0.6 Doris` for Big Doris alone on the Proving Ground, `tanks tankRace 1 0.95` for one driver alone).
+- `node checks/go.mjs wade` every vehicle through a trough of water and one of mud, at different speeds: how much of its weight is still on the ground, what it comes out doing, whether it sticks or rolls. `wade gladys 0.5` is one vehicle, half a metre deep.
 - `node checks/go.mjs ruts` soft ground: how deep each vehicle digs, how it drives there against hard ground, whether anything gets stuck in a hole, and whether the same run comes out the same twice. Slow; name a part, such as `ruts driven`. The ground is hard in the other checks unless asked: `freak doris ruts` (or `softcrush`, `pit`, `oval` and others), `show 40 0 1 1`, `truck doris wheelie soft`, `derby 6 1`, `race oval 3 1`, `events sprint 6 1`, `night 3 me 1`.
 - `node checks/go.mjs rest` soft ground against hard: does everything come fully to rest in its own ruts (`rest still`), does bodywork slide over them without digging in (`rest slide`), and do tyres cross them without a jolt (`rest tyres`)? Add part of a vehicle's name to run just that. Fails if anything rocks, or is stopped short or tipped over driving straight.
 - `node checks/go.mjs idle Doris` lets go of everything at random moments on a churned dome floor and waits: no pedals, so nothing may set it moving.

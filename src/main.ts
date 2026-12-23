@@ -174,6 +174,7 @@ function repairAll(w: World, c: Car) {
 const DIFFS: [string, number | null][] = [['OPEN: each wheel turns as it likes', 0], ['WELDED: both wheels always turn together', 1], ['AS STANDARD', null]];
 let diff = 2;
 function nextDiff(c: Car) {
+  if (c.model.monster?.tracks) { hud.push('TRACKS: no diff to change, both always turn together until you steer', '#58d16a'); return; }
   diff = (diff + 1) % DIFFS.length;
   const end = c.handling.drive === 'FWD' ? 'diffFront' : 'diffRear';
   c.handling[end] = DIFFS[diff][1] ?? modelHandling(c.model)[end];

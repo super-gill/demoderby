@@ -53,14 +53,15 @@ export class Audio {
     const dmg = 1 - c.damage.engine;
     if (c.damage.sputter > 0) base *= 0.5;
     if (c.model.monster?.light) base *= c.air > 0.15 && thr ? 1.15 : 0.85; // race V8, spinning up with its wheels off the ground
+    else if (c.model.pipes) base *= c.air > 0.15 && thr ? 1.25 : 1; // twelve cylinders and no silencers
     else if (c.model.monster?.tracks) base = c.wrecked ? 0 : (base + (c.rig.gear.turning ? 14 : 0)) * 0.42; // a very big diesel, working hard to turn
     else if (c.truck) base *= 0.62; // big lazy V8
     if (c.model.bus) base *= 0.5; // slow-revving diesel
     base *= 1 + (Math.random() - 0.5) * dmg * 0.25; // rough running
     this.eng.o1.frequency.setTargetAtTime(base, t, 0.05);
     this.eng.o2.frequency.setTargetAtTime(base * 0.5, t, 0.05);
-    this.eng.f.frequency.setTargetAtTime(300 + thr * 900 + sp * 15, t, 0.08);
-    this.eng.g.gain.setTargetAtTime(c.wrecked ? 0 : 0.07 + thr * 0.07, t, 0.05);
+    this.eng.f.frequency.setTargetAtTime((300 + thr * 900 + sp * 15) * (c.model.pipes ? 1.6 : 1), t, 0.08);
+    this.eng.g.gain.setTargetAtTime(c.wrecked ? 0 : (0.07 + thr * 0.07) * (c.model.pipes ? 1.5 : 1), t, 0.05);
     this.crowd!.g.gain.setTargetAtTime(0.015 + excitement * 0.06, t, 0.3);
   }
 
@@ -76,7 +77,8 @@ export class Audio {
       } else if (e.t === 'crush' || e.t === 'land') {
         const d = Math.hypot(e.x - listener.pos.x, e.y - listener.pos.y);
         this.crash(Math.min(e.t === 'crush' ? 0.5 : 0.8, 0.12 + e.s * 0.08) * Math.min(1, 12 / (d + 4)));
-      } else if (e.t === 'spill') this.thump(0.5 * Math.min(1, 14 / (Math.hypot(e.x - listener.pos.x, e.y - listener.pos.y) + 4)));
+      } else if (e.t === 'splash') this.slosh(Math.min(1, 0.35 + e.s * 0.4) * Math.min(1, 14 / (Math.hypot(e.x - listener.pos.x, e.y - listener.pos.y) + 4)), e.of === 'mud');
+      else if (e.t === 'spill') this.thump(0.5 * Math.min(1, 14 / (Math.hypot(e.x - listener.pos.x, e.y - listener.pos.y) + 4)));
       else if (e.t === 'wheeloff' || e.t === 'fire') this.crash(0.4);
     }
   }
@@ -94,6 +96,20 @@ export class Audio {
     const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(55 + Math.random() * 35, t); o.frequency.exponentialRampToValueAtTime(32, t + 0.18);
     const og = ctx.createGain(); og.gain.setValueAtTime(vol * 0.6, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
     o.connect(og); og.connect(this.master!); o.start(t); o.stop(t + 0.22);
+  }
+
+  /** a splash: a slap, then the hiss of it coming down again. Mud is all slap */
+  private slosh(vol: number, mud: boolean) {
+    if (vol < 0.03) return;
+    const ctx = this.ctx!, t = ctx.currentTime, long = mud ? 0.35 : 1.1;
+    const src = ctx.createBufferSource(); src.buffer = this.noise!; src.playbackRate.value = mud ? 0.45 : 0.9;
+    const f = ctx.createBiquadFilter(); f.type = mud ? 'lowpass' : 'bandpass'; f.Q.value = 0.5;
+    f.frequency.setValueAtTime(mud ? 700 : 900, t); f.frequency.exponentialRampToValueAtTime(mud ? 160 : 3200, t + long);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(vol * 0.8, t + 0.03); g.gain.exponentialRampToValueAtTime(vol * 0.25, t + long * 0.35); g.gain.exponentialRampToValueAtTime(0.001, t + long);
+    src.connect(f); f.connect(g); g.connect(this.master!);
+    src.start(t, Math.random()); src.stop(t + long);
+    this.thump(vol * 0.7);
   }
 
   private crash(vol: number) {

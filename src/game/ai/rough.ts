@@ -8,6 +8,20 @@ import type { AIDriver, AIProfile } from './driver';
 
 const G = 9.81, STEP = 2, TOP = 34, SLOWEST = 9;
 
+/** How a kind of vehicle likes to be driven. */
+interface Manner {
+  /** how much harder a landing it will take, and how much gentler it has to be slowed, than a truck */
+  nerve: number; slow: number;
+  /** how far sideways before the driver lifts, rad, and how eagerly the slide is gathered up */
+  loose: number; gather: number;
+  /** how quickly it goes back to the line it would like, with nobody in the way: a share of the way each second */
+  settle: number;
+}
+const WHEELS: Manner = { nerve: 1, slow: 1, loose: 0.3, gather: 1, settle: 1.8 };
+/** Tracks go round bends sideways with the power on, so a slide is only trouble once it is nearly broadside. */
+const TRACKS: Manner = { nerve: 1.3, slow: 0.8, loose: 0.9, gather: 0.5, settle: 0.6 };
+const mannerOf = (c: Car) => (c.model.monster?.tracks ? TRACKS : WHEELS);
+
 /** What the course is like, the same for every driver: the line to take and the shape of the ground along it. */
 interface Course {
   n: number;
@@ -65,7 +79,7 @@ function flight(c: Course, k: number, v: number): { hit: number; on: number } | 
 /** Reads the whole course once: corners by grip, crests by how hard the landing would be, then the braking for both. */
 function plan(arena: Arena, me: Car, skill: number): Float32Array {
   const c = survey(arena), n = c.n, mu = Math.min(me.handling.gripFront, me.handling.gripRear) * arena.surfaceGrip;
-  const lateral = mu * lerp(0.42, 0.68, skill), nerve = lerp(3.2, 6.4, skill), top = lerp(21, TOP, skill), slow = mu * G * lerp(0.35, 0.55, skill);
+  const t = mannerOf(me), lateral = mu * lerp(0.42, 0.68, skill), nerve = lerp(3.2, 6.4, skill) * t.nerve, top = lerp(21, TOP, skill), slow = mu * G * lerp(0.35, 0.55, skill) * t.slow;
   const dare = new Float32Array(n), land: { i: number; to: number }[] = [];
   for (let i = 0; i < n; i++) {
     dare[i] = Math.min(top, Math.sqrt((lateral * G) / Math.max(Math.abs(c.bend[i]), 1e-4)));
@@ -110,16 +124,18 @@ export const RoughProfile: AIProfile = {
     if (m.over > 7 || m.lost > 2.5 || m.idle > 9) { w.putBack(me); m.over = m.lost = m.idle = m.back = 0; m.mark = me.trackIdx; return idle; }
     if (over) return idle;
 
+    const tracks = !!me.model.monster?.tracks, t = mannerOf(me);
     const f = me.forward, vF = me.vel.x * f.x + me.vel.y * f.y, speed = me.speed;
     const facing = wrapAngle(Math.atan2(c.ty[i], c.tx[i]) - me.angle);
     if (me.air > 0.05) {
-      // in the air: bring the nose to the angle of what it is about to come down on
+      // in the air: bring the nose to the angle of what it is about to come down on. Tracks hardly tip it, and would only land locked
       const on = (i * FINE + Math.round((speed * 0.35) / (STEP / FINE))) % c.ground.length, k = c.ground.length;
       const lie = Math.atan((c.ground[(on + 4) % k] - c.ground[(on + k - 4) % k]) / (8 * (STEP / FINE))), err = me.pitch + me.pitchRate * 0.3 - lie;
-      return { throttle: err < 0.05 ? 1 : 0, brake: err > 0.22 ? 1 : 0, steer: 0, handbrake: false };
+      return { throttle: err < 0.05 || tracks ? 1 : 0, brake: err > 0.22 && !tracks ? 1 : 0, steer: 0, handbrake: false };
     }
     if ((m.back ?? 0) > 0) { m.back -= dt; return { ...idle, brake: 1, steer: facing > 0 ? -1 : 1 }; }
-    if (d.stuckCheck(me, dt, 1.2) || (Math.abs(facing) > 2 && speed < 6)) m.back = 1.4;
+    // (two tanks nose to nose would back off and meet again for ever, if they both took as long about it)
+    if (d.stuckCheck(me, dt, 1.2) || (Math.abs(facing) > 2 && speed < 6)) m.back = tracks && w.cars.some((o) => o !== me && Math.hypot(o.pos.x - me.pos.x, o.pos.y - me.pos.y) < 7) ? 1.4 + d.rng.next() * 1.4 : 1.4;
 
     // --- the others: who is in the way, and who is alongside ---
     const at = (o: Car) => (o.pos.x - line[o.trackIdx].x) * -c.ty[o.trackIdx] + (o.pos.y - line[o.trackIdx].y) * c.tx[o.trackIdx];
@@ -139,13 +155,16 @@ export const RoughProfile: AIProfile = {
       shift = clamp(lat + side * 4 - c.off[(i + Math.round(lon / STEP)) % n], -half * 1.5, half * 1.5);
       if (Math.abs(gap) < 2.8) cap = Math.min(cap, Math.max(5, theirs + (lon - 6.5 - p.caution * 5) * 0.6));
     }
-    m.lane = (m.lane ?? 0) + (shift + nudge - (m.lane ?? 0)) * Math.min(1, dt * 1.8);
+    // (off the grid they keep to their own side to begin with: tanks that lean on each other climb each other)
+    if (tracks) m.lane ??= here - c.off[i];
+    m.lane = (m.lane ?? 0) + (shift + nudge - (m.lane ?? 0)) * Math.min(1, dt * (shift || nudge ? 1.8 : t.settle));
 
     // --- steering: at a point on the line ahead ---
     const j = (i + Math.max(2, Math.round((5 + speed * 0.4) / STEP))) % n, o = clamp(c.off[j] + m.lane, -half, half);
-    let steer = wrapAngle(Math.atan2(line[j].y + c.tx[j] * o - me.pos.y, line[j].x - c.ty[j] * o - me.pos.x) - me.angle) * (1.7 + p.skill * 0.6);
+    // (at a crawl, hauling on one track takes the pull off both, and it would never climb out of the water)
+    let steer = wrapAngle(Math.atan2(line[j].y + c.tx[j] * o - me.pos.y, line[j].x - c.ty[j] * o - me.pos.x) - me.angle) * (1.7 + p.skill * 0.6) * (tracks ? clamp(speed / 6, 0.35, 1) : 1);
     const slide = Math.atan2(me.vel.y * f.x - me.vel.x * f.y, Math.max(Math.abs(vF), 1));
-    if (Math.abs(slide) > 0.22 && speed > 5) steer = lerp(steer, slide * 1.8, clamp((Math.abs(slide) - 0.22) / 0.4, 0, 1) * (0.4 + 0.4 * p.skill));
+    if (Math.abs(slide) > 0.22 && speed > 5) steer = lerp(steer, slide * 1.8, clamp((Math.abs(slide) - 0.22) / 0.4, 0, 1) * (0.4 + 0.4 * p.skill) * t.gather);
 
     // --- speed: what it dares, judged a little differently for every stretch, and now and then badly wrong ---
     if ((m.judge ?? -1) !== Math.floor(i / 60)) { m.judge = Math.floor(i / 60); m.pace = 1 + (d.rng.next() - 0.55) * 0.24 * (1.15 - p.consistency) + (d.rng.next() < 0.03 + 0.1 * (1 - p.consistency) ? 0.28 : 0); }
@@ -154,7 +173,7 @@ export const RoughProfile: AIProfile = {
     want = Math.min(want * m.pace, cap) * (1 - (1 - me.damage.condition) * p.caution * 0.3);
     const fast = speed - want;
     let throttle = fast < -0.7 ? 1 : fast < 0.6 ? 0.45 : 0;
-    if (Math.abs(slide) > 0.3) throttle *= 0.5;
+    if (Math.abs(slide) > t.loose) throttle *= 0.5;
     const hot = me.damage.temp - 104;
     if (hot > 0) throttle *= clamp(1 - hot / 18, 0.3, 1);
     return { throttle, brake: fast > 1.5 ? clamp(fast / 6, 0.2, 1) : 0, steer: clamp(steer, -1, 1), handbrake: false };
