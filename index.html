@@ -81,7 +81,7 @@
     <div class="row" id="cars"></div>
     <div class="row" id="paints" style="align-items:center"></div>
     <div class="row">
-      <button id="playNight" class="main">BANGER NIGHT: HEAT · FIGURE 8 · FINAL</button>
+      <button id="playNight" class="main">BANGER NIGHT: HEAT · FIGURE 8 · CARAVANS · FINAL</button>
     </div>
     <div id="events"><button id="career" class="alt" disabled>CAREER (LATER)</button></div>
     <div class="keys">
@@ -5688,6 +5688,56 @@
     }
   };
 
+  // src/game/events/tow.ts
+  var yard = () => {
+    const a = testYard(1);
+    a.spawns = [
+      { p: { x: -36, y: 10 }, angle: 0 },
+      { p: { x: 20, y: 12 }, angle: Math.PI },
+      { p: { x: 45, y: -8 }, angle: -Math.PI / 2 },
+      { p: { x: 20, y: -14 }, angle: 0 },
+      { p: { x: -22, y: -14 }, angle: Math.PI },
+      { p: { x: -6, y: 22 }, angle: 0 }
+    ];
+    return a;
+  };
+  var TOW = {
+    mode: "sandbox",
+    ai: DerbyProfile,
+    reset: "repair",
+    arena: yard,
+    tow: CARAVAN,
+    one: "wake",
+    chase: true,
+    rivals: { count: 5, driver: () => ({ aggression: 0.5 }), parked: true },
+    hint: "R new car and caravan \xB7 1 wake/park the others \xB7 T tune \xB7 Esc menu",
+    intro: ({ say }) => {
+      say.push("Everybody has a caravan on. 1 wakes the others and they come for yours", YELLOW);
+      say.push("R gets you a new one", GREEN);
+    }
+  };
+  var TOW_YARD = { ...TOW, id: "tow", label: "TOW A CARAVAN", tone: "main" };
+  var TOW_BIG = { ...TOW, id: "towbig", label: "BIG DORIS WITH A CARAVAN", tone: "practice", vehicle: MONSTER_TRUCK };
+  var CARAVANS = {
+    mode: "track",
+    rivals: { count: 5, driver: (i) => ({ aggression: [0.95, 0.6, 0.9, 0.7, 0.85][i], caution: [0.1, 0.4, 0.2, 0.3, 0.15][i] }) },
+    tow: CARAVAN,
+    reset: "track",
+    spectate: true,
+    chase: true,
+    results: caravanResults,
+    hint: "R back on track \xB7 T tune \xB7 Esc menu",
+    setup: ({ w }) => {
+      w.mustTow = true;
+    },
+    intro: ({ w, say }) => {
+      say.push(`CARAVAN RACE: ${w.raceLaps} LAPS. THE CHASSIS IS ENOUGH, BUT BRING IT HOME`, WHITE);
+      say.push("Lose the hitch and you rank behind everyone still towing", YELLOW);
+    }
+  };
+  var CARAVAN_8 = { ...CARAVANS, id: "caravan8", label: "CARAVAN RACE: FIGURE 8", tone: "main", arena: () => figureEight(1), laps: 4, ai: Figure8Profile };
+  var CARAVAN_OVAL = { ...CARAVANS, id: "caravanoval", label: "CARAVAN RACE: OVAL", tone: "main", arena: () => oval(1), laps: 5, ai: RaceProfile };
+
   // src/sim/freestyle.ts
   var TRICKS = {
     /** points for a second in the air; longer flights are worth more per second */
@@ -6228,9 +6278,14 @@
       c.roll = c.pitch = c.rollRate = c.pitchRate = 0;
       const line = this.arena.centerline;
       if (line) {
-        const n = line.length;
+        const n = line.length, tail = c.towing ? c.model.length / 2 + c.towing.model.length : 0;
+        const free = (at) => !this.cars.some((o) => o !== c && o !== c.towing && Math.hypot(o.pos.x - at.x, o.pos.y - at.y) < 6);
+        const room = (i) => {
+          const p = line[i], q = line[(i + 2) % n], d = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+          return free(p) && (!tail || free({ x: p.x - (q.x - p.x) / d * tail, y: p.y - (q.y - p.y) / d * tail }));
+        };
         let idx = c.trackIdx;
-        for (let k = 0; k < 6 && this.cars.some((o) => o !== c && o !== c.towing && Math.hypot(o.pos.x - line[idx].x, o.pos.y - line[idx].y) < 6); k++) idx = Math.max(0, idx - 4);
+        for (let k = 0; k * 4 < n && !room(idx); k++) idx = (idx - 4 + n) % n;
         const a = line[idx], b = line[(idx + 2) % n];
         c.pos = { ...a };
         c.angle = Math.atan2(b.y - a.y, b.x - a.x);
@@ -6605,8 +6660,7 @@
   }
   function field({ def, w, rng, seed, controllers }, entry) {
     const { arena } = w, model = def.vehicle ?? entry.model, tuned = entry.tuned(model), r = def.rivals, mine = r?.playerSlot ?? 0;
-    if (model.bus) makeRoom(arena, 0);
-    if (def.tow && arena.centerline) arena.spawns = grid(arena.centerline, arena.trackWidth, Infinity, TOWING2);
+    if (model.bus || def.tow) makeRoom(arena, model.bus ? mine : void 0, !!def.tow);
     const at = arena.spawns[mine];
     const me = new Car(model, "You", entry.paint, 7, at.p, at.angle, entry.loadout, tuned ? { ...modelHandling(model), ...tuned } : void 0);
     me.isPlayer = true;
@@ -6644,8 +6698,8 @@
     return t;
   }
   var otherPaints = (mine) => PAINTS.filter((p) => p !== mine);
-  function makeRoom(arena, slot) {
-    if (arena.centerline) arena.spawns = grid(arena.centerline, arena.trackWidth, slot);
+  function makeRoom(arena, slot = Infinity, towing = false) {
+    if (arena.centerline) arena.spawns = grid(arena.centerline, arena.trackWidth, slot, towing ? TOWING2 : void 0);
   }
   function parkCars({ w, paint: paint2 }, rng) {
     const paints = otherPaints(paint2);
@@ -6758,9 +6812,11 @@
 
   // src/game/night.ts
   var NIGHT_EVENTS = [
-    { venue: "oval", title: "HEAT: SPEEDWAY OVAL", laps: 4, mul: 1 },
-    { venue: "figure8", title: "FIGURE 8", laps: 4, mul: 1 },
-    { venue: "pit", title: "FINAL: LAST CAR STANDING", laps: 0, mul: 2 }
+    { venue: "oval", title: "HEAT: SPEEDWAY OVAL", name: "Heat", laps: 4, mul: 1 },
+    { venue: "figure8", title: "FIGURE 8", name: "Figure 8", laps: 4, mul: 1 },
+    // everybody gets a caravan off the scrap pile for this one, and leaves what is left of it behind
+    { venue: "caravans", title: "CARAVAN RACE: BRING IT HOME", name: "Caravans", laps: 3, mul: 1 },
+    { venue: "pit", title: "FINAL: LAST CAR STANDING", name: "Final", laps: 0, mul: 2 }
   ];
   var PIT_MINUTES = 30;
   var POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
@@ -7005,7 +7061,7 @@
   }
 
   // src/game/banger.ts
-  var VENUES = { oval: OVAL, figure8: FIGURE8, pit: PIT };
+  var VENUES = { oval: OVAL, figure8: FIGURE8, caravans: CARAVAN_OVAL, pit: PIT };
   var $ = (id) => document.getElementById(id);
   var BangerNight = class {
     constructor(host2, model, color) {
@@ -7030,7 +7086,7 @@
       this.entrant.clear();
       const order = night.idx === 0 ? night.entrants.map((_, i) => i).sort(() => rng.next() - 0.5) : night.standings().reverse().map((e) => night.entrants.indexOf(e));
       const long = order.findIndex((ei) => night.entrants[ei].model.bus);
-      if (long >= 0) makeRoom(arena, long);
+      if (long >= 0 || def.tow) makeRoom(arena, long >= 0 ? long : void 0, !!def.tow);
       let player;
       order.forEach((ei, slot) => {
         const e = night.entrants[ei], sp = arena.spawns[slot % arena.spawns.length], sv = e.isPlayer ? host2.tuned(e.model) : null;
@@ -7043,6 +7099,7 @@
         c.tag = e.tag ?? "";
         w.cars.push(c);
         this.entrant.set(c.id, ei);
+        if (def.tow) bring(w, c, def.tow);
         if (e.isPlayer) player = c;
         controllers.push(e.isPlayer ? drive(c) : new AIDriver(c.id, seed + slot * 77, e.pers, def.ai));
       });
@@ -7059,15 +7116,15 @@
       if (n.done) return {
         title: champ.isPlayer ? "YOU WON THE NIGHT!" : `${champ.name.toUpperCase()} TAKES THE NIGHT`,
         again: "NEW NIGHT",
-        table: head("#", "Driver", "Car", "Heat \xB7 Figure 8 \xB7 Final", "", "Points") + n.standings().map((e, i) => row(e.isPlayer ? MINE : "", i + 1, e.name, e.model.name, e.places.join(" \xB7 "), "", e.points)).join("")
+        table: head("#", "Driver", "Car", NIGHT_EVENTS.map((e) => e.name).join(" \xB7 "), "", "Points") + n.standings().map((e, i) => row(e.isPlayer ? MINE : "", i + 1, e.name, e.model.name, e.places.join(" \xB7 "), "", e.points)).join("")
       };
       return {
         title: `${ev.title.split(":")[0]}: P${order.indexOf(me) + 1}`,
         again: "TO THE PITS",
         menu: "QUIT NIGHT",
-        table: head("Pos", "Driver", "Car", "Status", "Pts", "Night") + order.map((c, i) => {
+        table: head("Pos", "Driver", "Car", w.mustTow ? "Caravan" : "Status", "Pts", "Night") + order.map((c, i) => {
           const e = n.entrants[who(c)];
-          return row(c.isPlayer ? MINE : c.wrecked ? OUT2 : "", i + 1, driver(c), c.model.name, c.wrecked ? "Wrecked" : c.finished || !w.raceLaps ? "Finished" : "Running", `+${e.points - before.get(e)}`, e.points);
+          return row(c.isPlayer ? MINE : c.wrecked ? OUT2 : "", i + 1, driver(c), c.model.name, c.wrecked ? "Wrecked" : w.mustTow ? caravanOf(w, c) : c.finished || !w.raceLaps ? "Finished" : "Running", `+${e.points - before.get(e)}`, e.points);
         }).join("")
       };
     }
@@ -7543,56 +7600,6 @@
   var TANK_PIT = inTank(PIT, "tankPit", "THE PIT");
   var TANK_8 = inTank(FIGURE8, "tank8", "FIGURE 8");
   var TANK_DESERT = inTank(RATTLESNAKE, "tankDesert", "RATTLESNAKE RUN");
-
-  // src/game/events/tow.ts
-  var yard = () => {
-    const a = testYard(1);
-    a.spawns = [
-      { p: { x: -36, y: 10 }, angle: 0 },
-      { p: { x: 20, y: 12 }, angle: Math.PI },
-      { p: { x: 45, y: -8 }, angle: -Math.PI / 2 },
-      { p: { x: 20, y: -14 }, angle: 0 },
-      { p: { x: -22, y: -14 }, angle: Math.PI },
-      { p: { x: -6, y: 22 }, angle: 0 }
-    ];
-    return a;
-  };
-  var TOW = {
-    mode: "sandbox",
-    ai: DerbyProfile,
-    reset: "repair",
-    arena: yard,
-    tow: CARAVAN,
-    one: "wake",
-    chase: true,
-    rivals: { count: 5, driver: () => ({ aggression: 0.5 }), parked: true },
-    hint: "R new car and caravan \xB7 1 wake/park the others \xB7 T tune \xB7 Esc menu",
-    intro: ({ say }) => {
-      say.push("Everybody has a caravan on. 1 wakes the others and they come for yours", YELLOW);
-      say.push("R gets you a new one", GREEN);
-    }
-  };
-  var TOW_YARD = { ...TOW, id: "tow", label: "TOW A CARAVAN", tone: "main" };
-  var TOW_BIG = { ...TOW, id: "towbig", label: "BIG DORIS WITH A CARAVAN", tone: "practice", vehicle: MONSTER_TRUCK };
-  var CARAVANS = {
-    mode: "track",
-    rivals: { count: 5, driver: (i) => ({ aggression: [0.95, 0.6, 0.9, 0.7, 0.85][i], caution: [0.1, 0.4, 0.2, 0.3, 0.15][i] }) },
-    tow: CARAVAN,
-    reset: "track",
-    spectate: true,
-    chase: true,
-    results: caravanResults,
-    hint: "R back on track \xB7 T tune \xB7 Esc menu",
-    setup: ({ w }) => {
-      w.mustTow = true;
-    },
-    intro: ({ w, say }) => {
-      say.push(`CARAVAN RACE: ${w.raceLaps} LAPS. THE CHASSIS IS ENOUGH, BUT BRING IT HOME`, WHITE);
-      say.push("Lose the hitch and you rank behind everyone still towing", YELLOW);
-    }
-  };
-  var CARAVAN_8 = { ...CARAVANS, id: "caravan8", label: "CARAVAN RACE: FIGURE 8", tone: "main", arena: () => figureEight(1), laps: 4, ai: Figure8Profile };
-  var CARAVAN_OVAL = { ...CARAVANS, id: "caravanoval", label: "CARAVAN RACE: OVAL", tone: "main", arena: () => oval(1), laps: 5, ai: RaceProfile };
 
   // src/game/events/index.ts
   var MENU = [

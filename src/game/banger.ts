@@ -8,12 +8,13 @@ import type { Controller } from './controllers';
 import { PIT } from './events/derby';
 import { EventDef, Results, Run, Series, Store, YELLOW } from './events/event';
 import { FIGURE8, OVAL } from './events/race';
-import { MINE, OUT, driver, head, rankLcs, row } from './events/results';
-import { makeRoom } from './events/start';
+import { CARAVAN_OVAL } from './events/tow';
+import { MINE, OUT, caravanOf, driver, head, rankLcs, row } from './events/results';
+import { bring, makeRoom } from './events/start';
 import { Job, NIGHT_EVENTS, Night, NightVenue, PIT_MINUTES, jobsFor, restBetweenEvents } from './night';
 import { PREP_BUDGET, prepCost, prepSlots, prepSummary, setPrep } from './prep';
 
-const VENUES: Record<NightVenue, EventDef> = { oval: OVAL, figure8: FIGURE8, pit: PIT };
+const VENUES: Record<NightVenue, EventDef> = { oval: OVAL, figure8: FIGURE8, caravans: CARAVAN_OVAL, pit: PIT };
 const $ = (id: string) => document.getElementById(id)!;
 
 /** What a night needs from the game around it */
@@ -26,7 +27,7 @@ export interface Host {
   tuned(m: CarModel): Partial<Handling> | undefined;
 }
 
-/** The banger night as it is played: prep, three events with the damage carried through, and the pits in between. The rules of it are in night.ts */
+/** The banger night as it is played: prep, four events with the damage carried through, and the pits in between. The rules of it are in night.ts */
 export class BangerNight implements Series {
   private night: Night;
   /** which entrant each car in the current event is */
@@ -46,7 +47,7 @@ export class BangerNight implements Series {
     this.entrant.clear();
     const order = night.idx === 0 ? night.entrants.map((_, i) => i).sort(() => rng.next() - 0.5) : night.standings().reverse().map((e) => night.entrants.indexOf(e));
     const long = order.findIndex((ei) => night.entrants[ei].model.bus);
-    if (long >= 0) makeRoom(arena, long);
+    if (long >= 0 || def.tow) makeRoom(arena, long >= 0 ? long : undefined, !!def.tow);
     let player: Car | undefined;
     order.forEach((ei, slot) => {
       const e = night.entrants[ei], sp = arena.spawns[slot % arena.spawns.length], sv = e.isPlayer ? host.tuned(e.model) : null;
@@ -59,6 +60,7 @@ export class BangerNight implements Series {
       c.tag = e.tag ?? '';
       w.cars.push(c);
       this.entrant.set(c.id, ei);
+      if (def.tow) bring(w, c, def.tow);
       if (e.isPlayer) player = c;
       controllers.push(e.isPlayer ? drive(c) : new AIDriver(c.id, seed + slot * 77, e.pers!, def.ai));
     });
@@ -74,13 +76,13 @@ export class BangerNight implements Series {
     const champ = n.standings()[0];
     if (n.done) return {
       title: champ.isPlayer ? 'YOU WON THE NIGHT!' : `${champ.name.toUpperCase()} TAKES THE NIGHT`, again: 'NEW NIGHT',
-      table: head('#', 'Driver', 'Car', 'Heat · Figure 8 · Final', '', 'Points') + n.standings().map((e, i) => row(e.isPlayer ? MINE : '', i + 1, e.name, e.model.name, e.places.join(' · '), '', e.points)).join(''),
+      table: head('#', 'Driver', 'Car', NIGHT_EVENTS.map((e) => e.name).join(' · '), '', 'Points') + n.standings().map((e, i) => row(e.isPlayer ? MINE : '', i + 1, e.name, e.model.name, e.places.join(' · '), '', e.points)).join(''),
     };
     return {
       title: `${ev.title.split(':')[0]}: P${order.indexOf(me) + 1}`, again: 'TO THE PITS', menu: 'QUIT NIGHT',
-      table: head('Pos', 'Driver', 'Car', 'Status', 'Pts', 'Night') + order.map((c, i) => {
+      table: head('Pos', 'Driver', 'Car', w.mustTow ? 'Caravan' : 'Status', 'Pts', 'Night') + order.map((c, i) => {
         const e = n.entrants[who(c)];
-        return row(c.isPlayer ? MINE : c.wrecked ? OUT : '', i + 1, driver(c), c.model.name, c.wrecked ? 'Wrecked' : c.finished || !w.raceLaps ? 'Finished' : 'Running', `+${e.points - before.get(e)!}`, e.points);
+        return row(c.isPlayer ? MINE : c.wrecked ? OUT : '', i + 1, driver(c), c.model.name, c.wrecked ? 'Wrecked' : w.mustTow ? caravanOf(w, c) : c.finished || !w.raceLaps ? 'Finished' : 'Running', `+${e.points - before.get(e)!}`, e.points);
       }).join(''),
     };
   }
