@@ -1143,7 +1143,7 @@
   };
 
   // src/sim/data.ts
-  var OFF_ROAD = { droop: 0.38, travel: 0.62, spread: [2.9, 1.25], rearSteer: 0.55, bar: 0, squat: 1, steady: 1, trim: 1.6, swing: 3.2, hush: 2, edge: 1.35, stunts: true, dig: 0, fragile: "body", light: false };
+  var OFF_ROAD = { droop: 0.38, travel: 0.62, spread: [2.9, 1.25], rearSteer: 0.55, bar: 0, squat: 1, steady: 1, trim: 1.6, flywheel: 0.038, edge: 1.35, stunts: true, dig: 0, fragile: "body", light: false };
   var CAR_MODELS = [
     {
       id: "pip",
@@ -1430,8 +1430,7 @@
       bounce: 0.15,
       steady: 1,
       trim: 0.8,
-      swing: 0.8,
-      hush: 0,
+      flywheel: 0.013,
       edge: 0.6,
       stunts: false,
       dig: 0.45,
@@ -4252,18 +4251,10 @@
   };
 
   // src/sim/balance.ts
-  var BALANCE2 = 0.8;
-  var STAND2 = { rise: 0.5, drop: 0.7, gone: 1.45, after: 0.4 };
-  var RAMP = 0.5;
+  var RISE = 0.5;
+  var DROP = 0.7;
   var ON_END = 1.4;
   var FLIP_RATE2 = 2.9;
-  var EDGE_STEER = 0.65;
-  var holdUp2 = (up, rate, pedal, t) => {
-    const riding = t > STAND2.after;
-    const heave = 8.6 * Math.sin(clamp(up, 0, 1)) * clamp((0.95 - up) / 0.2, 0, 1);
-    if (pedal) return pedal * (clamp(15 * (Math.max(2 * (BALANCE2 - up), riding ? STAND2.rise : -Infinity) - rate), -15, 15) + heave);
-    return riding && up > BALANCE2 && up < STAND2.gone ? clamp(15 * (-STAND2.drop - rate), -15, 0) * clamp((up - BALANCE2) / 0.15, 0, 1) : 0;
-  };
   var Balance = class {
     constructor(spec) {
       /** up on one axle with the other in the air: up to 1 on the rear (a wheelie), down to -1 on the front (a nose stand) */
@@ -4274,28 +4265,27 @@
       this.resting = false;
       /** how far off level it was when that end last had weight on it: the front hanging over the top of a ramp is no wheelie, however steep the ramp */
       this.from = 0;
-      /** seconds a pedal has been held down like that, and since anything last touched */
-      this.lean = 0;
+      /** seconds since anything last touched */
       this.slip = 0;
       /** it left a steep ramp nose-high, so the driver can flip it: seconds spent turning it so far, -1 = not that kind of jump */
       this.flipT = -1;
       this.how = { ...OFF_ROAD, ...spec };
     }
     reset() {
-      this.stand = this.standT = this.lean = this.slip = this.from = 0;
+      this.stand = this.standT = this.slip = this.from = 0;
       this.resting = false;
       this.flipT = -1;
     }
     /** how it is standing, from what touched last step: before the wheels turn. Returns what is to be done with the pedals, if anything */
     look(r, dt) {
-      const c = r.car, b = r.body, { gear } = r, { F, Y, Z } = b, dead = c.wrecked;
+      const c = r.car, b = r.body, { gear } = r, { F, Y, Z } = b, dead = c.wrecked, m = c.mass, h = c.handling;
       const down = gear.load.map((q, i) => q > 0 || gear.pressed[i] > 0), loaded = down.some((q) => q), front = down.slice(0, 2).some((q) => q), back = down.slice(2).some((q) => q);
       if (!r.touching && !loaded) {
         if (this.slip === 0) this.flipT = this.how.stunts && F[2] > 0.3 && b.v[2] > 5 && b.v[2] > c.speed * 0.6 ? 0 : -1;
         this.slip += dt;
       } else this.slip = 0;
       const end = Math.atan2(F[2], Z[2]) - r.slope.pitch, way = Math.sign(end), high = Math.abs(end), scraping = r.scraping;
-      if (front && back) this.from = Math.atan2(F[2], Z[2]) - r.slope.pitch;
+      if (front && back) this.from = end;
       else if (this.slip > 0.25) this.from = 0;
       const risen = this.stand ? high : high - Math.max(0, way * this.from) * clamp((6 - c.speed) / 3, 0, 1);
       const one = loaded ? way > 0 ? back && !front : front && !back : this.resting && Math.sign(this.stand) === way && this.slip < 0.15;
@@ -4304,42 +4294,30 @@
       this.resting = up && (scraping || high > ON_END);
       this.standT = up ? this.standT + dt : Math.max(0, this.standT - dt * 3);
       if (!up) return this.how.stunts && Math.abs(Y[2]) > 0.4 && loaded && !dead ? { throttle: 1, brake: 1, along: dot3(b.v, F), feather: 0.6 } : void 0;
-      const ease3 = this.resting ? 1 : clamp(1 - (high - BALANCE2) / 0.45, this.standT > STAND2.after ? 0.35 : 0, 1), along2 = c.vel.x * Math.cos(c.angle) + c.vel.y * Math.sin(c.angle);
-      return { throttle: way > 0 ? ease3 : 1, brake: way < 0 ? along2 > 0.5 ? 0.6 * ease3 : ease3 : 1, along: along2 };
-    }
-    /** the twists themselves, after the wheels have pushed */
-    act(r, dt) {
-      const c = r.car, b = r.body, { F, Y, Z, w } = b, m = c.mass, s = this.how, tq = [0, 0, 0];
-      const dead = c.wrecked, thr = dead ? 0 : c.controls.throttle, brk = dead ? 0 : c.controls.brake, steer = dead ? 0 : c.controls.steer;
-      const rising = -dot3(w, Y);
-      if (this.stand) {
-        const way = Math.sign(this.stand), tilt = way * Math.atan2(F[2], Z[2]), rate = way * rising, hold = way > 0 ? thr : brk, other = way > 0 ? brk : thr;
-        this.lean = this.resting && hold ? this.lean + dt : this.resting ? 0 : Math.max(0, this.lean - dt);
-        const tip = clamp((this.lean - 0.5) / 0.7, 0, 1), sure = clamp((tilt - 0.45) / 0.3, 0, 1);
-        const push = other && tilt > BALANCE2 ? other * clamp(15 * (-STAND2.drop - rate), -15, 0) : this.resting ? tip * clamp(22 * (1.2 - rate), 0, 30) - (1 - tip) * clamp(15 * rate + (hold ? 5 : 0), -15, 15) : holdUp2(tilt, rate, hold, this.standT);
-        const nose = push * this.stand * m, roll = clamp(-Y[2] * 14 - dot3(w, F) * 4, -7, 7) * m * sure, along2 = c.vel.x * Math.cos(c.angle) + c.vel.y * Math.sin(c.angle);
-        for (let k = 0; k < 3; k++) tq[k] += F[k] * roll - Y[k] * nose;
-        const yaw = steer * Math.min(1, 6 / Math.max(1, Math.abs(along2))) * clamp(along2 / 3, -1, 1);
-        if (r.gear.down || r.gear.pressed.some((q) => q > 0)) tq[2] += clamp((yaw - w[2]) * 12, -9, 9) * m * sure;
-      } else if (s.stunts && r.gear.shove > 0 && !dead) {
-        const ram = RAMP * clamp((c.speed - 3) / 3, 0, 1) * r.gear.shove * c.handling.cgHeight;
-        for (let k = 0; k < 3; k++) tq[k] -= Y[k] * ram;
-      } else if (this.slip > 0 && !dead) {
-        const way = thr - brk;
-        if (this.flipT >= 0 && way) {
-          this.flipT += dt;
-          const twist = clamp((way * (FLIP_RATE2 + 0.8 * this.flipT) - rising) * 14, -26, 26) * m, roll = clamp(-Y[2] * 5 - dot3(w, F) * 3, -7, 7) * m;
-          for (let k = 0; k < 3; k++) tq[k] += F[k] * roll - Y[k] * twist;
-        } else if (Z[2] > 0.2) {
-          const steady = this.flipT >= 0 ? Z[2] > 0.3 ? -rising * 4 : 0 : -rising * s.hush, nose = ((thr * 0.9 - brk * 1.3) * s.swing + steady) * m, level = cross3(Z, UP);
-          for (let k = 0; k < 3; k++) tq[k] += -Y[k] * nose + (level[k] * 1.6 - (w[k] - UP[k] * w[2]) * 0.8) * m * s.steady;
-        }
+      const along2 = c.vel.x * Math.cos(c.angle) + c.vel.y * Math.sin(c.angle), out = { throttle: 1, brake: 1, along: along2 };
+      const hold = way > 0 ? c.controls.throttle : c.controls.brake, other = way > 0 ? c.controls.brake : c.controls.throttle;
+      if (this.resting || other) return out;
+      const ax = gear.spec.axles[way > 0 ? 1 : 0], hub = b.out(ax.x, 0, ax.radius - h.cgHeight), flat = Math.hypot(F[0], F[1]) || 1;
+      const tall = Math.max(0.5, ax.radius - hub[2]), arm = -way * (hub[0] * F[0] + hub[1] * F[1]) / flat, rate = -way * dot3(b.w, Y);
+      const need = (want) => ((m * this.how.spread[0] + m * arm * arm) * clamp(8 * (want - rate), -6, 6) + m * 9.81 * arm) / tall;
+      if (hold) {
+        const braking = way < 0 && along2 > 0.5, most = braking ? h.brakeForce * ax.brake : Math.min(way > 0 ? h.maxDriveForce : h.reverseForce, h.enginePower * 1e3 / Math.max(1, Math.abs(along2)));
+        const share = clamp(need(RISE) / most, 0, 1);
+        if (way > 0) out.throttle = share;
+        else out.brake = share;
+      } else if (arm < 0.35) {
+        const F0 = -need(-DROP);
+        if (F0 > 0 && way * along2 > 0.5) out.dab = clamp(F0 / (h.brakeForce * ax.brake), 0, 1);
       }
-      b.twist([tq[0] * dt, tq[1] * dt, tq[2] * dt]);
+      return out;
     }
-    /** what it does with the steering once it is leaning on the edges of its tyres */
-    steer(Yz) {
-      return 1 - (1 - EDGE_STEER) * clamp((Math.abs(Yz) - 0.4) / 0.2, 0, 1);
+    /** the one push that is not a real one: turning it over in the air off a steep ramp. Throttle takes the nose up and over, brake brings it back down */
+    act(r, dt) {
+      const c = r.car, b = r.body, { F, Y } = b, way = c.controls.throttle - c.controls.brake;
+      if (this.slip <= 0 || this.flipT < 0 || !way || c.wrecked) return;
+      this.flipT += dt;
+      const twist = clamp((way * (FLIP_RATE2 + 0.8 * this.flipT) + dot3(b.w, Y)) * 14, -26, 26) * c.mass * dt, roll = clamp(-Y[2] * 5 - dot3(b.w, F) * 3, -7, 7) * c.mass * dt;
+      b.twist([F[0] * roll - Y[0] * twist, F[1] * roll - Y[1] * twist, F[2] * roll - Y[2] * twist]);
     }
   };
 
@@ -4392,7 +4370,7 @@
       };
     };
     const sag = m * G4 * a * b / pitch.K;
-    return { axles: [axle(true), axle(false)], centre: h.diffCentre, invI: [1 / roll.I, 1 / pitch.I, c.invInertia], droop: clamp(sag * 0.7, 0.07, 0.2), bump: 0.14, track: t, rubber: Infinity, back: 1, blow: 3, closing: 1, opening: 1, most: 2.5, unsprung: 0, squat: 1, side: SIDEWALL };
+    return { axles: [axle(true), axle(false)], centre: h.diffCentre, invI: [1 / roll.I, 1 / pitch.I, c.invInertia], droop: clamp(sag * 0.7, 0.07, 0.2), bump: 0.14, track: t, rubber: Infinity, back: 1, blow: 3, closing: 1, opening: 1, most: 2.5, unsprung: 0, squat: 1, side: SIDEWALL, flywheel: WHEEL_MASS, heavy: false };
   }
   function truckOf(c) {
     const h = c.handling, m = c.mass, s = { ...OFF_ROAD, ...c.model.monster }, L = h.wheelbase, a = L * (1 - h.cgFront), b = L * h.cgFront;
@@ -4432,7 +4410,9 @@
       most: 3,
       unsprung: s.unsprung ?? 0,
       squat: s.squat,
-      side: s.edge
+      side: s.edge,
+      flywheel: s.flywheel,
+      heavy: true
     };
   }
   var Wheels = class {
@@ -4600,12 +4580,13 @@
         if (vF > 0.8) brake = Math.max(brake, ctl.brake);
         else want -= Math.min(h.reverseForce, power / Math.max(Math.abs(vF), 1)) * ctl.brake * d.powerFactor();
       }
+      if (pedals?.dab) brake = Math.max(brake, pedals.dab);
       let mean = 0;
       axles.forEach((ax, k) => {
         mean += ax.drive * (this.tread[k * 2] + this.tread[k * 2 + 1]) / 2;
       });
       want *= clamp(1 - (Math.sign(want) * (mean - vF) - h.revs) / REV_FADE, 0, 1);
-      const Mw = m * WHEEL_MASS, stiff = Mw * 1800, ease3 = Mw * 42;
+      const Mw = m * this.spec.flywheel, stiff = Mw * 1800, ease3 = Mw * 42;
       const feed = new Array(n).fill(0);
       let last2 = -1;
       axles.forEach((ax, k) => {
@@ -4700,7 +4681,12 @@
         let t = this.tread[i] + (feed[i] - got) / Mw * dt;
         const drop = hold / Mw * dt + (N + this.pressed[i] > 0 ? 0 : 0.6 * dt);
         t = Math.abs(t) < drop ? 0 : t - Math.sign(t) * drop;
-        this.tread[i] = clamp(t, -45, 80);
+        t = clamp(t, -45, 80);
+        if (this.spec.heavy) {
+          const q = (this.tread[i] - t) * Mw * ax.radius;
+          body.twist([Y[0] * q, Y[1] * q, Y[2] * q]);
+        }
+        this.tread[i] = t;
         this.turned[i] = (this.turned[i] + this.tread[i] / ax.radius * dt) % (Math.PI * 2);
       }
     }

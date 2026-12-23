@@ -50,6 +50,8 @@ export interface Chassis {
   squat: number;
   /** grip of a tyre's sidewall */
   side: number;
+  /** how hard each wheel is to spin up, as weight at its rim (share of the vehicle's), and whether that is enough to turn the body the other way */
+  flywheel: number; heavy: boolean;
 }
 
 /** A wheel weighs this share of the vehicle, as felt by the engine and brakes spinning it up and down */
@@ -104,7 +106,7 @@ export function chassisOf(c: Car): Chassis {
     };
   };
   const sag = (m * G * a * b) / pitch.K;
-  return { axles: [axle(true), axle(false)], centre: h.diffCentre, invI: [1 / roll.I, 1 / pitch.I, c.invInertia], droop: clamp(sag * 0.7, 0.07, 0.2), bump: 0.14, track: t, rubber: Infinity, back: 1, blow: 3, closing: 1, opening: 1, most: 2.5, unsprung: 0, squat: 1, side: SIDEWALL };
+  return { axles: [axle(true), axle(false)], centre: h.diffCentre, invI: [1 / roll.I, 1 / pitch.I, c.invInertia], droop: clamp(sag * 0.7, 0.07, 0.2), bump: 0.14, track: t, rubber: Infinity, back: 1, blow: 3, closing: 1, opening: 1, most: 2.5, unsprung: 0, squat: 1, side: SIDEWALL, flywheel: WHEEL_MASS, heavy: false };
 }
 
 /** The same for wheels on long springs outside the bodywork. `pitchFreq` is how fast it bobs on them. */
@@ -119,7 +121,7 @@ function truckOf(c: Car): Chassis {
   const rubber = s.travel - sag;
   return {
     axles: [axle(true), axle(false)], centre: h.diffCentre, invI: [1 / (m * s.spread[1]), 1 / (m * s.spread[0]), c.invInertia], track: 2 * s.wheelY,
-    droop: s.droop, bump: rubber + 0.3, rubber, back: s.bounce ?? 0.3, blow: s.blowOff ?? Infinity, closing: 0.8, opening: 1.3, most: 3, unsprung: s.unsprung ?? 0, squat: s.squat, side: s.edge,
+    droop: s.droop, bump: rubber + 0.3, rubber, back: s.bounce ?? 0.3, blow: s.blowOff ?? Infinity, closing: 0.8, opening: 1.3, most: 3, unsprung: s.unsprung ?? 0, squat: s.squat, side: s.edge, flywheel: s.flywheel, heavy: true,
   };
 }
 
@@ -133,8 +135,8 @@ export interface Under {
   slope(x: number, y: number, z: number, on: Solid | null): V3;
 }
 
-/** What a driver balancing it on two wheels does: diffs locked so those two get all of the engine, a share of each pedal, the speed it is really going along at, whichever way it is pointing, and the most of its grip that power may use */
-export interface Pedals { throttle: number; brake: number; along: number; feather?: number }
+/** What a driver balancing it on two wheels does: diffs locked so those two get all of the engine, a share of each pedal, the speed it is really going along at, whichever way it is pointing, the most of its grip that power may use, and a touch of brake of the driver's own */
+export interface Pedals { throttle: number; brake: number; along: number; feather?: number; dab?: number }
 
 /** a tyre pressing on something it cannot sink any further into: the body has to take that */
 export interface Stop { r: V3; n: V3; deep: number; wheel: number; on: Solid | null }
@@ -293,13 +295,14 @@ export class Wheels implements Gear {
     let want = 0, brake = 0;
     if (ctl.throttle > 0) { if (vF < -0.5) brake = ctl.throttle; else want = Math.min(h.maxDriveForce, power / Math.max(Math.abs(vF), 1)) * ctl.throttle; }
     if (ctl.brake > 0) { if (vF > 0.8) brake = Math.max(brake, ctl.brake); else want -= Math.min(h.reverseForce, power / Math.max(Math.abs(vF), 1)) * ctl.brake * d.powerFactor(); }
+    if (pedals?.dab) brake = Math.max(brake, pedals.dab);
     // the engine turns the average of the wheels it drives. Spun up far enough it is out of revs
     let mean = 0;
     axles.forEach((ax, k) => { mean += (ax.drive * (this.tread[k * 2] + this.tread[k * 2 + 1])) / 2; });
     want *= clamp(1 - (Math.sign(want) * (mean - vF) - h.revs) / REV_FADE, 0, 1);
 
     // --- diffs: a shaft between two ends that winds up as one gets ahead of the other, and slips past what it can hold ---
-    const Mw = m * WHEEL_MASS, stiff = Mw * 1800, ease = Mw * 42;
+    const Mw = m * this.spec.flywheel, stiff = Mw * 1800, ease = Mw * 42;
     const feed = new Array<number>(n).fill(0);
     let last = -1;
     axles.forEach((ax, k) => {
@@ -395,7 +398,10 @@ export class Wheels implements Gear {
       let t = this.tread[i] + ((feed[i] - got) / Mw) * dt;
       const drop = (hold / Mw) * dt + (N + this.pressed[i] > 0 ? 0 : 0.6 * dt);
       t = Math.abs(t) < drop ? 0 : t - Math.sign(t) * drop;
-      this.tread[i] = clamp(t, -45, 80);
+      t = clamp(t, -45, 80);
+      // whatever sets a big wheel spinning turns the truck the other way: the nose comes up on the power in the air, and drops on the brakes
+      if (this.spec.heavy) { const q = (this.tread[i] - t) * Mw * ax.radius; body.twist([Y[0] * q, Y[1] * q, Y[2] * q]); }
+      this.tread[i] = t;
       this.turned[i] = (this.turned[i] + (this.tread[i] / ax.radius) * dt) % (Math.PI * 2);
     }
   }

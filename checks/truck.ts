@@ -31,15 +31,16 @@ function go(neu: boolean, s: Start, secs: number, keys: Keys, each?: (c: Car, t:
   return c;
 }
 const say = (name: string, f: (neu: boolean) => string) => { if (name.includes(only)) console.log(name.padEnd(46), 'old', f(false).padEnd(30), 'new', f(true)); };
+const up0 = 0.7;
 const only = process.argv[3] ?? '';
 const n1 = (x: number) => x.toFixed(1);
 
 for (const way of [1, -1]) {
-  const pedal = (on: number) => (way > 0 ? { throttle: on } : { brake: on }), v = way > 0 ? 8 : -5, what = way > 0 ? 'wheelie' : 'nose stand';
+  const pedal = (on: number) => (way > 0 ? { throttle: on } : { brake: on }), v = way > 0 ? 8 : 12, what = way > 0 ? 'wheelie' : 'nose stand';
   const up = (c: Car) => { const p = poseOf(c), a = Math.atan2(p.F, p.upright); return a * way; };
-  say(`${what}, pedal held: up for, angles, over at`, (neu) => { let t0 = 0, over = 0; const seen: string[] = []; go(neu, { v, pitch: 0.5 * way }, 6, () => pedal(1), (c, t) => { if (!over && up(c) > 0.3) t0 = t; if (!over && up(c) > 1.9) over = t; if (Math.round(t * 60) % 60 === 30 && !over) seen.push((up(c) * 57).toFixed(0)); }); return `${n1(t0)}s ${seen.join(',')} ${over ? n1(over) : 'never'}`; });
-  say(`${what}, let go at 57 degrees`, (neu) => { let off = 0, down = 0; go(neu, { v, pitch: 0.5 * way }, 6, () => pedal(off ? 0 : 1), (c, t) => { if (!off && up(c) > 1) off = t; if (off && !down && up(c) < 0.2 && !poseOf(c).tipped) down = t; }); return `off ${n1(off)} down ${down ? n1(down) : 'never'}`; });
-  say(`${what}, pedal worked to hold it`, (neu) => { let held = 0, done = false, far = 0; const c = go(neu, { v, pitch: 0.5 * way }, 12, (c) => pedal(up(c) < 0.95 ? 1 : 0), (c, t) => { if (up(c) < 0.25 || up(c) > 1.7) done = true; if (!done) { held = t; far = c.pos.x; } }); return `${n1(held)}s ${n1(far)}m`; });
+  say(`${what}, pedal held: up for, angles, over at`, (neu) => { let t0 = 0, over = 0; const seen: string[] = []; go(neu, { v, pitch: up0 * way }, 6, () => pedal(1), (c, t) => { if (!over && up(c) > 0.3) t0 = t; if (!over && up(c) > 1.9) over = t; if (Math.round(t * 60) % 60 === 30 && !over) seen.push((up(c) * 57).toFixed(0)); }); return `${n1(t0)}s ${seen.join(',')} ${over ? n1(over) : 'never'}`; });
+  say(`${what}, let go at 57 degrees`, (neu) => { let off = 0, down = 0; go(neu, { v, pitch: up0 * way }, 6, () => pedal(off ? 0 : 1), (c, t) => { if (!off && up(c) > 1) off = t; if (off && !down && up(c) < 0.2 && !poseOf(c).tipped) down = t; }); return `off ${n1(off)} down ${down ? n1(down) : 'never'}`; });
+  say(`${what}, pedal worked to hold it`, (neu) => { let held = 0, done = false, far = 0; const c = go(neu, { v, pitch: up0 * way }, 12, (c) => pedal(up(c) < 0.95 ? 1 : 0), (c, t) => { if (up(c) < 0.25 || up(c) > 1.7) done = true; if (!done) { held = t; far = c.pos.x; } }); return `${n1(held)}s ${n1(far)}m`; });
 }
 for (const roll of [35, 45, 55, 65, 75]) say(`tipped to ${roll} degrees, falling: saved of 40`, (neu) => {
   const got = [0, 0, 0];

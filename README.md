@@ -47,11 +47,13 @@ Rivals on rolling ground are `RoughProfile` in `src/game/ai/rough.ts`. It reads 
 
 ## One physics engine (in progress)
 
-`src/sim/rig.ts` is meant to replace both the flat car model (`Car.step`) and the truck model (`monster.ts` with `tumble.ts`) for every sit-in vehicle, on every map. So far it runs everything the cars and the coach drive in: Test Yard, derbies, races and banger nights (`TRIAL` in `src/main.ts`). The trucks and their events are still on the old models.
+`src/sim/rig.ts` is meant to replace both the flat car model (`Car.step`) and the truck model (`monster.ts` with `tumble.ts`) for every sit-in vehicle, on every map. It now runs every vehicle and event. The old models are still there behind the P key, for comparing, until it is signed off.
 
 - `body.ts` one rigid body, the same model whichever way up it is.
 - `wheels.ts` what touches the ground: axles of sprung wheels, each spinning at its own speed, joined by front, rear and centre diffs (`diffFront`, `diffRear`, `diffCentre`: 0 open, 1 welded). It sits behind the `Gear` interface, so tracks could be another one. `revs` is how far the wheels can spin past road speed before the engine gives up, and `brace` keeps tall vehicles from tripping over their own tyres. A tyre grips with its tread and only scrapes with its sidewall (`treadOf`), and `Rig.standsOn` decides whether it can get up on another vehicle: only from above, or by rolling its tread up an edge no higher than its axle. The tyre law is the one in `Car.step`, and the old suspension settings are turned into springs, bars and inertias.
 - `land.ts` the ground under a point: humps, terrain, and the tops of walls, worked out from the walls themselves on any arena.
+- `balance.ts` what a truck's driver does with the pedals beyond on and off: easing the power to hold a wheelie or a nose stand, and feeding it in gently on two side wheels. It never pushes on the body; grip, power, brakes and weight do the lifting. The one exception is the driver's flips off a steep ramp. In the air a truck is turned only by its own wheels speeding up and slowing down (`flywheel`).
+- `pose.ts` how a vehicle is lying or standing, whichever physics it is on.
 - `solid.ts` body and cab as 3D boxes against the ground, walls and each other. For each thing a vehicle touches there is one decision for the whole vehicle: out over the top, or back out of the side it came in by.
 
 Getting back up: in a derby R rights a car once it has stopped, `OVER_LIMIT` seconds over and it is out, and rivals right themselves (`World.rightRivals`). In a race R puts it back on the track; rivals that are wedged or up on the bank are fetched.
@@ -70,6 +72,10 @@ Nothing in it may depend on the game mode or the venue. Put differences in the v
 - `node checks/go.mjs sound` rolls, landings, resting and eight cars at once on every kind of map. Slow; name a part, such as `sound ramp`, to run just that.
 - `node checks/go.mjs derby 6` rounds of The Pit between rivals, old against new.
 - `node checks/go.mjs race oval 3` whole races between rivals, old against new (`oval`, `figure8`, `circuit`, `rallycross` or `all`).
+- `node checks/go.mjs truck doris` what the trucks are loved for, old against new: wheelies, nose stands, saving a roll on the tyre edges, landings, and crawling over a crest (`dustdevil` for the trophy truck; add part of a test's name to run just that).
+- `node checks/go.mjs show 20` crooked ramp hits in the Dirt Dome, scored: tips, saves, crash flips.
+- `node checks/go.mjs events` rivals in the sprint and the desert race, and the big jump at five speeds, old against new (`events sprint 6` for one of them).
+- `node checks/go.mjs freak doris dome 5` minutes of a truck thrown about at random, flagging any frame where speed, spin, place or energy changes by more than something real could do.
 - `node checks/go.mjs night 3` whole banger nights with the damage and pit work carried through (`night 3 duchess` with the coach in them).
 
 ## Controls
