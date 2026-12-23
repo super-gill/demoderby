@@ -4,16 +4,17 @@ import { RoughProfile } from '../src/game/ai/rough';
 import { MENU } from '../src/game/events';
 import { startEvent } from '../src/game/events/start';
 import { DEFAULT_LOADOUT } from '../src/sim/damage';
+import { RACING_TANKS, TANKS } from '../src/sim/data';
 import { Rng } from '../src/sim/vec';
 
 /**
  * Whole races over rolling ground, everybody driven by the computer: lap times by skill, and how often each goes over,
- * is fetched back or goes nowhere. node checks/go.mjs tanks [event: tankRace, baja, or a course to drive alone such as truckProving] [races] [skill, for one alone against the clock]
+ * is fetched back or goes nowhere. node checks/go.mjs tanks [event: tankRace, baja, or a course to drive alone such as truckProving] [races] [skill, for one alone against the clock] [which tank]
  */
-const def = MENU.flat().find((d) => d.id === (process.argv[2] ?? 'tankRace'))!, races = +(process.argv[3] ?? 2), alone = process.argv[4];
+const def = MENU.flat().find((d) => d.id === (process.argv[2] ?? 'tankRace'))!, races = +(process.argv[3] ?? 2), alone = process.argv[4], vehicle = [...TANKS, ...RACING_TANKS].find((m) => m.id === process.argv[5]) ?? def.vehicle!;
 for (let seed = 1; seed <= races; seed++) {
-  const pers = rollPersonality(new Rng(seed), { skill: alone ? +alone : 0.7 }), solo = alone ? { ...def, rivals: undefined, laps: 2 } : def;
-  const { w, controllers } = startEvent(solo, { model: def.vehicle!, paint: '#fff', loadout: DEFAULT_LOADOUT, tuned: () => undefined, driver: (c) => new AIDriver(c.id, 5, pers, def.rivals ? def.ai : RoughProfile) },
+  const pers = rollPersonality(new Rng(seed), { skill: alone ? +alone : 0.7 }), solo = alone ? { ...def, rivals: undefined, laps: 2, vehicle } : def;
+  const { w, controllers } = startEvent(solo, { model: vehicle, paint: '#fff', loadout: DEFAULT_LOADOUT, tuned: () => undefined, driver: (c) => new AIDriver(c.id, 5, pers, def.rivals ? def.ai : RoughProfile) },
     { seed, show: { secs: 120, size: 1 }, store: { get: () => null, set: () => {} }, say: { push: () => {}, flash: () => {} } });
   const t = new Map(w.cars.map((c) => [c.id, { over: 0, was: false, back: 0, idle: 0, longest: 0, laps: [] as number[], where: [] as string[], top: 0, air: 0 }]));
   const putBack = w.putBack.bind(w); w.putBack = (c) => { const q = t.get(c.id)!; q.back++; q.where.push(`back ${c.pos.x | 0},${c.pos.y | 0}`); putBack(c); };
@@ -30,5 +31,5 @@ for (let seed = 1; seed <= races; seed++) {
     if (w.finishOrder.length === w.cars.length) break;
   }
   console.log(`race ${seed}: ${w.finishOrder.length} of ${w.cars.length} home, ${w.cars.filter((c) => c.wrecked).length} wrecked, won in ${w.car(w.finishOrder[0])?.finishTime.toFixed(0)} s, ${hits} knocks`);
-  for (const c of w.standings()) { const q = t.get(c.id)!, a = controllers.find((k) => k.carId === c.id) as AIDriver; console.log(`  skill ${a.p.skill.toFixed(2)} laps ${q.laps.map((l) => l.toFixed(1)).join(' ')}, top ${(q.top * 3.6).toFixed(0)} km/h, ${q.air.toFixed(1)} s in the air, condition ${c.damage.condition.toFixed(2)}, over ${q.over}, put back ${q.back}, still ${q.longest.toFixed(0)} s  ${q.where.slice(0, 8).join('; ')}`); }
+  for (const c of w.standings()) { const q = t.get(c.id)!, a = controllers.find((k) => k.carId === c.id) as AIDriver; console.log(`  ${c.model.name.padEnd(8)} skill ${a.p.skill.toFixed(2)} laps ${q.laps.map((l) => l.toFixed(1)).join(' ')}, top ${(q.top * 3.6).toFixed(0)} km/h, ${q.air.toFixed(1)} s in the air, condition ${c.damage.condition.toFixed(2)}, over ${q.over}, put back ${q.back}, still ${q.longest.toFixed(0)} s  ${q.where.slice(0, 8).join('; ')}`); }
 }

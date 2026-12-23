@@ -79,7 +79,9 @@ function flight(c: Course, k: number, v: number): { hit: number; on: number } | 
 /** Reads the whole course once: corners by grip, crests by how hard the landing would be, then the braking for both. */
 function plan(arena: Arena, me: Car, skill: number): Float32Array {
   const c = survey(arena), n = c.n, mu = Math.min(me.handling.gripFront, me.handling.gripRear) * arena.surfaceGrip;
-  const t = mannerOf(me), lateral = mu * lerp(0.42, 0.68, skill), nerve = lerp(3.2, 6.4, skill) * t.nerve, top = lerp(21, TOP, skill), slow = mu * G * lerp(0.35, 0.55, skill) * t.slow;
+  const t = mannerOf(me), scrub = me.model.monster?.tracks?.scrub ?? 1;
+  // (tracks that slide easily run out of road well before their grip says so)
+  const lateral = mu * lerp(0.42, 0.68, skill * Math.min(1, scrub * 1.6)), nerve = lerp(3.2, 6.4, skill) * t.nerve, top = lerp(21, TOP, skill), slow = mu * G * lerp(0.35, 0.55, skill) * t.slow;
   const dare = new Float32Array(n), land: { i: number; to: number }[] = [];
   for (let i = 0; i < n; i++) {
     dare[i] = Math.min(top, Math.sqrt((lateral * G) / Math.max(Math.abs(c.bend[i]), 1e-4)));

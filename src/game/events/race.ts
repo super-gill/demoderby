@@ -1,5 +1,5 @@
 import { figureEight, grid, oval, rallycross, testCircuit } from '../../sim/arena';
-import { RACING_TANK, TROPHY_TRUCK } from '../../sim/data';
+import { RACING_TANK, RACING_TANKS, TROPHY_TRUCK } from '../../sim/data';
 import { provingGround } from '../../sim/proving';
 import { rattlesnakeRun } from '../../sim/rattlesnake';
 import { Figure8Profile, RaceProfile } from '../ai/race';
@@ -32,10 +32,10 @@ export const DESERT_RACE: EventDef = {
   tick: ({ w, me }) => { if (me.finished && w.time - me.finishTime > 5) w.finished = true; },
 };
 
-/** Racing tanks, all the same, on the course laid out for them */
+/** Racing tanks of every make, on the course laid out for them */
 export const TANK_RACE: EventDef = {
   ...DESERT_RACE, id: 'tankRace', label: 'RACING TANKS: RACE FIVE RIVALS',
   arena: () => { const a = provingGround(1); a.spawns = grid(a.centerline!, a.trackWidth!, Infinity, 6, 5.5); return a; },
   laps: 3, vehicle: RACING_TANK,
-  rivals: { count: SKILL.length, model: RACING_TANK, driver: (i) => ({ skill: SKILL[i] }), playerSlot: 3 },
+  rivals: { count: SKILL.length, models: RACING_TANKS, driver: (i) => ({ skill: SKILL[i] }), playerSlot: 3 },
 };

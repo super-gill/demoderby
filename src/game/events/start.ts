@@ -50,10 +50,11 @@ function field({ def, w, rng, seed, controllers }: Omit<Run, 'me'>, entry: Entry
   if (def.tow) bring(w, me, def.tow);
   const names = [...DRIVER_NAMES].sort(() => rng.next() - 0.5), paints = otherPaints(entry.paint);
   const numbers = Array.from({ length: 89 }, (_, i) => i + 10).filter((x) => x !== 7).sort(() => rng.next() - 0.5);
+  const turn = r?.models ? rng.int(0, r.models.length - 1) : 0;
   for (let i = 0; i < (r?.count ?? 0); i++) {
     const s = arena.spawns[(i + (i >= mine ? 1 : 0)) % arena.spawns.length];
-    const m = r!.model ?? rng.pick(CAR_MODELS);
-    const lo: Loadout = r!.model ? DEFAULT_LOADOUT : {
+    const m = r!.models ? r!.models[(i + turn) % r!.models.length] : r!.model ?? rng.pick(CAR_MODELS);
+    const lo: Loadout = r!.model || r!.models ? DEFAULT_LOADOUT : {
       bullBar: rng.next() < 0.3, radiator: rng.pick(['stock', 'stock', 'heavy', 'relocated']), cage: rng.pick(['none', 'half', 'full']),
       tyres: rng.pick(['street', 'dirt', 'reinforced']), engineTune: rng.pick(['stock', 'stock', 'hot']), fuelCell: rng.next() < 0.4,
     };

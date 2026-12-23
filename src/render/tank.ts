@@ -23,6 +23,9 @@ export function drawNumber(T: Tris, c: Car, dw: number, dh: number, at: (u: numb
   });
 }
 
+/** the same, for what goes round with a turret on a ring in the middle of `x` */
+export const turned = (W: Put, aim: number, x: number): Put => { if (!aim) return W; const C = Math.cos(aim), S = Math.sin(aim); return (px, py, pz) => W(x + (px - x) * C - py * S, (px - x) * S + py * C, pz); };
+
 /** an outline seen from the side, made solid between `y0` and `y1`. `col` colours each face along it, NONE leaves one out */
 export function slab(T: Tris, W: Put, side: [number, number][], y0: number, y1: number, col: (i: number) => number, ends: number) {
   const a = side.map(([x, z]) => W(x, y0, z)), b = side.map(([x, z]) => W(x, y1, z));
@@ -102,32 +105,33 @@ export function buildTank(T: Tris, c: Car, W: Put, cab: number) {
   if (!wreck) for (const s of [-1, 1]) T.box(W, -hl - 0.05, -hl - 0.01, s * 0.74 - 0.06, s * 0.74 + 0.06, nose + 0.12, nose + 0.2, pack(c.controls.brake > 0 ? [255, 48, 32] : [150, 28, 20]), c.controls.brake > 0 ? GLOW : undefined);
 
   // --- turret: a cast tub, wider at its foot ---
+  const V = turned(W, c.aim, (m.cabinFront + m.cabinRear) / 2);
   const w = hw - m.shoulder - m.cabinInset, cf = m.cabinFront, cr = m.cabinRear, N = 20, z1 = cab;
   const ring = (front: number, rear: number, half: number, z: number) => Array.from({ length: N }, (_, k) => {
     // rounded at the front, squarer behind
     const t = ((k + 0.5) / N) * Math.PI * 2, x = Math.cos(t), y = Math.sin(t), e = x > 0 ? 0.8 : 0.5, sg = (q: number, p: number) => Math.sign(q) * Math.abs(q) ** p;
-    return W((front + rear) / 2 + (sg(x, e) * (front - rear)) / 2, sg(y, e) * half, z);
+    return V((front + rear) / 2 + (sg(x, e) * (front - rear)) / 2, sg(y, e) * half, z);
   });
   const h = z1 - zt, tub = [ring(cf - 0.12, cr + 0.1, w - 0.1, zt), ring(cf, cr, w, zt + h * 0.22), ring(cf - m.rakeFront * 0.62, cr + m.rakeRear * 0.55, w - m.tumble * 0.6, zt + h * 0.75), ring(cf - m.rakeFront, cr + m.rakeRear, w - m.tumble - 0.06, z1)];
   T.loft(tub[0], tub[1], () => P(0.6)); T.loft(tub[1], tub[2], (i) => P(0.92 + (i % 2) * 0.02)); T.loft(tub[2], tub[3], () => P(1.02)); T.fan(tub[3], P(1.06));
   // where the gun went: a mantlet, and a bung in it
   const gx = cf - 0.12, gz = zt + h * 0.42;
-  T.box(W, gx - 0.12, gx + 0.16, -0.34, 0.34, gz - 0.2, gz + 0.2, P(0.82));
-  T.rod(W(gx + 0.1, 0, gz), W(gx + 0.42, 0, gz), 0.3, steel); T.rod(W(gx + 0.4, 0, gz), W(gx + 0.52, 0, gz), 0.24, pack(wreck ? [60, 40, 34] : [206, 66, 44]));
-  T.rod(W(gx + 0.1, 0.24, gz + 0.06), W(gx + 0.2, 0.24, gz + 0.06), 0.09, black);
+  T.box(V, gx - 0.12, gx + 0.16, -0.34, 0.34, gz - 0.2, gz + 0.2, P(0.82));
+  T.rod(V(gx + 0.1, 0, gz), V(gx + 0.42, 0, gz), 0.3, steel); T.rod(V(gx + 0.4, 0, gz), V(gx + 0.52, 0, gz), 0.24, pack(wreck ? [60, 40, 34] : [206, 66, 44]));
+  T.rod(V(gx + 0.1, 0.24, gz + 0.06), V(gx + 0.2, 0.24, gz + 0.06), 0.09, black);
   // stowage bin on the back of it, cupola and hatch, aerial
-  T.box(W, cr - 0.3, cr + 0.1, -w * 0.62, w * 0.62, zt + h * 0.24, zt + h * 0.76, P(0.78));
-  T.rod(W(cr - 0.32, -w * 0.5, zt + h * 0.84), W(cr - 0.32, w * 0.5, zt + h * 0.84), 0.2, pack(wreck ? [44, 42, 36] : [138, 128, 92]));
-  const lid = (r: number, z: number) => Array.from({ length: 10 }, (_, k) => W(-0.4 + Math.cos(k * 0.6283) * r, w * 0.42 + Math.sin(k * 0.6283) * r, z));
+  T.box(V, cr - 0.3, cr + 0.1, -w * 0.62, w * 0.62, zt + h * 0.24, zt + h * 0.76, P(0.78));
+  T.rod(V(cr - 0.32, -w * 0.5, zt + h * 0.84), V(cr - 0.32, w * 0.5, zt + h * 0.84), 0.2, pack(wreck ? [44, 42, 36] : [138, 128, 92]));
+  const lid = (r: number, z: number) => Array.from({ length: 10 }, (_, k) => V(-0.4 + Math.cos(k * 0.6283) * r, w * 0.42 + Math.sin(k * 0.6283) * r, z));
   T.loft(lid(0.27, z1 - 0.02), lid(0.25, z1 + 0.1), () => P(0.86)); T.fan(lid(0.25, z1 + 0.1), P(0.98)); T.fan(lid(0.15, z1 + 0.112), P(0.8));
-  T.rod(W(-0.62, -w * 0.5, z1 - 0.03), W(-0.86, -w * 0.52, z1 + 1.25), 0.025, lead);
-  if (!wreck) T.box((x, y, z) => W(x, y, z), -0.94, -0.7, -w * 0.52 - 0.01, -w * 0.52 + 0.01, z1 + 0.86, z1 + 1.02, pack([206, 66, 44]));
+  T.rod(V(-0.62, -w * 0.5, z1 - 0.03), V(-0.86, -w * 0.52, z1 + 1.25), 0.025, lead);
+  if (!wreck) T.box(V, -0.94, -0.7, -w * 0.52 - 0.01, -w * 0.52 + 0.01, z1 + 0.86, z1 + 1.02, pack([206, 66, 44]));
 
   // its number on the roof and on both sides of the turret
   const white = pack(wreck ? [68, 68, 68] : [244, 240, 230]);
-  const disc = Array.from({ length: 16 }, (_, k) => W(0.22 + Math.cos(k * 0.3927) * 0.33, -0.16 + Math.sin(k * 0.3927) * 0.33, z1 + 0.012)), dw = 0.33 * (c.number > 9 ? 0.76 : 0.95);
+  const disc = Array.from({ length: 16 }, (_, k) => V(0.22 + Math.cos(k * 0.3927) * 0.33, -0.16 + Math.sin(k * 0.3927) * 0.33, z1 + 0.012)), dw = 0.33 * (c.number > 9 ? 0.76 : 0.95);
   T.fan(disc, white);
-  drawNumber(T, c, dw, dw * 1.5, (u, v) => W(0.22 + v, -0.16 + u, z1 + 0.022));
+  drawNumber(T, c, dw, dw * 1.5, (u, v) => V(0.22 + v, -0.16 + u, z1 + 0.022));
 }
 
 /**
@@ -158,16 +162,18 @@ export function drawTracks(T: Tris, c: Car, W: Put) {
     const arc = (q: typeof F, a: number, b: number, n = 5) => { for (let k = 0; k <= n; k++) { const t = a + ((b - a) * k) / n; path.push([q.x + Math.cos(t) * q.r, q.z + Math.sin(t) * q.r]); } };
     /** which way out of both of them a belt pulled tight round the outside runs, from p to q */
     const tight = (p: typeof F, q: typeof F) => Math.atan2(q.z - p.z, q.x - p.x) + Math.PI / 2 + Math.asin(Math.max(-1, Math.min(1, (q.r - p.r) / Math.hypot(q.x - p.x, q.z - p.z) || 0)));
-    const top = tight(B, F), down = tight(F, low[0] ?? B), up = tight(low[low.length - 1] ?? F, B), wrap = (a: number, near: number) => a - Math.round((a - near) / (2 * Math.PI)) * 2 * Math.PI;
-    const tf = wrap(top, Math.PI / 2), df = wrap(down, -Math.PI / 4), ub = wrap(up, (-3 * Math.PI) / 4);
+    // (on the oldest it goes up and over a peak on the way: `over` is how far along from the back, and how much higher than the front wheel)
+    const peak = (look?.over ?? []).map(([u, up]) => ({ x: B.x + (F.x - B.x) * u, z: F.z + up, r: 0.3 })), top = tight(peak[peak.length - 1] ?? B, F), rise = tight(B, peak[0] ?? F), down = tight(F, low[0] ?? B), up = tight(low[low.length - 1] ?? F, B), wrap = (a: number, near: number) => a - Math.round((a - near) / (2 * Math.PI)) * 2 * Math.PI;
+    const tf = wrap(top, Math.PI / 2), df = wrap(down, -Math.PI / 4), ub = wrap(up, (-3 * Math.PI) / 4), tb = wrap(rise, Math.PI / 2);
     // (the top run hangs a little between the two)
     const a0: [number, number] = [B.x + Math.cos(tf) * B.r, B.z + Math.sin(tf) * B.r], a1: [number, number] = [F.x + Math.cos(tf) * F.r, F.z + Math.sin(tf) * F.r];
-    for (let k = 0; k < 6; k++) { const u = k / 6; path.push([a0[0] + (a1[0] - a0[0]) * u, a0[1] + (a1[1] - a0[1]) * u - Math.abs(Math.sin(u * Math.PI)) * (look?.sag ?? 0.05)]); }
+    if (peak.length) peak.forEach((q, k) => arc(q, k ? wrap(tight(peak[k - 1], q), Math.PI / 2) : tb, wrap(tight(q, peak[k + 1] ?? F), Math.PI / 2), 2));
+    else for (let k = 0; k < 6; k++) { const u = k / 6; path.push([a0[0] + (a1[0] - a0[0]) * u, a0[1] + (a1[1] - a0[1]) * u - Math.abs(Math.sin(u * Math.PI)) * (look?.sag ?? 0.05)]); }
     // (and on some it runs over little wheels of its own)
     for (let k = 1; k <= (look?.idlers ?? 0); k++) { const u = k / (look!.idlers + 1), x = a0[0] + (a1[0] - a0[0]) * u, z = a0[1] + (a1[1] - a0[1]) * u - 0.16; T.rod(W(x, y - half * 0.4, z), W(x, y + half * 0.4, z), 0.2, hub); }
     arc(F, tf, df, 7);
     low.forEach((q, k) => arc(q, k ? -Math.PI / 2 : df, k < low.length - 1 ? -Math.PI / 2 : ub, k === 0 || k === low.length - 1 ? 3 : 1));
-    arc(B, ub, tf - 2 * Math.PI, 7);
+    arc(B, ub, tb - 2 * Math.PI, 7);
     // --- links along it ---
     const long = path.map((p, i) => { const q = path[(i + 1) % path.length]; return Math.hypot(q[0] - p[0], q[1] - p[1]); }), total = long.reduce((a, b) => a + b, 0), count = Math.round(total / LINK), step = total / count;
     let i = 0, gone = 0;

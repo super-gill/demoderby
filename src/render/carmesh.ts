@@ -19,6 +19,7 @@ export function bodyLook(c: Car) {
   const add = (v: number) => { h += v * k; k = k > 1e4 ? 1 : k * 1.37; };
   for (const p of d.deform.cur) { add(p.x); add(p.y); }
   for (const s of d.deform.sag) add(s);
+  add(c.aim);
   if (d.squash) { for (const v of d.squash.cabin) add(v); for (const v of d.squash.body) add(v); }
   for (const v of Object.values(d.panel)) add(v > 0 ? 1 : 7);
   if (d.structure.hollow) { for (const v of Object.values(d.panel)) add(Math.round(v * 8)); add(d.spilt); }

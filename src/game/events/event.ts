@@ -22,6 +22,8 @@ export interface Rivals {
   count: number;
   /** all of them in one of these, as standard. Left out, any ordinary car with parts picked at random */
   model?: CarModel;
+  /** or a mixture: they take these in turn, starting anywhere */
+  models?: CarModel[];
   /** what is fixed about the driver of the nth, quickest first; the rest of them is rolled */
   driver?(i: number): Partial<Personality>;
   /** parked until somebody wakes them */

@@ -130,7 +130,7 @@ export interface CarModel {
   /** a coach somebody drives: engine and radiator in the tail, and long enough that walls and ramps are felt along its length */
   bus?: boolean;
   /** which make of tank it is drawn as (render/pairs.ts). A full tank and the racer cut down from it share one, and so a hull, wheels and what is left of the turret */
-  make?: 'mabel' | 'olga' | 'colette';
+  make?: 'mabel' | 'olga' | 'colette' | 'dot' | 'agatha';
   /** its driver sits out in the open inside a roll cage, where another of its kind has a cab or a turret */
   open?: boolean;
   /** open exhausts, straight off the engine: where each ends. They are loud and spit flame */
@@ -268,8 +268,8 @@ export const RACING_TANK: CarModel = {
 };
 
 /**
- * Three more pairs, each a full tank and what is left once somebody has gone racing in it. The first is tall, soft and heavy with a cast
- * hull like a boat, the second low, flat and loose on five big wheels, the third small and quick with its engine in the nose.
+ * More pairs, each a full tank and what is left once somebody has gone racing in it. Of the first three, one is tall, soft and heavy with a cast
+ * hull like a boat, one low, flat and loose on five big wheels, and one small and quick with its engine in the nose.
  */
 export const MABEL: CarModel = {
   id: 'mabel', cls: 'tank', make: 'mabel', name: 'Mabel', blurb: 'Thirty four tonnes and tall with it. Soft, steady, slow to turn, and nothing on the ground slows her down.',
@@ -379,9 +379,83 @@ export const RACING_COLETTE: CarModel = {
   },
 };
 
+/** The smallest there is: two people, a tin box and a car engine. Too light to climb on anything, and gone before that matters */
+export const DOT: CarModel = {
+  id: 'dot', cls: 'tank', make: 'dot', name: 'Dot', blurb: 'Two seats, one tin box, two and a half tonnes. Smaller than the cars, and far too pleased with herself.',
+  length: 3.1, width: 1.1, rideHeight: 0.3, bodyHeight: 0.58, shoulder: 0.05, noseDrop: 0, tailDrop: 0,
+  cabinFront: 0.55, cabinRear: -0.5, cabinInset: 0.03, cabinHeight: 0.52, rakeFront: 0.1, rakeRear: 0.1, tumble: 0.08, wheelRadius: 0.22,
+  doorFrom: 0, grille: 0, bumper: 'black',
+  build: 'hull', gauge: 0.45, layout: 'tail',
+  monster: {
+    wheelY: 0.76, tyreWidth: 0.27, halfL: 1.68, halfW: 0.9,
+    droop: 0.1, travel: 0.3, spread: [0.95, 0.42], rearSteer: 0, bar: 0, bounce: 0.15, flywheel: 0.02, edge: 0.5, stunts: false, light: true,
+    bow: { rise: 0.4, run: 0.55 }, tracks: { rollers: 4, ends: [{ out: 0.44, up: 0.26 }, { out: 0.42, up: 0.14 }], spin: 2.6, arc: 1.9, corner: 8, effort: 16000, scrub: 0.8, bite: 1.6 },
+  },
+  handling: {
+    mass: 2500, wheelbase: 1.8, enginePower: 95, maxDriveForce: 17000, drag: 9, rolling: 800, brakeForce: 20000, reverseForce: 12000, drive: 'AWD',
+    cgFront: 0.5, cgHeight: 0.55, gripFront: 0.95, gripRear: 0.95, peakSlip: 0.2, slideGrip: 0.9, handbrakeGrip: 0.85, loadSensitivity: 0.05, relaxLength: 0.35,
+    inertiaScale: 1.1, steerMax: 0.5, steerSpeed: 5, steerHighSpeed: 1, counterSteer: 0.05, pitchFreq: 2.1, pitchDamping: 0.34, revs: 6, restitution: 0.1,
+  },
+};
+export const RACING_DOT: CarModel = {
+  id: 'dash', cls: 'tank', make: 'dot', name: 'Dash', blurb: 'Dot without the tin. A seat, a motor, and about a second to think. Do not get trodden on.',
+  length: 2.8, width: 1.05, rideHeight: 0.3, bodyHeight: 0.44, shoulder: 0.05, noseDrop: 0, tailDrop: 0,
+  cabinFront: 0.72, cabinRear: -0.38, cabinInset: 0.02, cabinHeight: 0.78, rakeFront: 0.3, rakeRear: 0.12, tumble: 0.1, wheelRadius: 0.22,
+  doorFrom: 0, grille: 0, bumper: 'black',
+  build: 'hull', gauge: 0.45, layout: 'tail', open: true,
+  pipes: [-1, 1].flatMap((s) => [0, 1].map((k): [number, number, number] => [-0.72 - k * 0.24, s * 0.72, 1.12])),
+  monster: {
+    wheelY: 0.74, tyreWidth: 0.24, halfL: 1.56, halfW: 0.87,
+    droop: 0.14, travel: 0.4, spread: [0.8, 0.4], rearSteer: 0, bar: 0, bounce: 0.12, flywheel: 0.03, edge: 0.5, stunts: false, light: true,
+    bow: { rise: 0.36, run: 0.5 }, tracks: { rollers: 4, ends: [{ out: 0.42, up: 0.26 }, { out: 0.4, up: 0.14 }], spin: 3.6, arc: 2.6, corner: 13, effort: 13000, scrub: 0.6, bite: 1.8 },
+  },
+  handling: {
+    mass: 1500, wheelbase: 1.65, enginePower: 210, maxDriveForce: 12500, drag: 6.5, rolling: 520, brakeForce: 14500, reverseForce: 7500, drive: 'AWD',
+    cgFront: 0.5, cgHeight: 0.48, gripFront: 1.06, gripRear: 1.06, peakSlip: 0.2, slideGrip: 0.9, handbrakeGrip: 0.8, loadSensitivity: 0.05, relaxLength: 0.4,
+    inertiaScale: 1.05, steerMax: 0.5, steerSpeed: 5, steerHighSpeed: 1, counterSteer: 0.2, pitchFreq: 1.9, pitchDamping: 0.36, revs: 8, restitution: 0.12,
+  },
+};
+
+/** The oldest: a lozenge with its tracks right round the outside of it. Slow, and it climbs what stops the others, because the front of the track is higher than what it meets */
+export const AGATHA: CarModel = {
+  id: 'agatha', cls: 'tank', make: 'agatha', name: 'Agatha', blurb: 'Over a hundred years old and thirty tonnes. In no hurry whatsoever, and there is very little she cannot climb.',
+  length: 5.4, width: 1.9, rideHeight: 0.55, bodyHeight: 1.45, shoulder: 0.1, noseDrop: 0, tailDrop: 0,
+  cabinFront: 1.65, cabinRear: 0.35, cabinInset: 0.12, cabinHeight: 0.5, rakeFront: 0.12, rakeRear: 0.08, tumble: 0.05, wheelRadius: 0.38,
+  doorFrom: 0, grille: 0, bumper: 'black',
+  build: 'hull', gauge: 1, layout: 'tail',
+  monster: {
+    wheelY: 1.28, tyreWidth: 0.58, halfL: 3.45, halfW: 1.75,
+    droop: 0.06, travel: 0.24, spread: [4.2, 1.5], rearSteer: 0, bar: 0, bounce: 0.1, flywheel: 0.02, edge: 0.6, stunts: false,
+    bow: { rise: 1.3, run: 1.35 }, tracks: { rollers: 6, ends: [{ out: 1.35, up: 1.3 }, { out: 1.15, up: 0.75 }], spin: 0.6, arc: 0.48, corner: 3.2, effort: 180000, scrub: 0.8, bite: 3 },
+  },
+  handling: {
+    mass: 30000, wheelbase: 3.3, enginePower: 420, maxDriveForce: 230000, drag: 330, rolling: 21000, brakeForce: 200000, reverseForce: 130000, drive: 'AWD',
+    cgFront: 0.5, cgHeight: 1.15, gripFront: 1.05, gripRear: 1.05, peakSlip: 0.2, slideGrip: 0.92, handbrakeGrip: 0.9, loadSensitivity: 0.05, relaxLength: 0.5,
+    inertiaScale: 1.3, steerMax: 0.5, steerSpeed: 1.8, steerHighSpeed: 1, counterSteer: 0, pitchFreq: 2.2, pitchDamping: 0.42, revs: 6, restitution: 0.04,
+  },
+};
+export const RACING_AGATHA: CarModel = {
+  id: 'aggie', cls: 'tank', make: 'agatha', name: 'Aggie', blurb: 'Someone took Agatha, kept the tracks, and put twelve open pipes between them. Every jump is a small one from up here.',
+  length: 4.8, width: 1.7, rideHeight: 0.55, bodyHeight: 0.8, shoulder: 0.08, noseDrop: 0, tailDrop: 0,
+  cabinFront: 1.1, cabinRear: -0.5, cabinInset: 0.08, cabinHeight: 1, rakeFront: 0.4, rakeRear: 0.14, tumble: 0.14, wheelRadius: 0.36,
+  doorFrom: 0, grille: 0, bumper: 'black',
+  build: 'hull', gauge: 0.75, layout: 'tail', open: true,
+  pipes: [-1, 1].flatMap((s) => [0, 1, 2, 3, 4, 5].map((k): [number, number, number] => [-0.88 - k * 0.2, s * 0.68, 2.05])),
+  monster: {
+    wheelY: 1.16, tyreWidth: 0.44, halfL: 3.02, halfW: 1.4,
+    droop: 0.12, travel: 0.42, spread: [3, 1.15], rearSteer: 0, bar: 0, bounce: 0.1, flywheel: 0.03, edge: 0.6, stunts: false,
+    bow: { rise: 0.75, run: 1.05 }, tracks: { rollers: 6, ends: [{ out: 1.12, up: 1.05 }, { out: 0.95, up: 0.6 }], spin: 1.5, arc: 1, corner: 8, effort: 82000, scrub: 0.62, bite: 3 },
+  },
+  handling: {
+    mass: 11500, wheelbase: 3, enginePower: 950, maxDriveForce: 92000, drag: 34, rolling: 4600, brakeForce: 100000, reverseForce: 52000, drive: 'AWD',
+    cgFront: 0.5, cgHeight: 0.85, gripFront: 1.1, gripRear: 1.1, peakSlip: 0.2, slideGrip: 0.92, handbrakeGrip: 0.8, loadSensitivity: 0.05, relaxLength: 0.5,
+    inertiaScale: 1.2, steerMax: 0.5, steerSpeed: 2.6, steerHighSpeed: 1, counterSteer: 0.2, pitchFreq: 1.7, pitchDamping: 0.36, revs: 8, restitution: 0.06,
+  },
+};
+
 /** every tank, and every racing one, in the order they are offered. The nth racer is the nth tank cut down */
-export const TANKS: CarModel[] = [TANK, MABEL, OLGA, COLETTE];
-export const RACING_TANKS: CarModel[] = [RACING_TANK, RACING_MABEL, RACING_OLGA, RACING_COLETTE];
+export const TANKS: CarModel[] = [TANK, MABEL, OLGA, COLETTE, DOT, AGATHA];
+export const RACING_TANKS: CarModel[] = [RACING_TANK, RACING_MABEL, RACING_OLGA, RACING_COLETTE, RACING_DOT, RACING_AGATHA];
 
 /** Old coach, only ever scenery to land on. */
 export const COACH: CarModel = {
