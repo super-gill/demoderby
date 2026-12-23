@@ -1,6 +1,7 @@
 import type { LapTimer } from '../game/laptimer';
 import { Car } from '../sim/car';
 import { TRICKS } from '../sim/freestyle';
+import { poseOf, rolling } from '../sim/pose';
 import { World, NO_HIT_LIMIT, OVER_LIMIT } from '../sim/world';
 
 interface Feed { text: string; t: number; color: string }
@@ -144,7 +145,7 @@ export class Hud {
       ctx.fillText(f.text, W / 2, H - 120 - i * 22);
     });
     ctx.globalAlpha = 1;
-    if (timer?.offCourse && !me?.mon?.tumble) {
+    if (timer?.offCourse && !(me && rolling(me))) {
       ctx.font = 'bold 26px Impact, sans-serif';
       ctx.fillStyle = '#ffd23a';
       ctx.fillText('OFF COURSE: R puts you back', W / 2, 96);
@@ -156,12 +157,13 @@ export class Hud {
       ctx.fillStyle = Math.floor(me.sinceCarHit * 3) % 2 ? '#ff4a32' : '#ffd23a';
       ctx.fillText(`HIT SOMEONE OR YOU'RE OUT  ${left}`, W / 2, 96);
     }
-    // truck on its side or roof: R rights it, in a round only once it has stopped and before time runs out
-    if (me?.mon?.tumble && !me.wrecked && me.mon.overFor > 0.8) {
+    // on its side or roof: R rights it, in a round only once it has stopped and before time runs out
+    const lying = me && rolling(me) ? (me.truck ? poseOf(me) : me.rig) : null;
+    if (me && lying && !me.wrecked && lying.overFor > 0.8) {
       ctx.font = 'bold 26px Impact, sans-serif';
       ctx.fillStyle = Math.floor(time * 3) % 2 ? '#ff4a32' : '#ffd23a';
-      const left = Math.max(0, Math.ceil(OVER_LIMIT - me.mon.overFor));
-      const say = w.mode === 'sandbox' ? 'PRESS R TO FLIP IT UPRIGHT' : show || board ? (me.mon.tumble.settled ? 'PRESS R TO FLIP IT UPRIGHT' : 'STILL MOVING') : me.mon.tumble.settled ? `PRESS R TO FLIP IT UPRIGHT  ${left}` : `STILL MOVING  ${left}`;
+      const left = Math.max(0, Math.ceil(OVER_LIMIT - lying.overFor));
+      const say = w.raceLaps ? 'PRESS R TO GET BACK ON TRACK' : w.mode === 'sandbox' ? 'PRESS R TO FLIP IT UPRIGHT' : show || board ? (lying.settled ? 'PRESS R TO FLIP IT UPRIGHT' : 'STILL MOVING') : lying.settled ? `PRESS R TO FLIP IT UPRIGHT  ${left}` : `STILL MOVING  ${left}`;
       const tw = ctx.measureText(say).width, ink = ctx.fillStyle;
       ctx.fillStyle = 'rgba(0,0,0,0.6)';
       ctx.fillRect(W / 2 - tw / 2 - 14, 70, tw + 28, 36);

@@ -119,7 +119,7 @@ export interface Arena {
   /** centre-line index pairs where the track crosses itself */
   crossings?: { a: number; b: number; p: Vec }[];
   jumps?: Jump[];
-  /** rolling ground, never below 0 and level at 0 along the walls. Only vehicles with their own suspension (`CarModel.monster`) can drive on it */
+  /** rolling ground, never below 0 and level at 0 along the walls. */
   terrain?: Terrain;
   /** open desert: sand, scrub and cliffs all round in place of stands and fences */
   desert?: boolean;
@@ -131,10 +131,6 @@ export interface Arena {
   flags?: Vec[];
   /** marked circles of open dirt for donuts */
   pads?: { p: Vec; r: number }[];
-  /** built for big air: the truck can be trimmed firmly in flight, and the bump stops soak up a huge landing */
-  bigAir?: boolean;
-  /** the driver can turn the truck right over off a steep ramp. For showing off, so not where the point is to land straight */
-  flips?: boolean;
   /** chequered lines painted on the floor */
   lines?: { a: Vec; b: Vec }[];
   /** rows of seating */
@@ -206,7 +202,7 @@ export function boundsOf(pts: Vec[]) {
 
 const BARRIER = ['#cfc8b8', '#b8342a'];
 
-/** Driving sandbox: big yard, concrete island, tyre stacks to practise on. */
+/** Driving sandbox: big yard, concrete island, tyre stacks to practise on, a ramp and a crest along the fences. */
 export function testYard(): Arena {
   const outer = roundedRect(110, 80, 14, 5);
   const island = [{ x: -8, y: -5 }, { x: 8, y: -5 }, { x: 8, y: 5 }, { x: -8, y: 5 }];
@@ -216,6 +212,11 @@ export function testYard(): Arena {
   for (let i = 0; i < 6; i++) posts.push({ p: { x: -35 + i * 12, y: -26 }, r: 0.9, kind: 'tyres' });
   posts.push({ p: { x: 30, y: 22 }, r: 1.2, kind: 'pillar' });
   posts.push({ p: { x: -30, y: 22 }, r: 1.2, kind: 'pillar' });
+  // along the top fence: a ramp for one side of the car only, which rolls it, and a crest for all four wheels
+  const jumps: Jump[] = [
+    { name: 'ROLL RAMP', p: { x: 4, y: 32 }, dir: { x: 1, y: 0 }, width: 2.2, up: 7, down: 0.5, height: 1.4 },
+    { name: 'CREST', p: { x: 0, y: -34 }, dir: { x: -1, y: 0 }, width: 7, up: 9, down: 9, height: 1.1, side: 1 },
+  ];
   const spawns: Spawn[] = [
     { p: { x: -40, y: 10 }, angle: 0 },
     { p: { x: 20, y: 12 }, angle: Math.PI },
@@ -225,7 +226,7 @@ export function testYard(): Arena {
     { p: { x: 40, y: -10 }, angle: 2 },
   ];
   return {
-    id: 'yard', name: 'Test Yard', walls, posts, spawns, floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.85, floorColor: '#8a6a4a',
+    id: 'yard', name: 'Test Yard', walls, tops: [{ poly: outer, height: 1.1, bank: BANK }, { poly: island, height: 0.9 }], posts, jumps, spawns, floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.85, floorColor: '#8a6a4a',
     inside: (p, m) => pointInPoly(p, outer) && !(Math.abs(p.x) < 8 + m && Math.abs(p.y) < 5 + m) && Math.abs(p.x) < 55 - m && Math.abs(p.y) < 40 - m,
   };
 }
@@ -284,7 +285,7 @@ export function stadium(size = 1): Arena {
   for (let i = 0; i < 4; i++) parked.push({ p: { x: 24 + i * 2.7, y: -40 }, angle: i % 2 ? up : -up }, { p: { x: 20 + i * 5.6, y: 44.5 }, angle: 0.02 * (i - 1) });
   parked.push({ p: { x: -39, y: -44 }, angle: 0, kind: 'coach' }, { p: { x: -70, y: 20 }, angle: 1.4 }, { p: { x: -67, y: 20.5 }, angle: 1.7, kind: 'van' });
   return {
-    id: 'stadium', name: 'Dirt Dome', walls: loop(outer, true, 1.1, BARRIER), tops: [{ poly: outer, height: 1.1, bank: BANK }], posts: [], parked, jumps, tiers: 7, bigAir: true, flips: true,
+    id: 'stadium', name: 'Dirt Dome', walls: loop(outer, true, 1.1, BARRIER), tops: [{ poly: outer, height: 1.1, bank: BANK }], posts: [], parked, jumps, tiers: 7,
     pads: [{ p: { x: 63, y: 31 }, r: 8 }],
     spawns: [{ p: { x: -66, y: 0 }, angle: 0 }],
     floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.88, floorColor: '#86613f',
@@ -305,7 +306,7 @@ export function bigJump(cars: number, size = 1): Arena {
   const up = Math.PI / 2, crest = jumpSafe(cars);
   const parked = Array.from({ length: cars }, (_, i) => ({ p: { x: JUMP_LIP + 5.5 + i * CAR_GAP, y: 0 }, angle: i % 2 ? up : -up }));
   return {
-    id: 'jump', name: 'Big Jump', walls: loop(outer, true, 1.1, BARRIER), tops: [{ poly: outer, height: 1.1, bank: BANK }], posts: [], parked, tiers: 6, bigAir: true, pads: [],
+    id: 'jump', name: 'Big Jump', walls: loop(outer, true, 1.1, BARRIER), tops: [{ poly: outer, height: 1.1, bank: BANK }], posts: [], parked, tiers: 6, pads: [],
     lines: [0, JUMP_ZONE].map((d) => ({ a: { x: crest + d, y: -11 }, b: { x: crest + d, y: 11 } })),
     jumps: [
       { name: 'LAUNCH', p: { x: JUMP_LIP, y: 0 }, dir: { x: 1, y: 0 }, width: 10, up: 11, down: 3, height: 3.2 * size, side: 1, bend: 1.15 },
@@ -342,7 +343,7 @@ export function sprintTrack(size = 1): Arena {
   return {
     id: 'sprint', name: 'Sprint', walls: [...loop(outer, true, 1.1, BARRIER), ...loop(island, false, 0.8, ['#26262a', '#36363a'], 'tyres')],
     tops: [{ poly: outer, height: 1.1, bank: BANK }, { poly: island, height: 0.8 }, ...posts.map(postTop)],
-    posts, parked, jumps, lines, tiers: 6, bigAir: true, pads: [],
+    posts, parked, jumps, lines, tiers: 6, pads: [],
     spawns: [{ p: { x: startX, y: outY }, angle: 0 }, { p: { x: startX, y: -outY }, angle: 0 }],
     floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.88, floorColor: '#86613f',
     inside: (p, m) => pointInPoly(p, outer) && Math.abs(p.x) < 88 - m && Math.abs(p.y) < 38 - m,
@@ -390,10 +391,6 @@ export function offsetLine(line: Vec[], d: number): Vec[] {
     const tx = b.x - a.x, ty = b.y - a.y, l = Math.hypot(tx, ty) || 1;
     return { x: p.x - (ty / l) * d, y: p.y + (tx / l) * d };
   });
-}
-
-function decimate(line: Vec[], every: number): Vec[] {
-  return line.filter((_, i) => i % every === 0);
 }
 
 export function distToLine(line: Vec[], p: Vec) {

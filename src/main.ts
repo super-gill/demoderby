@@ -1,4 +1,4 @@
-import { JUMP_LIP, JUMP_ZONE, SPRINT, bigJump, bowl, crushYard, jumpSafe, sprintTrack, stadium, testYard, testCircuit, figureEight, oval, rallycross, distToLine, grid, Arena } from './sim/arena';
+import { JUMP_LIP, JUMP_ZONE, SPRINT, bigJump, bowl, crushYard, jumpSafe, sprintTrack, stadium, testYard, testCircuit, figureEight, oval, rallycross, grid, Arena } from './sim/arena';
 import { desertLoop } from './sim/desert';
 import { rattlesnakeRun } from './sim/rattlesnake';
 import { Car } from './sim/car';
@@ -6,6 +6,8 @@ import { CAR_MODELS, COACH, PLAYER_MODELS, MONSTER_TRUCK, TROPHY_TRUCK, DRIVER_N
 import { Damage, DEFAULT_LOADOUT, Loadout, panelName } from './sim/damage';
 import { PREP_BUDGET, prepSlots, prepCost, prepSummary, setPrep } from './game/prep';
 import { JumpTry, Sprint } from './sim/events';
+import { landOf } from './sim/land';
+import { poseOf, rolling, setUpright } from './sim/pose';
 import { LapTimer } from './game/laptimer';
 import { TruckRacer } from './game/ai/truck';
 import { ControlInput } from './sim/types';
@@ -37,7 +39,7 @@ const store = {
   get(k: string): string | null { try { return localStorage.getItem(k); } catch { return null; } },
   set(k: string, v: string) { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } },
 };
-let modelIdx = +(store.get('demoderby.model') ?? 0) || 0;
+let modelIdx = +(store.get('demoderby.model') ?? PLAYER_MODELS.findIndex((m) => m.id === 'longhorn')) || 0;
 let paint = store.get('demoderby.paint') ?? PAINTS[0];
 const loadLoadout = (): Loadout => { try { return { ...DEFAULT_LOADOUT, ...JSON.parse(store.get('demoderby.loadout.v1') || '{}') }; } catch { return DEFAULT_LOADOUT; } };
 
@@ -142,7 +144,6 @@ function start(venue: Venue, nightEvent = false, truck = false, free = false) {
   const sp = arena.spawns[mySlot];
   me = new Car(model, 'You', paint, 7, sp.p, sp.angle, loadLoadout(), saved ? { ...modelHandling(model), ...saved } : undefined);
   me.isPlayer = true;
-  me.mon?.settle(me, arena);
   w.cars.push(me);
   controllers = [new PlayerController(me.id, kb)];
   const names = [...DRIVER_NAMES].sort(() => rng.next() - 0.5);
@@ -174,6 +175,7 @@ function start(venue: Venue, nightEvent = false, truck = false, free = false) {
     controllers.push(new TruckRacer(rival.id, seed, RIVAL_SKILL[round], Math.sign(s.p.y)));
     w.event = new Sprint(w, SPRINT.postX, SPRINT.postY, SPRINT.startX + 4);
   }
+  w.stand();
   world = w;
   player = me;
   timer = arena.sections ? new LapTimer(w, me, store) : null;
@@ -202,6 +204,7 @@ function start(venue: Venue, nightEvent = false, truck = false, free = false) {
   else if (venue === 'sprint') hud.push(`${ROUNDS[round]}: out, right around the tyres, and back over the line`, '#ffd23a');
   else if (mode === 'sandbox' && inDesert(venue)) { hud.push(timer ? 'The clock starts at the line. Six sections, each with its own rhythm to find' : 'Follow the flags. Find the speed that floats the whoops, and lift where a jump would throw you too far', '#ffd23a'); hud.push('CHASE CAMERA: move the mouse to look around, V to change', '#58d16a'); }
   else if (!w.show && arena.parked) hud.push('Drive over things. 1 brings in fresh cars', '#ffd23a');
+  else if (venue === 'yard') { hud.push('The ramp by the top fence rolls it. Press 1 to wake the others', '#ffd23a'); hud.push('L changes the diff', '#58d16a'); }
   else if (mode === 'sandbox') hud.push('Test yard: the other cars are parked. Press 1 to wake them', '#ffd23a');
 }
 
@@ -267,7 +270,7 @@ function afterJump(t: JumpTry) {
 function showSprintResults(w: World, s: Sprint) {
   const won = s.winner === player, champion = won && round === ROUNDS.length - 1;
   $('resTitle').textContent = champion ? 'SPRINT CHAMPION!' : won ? `THROUGH TO THE ${ROUNDS[round + 1]}` : `KNOCKED OUT: ${ROUNDS[round]}`;
-  const rows = w.cars.filter((c) => c.mon).sort((a, b) => (s.times.get(a.id) ?? 999) - (s.times.get(b.id) ?? 999));
+  const rows = w.cars.filter((c) => c.truck).sort((a, b) => (s.times.get(a.id) ?? 999) - (s.times.get(b.id) ?? 999));
   $('resTable').innerHTML = '<tr><th>Driver</th><th>Time</th></tr>' + rows.map((c) => `<tr style="${c.isPlayer ? 'color:#ffd23a' : ''}"><td>${c.name}</td><td>${s.times.has(c.id) ? s.times.get(c.id)!.toFixed(2) + 's' : 'Did not finish'}</td></tr>`).join('');
   $('again').textContent = champion ? 'DEFEND THE TITLE' : won ? 'NEXT ROUND' : 'START AGAIN';
   round = won && !champion ? round + 1 : 0;
@@ -463,6 +466,15 @@ function repair(c: Car, fix = true) {
   world!.putBack(c);
 }
 
+const DIFFS: [string, number | null][] = [['OPEN: each wheel turns as it likes', 0], ['WELDED: both wheels always turn together', 1], ['AS STANDARD', null]];
+let diff = 2;
+function nextDiff(c: Car) {
+  diff = (diff + 1) % DIFFS.length;
+  const end = c.handling.drive === 'FWD' ? 'diffFront' : 'diffRear';
+  c.handling[end] = DIFFS[diff][1] ?? modelHandling(c.model)[end];
+  hud.push(`${end === 'diffFront' ? 'FRONT' : 'BACK'} DIFF ${DIFFS[diff][0]}`, '#58d16a');
+}
+
 const STEP = 1 / 60;
 let acc = 0;
 let last = performance.now();
@@ -485,12 +497,19 @@ function frame(now: number) {
   renderer.steerView(((kb.has('KeyE') ? 1 : 0) - (kb.has('KeyQ') ? 1 : 0)) * dt * 1.5 + m.x * 0.0045, m.y * 0.0035);
   if (m.wheel) renderer.zoomView(Math.pow(1.12, m.wheel));
   if (paused || tune.visible || !renderer.chase) mouse.release();
-  if (player.mon?.tumble && !player.wrecked && (w.mode === 'sandbox' || player.mon.tumble.settled) && kb.hit('KeyR')) {
-    player.mon.flip(player);
+  const lying = rolling(player);
+  if (player.truck && lying && !player.wrecked && (w.mode === 'sandbox' || poseOf(player).settled) && kb.hit('KeyR')) {
+    setUpright(player, w.arena, w.cars);
     w.show?.helped();
     hud.push('Back on its wheels', '#58d16a');
   }
-  if (w.show && !w.finished && !player.wrecked && !player.mon?.tumble && player.speed < 3 && kb.hit('KeyR')) {
+  // over in a derby, it has to stop rolling first; in a race R puts it back on the track, below
+  if (!player.truck && player.rig.over && !player.wrecked && !w.raceLaps && (w.mode === 'sandbox' || player.rig.settled) && kb.hit('KeyR')) {
+    player.rig.right(landOf(w.arena));
+    hud.push('Back on its wheels', '#58d16a');
+  }
+  if (kb.hit('KeyL')) nextDiff(player);
+  if (w.show && !w.finished && !player.wrecked && !lying && player.speed < 3 && kb.hit('KeyR')) {
     // stuck on something: back to the gate, damage and clock carry on
     repair(player, false);
     w.show.helped();
@@ -505,9 +524,9 @@ function frame(now: number) {
   if (w.arena.parked?.length && !w.event && kb.hit('Digit1')) {
     // clear the wreckage and line up a new lot, but never drop one on the truck
     w.cars = w.cars.filter((c) => c === player);
-    player.mon?.reset();
     parkCars(w, new Rng((Math.random() * 1e9) | 0), PAINTS.filter((p) => p !== paint));
     w.cars = w.cars.filter((c) => c === player || Math.hypot(c.pos.x - player!.pos.x, c.pos.y - player!.pos.y) > 6);
+    w.stand();
     hud.push('Fresh cars', '#58d16a');
   } else if (kb.hit('Digit1') && w.mode === 'sandbox') {
     const ais = controllers.filter((c): c is AIDriver => c instanceof AIDriver);
@@ -543,7 +562,7 @@ function frame(now: number) {
   for (const e of events) {
     if (e.t === 'wreck') {
       const c = w.car(e.car)!, by = w.car(e.by);
-      if ((w.show || w.event) && !c.mon) continue; // scrap is there to be wrecked
+      if ((w.show || w.event) && !c.truck) continue; // scrap is there to be wrecked
       if (e.why === 'over') hud.push(`${c.name.toUpperCase()} OUT: LEFT ON ITS ROOF`, c.isPlayer ? '#ff4a32' : '#ffd23a');
       else if (e.why === 'nohit') hud.push(`${c.name.toUpperCase()} OUT: NO CONTACT`, c.isPlayer ? '#ff4a32' : '#ffd23a');
       else hud.push(`${c.name.toUpperCase()} WRECKED${by ? ' BY ' + by.name.toUpperCase() : ''}`, c.isPlayer ? '#ff4a32' : '#ffd23a');
@@ -576,7 +595,7 @@ function frame(now: number) {
   renderer.render(w, paused ? 0 : dt, time);
   audio.update(w.car(renderer.followId), renderer.excitement);
   const hint = w.mode === 'track'
-    ? 'R back on track · T tune · Z/X zoom · Esc menu'
+    ? `R back on track · T tune · Z/X zoom · Esc menu`
     : w.show
     ? 'R rights it once it stops, or back to the start if stuck · 1 fresh cars · T tune · Z/X zoom · Esc menu'
     : w.event
@@ -585,9 +604,9 @@ function frame(now: number) {
     ? 'R flip it upright, or back on course if stuck · T tune · Z/X zoom · Esc menu'
     : w.arena.parked
     ? 'R repair and reset · 1 fresh cars · T tune · Z/X zoom · Esc menu'
-    : w.mode !== 'lcs'
-    ? 'T tune · R repair · 1 wake/park cars · Z/X zoom · Esc menu'
-    : player.wrecked ? 'You are out. Spectating. Esc for menu' : 'Esc menu · M mute';
+    : w.mode === 'sandbox'
+    ? 'L diff · R repair or flip · 1 wake/park cars · T tune · Esc menu'
+    : player.wrecked ? 'You are out. Spectating. Esc for menu' : 'R flips it upright once it stops · Esc menu · M mute';
   const views = 'V camera' + (renderer.chase ? ' · Mouse look, click to hold it' : ' · Q/E turn view') + ' · ';
   hud.draw(renderer.ctx, renderer.W, renderer.H, w, player, paused ? 0 : dt, time, views + hint, tune.visible ? 300 : 0, timer);
   tune.telemetry(player);

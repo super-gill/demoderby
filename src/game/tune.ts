@@ -45,6 +45,13 @@ const GROUPS: [string, Range[]][] = [
     ['steerHighSpeed', 'Lock at speed', 0.15, 1, 0.01, 'Fraction of lock left at 108 km/h'],
     ['counterSteer', 'Countersteer assist', 0, 1, 0.01, 'Catches slides for you'],
   ]],
+  ['Diffs', [
+    ['diffFront', 'Front diff', 0, 1, 0.05, '0 open: each wheel turns as it likes. 1 locked: both turn together, better drive but it pushes wide'],
+    ['diffRear', 'Rear diff', 0, 1, 0.05, '0 open, 1 locked (welded). In between is limited slip'],
+    ['diffCentre', 'Centre diff', 0, 1, 0.05, 'Between the front and back wheels of a four-wheel drive'],
+    ['revs', 'Wheelspin limit (m/s)', 3, 90, 1, 'How far the wheels can spin past road speed before the engine runs out of revs. Low = bogs down once they spin'],
+    ['brace', 'Tip-over brace (m)', 0, 0.6, 0.05, 'How much wider it stands once it leans further than a corner makes it. Keeps tall vehicles off their side'],
+  ]],
   ['Crashes', [
     ['restitution', 'Bounciness', 0, 0.8, 0.01, ''],
   ]],
@@ -58,6 +65,7 @@ const PAST: Record<string, Partial<Handling>[]> = {
     { cgHeight: 0.85, gripFront: 1.12, gripRear: 1.26, peakSlip: 0.24, slideGrip: 0.92, inertiaScale: 1.2, counterSteer: 0.65, relaxLength: 1, loadSensitivity: 0.12 },
     { gripFront: 1 },
   ],
+  doris: [{ enginePower: 620, maxDriveForce: 36000, gripFront: 1, gripRear: 0.96 }],
 };
 
 export class TunePanel {

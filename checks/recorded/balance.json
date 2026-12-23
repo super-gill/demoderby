@@ -1,0 +1,466 @@
+{
+ "pip": {
+  "power on": {
+   "g": 0.7642,
+   "turned": 88.8441,
+   "inside": 6.6902,
+   "front": 32.7995,
+   "back": 18.5739,
+   "speed": 15.0116
+  },
+  "off power": {
+   "g": 0.6068,
+   "turned": 116.6206,
+   "inside": 5.2166,
+   "front": 30.5034,
+   "back": 19.8122,
+   "speed": 5.9665
+  },
+  "lift off": {
+   "g": 0.6648,
+   "turned": 100.4886,
+   "inside": 6.1392,
+   "front": 34.1062,
+   "back": 20.3039,
+   "speed": 8.9469
+  },
+  "back on": {
+   "g": 0.7456,
+   "turned": 100.7203,
+   "inside": 5.9555,
+   "front": 31.8357,
+   "back": 18.5322,
+   "speed": 12.5529
+  },
+  "brake, then in": {
+   "g": 0.6292,
+   "turned": 94.0883,
+   "inside": 2.6671,
+   "front": 23.1887,
+   "back": 7.8052,
+   "speed": 11.066
+  },
+  "feathered": {
+   "g": 0.7126,
+   "turned": 93.9348,
+   "inside": 6.067,
+   "front": 32.6125,
+   "back": 18.4104,
+   "speed": 11.4327
+  },
+  "dabs of lock": {
+   "g": 0.6104,
+   "turned": 54.5764,
+   "inside": 6.0258,
+   "front": 12.6437,
+   "back": 6.3343,
+   "speed": 19.1485
+  }
+ },
+ "longhorn": {
+  "power on": {
+   "g": 0.6299,
+   "turned": 105.7154,
+   "inside": 5.1658,
+   "front": 34.5968,
+   "back": 25.6877,
+   "speed": 14.8232
+  },
+  "off power": {
+   "g": 0.6259,
+   "turned": 79.3002,
+   "inside": 4.8734,
+   "front": 22.9894,
+   "back": 6.3082,
+   "speed": 8.9419
+  },
+  "lift off": {
+   "g": 0.6281,
+   "turned": 63.6778,
+   "inside": 5.0732,
+   "front": 27.5781,
+   "back": 8.7477,
+   "speed": 11.7301
+  },
+  "back on": {
+   "g": 0.6303,
+   "turned": 109.8995,
+   "inside": 5.0659,
+   "front": 30.9724,
+   "back": 21.8352,
+   "speed": 12.506
+  },
+  "brake, then in": {
+   "g": 0.4946,
+   "turned": 85.8395,
+   "inside": 2.5183,
+   "front": 23.1837,
+   "back": 9.9459,
+   "speed": 10.3895
+  },
+  "feathered": {
+   "g": 0.6296,
+   "turned": 80.5922,
+   "inside": 5.0067,
+   "front": 29.6287,
+   "back": 14.6539,
+   "speed": 12.3521
+  },
+  "dabs of lock": {
+   "g": 0.61,
+   "turned": 77.9596,
+   "inside": 4.9497,
+   "front": 16.1375,
+   "back": 15.9924,
+   "speed": 17.9786
+  }
+ },
+ "mule": {
+  "power on": {
+   "g": 0.6442,
+   "turned": 75.807,
+   "inside": 5.192,
+   "front": 29.7607,
+   "back": 15.0022,
+   "speed": 16.492
+  },
+  "off power": {
+   "g": 0.6182,
+   "turned": 76.9617,
+   "inside": 4.8102,
+   "front": 22.4709,
+   "back": 5.3891,
+   "speed": 9.152
+  },
+  "lift off": {
+   "g": 0.63,
+   "turned": 60.9194,
+   "inside": 5.0642,
+   "front": 26.1913,
+   "back": 6.3012,
+   "speed": 12.3005
+  },
+  "back on": {
+   "g": 0.6379,
+   "turned": 85.3673,
+   "inside": 5.0579,
+   "front": 27.868,
+   "back": 13.4147,
+   "speed": 13.7405
+  },
+  "brake, then in": {
+   "g": 0.5049,
+   "turned": 77.5791,
+   "inside": 2.7291,
+   "front": 22.4997,
+   "back": 7.1435,
+   "speed": 11.1947
+  },
+  "feathered": {
+   "g": 0.6407,
+   "turned": 66.395,
+   "inside": 4.9991,
+   "front": 27.2889,
+   "back": 8.9954,
+   "speed": 13.3549
+  },
+  "dabs of lock": {
+   "g": 0.5744,
+   "turned": 53.0332,
+   "inside": 4.8214,
+   "front": 12.7196,
+   "back": 7.9558,
+   "speed": 19.6741
+  }
+ },
+ "ox": {
+  "power on": {
+   "g": 0.5324,
+   "turned": 151.643,
+   "inside": 5.0037,
+   "front": 45.0945,
+   "back": 40.6741,
+   "speed": 10.4886
+  },
+  "off power": {
+   "g": 0.6069,
+   "turned": 88.4058,
+   "inside": 4.8697,
+   "front": 24.5444,
+   "back": 11.8338,
+   "speed": 8.054
+  },
+  "lift off": {
+   "g": 0.568,
+   "turned": 98.2227,
+   "inside": 4.9138,
+   "front": 32.9691,
+   "back": 23.2791,
+   "speed": 8.9963
+  },
+  "back on": {
+   "g": 0.5745,
+   "turned": 142.13,
+   "inside": 4.9911,
+   "front": 35.1814,
+   "back": 32.4919,
+   "speed": 9.6327
+  },
+  "brake, then in": {
+   "g": 0.4938,
+   "turned": 110.9191,
+   "inside": 3.0738,
+   "front": 24.1198,
+   "back": 18.0317,
+   "speed": 8.304
+  },
+  "feathered": {
+   "g": 0.5675,
+   "turned": 117.1437,
+   "inside": 4.9286,
+   "front": 34.3186,
+   "back": 27.9695,
+   "speed": 9.4523
+  },
+  "dabs of lock": {
+   "g": 0.5709,
+   "turned": 119.0503,
+   "inside": 4.8099,
+   "front": 24.201,
+   "back": 29.8716,
+   "speed": 14.1563
+  }
+ },
+ "bison": {
+  "power on": {
+   "g": 0.6664,
+   "turned": 64.7029,
+   "inside": 5.4645,
+   "front": 27.6244,
+   "back": 8.8686,
+   "speed": 16.6804
+  },
+  "off power": {
+   "g": 0.5931,
+   "turned": 76.086,
+   "inside": 4.7682,
+   "front": 23.6799,
+   "back": 6.0253,
+   "speed": 9.0844
+  },
+  "lift off": {
+   "g": 0.5855,
+   "turned": 59.0065,
+   "inside": 5.0758,
+   "front": 26.4233,
+   "back": 5.6264,
+   "speed": 12.1991
+  },
+  "back on": {
+   "g": 0.6677,
+   "turned": 78.4065,
+   "inside": 5.1966,
+   "front": 27.2457,
+   "back": 9.9457,
+   "speed": 13.7013
+  },
+  "brake, then in": {
+   "g": 0.5803,
+   "turned": 83.1873,
+   "inside": 3.4394,
+   "front": 22.4938,
+   "back": 6.5936,
+   "speed": 11.2193
+  },
+  "feathered": {
+   "g": 0.6057,
+   "turned": 59.9357,
+   "inside": 5.0397,
+   "front": 26.7281,
+   "back": 6.2502,
+   "speed": 13.8637
+  },
+  "dabs of lock": {
+   "g": 0.4906,
+   "turned": 41.4779,
+   "inside": 4.8718,
+   "front": 11.4907,
+   "back": 3.9132,
+   "speed": 20.47
+  }
+ },
+ "hauler": {
+  "power on": {
+   "g": 0.5846,
+   "turned": 62.3289,
+   "inside": 4.8866,
+   "front": 28.8835,
+   "back": 11.4418,
+   "speed": 16.2584
+  },
+  "off power": {
+   "g": 0.5779,
+   "turned": 72.9083,
+   "inside": 4.6676,
+   "front": 23.1289,
+   "back": 5.8636,
+   "speed": 9.1072
+  },
+  "lift off": {
+   "g": 0.5771,
+   "turned": 57.4515,
+   "inside": 4.7341,
+   "front": 26.4495,
+   "back": 6.151,
+   "speed": 11.9865
+  },
+  "back on": {
+   "g": 0.586,
+   "turned": 76.9349,
+   "inside": 4.8938,
+   "front": 28.2237,
+   "back": 12.4797,
+   "speed": 13.3759
+  },
+  "brake, then in": {
+   "g": 0.496,
+   "turned": 76.9461,
+   "inside": 3.1284,
+   "front": 22.8901,
+   "back": 7.9072,
+   "speed": 10.808
+  },
+  "feathered": {
+   "g": 0.5883,
+   "turned": 62.223,
+   "inside": 4.7181,
+   "front": 27.7497,
+   "back": 9.0766,
+   "speed": 12.7313
+  },
+  "dabs of lock": {
+   "g": 0.5082,
+   "turned": 44.3421,
+   "inside": 4.5903,
+   "front": 12.1122,
+   "back": 5.7891,
+   "speed": 19.4427
+  }
+ },
+ "jackal": {
+  "power on": {
+   "g": 0.4987,
+   "turned": 193.0323,
+   "inside": 5.1353,
+   "front": 55.5394,
+   "back": 49.7025,
+   "speed": 9.2794
+  },
+  "off power": {
+   "g": 0.6446,
+   "turned": 84.2396,
+   "inside": 5.0229,
+   "front": 24.093,
+   "back": 8.2606,
+   "speed": 8.3192
+  },
+  "lift off": {
+   "g": 0.5385,
+   "turned": 113.023,
+   "inside": 4.9433,
+   "front": 40.6696,
+   "back": 31.362,
+   "speed": 8.4043
+  },
+  "back on": {
+   "g": 0.5891,
+   "turned": 165.6933,
+   "inside": 5.1861,
+   "front": 41.3356,
+   "back": 37.3737,
+   "speed": 9.6879
+  },
+  "brake, then in": {
+   "g": 0.4784,
+   "turned": 117.57,
+   "inside": 2.2669,
+   "front": 25.7221,
+   "back": 18.7967,
+   "speed": 8.8338
+  },
+  "feathered": {
+   "g": 0.5685,
+   "turned": 133.0181,
+   "inside": 5.0962,
+   "front": 39.4817,
+   "back": 33.2787,
+   "speed": 9.4901
+  },
+  "dabs of lock": {
+   "g": 0.569,
+   "turned": 167.7444,
+   "inside": 5.1155,
+   "front": 36.0459,
+   "back": 42.8323,
+   "speed": 12.2899
+  }
+ },
+ "duchess": {
+  "power on": {
+   "g": 0.548,
+   "turned": 51.5251,
+   "inside": 4.487,
+   "front": 26.4062,
+   "back": 6.5349,
+   "speed": 14.7661
+  },
+  "off power": {
+   "g": 0.5412,
+   "turned": 61.3349,
+   "inside": 4.2507,
+   "front": 22.2497,
+   "back": 5.9543,
+   "speed": 9.6775
+  },
+  "lift off": {
+   "g": 0.5497,
+   "turned": 54.846,
+   "inside": 4.3451,
+   "front": 25.1135,
+   "back": 6.012,
+   "speed": 11.3448
+  },
+  "back on": {
+   "g": 0.5445,
+   "turned": 58.1994,
+   "inside": 4.4008,
+   "front": 24.9863,
+   "back": 6.793,
+   "speed": 12.9753
+  },
+  "brake, then in": {
+   "g": 0.4984,
+   "turned": 60.9012,
+   "inside": 3.5384,
+   "front": 21.8552,
+   "back": 5.7908,
+   "speed": 11.3378
+  },
+  "feathered": {
+   "g": 0.5455,
+   "turned": 55.6785,
+   "inside": 4.3277,
+   "front": 25.2489,
+   "back": 6.3628,
+   "speed": 12.1626
+  },
+  "dabs of lock": {
+   "g": 0.5076,
+   "turned": 45.0463,
+   "inside": 4.2528,
+   "front": 11.5123,
+   "back": 5.6512,
+   "speed": 16.8959
+  }
+ }
+}

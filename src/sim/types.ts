@@ -43,6 +43,12 @@ export interface Handling {
   pitchDamping: number;
   loadSensitivity: number; // 0..0.5, how much grip per kg drops on a heavily loaded tyre
   relaxLength: number; // m, distance a tyre rolls before it builds full cornering force (lower = darty)
+  // differentials: 0 open, in between limited slip, 1 locked (welded).
+  diffFront: number;
+  diffRear: number;
+  diffCentre: number; // between the axles of a four-wheel drive
+  revs: number; // how much faster than the road the driven wheels can spin before the engine is out of revs, m/s
+  brace: number; // m wider that it stands once it leans further than any corner makes it. For tall vehicles, which would trip over their own tyres
 }
 
 export const DEFAULT_HANDLING: Handling = {
@@ -77,4 +83,9 @@ export const DEFAULT_HANDLING: Handling = {
   pitchDamping: 0.45,
   loadSensitivity: 0.18,
   relaxLength: 0.9,
+  diffFront: 0,
+  diffRear: 0,
+  diffCentre: 0.1,
+  revs: 80,
+  brace: 0,
 };

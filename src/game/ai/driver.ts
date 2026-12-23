@@ -25,7 +25,10 @@ export class AIDriver implements Controller {
     if (!me || me.wrecked || this.passive) return NO_INPUT;
     // held on the grid: don't count waiting for the start as being stuck
     if (w.countdown > 0) { this.mem.stuck = 0; this.mem.pinned = 0; }
-    return this.profile.drive(this, w, me, dt);
+    const keys = this.profile.drive(this, w, me, dt);
+    // up on two wheels: steer the way it is falling to bring it back down
+    if (!me.rig.over && Math.abs(me.roll) > 0.24 && me.speed > 4) return { ...keys, steer: -Math.sign(me.roll), throttle: Math.min(keys.throttle, 0.4), handbrake: false };
+    return keys;
   }
   /** shared helper: count time spent not moving while trying to; returns true when it is time to back out */
   stuckCheck(me: Car, dt: number, limit = 1.4) {

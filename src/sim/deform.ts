@@ -10,6 +10,8 @@ export class Deform {
   cur: Vec[] = [];
   /** how far each vertex may travel before it hits the hard core of the car (m) */
   limit: number[] = [];
+  /** the same for a body with nothing stiffer inside it */
+  stock: number[] = [];
   /** extra sag of the top edge at each vertex (bonnet/boot buckling), m */
   sag: number[] = [];
   /** unit normal pointing into the car at each base vertex */
@@ -40,6 +42,7 @@ export class Deform {
       this.limit.push(endness > 0.6 ? 1.25 * Math.min(1, (endness - 0.4) * 2) + 0.2 : 0.55);
       this.sag.push(0);
     }
+    this.stock = [...this.limit];
     for (let k = 0; k < n; k++) {
       const a = this.base[(k + n - 1) % n], b = this.base[(k + 1) % n];
       let nx = -(b.y - a.y), ny = b.x - a.x;

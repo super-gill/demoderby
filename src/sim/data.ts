@@ -24,8 +24,10 @@ export interface OffRoad {
   squat?: number;
   /** share of a bottomed-out landing the bump stops give back */
   bounce?: number;
-  /** how firmly it levels itself in the air, and how hard throttle and brake swing the nose there */
-  steady?: number; trim?: number;
+  /** how hard each wheel is to spin up, as weight at its rim (share of the truck's). In the air it is what throttle and brake turn the truck with */
+  flywheel?: number;
+  /** grip of the edges and sidewalls of its tyres, as a share of the tread's. Big lugs all the way round dig in even better */
+  edge?: number;
   /** pedals hold it up on one axle, for wheelies and nose stands. Without that it drops back on its wheels unless it is thrown right over */
   stunts?: boolean;
   /** how hard the wheels dig in when it comes down sideways, rad/s of roll per m/s of slide. On loose ground that, not cornering, is what rolls it */
@@ -35,7 +37,19 @@ export interface OffRoad {
   /** too light to climb over cars: it runs into them like anything else */
   light?: boolean;
 }
-export const OFF_ROAD = { droop: 0.38, travel: 0.62, spread: [2.9, 1.25] as [number, number], rearSteer: 0.55, bar: 0, squat: 1, steady: 1, trim: 1.6, stunts: true, dig: 0, fragile: 'body' as 'body' | 'all', light: false };
+export const OFF_ROAD = { droop: 0.38, travel: 0.62, spread: [2.9, 1.25] as [number, number], rearSteer: 0.55, bar: 0, squat: 1, flywheel: 0.038, edge: 1.35, stunts: true, dig: 0, fragile: 'body' as 'body' | 'all', light: false };
+
+/** What a tube frame does for a vehicle */
+export interface Frame {
+  /** how far the bodywork can be pushed in before it meets the frame, as a share of what an ordinary car's would fold */
+  dents: number;
+  /** share of the cab's height the roll cage always keeps */
+  cage: number;
+  /** m of bodywork that squashes and springs back when it comes down on something, and how hard it pushes while it does, m/s2 */
+  skin: number; give: number;
+  /** grip of the bodywork against the ground: smooth tubes and panels slide where torn sheet metal digs in */
+  slide: number;
+}
 
 /**
  * Original car bodies. Dimensions in metres, x forward from the centre.
@@ -74,10 +88,12 @@ export interface CarModel {
   bumper: 'chrome' | 'black' | 'bar';
   wheelRadius: number;
   armor: number; // damage divisor
-  /** stands on four separately sprung wheels and can roll over (monster.ts, tumble.ts) */
+  /** stands on four separately sprung wheels and can roll over (wheels.ts, balance.ts) */
   monster?: OffRoad;
   /** a coach somebody drives: engine and radiator in the tail, and long enough that walls and ramps are felt along its length */
   bus?: boolean;
+  /** a stiff frame of tubes inside the bodywork, which is only a skin over it. Without one the body itself is the structure, as in a road car */
+  frame?: Frame;
   handling: Partial<Handling>;
 }
 
@@ -101,7 +117,7 @@ export const CAR_MODELS: CarModel[] = [
     length: 5.25, width: 1.98, rideHeight: 0.32, bodyHeight: 0.58, shoulder: 0.12, noseDrop: 0.1, tailDrop: 0.02,
     cabinFront: 1.0, cabinRear: -2.4, cabinInset: 0.13, cabinHeight: 0.58, rakeFront: 0.62, rakeRear: 0.08, tumble: 0.1, wheelRadius: 0.34,
     pillars: [0.68, 0.36], doorFrom: 0.36, roofRails: true, grille: 0.6, bumper: 'chrome',
-    armor: 1.25, handling: { mass: 1800, wheelbase: 3.05, enginePower: 160, gripFront: 0.98, gripRear: 1.04, inertiaScale: 1.2, slideGrip: 0.85, rollGain: 6, rollFreq: 1.3, rollBalance: 0.64 },
+    armor: 1.25, handling: { mass: 1800, wheelbase: 3.05, enginePower: 160, gripFront: 0.98, gripRear: 1.04, inertiaScale: 1.2, slideGrip: 0.85, rollGain: 6, rollFreq: 1.3, rollBalance: 0.64, diffRear: 0.1 },
   },
   {
     id: 'ox', cls: 'pickup', name: 'Ox', blurb: 'Pickup truck. Heavy nose, light empty bed, so the tail steps out.',
@@ -115,14 +131,14 @@ export const CAR_MODELS: CarModel[] = [
     length: 4.75, width: 2.0, rideHeight: 0.58, bodyHeight: 0.62, shoulder: 0.08, noseDrop: 0.05, tailDrop: 0,
     cabinFront: 0.95, cabinRear: -2.05, cabinInset: 0.1, cabinHeight: 0.68, rakeFront: 0.45, rakeRear: 0.05, tumble: 0.08, wheelRadius: 0.47,
     pillars: [0.62, 0.3], doorFrom: 0.3, roofRails: true, spare: true, grille: 0.75, bumper: 'bar',
-    armor: 1.3, handling: { mass: 2050, wheelbase: 2.8, enginePower: 180, drive: 'AWD', cgHeight: 0.85, gripFront: 1.0, gripRear: 1.02, slideGrip: 0.84, inertiaScale: 1.15, rollGain: 7.5, rollFreq: 1.3, rollDamping: 0.35, rollBalance: 0.62, pitchGain: 4.5 },
+    armor: 1.3, handling: { mass: 2050, wheelbase: 2.8, enginePower: 180, drive: 'AWD', cgHeight: 0.85, gripFront: 1.0, gripRear: 1.02, slideGrip: 0.84, inertiaScale: 1.15, rollGain: 7.5, rollFreq: 1.3, rollDamping: 0.35, rollBalance: 0.62, pitchGain: 4.5, diffRear: 0.1, brace: 0.5, diffCentre: 0.1 },
   },
   {
     id: 'hauler', cls: 'van', name: 'Hauler', blurb: 'Panel van. Windows up front only, a brick on wheels with huge body roll.',
     length: 5.0, width: 2.0, rideHeight: 0.38, bodyHeight: 0.62, shoulder: 0.08, noseDrop: 0.08, tailDrop: 0,
     cabinFront: 1.6, cabinRear: -2.45, cabinInset: 0.06, cabinHeight: 0.98, rakeFront: 0.6, rakeRear: 0.02, tumble: 0.05, wheelRadius: 0.36,
     glassFrom: 0.78, doorFrom: 0.72, grille: 0.6, bumper: 'black',
-    armor: 1.1, handling: { mass: 1950, wheelbase: 3.1, enginePower: 150, cgFront: 0.55, cgHeight: 0.9, gripFront: 0.98, gripRear: 1.02, slideGrip: 0.84, inertiaScale: 1.2, rollGain: 8, rollFreq: 1.2, rollDamping: 0.32, rollBalance: 0.63, pitchGain: 5 },
+    armor: 1.1, handling: { mass: 1950, wheelbase: 3.1, enginePower: 150, cgFront: 0.55, cgHeight: 0.9, gripFront: 0.98, gripRear: 1.02, slideGrip: 0.84, inertiaScale: 1.2, rollGain: 8, rollFreq: 1.2, rollDamping: 0.32, rollBalance: 0.63, pitchGain: 5, diffRear: 0.1, brace: 0.5 },
   },
   {
     id: 'jackal', cls: 'coupe', name: 'Jackal', blurb: 'Muscle coupe. Long bonnet, big engine, tail-happy, crumples easily.',
@@ -139,10 +155,11 @@ export const MONSTER_TRUCK: CarModel = {
   length: 5.0, width: 2.05, rideHeight: 1.62, bodyHeight: 0.62, shoulder: 0.09, noseDrop: 0.08, tailDrop: 0, bed: true,
   cabinFront: 1.0, cabinRear: -0.6, cabinInset: 0.1, cabinHeight: 0.62, rakeFront: 0.5, rakeRear: 0.08, tumble: 0.1, wheelRadius: 0.88,
   doorFrom: 0.12, grille: 0.8, bumper: 'bar',
-  armor: 3.2, monster: { wheelY: 1.2, tyreWidth: 0.86, halfL: 2.75, halfW: 1.63 },
+  armor: 3.2, frame: { dents: 0.35, cage: 0.8, skin: 0.15, give: 260, slide: 0.35 },
+  monster: { wheelY: 1.2, tyreWidth: 0.86, halfL: 2.75, halfW: 1.63 },
   handling: {
-    mass: 4600, wheelbase: 3.6, enginePower: 620, maxDriveForce: 36000, drag: 20, rolling: 700, brakeForce: 46000, reverseForce: 24000, drive: 'AWD',
-    cgFront: 0.52, cgHeight: 1.15, gripFront: 1.0, gripRear: 0.96, peakSlip: 0.24, slideGrip: 0.86, inertiaScale: 1.0, steerMax: 0.55, steerSpeed: 2.4, steerHighSpeed: 0.6,
+    mass: 4600, wheelbase: 3.6, enginePower: 730, maxDriveForce: 46000, drag: 20, rolling: 700, brakeForce: 46000, reverseForce: 24000, drive: 'AWD',
+    cgFront: 0.52, cgHeight: 1.15, gripFront: 1.31, gripRear: 1.29, peakSlip: 0.24, slideGrip: 0.86, inertiaScale: 1.0, steerMax: 0.55, steerSpeed: 2.4, steerHighSpeed: 0.6,
     pitchFreq: 1.15, pitchDamping: 0.24, relaxLength: 1.4, restitution: 0.15,
   },
 };
@@ -153,10 +170,10 @@ export const TROPHY_TRUCK: CarModel = {
   length: 5.1, width: 1.6, rideHeight: 0.72, bodyHeight: 0.52, shoulder: 0.1, noseDrop: 0.2, tailDrop: 0, bed: true,
   cabinFront: 0.85, cabinRear: -0.75, cabinInset: 0.05, cabinHeight: 0.6, rakeFront: 0.62, rakeRear: 0.14, tumble: 0.1, wheelRadius: 0.5,
   doorFrom: 0.1, grille: 0.7, bumper: 'bar',
-  armor: 2.2,
+  armor: 2.2, frame: { dents: 0.35, cage: 0.8, skin: 0.15, give: 260, slide: 0.35 },
   monster: {
     wheelY: 1.0, tyreWidth: 0.36, halfL: 2.5, halfW: 1.16,
-    droop: 0.3, travel: 1.05, spread: [2.3, 0.75], rearSteer: 0, unsprung: 130, blowOff: 4, bar: 0.2, squat: 1.8, bounce: 0.15, steady: 1, trim: 0.8, stunts: false, dig: 0.45, fragile: 'all', light: true,
+    droop: 0.3, travel: 1.05, spread: [2.3, 0.75], rearSteer: 0, unsprung: 130, blowOff: 4, bar: 0.2, squat: 1.8, bounce: 0.15, flywheel: 0.013, edge: 0.6, stunts: false, dig: 0.45, fragile: 'all', light: true,
   },
   handling: {
     mass: 2500, wheelbase: 3.3, enginePower: 520, maxDriveForce: 17500, drag: 3.6, rolling: 350, brakeForce: 30000, reverseForce: 9000, drive: 'AWD',
@@ -183,7 +200,7 @@ export const DRIVEN_COACH: CarModel = {
     mass: 7500, wheelbase: 5.6, enginePower: 310, maxDriveForce: 20500, drag: 8, rolling: 700, brakeForce: 28000, reverseForce: 20000,
     cgFront: 0.5, cgHeight: 1.1, gripFront: 0.98, gripRear: 0.98, peakSlip: 0.22, slideGrip: 0.84, inertiaScale: 0.8, restitution: 0.12,
     steerMax: 0.68, steerSpeed: 1.7, steerHighSpeed: 0.55, relaxLength: 1.5,
-    rollGain: 11, rollFreq: 0.75, rollDamping: 0.26, rollBalance: 0.6, pitchGain: 4, pitchFreq: 0.9, pitchDamping: 0.3,
+    rollGain: 11, rollFreq: 0.75, rollDamping: 0.26, rollBalance: 0.6, pitchGain: 4, pitchFreq: 0.9, pitchDamping: 0.3, brace: 0.5,
   },
 };
 

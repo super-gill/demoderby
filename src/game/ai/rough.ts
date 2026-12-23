@@ -1,5 +1,6 @@
 import type { Car } from '../../sim/car';
 import { Arena, distToLine } from '../../sim/arena';
+import { poseOf, setUpright } from '../../sim/pose';
 import type { ControlInput } from '../../sim/types';
 import { clamp, lerp, wrapAngle } from '../../sim/vec';
 import type { World } from '../../sim/world';
@@ -93,17 +94,17 @@ export const RoughProfile: AIProfile = {
   id: 'rough',
   drive(d: AIDriver, w: World, me: Car, dt: number): ControlInput {
     const idle = { throttle: 0, brake: 0, steer: 0, handbrake: false }, line = w.arena.centerline;
-    if (!line || !me.mon || !w.arena.terrain) return idle;
+    if (!line || !me.truck || !w.arena.terrain) return idle;
     if (w.countdown > 0) return idle;
     const { p, mem: m } = d, c = survey(w.arena), n = c.n, i = me.trackIdx;
     let mine = plans.get(d);
     if (mine?.arena !== w.arena) plans.set(d, mine = { arena: w.arena, dare: plan(w.arena, me, p.skill) });
 
     // over, lost, or going nowhere: do what a driver with an R key would, no quicker
-    const over = me.mon.tumble;
+    const pose = poseOf(me), over = pose.tipped;
     m.over = over ? (m.over ?? 0) + dt : 0;
-    m.lying = over?.settled ? (m.lying ?? 0) + dt : 0;
-    if (m.lying > 0.9 + (1 - p.skill) * 1.5) { me.mon.flip(me); m.lying = m.over = 0; }
+    m.lying = pose.settled ? (m.lying ?? 0) + dt : 0;
+    if (m.lying > 0.9 + (1 - p.skill) * 1.5) { setUpright(me, w.arena, w.cars); m.lying = m.over = 0; }
     m.lost = distToLine(line, me.pos).d > w.arena.trackWidth! * 1.4 ? (m.lost ?? 0) + dt : 0;
     if (ahead(m.mark ?? i, i, n) > 6 && ahead(m.mark ?? i, i, n) < n) { m.mark = i; m.idle = 0; } else { m.mark ??= i; m.idle = (m.idle ?? 0) + dt; }
     if (m.over > 7 || m.lost > 2.5 || m.idle > 9) { w.putBack(me); m.over = m.lost = m.idle = m.back = 0; m.mark = me.trackIdx; return idle; }

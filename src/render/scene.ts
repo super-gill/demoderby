@@ -1,5 +1,7 @@
 import { Arena, Jump, Wall, distToLine, groundAt, wallTopAt } from '../sim/arena';
 import { Car } from '../sim/car';
+import { OFF_ROAD } from '../sim/data';
+import { footOf, rolling } from '../sim/pose';
 import { Rng, Vec } from '../sim/vec';
 import { SimEvent, World } from '../sim/world';
 import { css, rgb, RGB } from './color';
@@ -12,7 +14,7 @@ interface LooseWheel { x: number; y: number; vx: number; vy: number; z: number; 
 /** an axle as drawn: hub centre, which way it runs across the truck, which way is up from it, and the truck's own forward */
 interface Axle { o: number[]; L: number[]; U: number[]; F: number[] }
 /** drawn suspension state of a monster truck, eased so wheels swing rather than jump */
-interface Rig { travel: number[]; tilt: number[]; hub: number[]; spin: number[]; rate: number[] }
+interface Rig { travel: number[]; tilt: number[]; hub: number[]; rate: number[] }
 
 /** px per metre on the floor texture; a very big place gets fewer, or it would not fit in memory */
 const FLOOR_RES = 12, FLOOR_RES_BIG = 8;
@@ -303,7 +305,7 @@ export abstract class Scene {
         const ox = p.x - c.pos.x, oy = p.y - c.pos.y, ol = Math.hypot(ox, oy) || 1;
         const bumper = e.panel.startsWith('bumper');
         const col: RGB = bumper ? (m.bumper === 'chrome' ? [196, 196, 200] : [50, 50, 54]) : rgb(c.color);
-        const high = c.mon ? Math.max(0, c.z - groundAt(this.arena, c.pos)) : 0;
+        const high = Math.max(0, c.z - groundAt(this.arena, c.pos));
         this.panels.push({ x: p.x, y: p.y, z: high + m.rideHeight + m.bodyHeight * 0.7, vx: c.vel.x * 0.7 + (ox / ol) * 3, vy: c.vel.y * 0.7 + (oy / ol) * 3, vz: 3 + Math.random() * 2,
           ang: c.angle, spin: (Math.random() - 0.5) * 6, flip: 0, flipRate: (Math.random() - 0.5) * 14, l, w, col, rest: 0 });
         if (this.panels.length > 40) this.panels.shift();
@@ -346,23 +348,23 @@ export abstract class Scene {
         const w = c.wheels[i];
         const off = d.wheelOff[i];
         const mark = Math.max(w.slip * 0.6, w.spin);
-        const up = c.mon ? c.mon.wz[i] : 0;
+        const up = c.truck ? footOf(c, i) : c.rig.gear.load[i] ? 0 : 9;
         if ((mark > 0.12 || off) && c.speed > 1 && !(up > 0.1 && up - Math.max(groundAt(this.arena, w), wallTopAt(this.arena, w)) > 0.1))
-          this.skid(prev[i], cur[i], off ? 0.12 : c.mon ? c.model.monster!.tyreWidth * 0.93 : 0.28, off ? [200, 190, 170] : [35, 25, 15], off ? 0.35 : Math.min(0.32, mark * 0.3));
+          this.skid(prev[i], cur[i], off ? 0.12 : c.truck ? c.model.monster!.tyreWidth * 0.93 : 0.28, off ? [200, 190, 170] : [35, 25, 15], off ? 0.35 : Math.min(0.32, mark * 0.3));
       }
-      if (this.arena.desert && c.mon && !c.mon.tumble) for (let i = 0; i < 4; i++) {
+      if (this.arena.desert && c.truck && !rolling(c)) for (let i = 0; i < 4; i++) {
         // sand takes a track from every tyre that is on it, and the back wheels throw it up behind
         const w = c.wheels[i];
-        if (c.speed < 1 || c.mon.wz[i] - groundAt(this.arena, w) > 0.1) continue;
+        if (c.speed < 1 || footOf(c, i) - groundAt(this.arena, w) > 0.1) continue;
         this.skid(prev[i], cur[i], c.model.monster!.tyreWidth * 0.9, [96, 62, 36], 0.13);
         const side = i % 2 ? 1 : -1, r = c.right;
         if (i > 1 && Math.random() < dt * Math.min(45, c.speed * 1.6))
-          this.emit('dust', w.x, w.y, 0.2 + c.mon.wz[i], c.vel.x * 0.12 + r.x * side + (Math.random() - 0.5) * 2, c.vel.y * 0.12 + r.y * side + (Math.random() - 0.5) * 2, 1 + Math.random() * 1.2, 0.9 + Math.random() * 1.3, 0.8 + c.speed * 0.02, this.dirt);
+          this.emit('dust', w.x, w.y, 0.2 + footOf(c, i), c.vel.x * 0.12 + r.x * side + (Math.random() - 0.5) * 2, c.vel.y * 0.12 + r.y * side + (Math.random() - 0.5) * 2, 1 + Math.random() * 1.2, 0.9 + Math.random() * 1.3, 0.8 + c.speed * 0.02, this.dirt);
       }
       for (let i = 0; i < 4; i++) {
         const w = c.wheels[i];
         if ((w.slip > 0.4 || w.spin > 0.3) && Math.random() < 0.35 * Math.min(1.5, w.slip + w.spin) && c.speed > 3)
-          this.emit('dust', w.x, w.y, 0.2 + (c.mon ? c.mon.wz[i] : c.z), -c.vel.x * 0.1 + (Math.random() - 0.5), -c.vel.y * 0.1 + (Math.random() - 0.5), 0.8, 1 + Math.random(), 0.7, this.dirt);
+          this.emit('dust', w.x, w.y, 0.2 + (c.truck ? footOf(c, i) : Math.max(0, c.z)), -c.vel.x * 0.1 + (Math.random() - 0.5), -c.vel.y * 0.1 + (Math.random() - 0.5), 0.8, 1 + Math.random(), 0.7, this.dirt);
         if (d.wheelOff[i] && c.speed > 3 && Math.random() < 0.6)
           this.emit('spark', w.x, w.y, 0.05, -c.vel.x * 0.3 + (Math.random() - 0.5) * 3, -c.vel.y * 0.3 + (Math.random() - 0.5) * 3, 1.5, 0.2, 1, [255, 210, 120]);
       }
@@ -392,7 +394,7 @@ export abstract class Scene {
     this.frameDt = dt;
     const follow = world.car(this.followId) ?? world.cars[0];
     // camera
-    const baseZoom = Math.max(14, Math.min(40, Math.min(this.W, this.H) / 34)) * this.zoomMul * (follow?.mon || follow?.model.bus ? 0.86 : 1);
+    const baseZoom = Math.max(14, Math.min(40, Math.min(this.W, this.H) / 34)) * this.zoomMul * (follow?.truck || follow?.model.bus ? 0.86 : 1);
     this.zm += (baseZoom - this.zm) * Math.min(1, dt * 4);
     if (follow) {
       const tx = follow.pos.x + follow.vel.x * 0.35, ty = follow.pos.y + follow.vel.y * 0.35;
@@ -448,25 +450,20 @@ export abstract class Scene {
    * stays its own length and under its own end of the truck.
    */
   protected axles(c: Car, W: (x: number, y: number, z: number) => number[]): Axle[] {
-    const mon = c.mon!, R = c.model.wheelRadius, wy = c.model.monster!.wheelY;
+    const { gear } = c.rig, R = c.model.wheelRadius, wy = c.model.monster!.wheelY;
     let rig = this.rigs.get(c.id);
     const fresh = !rig;
-    if (!rig) this.rigs.set(c.id, rig = { travel: [R, R], tilt: [0, 0], hub: [R, R, R, R], spin: [...mon.spin], rate: [0, 0, 0, 0] });
+    if (!rig) this.rigs.set(c.id, rig = { travel: [R, R], tilt: [0, 0], hub: [R, R, R, R], rate: [0, 0, 0, 0] });
     const dt = this.frameDt, ease = fresh ? 1 : 1 - Math.exp(-dt * 22);
-    if (dt > 0) for (let i = 0; i < 4; i++) {
-      rig.rate[i] += (Math.abs(mon.spin[i] - rig.spin[i]) / dt - rig.rate[i]) * Math.min(1, dt * 10);
-      rig.spin[i] = mon.spin[i];
-    }
+    if (dt > 0) for (let i = 0; i < 4; i++) rig.rate[i] += (Math.abs(gear.tread[i]) / R - rig.rate[i]) * Math.min(1, dt * 10);
     const o0 = W(0, 0, 0);
     const unit = (p: number[]) => p.map((q, k) => q - o0[k]);
     const F = unit(W(1, 0, 0)), Y = unit(W(0, 1, 0)), Z = unit(W(0, 0, 1));
     const lim = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
     return [0, 1].map((a) => {
-      const x = c.wheelBase(a * 2).x, l = mon.wz[a * 2], r = mon.wz[a * 2 + 1], tb = mon.tumble;
-      const base = W(x, 0, 0);
-      // tumbling, the hubs just hang from the body or get pushed up into it, whichever way up it is
-      const travel = lim(tb ? R - 0.3 + (tb.comp[a * 2] + tb.comp[a * 2 + 1]) / 2 : ((l + r) / 2 + R - base[2]) / Z[2], R - 0.42, R + 0.55);
-      const tilt = tb ? lim((tb.comp[a * 2 + 1] - tb.comp[a * 2]) / (2 * wy), -0.42, 0.42) : lim(Math.asin(lim((r - l) / (2 * wy), -0.9, 0.9)) - Math.asin(lim(Y[2], -1, 1)), -0.42, 0.42);
+      const base = W(c.wheelBase(a * 2).x, 0, 0), l = gear.comp[a * 2], r = gear.comp[a * 2 + 1];
+      const travel = lim(R + (l + r) / 2, R - 0.42, R + 0.55);
+      const tilt = lim(Math.asin(lim((r - l) / (2 * wy), -0.9, 0.9)), -0.42, 0.42);
       rig!.travel[a] += (travel - rig!.travel[a]) * ease;
       rig!.tilt[a] += (tilt - rig!.tilt[a]) * ease;
       const ca = Math.cos(rig!.tilt[a]), sa = Math.sin(rig!.tilt[a]);
@@ -479,14 +476,12 @@ export abstract class Scene {
    * share a solid axle.
    */
   protected hubs(c: Car, W: (x: number, y: number, z: number) => number[]): Axle[] {
-    const mon = c.mon!, R = c.model.wheelRadius, wy = c.model.monster!.wheelY, tb = mon.tumble, { droop, travel } = mon.sus;
+    const R = c.model.wheelRadius, { wheelY: wy, droop, travel } = { ...OFF_ROAD, ...c.model.monster! };
     this.axles(c, W); // keeps the wheels' spin rate
     const rig = this.rigs.get(c.id)!, o = W(0, 0, 0), dir = (p: number[]) => p.map((q, k) => q - o[k]);
     const F = dir(W(1, 0, 0)), Y = dir(W(0, 1, 0)), Z = dir(W(0, 0, 1)), ease = 1 - Math.exp(-this.frameDt * 40);
     for (let i = 0; i < 4; i++) {
-      const s = i % 2 ? 1 : -1, foot = W(c.wheelBase(i).x, s * wy, 0);
-      const up = tb ? R - droop + tb.comp[i] : (mon.wz[i] + R - foot[2]) / Math.max(0.3, Z[2]);
-      rig.hub[i] += (Math.max(R - droop, Math.min(R + travel - droop, up)) - rig.hub[i]) * ease;
+      rig.hub[i] += (Math.max(R - droop, Math.min(R + travel - droop, R + c.rig.gear.comp[i])) - rig.hub[i]) * ease;
     }
     return [0, 1, 2, 3].map((i) => {
       const base = W(c.wheelBase(i).x, 0, 0), h = i < 2 ? rig.hub[i] : (rig.hub[2] + rig.hub[3]) / 2;
