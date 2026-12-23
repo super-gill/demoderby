@@ -253,6 +253,8 @@ export class Wheels implements Gear {
   /** height of the bottom of each tyre, and how fast one with weight of its own is moving up, m/s */
   foot: number[] = [];
   private fall: number[] = [];
+  /** what water or mud pushes each wheel up with, N. The body feels it through the spring, which it squeezes as the ground would */
+  buoy: number[] = [];
   /** how hard the slopes it is climbing push back on it, N */
   shove = 0;
   /** whose bodywork each wheel is on, if anybody's */
@@ -274,7 +276,7 @@ export class Wheels implements Gear {
 
   reset() {
     const n = this.spec.axles.length;
-    for (const k of ['comp', 'tread', 'steered', 'load', 'side', 'pressed', 'foot', 'fall'] as const) this[k] = new Array(n * 2).fill(0);
+    for (const k of ['comp', 'tread', 'steered', 'load', 'side', 'pressed', 'foot', 'fall', 'buoy'] as const) this[k] = new Array(n * 2).fill(0);
     if (this.turned.length !== n * 2) this.turned = new Array(n * 2).fill(0);
     this.wind = new Array(n).fill(0); this.shaft = new Array(n).fill(0);
     this.run = [0, 0]; this.turning = false; this.way = 1; this.over = [0, 0];
@@ -361,7 +363,18 @@ export class Wheels implements Gear {
         if (more > 0) { step[i] = Math.min(more, most); this.comp[i] -= more - step[i]; }
       }
       free.push(false);
-      if (unsprung) {
+      let afloat = false;
+      const buoy = this.buoy[i];
+      if (buoy > 0 && Z[2] > 0.3) {
+        // Its spring gives until it holds as much as the liquid under the wheel does, no faster than the damper lets it
+        const pushed = Math.max(0, ax.load + ax.spring * was[i]), rise = clamp(was[i] + ((buoy - pushed) * dt) / (ax.damp + ax.spring * dt), -droop, bump);
+        if (rise > this.comp[i]) {
+          // clear of the bottom: the liquid is all there is under it
+          this.comp[i] = rise; fade[i] = 0; on[i] = null; rate[i] = 0;
+          afloat = true;
+        }
+        this.fall[i] = body.at(r)[2] + (this.comp[i] - was[i]) / dt;
+      } else if (unsprung) {
         // the wheel has weight of its own: its spring throws it down after the ground, and it only gets there so fast
         const hung = body.at(r)[2], drop = was[i] + (this.fall[i] - G * dt - (Math.max(0, ax.load + ax.spring * was[i]) / unsprung) * dt - hung) * dt;
         if (Z[2] > 0.5 && drop > this.comp[i] + (best ? BULGE : 0)) {
@@ -371,8 +384,8 @@ export class Wheels implements Gear {
         this.fall[i] = this.comp[i] <= -droop ? hung : hung + (this.comp[i] - was[i]) / dt;
       }
       if (this.comp[i] > rubber && was[i] <= rubber && rate[i] > 0) this.slams.push({ wheel: i, speed: rate[i] });
-      this.foot[i] = body.p[2] + r[2] - (best ? 0 : ax.radius) + (free[i] ? this.comp[i] + droop - lifted : 0);
-      if (best && !free[i] && (most > droop + bump || fade[i] < 1)) {
+      this.foot[i] = body.p[2] + r[2] - (best ? 0 : ax.radius) + (free[i] || afloat ? this.comp[i] + droop - lifted : 0);
+      if (best && !free[i] && !afloat && (most > droop + bump || fade[i] < 1)) {
         // run out of spring against a bank of dirt, the bank gives before the truck does: all it stops is coming down
         this.stops.push({ r, n: soft ?? bn, deep: Math.max(0, pen - lifted * face), wheel: i, on: bo });
       }
@@ -392,8 +405,11 @@ export class Wheels implements Gear {
       // a wheel hanging clear of its spring has nothing to damp
       if (rubber < Infinity && push <= 0) { this.load[i] = 0; continue; }
       this.load[i] = clamp(push + ax.damp * (v > 0 ? closing : opening) * v + ax.barDamp * (v - u), 0, m * G * this.spec.most) * fade[i];
+      const buoy = free[i] ? 0 : this.buoy[i];
+      // the liquid has its share of what the spring is holding, and the ground gets the rest
+      if (buoy) this.load[i] = Math.max(0, this.load[i] - buoy);
       if (free[i]) continue;
-      if (this.load[i] > 0) { this.down++; borne += this.load[i]; sprung += bite[i] = Math.max(0, push) * fade[i]; }
+      if (this.load[i] > 0) { this.down++; borne += this.load[i]; sprung += bite[i] = Math.max(0, push - buoy) * fade[i]; }
     }
     // no more between them than is really there
     for (let i = 0; i < n; i++) {

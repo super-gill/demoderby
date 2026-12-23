@@ -87,6 +87,7 @@ function partsOf(c: Car, gear: Wheels): Part[] {
  * on. The weight that is lifted off its wheels is grip they no longer have. Returns null if it is not in any.
  */
 export function wade(c: Car, body: Body, gear: Wheels, pools: Pool[], reach: number, dt: number): Soak | null {
+  gear.buoy.fill(0);
   const { p } = body, near = pools.filter((q) => p[0] > q.box[0] - reach && p[1] > q.box[1] - reach && p[0] < q.box[2] + reach && p[1] < q.box[3] + reach && p[2] - reach < q.level);
   if (!near.length) return null;
   let soak: Soak | null = null;
@@ -107,6 +108,8 @@ export function wade(c: Car, body: Body, gear: Wheels, pools: Pool[], reach: num
     // (it can stop something coming down, and no more than that)
     const lifted = Math.min(up * dt, (Math.max(0, -v[2]) + G * dt * 2) / body.give(r, [0, 0, 1]));
     body.push([0, 0, lifted], r);
+    // (under a wheel that goes through its spring, so the spring has to take it up)
+    if (q.tread >= 0) gear.buoy[q.tread] = lifted / dt;
     // back: each way it is going, by how much of a front it shows that way
     const back = (speed: number, front: number) => { const s = Math.abs(speed); return s < 1e-3 ? 0 : front * (press * drag * s * s + stiff * Math.min(1, s)); };
     const n: V3 = [fx, fy, 0], l: V3 = [-fy, fx, 0];
