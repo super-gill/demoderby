@@ -6,6 +6,10 @@ import { css, mix, rgb, RGB } from './color';
 import { P3, PLAIN, Tris } from './gl';
 
 const pack = Tris.pack;
+/** what the ground is like to look at once it is in the air */
+export const DUST: Record<'desert' | 'moor', RGB> = { desert: [206, 164, 116], moor: [120, 100, 78] };
+/** red desert stone, as wet moorland granite */
+const granite = (c: RGB): RGB => { const k = (c[0] + c[1] + c[2]) / 3; return [k * 0.92, k * 0.93, k * 0.9]; };
 /** how bright level sand is: what faces the light has room to be brighter than that, and the far side of a crest darker */
 export const LEVEL = 0.84;
 
@@ -40,6 +44,19 @@ export function buildTerrain(t: Tris, g: Terrain, kind: number, side = Math.max(
 }
 
 /** sand, scrub and the worn line of the course; `g` is already scaled to metres */
+/** the ground in and round water and mud: soaked dark, darkest at the edge, with splashes further out */
+function soaked(g: CanvasRenderingContext2D, a: Arena, rng: Rng) {
+  for (const q of a.pools ?? []) {
+    const [x0, y0, x1, y1] = q.box, w = x1 - x0, h = y1 - y0, dark = q.of === 'mud' ? '52,36,24' : '44,38,30';
+    for (const [out, alpha] of [[7, 0.12], [4.5, 0.18], [2.5, 0.25], [0.5, 0.35]]) { g.fillStyle = `rgba(${dark},${alpha})`; g.beginPath(); g.roundRect(x0 - out, y0 - out, w + out * 2, h + out * 2, 5); g.fill(); }
+    for (let i = 0; i < 500; i++) {
+      const r = 0.15 + rng.next() ** 2 * 1.1, far = 14;
+      g.fillStyle = `rgba(${dark},${0.12 + rng.next() * 0.25})`;
+      g.beginPath(); g.ellipse(x0 - far + rng.next() * (w + far * 2), y0 - far + rng.next() * (h + far * 2), r, r * (0.4 + rng.next() * 0.5), rng.next() * 3, 0, 6.29); g.fill();
+    }
+  }
+}
+
 export function paintDesert(g: CanvasRenderingContext2D, a: Arena, x0: number, y0: number, w: number, h: number) {
   const rng = new Rng(7), sand = rgb(a.floorColor), line = a.centerline!, width = a.trackWidth!;
   g.fillStyle = css(sand);
@@ -53,13 +70,15 @@ export function paintDesert(g: CanvasRenderingContext2D, a: Arena, x0: number, y
   };
   spots(900, () => css(sand, 0.85 + rng.next() * 0.3, 0.16), 2, 9);
   spots(9000, () => css(sand, 0.7 + rng.next() * 0.5, 0.35), 0.1, 0.8);
+  // grass and heather between the courses
+  if (a.moor) { spots(2600, () => css(mix([84, 92, 48], [96, 74, 70], rng.next()), 0.8 + rng.next() * 0.4, 0.3), 1, 6); spots(9000, () => css([92, 104, 52], 0.6 + rng.next() * 0.6, 0.4), 0.1, 0.7); }
   const path = new Path2D();
   line.forEach((p, i) => (i ? path.lineTo(p.x, p.y) : path.moveTo(p.x, p.y)));
   path.closePath();
   g.lineJoin = 'round';
   // the course: darker, packed down, soft at its edges
-  const worn = a.course ? 1.5 : 1; // a long course has to be told from the desert round it at a glance
-  for (const [extra, alpha] of [[3, 0.2], [1, 0.3], [-1.5, 0.35]]) { g.lineWidth = width + extra; g.strokeStyle = css(mix(sand, [120, 74, 42], 0.55), 1, alpha * worn); g.stroke(path); }
+  const worn = a.moor ? 2.2 : a.course ? 1.5 : 1; // a long course has to be told from the desert round it at a glance
+  for (const [extra, alpha] of [[3, 0.2], [1, 0.3], [-1.5, 0.35]]) { g.lineWidth = width + extra; g.strokeStyle = css(mix(sand, a.moor ? [104, 74, 48] : [120, 74, 42], a.moor ? 0.95 : 0.55), 1, alpha * worn); g.stroke(path); }
   for (let k = 0; k < (a.terrain instanceof SoftGround ? 0 : 26); k++) {
     // ruts, thickest where everyone drives. Only painted on, so not where there can be real ones
     const d = (rng.next() + rng.next() - 1) * (width / 2 - 0.8), from = rng.int(0, line.length - 1), n = rng.int(30, 160), off = offsetLine(line, d);
@@ -70,6 +89,7 @@ export function paintDesert(g: CanvasRenderingContext2D, a: Arena, x0: number, y
     g.stroke();
   }
   spots(7000, () => css(sand, 0.55 + rng.next() * 0.6, 0.3), 0.08, 0.3);
+  soaked(g, a, rng);
   // start and finish line
   const p0 = line[0], p1 = line[1];
   g.save();
@@ -90,7 +110,7 @@ export function buildScenery(t: Tris, a: Arena) {
   for (let n = 0; n < (b.maxX - b.minX > 420 ? 1100 : 420); n++) {
     const p = { x: b.minX + rng.next() * (b.maxX - b.minX), y: b.minY + rng.next() * (b.maxY - b.minY) };
     if (!a.inside(p, 2) || distToLine(a.centerline!, p).d < a.trackWidth! / 2 + 2.5) continue;
-    const z = groundAt(a, p), r = 0.3 + rng.next() * 0.55, green: RGB = mix([112, 116, 62], [150, 128, 78], rng.next());
+    const z = groundAt(a, p), r = 0.3 + rng.next() * 0.55, green: RGB = a.moor ? mix([82, 98, 44], [116, 88, 92], rng.next()) : mix([112, 116, 62], [150, 128, 78], rng.next());
     // a tuft: blades leaning out from one root
     for (let k = 0; k < 7; k++) {
       const u = rng.next() * 6.28, l = r * (0.7 + rng.next() * 0.6), x = Math.cos(u), y = Math.sin(u), w = r * 0.3;
@@ -109,8 +129,8 @@ function buildGate(t: Tris, a: Arena) {
 }
 
 /** A stack of red rock standing on its own: bands of different stone, each set back a little and worn out of round */
-export function buildRock(t: Tris, p: Vec, r: number, z: number) {
-  const n = r > 6 ? 18 : 9, tall = r > 6 ? 17 + r * 0.4 : r * (2 + 1.4 * Math.abs(Math.sin(p.x * 3.1 + p.y)));
+export function buildRock(t: Tris, p: Vec, r: number, z: number, moor = false) {
+  const n = r > 6 ? 18 : 9, tall = (moor ? 0.42 : 1) * (r > 6 ? 17 + r * 0.4 : r * (2 + 1.4 * Math.abs(Math.sin(p.x * 3.1 + p.y))));
   // the lowest band leans in a little from the edge of what is solid, so nothing drives through what it can see
   const bands: [number, number, RGB][] = [[1, -0.12, [0, 0, 0]], [0.95, 0.14, [150, 84, 52]], [0.86, 0.2, [190, 116, 72]], [0.84, 0.5, [164, 92, 56]], [0.78, 0.55, [204, 132, 84]], [0.8, 0.82, [172, 98, 60]], [0.7, 0.86, [196, 126, 80]], [0.62, 1, [180, 106, 66]]];
   const ring = (k: number): P3[] => Array.from({ length: n }, (_, i) => {
@@ -120,14 +140,14 @@ export function buildRock(t: Tris, p: Vec, r: number, z: number) {
   let last = ring(0);
   for (let k = 1; k < bands.length; k++) {
     const next = ring(k), under = last;
-    for (let i = 0; i < n; i++) { const j = (i + 1) % n, lit = 0.82 + 0.26 * Math.cos((i / n) * Math.PI * 2 - 2.4); t.quad(under[i], under[j], next[j], next[i], pack(bands[k][2], lit), PLAIN); }
+    for (let i = 0; i < n; i++) { const j = (i + 1) % n, lit = 0.82 + 0.26 * Math.cos((i / n) * Math.PI * 2 - 2.4); t.quad(under[i], under[j], next[j], next[i], pack(moor ? granite(bands[k][2]) : bands[k][2], lit), PLAIN); }
     last = next;
   }
-  t.fan(last, pack([206, 142, 96]), PLAIN);
+  t.fan(last, pack(moor ? [140, 142, 130] : [206, 142, 96]), PLAIN);
 }
 
 /** Red rock standing behind one length of wall, `deep` metres back. Its shape comes from where it is, so neighbours meet. */
-export function buildCliff(t: Tris, back: (d: number, u: number) => Vec, long: number, z: number, deep: number) {
+export function buildCliff(t: Tris, back: (d: number, u: number) => Vec, long: number, z: number, deep: number, moor = false) {
   const n = Math.max(1, Math.round(long / 5)), seed = (p: Vec, k: number) => { const q = Math.sin(p.x * 12.9898 + p.y * 78.233 + k * 37.719) * 43758.5453; return q - Math.floor(q); };
   // level by level: how far back, how high, and what colour the band below it is
   const bands: [number, number, RGB][] = [[0.6, 0, [0, 0, 0]], [1.1, 0.32, [150, 84, 52]], [2, 0.42, [186, 112, 70]], [2.4, 0.72, [164, 92, 56]], [3.4, 0.8, [200, 128, 82]], [3.8, 1, [172, 98, 60]], [16, 1.04, [190, 124, 80]]];
@@ -138,7 +158,7 @@ export function buildCliff(t: Tris, back: (d: number, u: number) => Vec, long: n
   let last = column(0);
   for (let i = 1; i <= n; i++) {
     const next = column(i);
-    for (let k = 1; k < bands.length; k++) t.quad(last[k - 1], next[k - 1], next[k], last[k], pack(bands[k][2], 0.9 + 0.2 * seed(back(deep, (i - 0.5) / n), k)), PLAIN);
+    for (let k = 1; k < bands.length; k++) t.quad(last[k - 1], next[k - 1], next[k], last[k], pack(moor ? granite(bands[k][2]) : bands[k][2], 0.9 + 0.2 * seed(back(deep, (i - 0.5) / n), k)), PLAIN);
     last = next;
   }
 }

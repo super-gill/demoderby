@@ -72,6 +72,8 @@ export const WHEEL_MASS = 0.008;
 const EASED = 0.4;
 /** how much faster than the ground a track runs before it is eased off, all of the way at twice that, m/s */
 const LOOSE = 1.5;
+/** a track with less than this share of what it carries on the level is as good as hanging, and with twice it is standing properly */
+const HUNG = 0.15;
 /** over what range the engine runs out of revs, m/s of wheelspin past `revs` */
 const REV_FADE = 6;
 /** most of a tyre's grip that goes into bringing it back to road speed, over and above what the engine and brakes are asking of it */
@@ -418,7 +420,7 @@ export class Wheels implements Gear {
     const Mw = (m * this.spec.flywheel) / (belt ? axles.length : 1);
     /** of what its track pulls and brakes with, how much each wheel in it passes on: what is pressed on the ground does the work */
     const part = belt ? bite.map((B, i) => { let on = 0; for (let j = i % 2; j < n; j += 2) on += bite[j]; return on ? B / on : 1 / axles.length; }) : null;
-    const feed = belt ? this.steerTracks(c, belt, want, vF, power, bite.reduce((q, B, i) => q + B * axles[i >> 1].grip, 0) * surface * 0.5, part!, dt) : this.diffs(want, Mw, dt, !!pedals);
+    const feed = belt ? this.steerTracks(c, belt, want, vF, power, bite.reduce((q, B, i) => { q[i % 2] += B * axles[i >> 1].grip * surface; return q; }, [0, 0]), part!, dt) : this.diffs(want, Mw, dt, !!pedals);
     /** tracks: what the wheels in each did between them */
     const sums = [0, 1].map(() => ({ spare: 0, hold: 0, down: false, dirt: 0, along: 0 }));
 
@@ -580,10 +582,13 @@ export class Wheels implements Gear {
    * The same for tracks. What joins them is a diff locked solid, which keeps it straight. Steering asks that diff for a
    * difference in speed, over the ground and not just between treads that may be slipping, so one track runs ahead of the
    * other, or backwards if it is standing still. A track can only grip
-   * so much (`grab`, N), and turning comes first: the driver eases off the power for it, or it would only plough straight on.
+   * so much (`each`, N, and `grab` between them), and turning comes first: the driver eases off the power for it, or it would only plough straight on.
+   *
+   * With one track hanging, or its belly on something, the ground says nothing about how fast either is turning. Then it
+   * goes by the treads themselves: both turn together, and whichever has hold of anything gets all of the engine.
    */
-  private steerTracks(c: Car, belt: Tracks, want: number, vF: number, power: number, grab: number, part: number[], dt: number) {
-    const { axles } = this.spec, ctl = c.controls, live = !c.wrecked, lever = live ? c.steerAngle / c.handling.steerMax : 0;
+  private steerTracks(c: Car, belt: Tracks, want: number, vF: number, power: number, each: number[], part: number[], dt: number) {
+    const { axles } = this.spec, grab = (each[0] + each[1]) / 2, ctl = c.controls, live = !c.wrecked, lever = live ? c.steerAngle / c.handling.steerMax : 0;
     // backwards it steers the way a car does, tail first
     const back = vF < -1 || (vF < 0.8 && ctl.brake > 0 && !ctl.throttle);
     this.way = clamp(this.way + (back ? -dt : dt) * 5, -1, 1);
@@ -594,11 +599,16 @@ export class Wheels implements Gear {
       this.wind[0] = 0;
       if (!this.held[0]) push = [want, 0]; else if (!this.held[1]) push = [0, want];
     } else {
-      const [w, f] = this.tie(Math.min(belt.effort, power / Math.max(1, Math.abs(ask))), this.wind[0], this.over[0] - this.over[1] - ask, c.mass * this.spec.flywheel, dt);
+      // how far it is from standing squarely on both, 0 to 1
+      const hung = 1 - clamp((Math.min(each[0], each[1]) / (axles[0].grip * c.mass * G * 0.5) - HUNG) / HUNG, 0, 1);
+      const [w, f] = this.tie(Math.min(belt.effort, power / Math.max(1, Math.abs(ask))), this.wind[0], lerp(this.over[0] - this.over[1], this.tread[0] - this.tread[1], hung) - ask, c.mass * this.spec.flywheel, dt);
       this.wind[0] = w;
       const room = Math.max(grab * EASED, grab - Math.abs(f)), own = clamp(want / 2, -room, room);
       // (and a track that has broken loose gets no more until it has caught up)
-      push = [own - f, own + f].map((q, i) => clamp(q, -grab, grab) * clamp(1 - (Math.sign(q) * (this.tread[i] - this.over[i]) - LOOSE) / LOOSE, 0, 1));
+      push = [own - f, own + f].map((q, i) => {
+        const loose = clamp(1 - (Math.sign(q) * (this.tread[i] - this.over[i]) - LOOSE) / LOOSE, 0, 1);
+        return lerp(clamp(q, -grab, grab) * loose, clamp(want / 2, -grab, grab) * loose + (q - own), hung);
+      });
     }
     return part.map((q, i) => push[i % 2] * q);
   }

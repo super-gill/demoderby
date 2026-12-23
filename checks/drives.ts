@@ -1,7 +1,7 @@
 import { Arena, bigJump, crushYard, stadium } from '../src/sim/arena';
 import { desertLoop } from '../src/sim/desert';
 import { Car } from '../src/sim/car';
-import { CAR_MODELS, CarModel, DRIVEN_COACH, MONSTER_TRUCK, TANK, TROPHY_TRUCK } from '../src/sim/data';
+import { CAR_MODELS, CarModel, DRIVEN_COACH, MONSTER_TRUCK, RACING_TANK, TANK, TROPHY_TRUCK } from '../src/sim/data';
 import { ControlInput } from '../src/sim/types';
 import { World } from '../src/sim/world';
 
@@ -70,6 +70,7 @@ export const VEHICLES: { model: CarModel; drives: Drive[] }[] = [
   { model: MONSTER_TRUCK, drives: [...DRIVES, ...TRUCK_DRIVES, ...DOME] },
   { model: TROPHY_TRUCK, drives: [...DRIVES, ...SAND] },
   { model: TANK, drives: DRIVES },
+  { model: RACING_TANK, drives: DRIVES },
 ];
 
 /** where it is and how it is moving, five times a second: x, y, heading, speed, yaw rate, sideways slip, lean, dive, height */

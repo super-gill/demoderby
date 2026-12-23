@@ -8,9 +8,10 @@ import type { PanelId } from '../sim/damage';
 import { SimEvent, World } from '../sim/world';
 import { ABOARD, CREAM } from './caravan';
 import { css, rgb, RGB } from './color';
-import { paintDesert } from './desert';
+import { DUST, paintDesert } from './desert';
+import { type Soak, inPool } from '../sim/pool';
 
-type PKind = 'spark' | 'smoke' | 'steam' | 'fire' | 'dust' | 'debris' | 'glass';
+type PKind = 'spark' | 'smoke' | 'steam' | 'fire' | 'dust' | 'debris' | 'glass' | 'drop' | 'spray' | 'clod';
 interface Particle { k: PKind; x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; size: number; c: RGB }
 interface LoosePanel { x: number; y: number; z: number; vx: number; vy: number; vz: number; ang: number; spin: number; flip: number; flipRate: number; l: number; w: number; col: RGB; rest: number; /** m thick, if it is more than a sheet, and a stripe across it */ h?: number; band?: RGB }
 interface LooseWheel { x: number; y: number; vx: number; vy: number; z: number; vz: number; ang: number; spin: number }
@@ -22,6 +23,9 @@ interface Rig { travel: number[]; tilt: number[]; hub: number[]; rate: number[] 
 /** px per metre on the floor texture; a very big place gets fewer, or it would not fit in memory */
 const FLOOR_RES = 12, FLOOR_RES_BIG = 8;
 const MARGIN = 26;
+/** most bits in the air at once */
+const MOST = 3000;
+const MUDDY: RGB = [74, 54, 38], FOAM: RGB = [226, 232, 230], MURK: RGB = [150, 152, 138];
 
 /** how thick the walls are drawn, m */
 export const WALL_DEEP = 0.7;
@@ -53,6 +57,10 @@ export abstract class Scene {
   /** each wall and its outline on the ground */
   protected walls: { wall: Wall; pts: Vec[] }[] = [];
   protected prevWheels = new Map<number, Vec[]>();
+  /** how hard each engine with open pipes was working last frame */
+  private power = new Map<number, number>();
+  /** how much mud is stuck to each vehicle, 0 to 1 */
+  protected muck = new Map<number, number>();
   /** 0..1, how worked up the crowd is */
   excitement = 0;
   protected rigs = new Map<number, Rig>();
@@ -82,6 +90,8 @@ export abstract class Scene {
     this.loose = [];
     this.panels = [];
     this.prevWheels.clear();
+    this.power.clear();
+    this.muck.clear();
     this.rigs.clear();
     this.buildFloor(arena);
     const same = (p: Vec, q: Vec) => Math.hypot(p.x - q.x, p.y - q.y) < 0.01;
@@ -238,12 +248,12 @@ export abstract class Scene {
   }
 
   /** the sand, for dust thrown off it */
-  private get dirt(): RGB { return this.arena.desert ? [206, 164, 116] : [150, 120, 90]; }
+  private get dirt(): RGB { return this.arena.moor ? DUST.moor : this.arena.desert ? DUST.desert : [150, 120, 90]; }
   /** height of rolling ground, for effects that are placed so far above the floor */
   private under(p: Vec) { return this.arena.terrain ? groundAt(this.arena, p) : 0; }
 
   protected emit(k: PKind, x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, c: RGB) {
-    if (this.parts.length > 1800) this.parts.shift();
+    if (this.parts.length > MOST) this.parts.shift();
     this.parts.push({ k, x, y, z, vx, vy, vz, life, max: life, size, c });
   }
 
@@ -251,7 +261,13 @@ export abstract class Scene {
     const me = world.car(playerId);
     for (const e of events) {
       const g = 'x' in e ? this.under(e) : 0;
-      if (e.t === 'impact') {
+      if (e.t === 'splash') {
+        const c = world.car(e.car);
+        if (c) this.crown(c, e.of, e.z, e.s);
+        if (e.of === 'mud') this.muck.set(e.car, Math.min(1, (this.muck.get(e.car) ?? 0) + 0.35 * e.s));
+        this.excitement = Math.min(1, this.excitement + 0.3 * e.s);
+        if (e.car === playerId) this.shake = Math.max(this.shake, 7 * e.s);
+      } else if (e.t === 'impact') {
         const s = e.s * e.loud;
         const n = Math.min(40, Math.floor(s * 2));
         for (let i = 0; i < n; i++) {
@@ -366,13 +382,51 @@ export abstract class Scene {
     this.excitement = Math.min(1, this.excitement + 0.25);
   }
 
+  /** a splash: a crown of it thrown out all round, most of it the way the vehicle is going, and a sheet up each side */
+  private crown(c: Car, of: 'water' | 'mud', z: number, s: number) {
+    const mud = of === 'mud', n = Math.round((mud ? 90 : 210) * Math.min(1.6, s) + 15), f = c.forward, r = c.right;
+    for (let i = 0; i < n; i++) {
+      const side = i % 2 ? 1 : -1, x = c.halfL * (1 - Math.random() * 1.7), y = side * c.halfW * (0.7 + Math.random() * 0.4), p = c.toWorld(x, y);
+      const out = side * (1.5 + Math.random() * 7) * Math.sqrt(s), on = c.speed * (0.25 + Math.random() * 0.55), up = (2 + Math.random() * 10) * Math.sqrt(s) * (mud ? 0.8 : 1);
+      this.sling(mud, p.x, p.y, z + 0.1, f.x * on + r.x * out, f.y * on + r.y * out, up, 0.7 + s * 0.4);
+    }
+  }
+  /** one lump or sheet of it */
+  private sling(mud: boolean, x: number, y: number, z: number, vx: number, vy: number, vz: number, big = 1) {
+    if (mud) { const k = 0.7 + Math.random() * 0.5; this.emit('clod', x, y, z, vx, vy, vz, 4, (0.08 + Math.random() ** 3 * 0.26) * big, [MUDDY[0] * k, MUDDY[1] * k, MUDDY[2] * k]); return; }
+    if (Math.random() < 0.4) this.emit('spray', x, y, z, vx * 0.9, vy * 0.9, vz * 0.9, 0.45 + Math.random() * 0.5, (0.25 + Math.random() * 0.5) * big, Math.random() < 0.6 ? FOAM : MURK);
+    else this.emit('drop', x, y, z, vx, vy, vz, 3, (0.05 + Math.random() * 0.09) * big, Math.random() < 0.7 ? FOAM : MURK);
+  }
+  /** what it throws up as it goes: a bow wave off each side at the front, and whatever its treads pick up out behind */
+  private wash(c: Car, soak: Soak, dt: number) {
+    const mud = soak.pool.of === 'mud', z = soak.pool.level, f = c.forward, r = c.right, gear = c.rig.gear, n = Math.min(6, (soak.work / 40000 + c.speed * 0.05) * dt * 60);
+    for (let i = 0; i < n * 2; i++) if (Math.random() < n * 2 - i) {
+      const side = i % 2 ? 1 : -1, p = c.toWorld(c.halfL * (0.9 - Math.random() * 0.9), side * c.halfW), v = c.speed;
+      const out = side * (0.8 + Math.random() * 0.34 * v), on = v * (0.35 + Math.random() * 0.4), up = 1 + Math.random() * 0.33 * v;
+      this.sling(mud, p.x, p.y, z + 0.05, f.x * on + r.x * out, f.y * on + r.y * out, up, 0.6 + Math.min(1, v / 25));
+    }
+    const { corners, axles } = gear.spec;
+    for (const i of corners.slice(2)) {
+      const slip = Math.abs(gear.tread[i]), way = Math.sign(gear.tread[i]), k = slip * dt * 2.2;
+      for (let q = 0; q < k; q++) if (Math.random() < k - q) {
+        const p = c.toWorld(-way * c.halfL * 0.95, c.wheelLocal(i).y + (Math.random() - 0.5) * axles[i >> 1].width), back = way * slip * (0.1 + Math.random() * 0.35);
+        this.sling(mud, p.x, p.y, z + 0.15, c.vel.x * 0.6 - f.x * back + (Math.random() - 0.5) * 2, c.vel.y * 0.6 - f.y * back + (Math.random() - 0.5) * 2, slip * (0.08 + Math.random() * 0.2), 0.7);
+      }
+    }
+  }
+
   /** Per-frame continuous effects: skids, smoke, steam, fire, leaks. */
   protected carEffects(c: Car, dt: number) {
     const prev = this.prevWheels.get(c.id);
     const cur = c.wheels.map((w) => ({ x: w.x, y: w.y }));
     // a track marks the ground and throws up dirt at its ends
     const d = c.damage, ends = c.rig.gear.spec.corners;
-    if (prev) {
+    // mud sticks until it is washed off or has shaken itself loose
+    const soak = c.rig.soak, was = this.muck.get(c.id) ?? 0, muddy = soak?.pool.of === 'mud' ? Math.min(1, was + dt * (0.15 + c.speed * 0.05)) : soak ? Math.max(0, was - dt * 0.5) : was - was * dt * 0.012;
+    if (was || muddy) this.muck.set(c.id, muddy);
+    if (soak) this.wash(c, soak, dt);
+    else if (muddy > 0.5 && prev && c.speed > 1 && c.rig.gear.down) for (const i of ends) this.skid(prev[i], cur[i], c.model.monster ? c.model.monster.tyreWidth * 0.9 : 0.24, MUDDY, (muddy - 0.5) * 0.25);
+    if (prev && !soak) {
       const dirt = this.arena.terrain instanceof SoftGround ? this.arena.terrain : null;
       for (const i of ends) {
         const w = c.wheels[i];
@@ -390,7 +444,7 @@ export abstract class Scene {
         if (c.speed < 1 || footOf(c, i) - groundAt(this.arena, w) > 0.1) continue;
         if (!dirt?.ruts(w.x, w.y)) this.skid(prev[i], cur[i], c.model.monster!.tyreWidth * 0.9, [96, 62, 36], 0.13);
         const side = i % 2 ? 1 : -1, r = c.right;
-        if (i >= ends[2] && Math.random() < dt * Math.min(45, c.speed * 1.6))
+        if (i >= ends[2] && Math.random() < dt * Math.min(45, c.speed * 1.6) * (this.arena.moor ? 0.25 : 1))
           this.emit('dust', w.x, w.y, 0.2 + footOf(c, i), c.vel.x * 0.12 + r.x * side + (Math.random() - 0.5) * 2, c.vel.y * 0.12 + r.y * side + (Math.random() - 0.5) * 2, 1 + Math.random() * 1.2, 0.9 + Math.random() * 1.3, 0.8 + c.speed * 0.02, this.dirt);
       }
       for (const i of ends) {
@@ -408,6 +462,15 @@ export abstract class Scene {
     if (c.wrecked) {
       if (Math.random() < dt * 12) this.emit('smoke', front.x, front.y, up + 1, (Math.random() - 0.5), (Math.random() - 0.5), 1.8, 3.5, 1.2, [35, 33, 32]);
       return;
+    }
+    // open pipes spit flame, most of all just after the driver lifts off
+    if (c.model.pipes) {
+      const power = c.controls.throttle, lifted = (this.power.get(c.id) ?? 0) > 0.5 && power < 0.5;
+      this.power.set(c.id, power);
+      for (const [x, y, z] of c.model.pipes) if (Math.random() < (lifted ? 0.8 : power * dt * 1.5) * d.engine) {
+        const { body } = c.rig, r = body.out(x, y, z - c.handling.cgHeight), s = Math.sign(y), v = (k: number) => body.v[k] + body.Y[k] * s * 1.5 + body.Z[k] * 1.5;
+        this.emit('fire', body.p[0] + r[0], body.p[1] + r[1], body.p[2] + r[2], v(0), v(1), v(2), 0.14, 0.22, [255, 170, 60]);
+      }
     }
     if (d.engine < 0.6 && Math.random() < dt * (0.6 - d.engine) * 25)
       this.emit('smoke', front.x, front.y, up + 0.9, (Math.random() - 0.5), (Math.random() - 0.5), 1.4, 2.5, 0.7, d.engine < 0.3 ? [30, 30, 30] : [80, 80, 80]);
@@ -579,6 +642,17 @@ export abstract class Scene {
         case 'spark': p.vz -= 14 * dt; if (p.z < this.under(p)) { p.z = this.under(p); p.vz *= -0.3; } break;
         case 'debris': case 'glass':
           p.vz -= 16 * dt; if (p.z <= 0) { p.z = 0; p.vx *= 0.3; p.vy *= 0.3; p.vz = Math.abs(p.vz) > 1.5 ? -p.vz * 0.25 : 0; if (p.vz === 0) { p.vx = p.vy = 0; p.life = 0; } } break;
+        case 'drop': case 'clod': case 'spray': {
+          p.vz -= 9.81 * dt;
+          const slow = 1 - dt * (p.k === 'spray' ? 1.6 : 0.25);
+          p.vx *= slow; p.vy *= slow;
+          if (p.k === 'spray') p.size += dt * 1.3;
+          // back in the pool it is gone; anywhere else it leaves a mark
+          const wet = p.vz < 0 && this.arena.pools?.find((q) => p.z < q.level && inPool(q, p.x, p.y));
+          if (wet) continue;
+          if (p.vz < 0 && p.k !== 'spray' && p.z < this.under(p)) { if (p.k === 'clod' || Math.random() < 0.3) this.blot(p, p.size * (p.k === 'clod' ? 0.9 : 1.6), MUDDY, p.k === 'clod' ? 0.75 : 0.22); continue; }
+          break;
+        }
         case 'smoke': case 'steam': p.vx *= 0.98; p.vy *= 0.98; p.size += dt * (p.k === 'smoke' ? 1.2 : 0.8); break;
         case 'fire': p.size *= 1 - dt * 1.5; break;
         case 'dust': p.vx *= 0.95; p.vy *= 0.95; p.size += dt * 0.9; break;

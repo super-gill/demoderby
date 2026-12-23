@@ -7,7 +7,7 @@ const pack = Tris.pack;
 type Put = (x: number, y: number, z: number) => P3;
 
 /** a bar in short lengths, so it bends with whatever it is inside */
-function bar(T: Tris, W: Put, a: P3, b: P3, width: number, col: number) {
+export function bar(T: Tris, W: Put, a: P3, b: P3, width: number, col: number) {
   const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 0.45)), at = (t: number) => W(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t);
   for (let i = 0; i < n; i++) T.rod(at(i / n), at((i + 1) / n), width, col);
 }

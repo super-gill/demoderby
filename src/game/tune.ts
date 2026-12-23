@@ -64,6 +64,9 @@ const DIRT_RANGES: [keyof DirtFeel, string, number, number, number, string][] = 
   ['drag', 'How much the dirt drags', 0, 12, 0.5, 'How hard fresh dirt slows a tyre ploughing through it. Old ruts drag less'],
 ];
 
+/** what only wheels have: tracks are joined for good, and only the steering parts them */
+const WHEELED: (keyof Handling)[] = ['diffFront', 'diffRear', 'diffCentre'];
+
 const STORE = 'demoderby.handling.v1', DIRT_STORE = 'demoderby.dirt.v1';
 
 /** Defaults a car used to have. The panel once saved every value, not just the ones that were changed, so these are how to tell them apart */
@@ -126,7 +129,8 @@ export class TunePanel {
     const h = c.handling;
     let html = `<h3>HANDLING: ${c.model.name.toUpperCase()}</h3><div class="hint">Changes apply live and are saved per car.</div>`;
     html += `<label>Preset<select id="tPreset" style="grid-column: span 2">${Object.keys(HANDLING_PRESETS).map((p) => `<option>${p}</option>`).join('')}</select></label>`;
-    html += `<label>Drive<select id="tDrive" style="grid-column: span 2">${['RWD', 'FWD', 'AWD'].map((d) => `<option ${h.drive === d ? 'selected' : ''}>${d}</option>`).join('')}</select></label>`;
+    const tracks = c.model.monster?.tracks;
+    if (!tracks) html += `<label>Drive<select id="tDrive" style="grid-column: span 2">${['RWD', 'FWD', 'AWD'].map((d) => `<option ${h.drive === d ? 'selected' : ''}>${d}</option>`).join('')}</select></label>`;
     const slider = (of: 'show' | 'dirt', k: string, label: string, lo: number, hi: number, step: number, value: number, hint = '') =>
       `<label title="${hint}">${label}<input type="range" data-${of}="${k}" min="${lo}" max="${hi}" step="${step}" value="${value}"><span class="v">${value}</span></label>`;
     if (this.inShow) {
@@ -141,6 +145,7 @@ export class TunePanel {
     for (const [g, ranges] of GROUPS) {
       html += `<h3>${g}</h3>`;
       for (const [k, label, lo, hi, step, hint] of ranges) {
+        if (tracks && WHEELED.includes(k)) continue;
         html += `<label title="${hint}">${label}<input type="range" data-k="${k}" min="${lo}" max="${Math.max(hi, +modelHandling(c.model)[k] * 1.5)}" step="${step}" value="${h[k]}"><span class="v" id="v_${k}">${(+h[k]).toFixed(step < 0.1 ? 2 : step < 1 ? 1 : 0)}</span></label>`;
       }
     }
@@ -193,7 +198,8 @@ export class TunePanel {
         try { localStorage.setItem('demoderby.loadout.v1', JSON.stringify(c.damage.loadout)); } catch { /* ignore */ }
       };
     });
-    (document.getElementById('tDrive') as HTMLSelectElement).onchange = (e) => this.set('drive', (e.target as HTMLSelectElement).value as DriveType);
+    const drive = document.getElementById('tDrive') as HTMLSelectElement | null;
+    if (drive) drive.onchange = (e) => this.set('drive', (e.target as HTMLSelectElement).value as DriveType);
     (document.getElementById('tPreset') as HTMLSelectElement).onchange = (e) => {
       const p = HANDLING_PRESETS[(e.target as HTMLSelectElement).value];
       const base = { ...modelHandling(c.model), ...p };

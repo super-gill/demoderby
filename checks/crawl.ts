@@ -1,6 +1,6 @@
 import { crushYard, testYard } from '../src/sim/arena';
 import { Car } from '../src/sim/car';
-import { TANK } from '../src/sim/data';
+import { RACING_TANK, TANK } from '../src/sim/data';
 import { World } from '../src/sim/world';
 
 /**
@@ -18,11 +18,11 @@ const PLACES: Place[] = [
   { name: 'the box in the test yard', make: testYard, x: 0, y: 0, deg: 90, from: 13, climbs: false },
 ];
 let bad = 0;
-for (const p of PLACES) {
+for (const m of [TANK, RACING_TANK]) for (const p of PLACES) {
   const said: string[] = [];
   for (const soft of [0, 1]) for (const back of [false, true]) {
     const a = (p.deg * Math.PI) / 180, w = new World(p.make(soft), 'sandbox', 5);
-    const c = new Car(TANK, 'Tank', '#fff', 1, { x: p.x - Math.cos(a) * p.from, y: p.y - Math.sin(a) * p.from }, back ? a + Math.PI : a);
+    const c = new Car(m, 'Tank', '#fff', 1, { x: p.x - Math.cos(a) * p.from, y: p.y - Math.sin(a) * p.from }, back ? a + Math.PI : a);
     w.cars.push(c);
     w.stand();
     let past = 0, over = false;
@@ -36,7 +36,7 @@ for (const p of PLACES) {
     if (!ok) bad++;
     said.push(`${soft ? 'soft' : 'hard'} ${back ? 'backwards' : 'forwards'} ${past ? `over in ${past.toFixed(1)} s` : 'stopped'}${over ? ', rolled over' : ''}${ok ? '' : ' WRONG'}`);
   }
-  console.log(`${p.name}: ${said.join(', ')}`);
+  console.log(`${m.name}, ${p.name}: ${said.join(', ')}`);
 }
 console.log(bad ? `${bad} wrong` : 'all as they should be');
 process.exitCode = bad ? 1 : 0;
