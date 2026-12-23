@@ -1,6 +1,6 @@
 import { Body, UP, V3, cross3, dot3, unit3 } from './body';
 import type { Car } from './car';
-import { OFF_ROAD, Tracks, axlesAt } from './data';
+import { OFF_ROAD, Tracks, axlesAt, pairAt } from './data';
 import type { Tread } from './dirt';
 import type { Solid } from './solid';
 import { Handling } from './types';
@@ -74,6 +74,8 @@ const EASED = 0.4;
 const LOOSE = 1.5;
 /** a track with less than this share of what it carries on the level is as good as hanging, and with twice it is standing properly */
 const HUNG = 0.15;
+/** how long the back wheels take to come out of steering, or back into it, s */
+const ASTERN = 0.6;
 /** over what range the engine runs out of revs, m/s of wheelspin past `revs` */
 const REV_FADE = 6;
 /** most of a tyre's grip that goes into bringing it back to road speed, over and above what the engine and brakes are asking of it */
@@ -96,6 +98,8 @@ export const STEP_UP = 0.18;
 const FOLDS = 2600;
 /** rubber bump stops are this many times as stiff as the springs */
 const RUBBER = 7;
+/** a wheel is shoved up out of the way no faster than this, over and above how fast the body is coming down, m/s */
+const LIVELY = 0.5;
 /** how far a tyre bulges down to stay on ground falling away from it, m */
 const BULGE = 0.05;
 /** how far from the middle of a tyre's footprint its rubber is on average, as a share of its width */
@@ -123,7 +127,7 @@ export function chassisOf(c: Car): Chassis {
   if (c.model.monster) return truckOf(c);
   if (c.model.trailer) return trailerOf(c);
   const h: Handling = c.handling, m = c.mass, H = h.cgHeight, L = h.wheelbase, a = L * (1 - h.cgFront), b = L * h.cgFront;
-  const y = c.model.width / 2 - 0.22, t = 2 * y, tip = m * G * H;
+  const tip = m * G * H;
   const mode = (gain: number, freq: number, damping: number, least: number) => {
     // leaning over also moves its weight outwards, which the springs have to hold up on top
     const held = tip / (Math.max(0.8, gain) * DEG), w = 2 * Math.PI * freq, I = Math.max(least * m, held / (w * w));
@@ -131,17 +135,20 @@ export function chassisOf(c: Car): Chassis {
   };
   const roll = mode(h.rollGain, h.rollFreq, h.rollDamping, 0.25), pitch = mode(h.pitchGain, h.pitchFreq, h.pitchDamping, 0.5);
   const axle = (front: boolean): Axle => {
-    const x = front ? a : b, share = front ? h.rollBalance : 1 - h.rollBalance;
+    const x = front ? a : b, { y, radius, width } = pairAt(c.model, front ? 0 : 1), t = 2 * y;
+    // wheels side by side in the middle, on a three-wheeler, do nothing to hold it up: the other axle has it all to do
+    const share = !y ? 0 : !pairAt(c.model, front ? 1 : 0).y ? 1 : front ? h.rollBalance : 1 - h.rollBalance;
+    const stiff = (K: number, half: number) => (t ? Math.max(-0.4 * half * 2, (K * share) / (t * t) - half) : 0);
     const spring = pitch.K / (2 * L * x), damp = pitch.C / (2 * L * x);
     const drive = h.drive === 'AWD' ? 0.5 : (h.drive === 'FWD') === front ? 1 : 0;
     return {
-      x: front ? a : -b, y, out: TYRE_OUT, radius: c.model.wheelRadius, width: 0.24, steer: front ? 1 : 0, steerTo: Infinity, drive, brake: front ? 0.575 : 0.425, hand: !front,
+      x: front ? a : -b, y, out: y ? TYRE_OUT : 0, radius, width, steer: front ? 1 : 0, steerTo: Infinity, drive, brake: front ? 0.575 : 0.425, hand: !front,
       grip: front ? h.gripFront : h.gripRear, lock: front ? h.diffFront : h.diffRear, load: (m * G * (front ? b : a)) / L / 2, rated: (m * G * (front ? b : a)) / L / 2,
-      spring, damp, bar: Math.max(-0.4 * spring, (roll.K * share) / (t * t) - spring / 2), barDamp: Math.max(-0.4 * damp, (roll.C * share) / (t * t) - damp / 2),
+      spring, damp, bar: stiff(roll.K, spring / 2), barDamp: stiff(roll.C, damp / 2),
     };
   };
   const sag = (m * G * a * b) / pitch.K;
-  return { axles: [axle(true), axle(false)], corners: [0, 1, 2, 3], centre: h.diffCentre, invI: [1 / roll.I, 1 / pitch.I, c.invInertia], droop: clamp(sag * 0.7, 0.07, 0.2), bump: 0.14, track: t, rubber: Infinity, back: 1, blow: 3, closing: 1, opening: 1, most: 2.5, unsprung: 0, squat: 1, side: SIDEWALL, flywheel: WHEEL_MASS, heavy: false };
+  return { axles: [axle(true), axle(false)], corners: [0, 1, 2, 3], centre: h.diffCentre, invI: [1 / roll.I, 1 / pitch.I, c.invInertia], droop: clamp(sag * 0.7, 0.07, 0.2), bump: 0.14, track: 2 * Math.max(pairAt(c.model, 0).y, pairAt(c.model, 1).y), rubber: Infinity, back: 1, blow: 3, closing: 1, opening: 1, most: 2.5, unsprung: 0, squat: 1, side: SIDEWALL, flywheel: WHEEL_MASS, heavy: false };
 }
 
 /** The same for a trailer: axles anywhere along it, sharing what the coupling does not carry. `pitchFreq` is how fast it bobs on them */
@@ -167,7 +174,7 @@ function truckOf(c: Car): Chassis {
   const t = s.tracks, carry = t ? t.rollers * 2 : 4;
   const w = 2 * Math.PI * h.pitchFreq, spring = (m * w * w) / carry, damp = (2 * h.pitchDamping * m * w) / carry, sag = G / (w * w);
   const axle = (front: boolean): Axle => ({
-    x: front ? a : -b, y: s.wheelY, out: 0, radius: c.model.wheelRadius, width: s.tyreWidth, steer: front ? 1 : -s.rearSteer, steerTo: front ? Infinity : 22,
+    x: front ? a : -b, ...pairAt(c.model, front ? 0 : 1), out: 0, steer: front ? 1 : -s.rearSteer, steerTo: front ? Infinity : 22,
     drive: h.drive === 'AWD' ? 0.5 : (h.drive === 'FWD') === front ? 1 : 0, brake: front ? 0.575 : 0.425, hand: !front,
     grip: front ? h.gripFront : h.gripRear, lock: front ? h.diffFront : h.diffRear, load: (m * G * (front ? b : a)) / L / 2, rated: (m * G * (front ? b : a)) / L / 2, spring, damp, bar: (spring * s.bar) / 2, barDamp: 0,
   });
@@ -253,6 +260,10 @@ export class Wheels implements Gear {
   /** height of the bottom of each tyre, and how fast one with weight of its own is moving up, m/s */
   foot: number[] = [];
   private fall: number[] = [];
+  /** how much of their steering the back wheels are doing, for a driver who can switch it off, 0 to 1 */
+  astern = 1;
+  /** what water or mud pushes each wheel up with, N. The body feels it through the spring, which it squeezes as the ground would */
+  buoy: number[] = [];
   /** how hard the slopes it is climbing push back on it, N */
   shove = 0;
   /** whose bodywork each wheel is on, if anybody's */
@@ -274,12 +285,20 @@ export class Wheels implements Gear {
 
   reset() {
     const n = this.spec.axles.length;
-    for (const k of ['comp', 'tread', 'steered', 'load', 'side', 'pressed', 'foot', 'fall'] as const) this[k] = new Array(n * 2).fill(0);
+    for (const k of ['comp', 'tread', 'steered', 'load', 'side', 'pressed', 'foot', 'fall', 'buoy'] as const) this[k] = new Array(n * 2).fill(0);
     if (this.turned.length !== n * 2) this.turned = new Array(n * 2).fill(0);
     this.wind = new Array(n).fill(0); this.shaft = new Array(n).fill(0);
     this.run = [0, 0]; this.turning = false; this.way = 1; this.over = [0, 0];
     this.stops = [];
   }
+
+  /** how hard the spring of a wheel pushes back when it is up by `comp`, bump stop and all, N */
+  private pushes(i: number, comp: number) {
+    const { axles, rubber } = this.spec, ax = axles[i >> 1];
+    return Math.max(0, ax.load + ax.spring * (comp + RUBBER * Math.max(0, comp - rubber)));
+  }
+  /** the most that something giving way under a wheel can push it up with, while the body comes down on it at `speed`: past that the wheel just goes up, N */
+  bears(i: number, speed: number) { return this.pushes(i, this.comp[i]) + this.spec.axles[i >> 1].damp * (Math.max(0, speed) + LIVELY); }
 
   step(c: Car, body: Body, dt: number, under: Under, flat: boolean, surface: number, pedals?: Pedals) {
     const { axles, droop, bump, rubber, back, blow, closing, opening, unsprung } = this.spec, h = c.handling, d = c.damage, H = h.cgHeight, { F, Y, Z } = body, m = c.mass;
@@ -297,6 +316,8 @@ export class Wheels implements Gear {
     if (vF > 3 && h.counterSteer > 0 && Z[2] > 0.5) target += clamp(Math.atan2(vR, vF) * h.counterSteer * 1.6, -lock, lock);
     target = clamp(target, -h.steerMax, h.steerMax) + (1 - d.steering) * d.steerPull * 0.07;
     c.steerAngle += clamp(target - c.steerAngle, -h.steerSpeed * dt, h.steerSpeed * dt);
+    // switched on or off in a corner, the back wheels swing across steadily
+    this.astern = clamp(this.astern + (c.controls.frontOnly ? -dt : dt) / ASTERN, 0, 1);
 
     // --- how far each wheel is pushed up, and what is holding it there ---
     const at: V3[] = [], mid: Vec[] = [], norm: V3[] = [], on: (Solid | null)[] = (this.on = []), fade: number[] = [], rate: number[] = [], free: boolean[] = [], roll: V3[] = [], step = new Array<number>(n).fill(0), was = [...this.comp];
@@ -304,7 +325,7 @@ export class Wheels implements Gear {
       const ax = axles[i >> 1], s = i % 2 ? 1 : -1, shove = d.wheelShift[i] ?? { x: 0, y: 0 };
       // a corner with its wheel gone drags on the hub
       const R = ax.radius - (d.wheelOff[i] ? 0.12 : 0), W = d.wheelOff[i] ? 0.1 : ax.width;
-      const st = (this.steered[i] = c.steerAngle * ax.steer * clamp(1 - Math.abs(vF) / ax.steerTo, 0, 1) + (d.toe[i] ?? 0) * 0.45), cs = Math.cos(st), sn = Math.sin(st);
+      const st = (this.steered[i] = c.steerAngle * ax.steer * (ax.steer < 0 ? this.astern : 1) * clamp(1 - Math.abs(vF) / ax.steerTo, 0, 1) + (d.toe[i] ?? 0) * 0.45), cs = Math.cos(st), sn = Math.sin(st);
       const Fw: V3 = [F[0] * cs + Y[0] * sn, F[1] * cs + Y[1] * sn, F[2] * cs + Y[2] * sn], Lw: V3 = [Y[0] * cs - F[0] * sn, Y[1] * cs - F[1] * sn, Y[2] * cs - F[2] * sn];
       const wider = h.brace && Z[2] > 0 ? h.brace * clamp((s * -Y[2] - LEANT) / LEANT, 0, 1) : 0;
       const hub = body.out(ax.x + shove.x, s * (ax.y + wider) + shove.y, ax.radius + (ax.up ?? 0) - H - droop);
@@ -361,7 +382,18 @@ export class Wheels implements Gear {
         if (more > 0) { step[i] = Math.min(more, most); this.comp[i] -= more - step[i]; }
       }
       free.push(false);
-      if (unsprung) {
+      let afloat = false;
+      const buoy = this.buoy[i];
+      if (buoy > 0 && Z[2] > 0.3) {
+        // Its spring gives until it holds as much as the liquid under the wheel does, no faster than the damper lets it
+        const rise = clamp(was[i] + ((buoy - this.pushes(i, was[i])) * dt) / (ax.damp + ax.spring * dt), -droop, bump);
+        if (rise > this.comp[i]) {
+          // clear of the bottom: the liquid is all there is under it
+          this.comp[i] = rise; fade[i] = 0; on[i] = null; rate[i] = 0;
+          afloat = true;
+        }
+        this.fall[i] = body.at(r)[2] + (this.comp[i] - was[i]) / dt;
+      } else if (unsprung) {
         // the wheel has weight of its own: its spring throws it down after the ground, and it only gets there so fast
         const hung = body.at(r)[2], drop = was[i] + (this.fall[i] - G * dt - (Math.max(0, ax.load + ax.spring * was[i]) / unsprung) * dt - hung) * dt;
         if (Z[2] > 0.5 && drop > this.comp[i] + (best ? BULGE : 0)) {
@@ -371,8 +403,8 @@ export class Wheels implements Gear {
         this.fall[i] = this.comp[i] <= -droop ? hung : hung + (this.comp[i] - was[i]) / dt;
       }
       if (this.comp[i] > rubber && was[i] <= rubber && rate[i] > 0) this.slams.push({ wheel: i, speed: rate[i] });
-      this.foot[i] = body.p[2] + r[2] - (best ? 0 : ax.radius) + (free[i] ? this.comp[i] + droop - lifted : 0);
-      if (best && !free[i] && (most > droop + bump || fade[i] < 1)) {
+      this.foot[i] = body.p[2] + r[2] - (best ? 0 : ax.radius) + (free[i] || afloat ? this.comp[i] + droop - lifted : 0);
+      if (best && !free[i] && !afloat && (most > droop + bump || fade[i] < 1)) {
         // run out of spring against a bank of dirt, the bank gives before the truck does: all it stops is coming down
         this.stops.push({ r, n: soft ?? bn, deep: Math.max(0, pen - lifted * face), wheel: i, on: bo });
       }
@@ -392,8 +424,11 @@ export class Wheels implements Gear {
       // a wheel hanging clear of its spring has nothing to damp
       if (rubber < Infinity && push <= 0) { this.load[i] = 0; continue; }
       this.load[i] = clamp(push + ax.damp * (v > 0 ? closing : opening) * v + ax.barDamp * (v - u), 0, m * G * this.spec.most) * fade[i];
+      const buoy = free[i] ? 0 : this.buoy[i];
+      // the liquid has its share of what the spring is holding, and the ground gets the rest
+      if (buoy) this.load[i] = Math.max(0, this.load[i] - buoy);
       if (free[i]) continue;
-      if (this.load[i] > 0) { this.down++; borne += this.load[i]; sprung += bite[i] = Math.max(0, push) * fade[i]; }
+      if (this.load[i] > 0) { this.down++; borne += this.load[i]; sprung += bite[i] = Math.max(0, push - buoy) * fade[i]; }
     }
     // no more between them than is really there
     for (let i = 0; i < n; i++) {

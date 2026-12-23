@@ -1,5 +1,6 @@
 import { Body, V3, cross3, dot3 } from './body';
 import type { Car } from './car';
+import { pairAt } from './data';
 import { SoftGround } from './dirt';
 import type { Hitch } from './hitch';
 import type { Block, Exit, Land, Patch } from './land';
@@ -220,10 +221,10 @@ export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], ou
   for (const x of [-1, -0.5, 0, 0.5, 1]) for (const y of [-1, 0, 1]) add([x * flat, y * hull.hi[1], hull.lo[2]]);
   // tyres on their sides
   if (body.Z[2] < (big ? 0.35 : 0.6)) {
-    const c = s.car, R = c.model.wheelRadius, H = c.handling.cgHeight, half = big ? c.model.monster!.tyreWidth / 2 : 0.12;
+    const c = s.car, H = c.handling.cgHeight;
     for (let i = 0; i < c.wheels.length; i++) {
       if (c.damage.wheelOff[i]) continue;
-      const w = c.wheelLocal(i), up = s.car.rig.gear.spec.axles[i >> 1].up ?? 0, y = w.y + (i % 2 ? half : -half);
+      const w = c.wheelLocal(i), { radius: R, width } = pairAt(c.model, i >> 1), half = width / 2, up = s.car.rig.gear.spec.axles[i >> 1].up ?? 0, y = w.y + (i % 2 ? half : -half);
       for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) add([w.x + x * R, y, R + up + z * R - H], i);
     }
   }
