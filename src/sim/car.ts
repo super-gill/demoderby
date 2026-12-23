@@ -77,6 +77,8 @@ export class Car {
   gPrev = 0;
   /** visual pitch from ramps and flight (slope, + = nose up) */
   airPitch = 0;
+  /** stands on big wheels of its own outside the bodywork: a monster or trophy truck */
+  get truck() { return !!this.model.monster; }
   get grounded() { return this.air < 0.06; }
   laps = 0;
   lapStart = 0;

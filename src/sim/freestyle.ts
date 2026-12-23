@@ -1,5 +1,6 @@
 import { humpAt } from './arena';
 import type { Car } from './car';
+import { poseOf } from './pose';
 import type { World } from './world';
 
 /** What every trick is worth. All of it is meant to be fiddled with. */
@@ -72,7 +73,7 @@ export class Freestyle {
 
   /** true while something is still in progress, so the clock running out does not cut it short */
   busy(over: number) {
-    return over < OVERTIME && !this.car.wrecked && !!(this.flight || this.hold || this.crashFlips() || this.danger && !this.car.mon!.tumble?.settled);
+    return over < OVERTIME && !this.car.wrecked && !!(this.flight || this.hold || this.crashFlips() || this.danger && !poseOf(this.car).settled);
   }
 
   /** out of 10, the way a judge would hold it up */
@@ -119,7 +120,7 @@ export class Freestyle {
   }
 
   step(dt: number) {
-    const c = this.car, mon = c.mon!, tb = mon.tumble;
+    const c = this.car, at = poseOf(c), tb = at.tipped;
     this.live = null;
     if (c.wrecked) return this.lose();
     const flying = c.air > 0;
@@ -133,14 +134,11 @@ export class Freestyle {
       if (this.seen.size === this.names.length) this.pay('all', 'THE WHOLE FLOOR', TRICKS.fullHouse);
     }
 
-    const w = tb?.w;
-    const pitching = tb && w ? -(w[0] * tb.Y[0] + w[1] * tb.Y[1] + w[2] * tb.Y[2]) : c.pitchRate;
-    const rolling = tb && w ? w[0] * tb.F[0] + w[1] * tb.F[1] + w[2] * tb.F[2] : c.rollRate;
+    const { pitching, rolling, upright: lean, stand } = at;
     this.spin.pitch += pitching * dt;
     this.spin.roll += rolling * dt;
 
     // --- air, flips and rolls: banked once it has landed and driven away ---
-    const lean = tb ? tb.upright : Math.cos(c.pitch) * Math.cos(c.roll);
     if (flying) {
       if (!this.flight && c.air > 0.15) this.flight = { air: c.air, high: 0, x: c.pos.x, y: c.pos.y, dist: 0, pitch: 0, roll: 0, from: this.from };
       const f = this.flight;
@@ -154,7 +152,7 @@ export class Freestyle {
       this.down = 0;
     } else if (this.flight) {
       this.down += dt;
-      const f = this.flight, crashed = tb ? lean < 0.15 || mon.overFor > 0 : false;
+      const f = this.flight, crashed = tb ? lean < 0.15 || at.overFor > 0 : false;
       if (crashed || (!tb && this.down > CLEAN)) {
         const base = TRICKS.air * Math.pow(f.air, TRICKS.airPower);
         const flips = Freestyle.turns(f.pitch), rolls = Freestyle.turns(f.roll);
@@ -175,10 +173,9 @@ export class Freestyle {
     }
 
     // --- held balances ---
-    const stand = tb ? tb.stand : mon.stand;
-    const [fl, fr, rl, rr] = mon.load, tilted = !tb && Math.abs(c.roll) > 0.2 && (fl + rl === 0 || fr + rr === 0) && fl + fr + rl + rr > 0;
-    const onEdge = !flying && c.speed > 2 && (tilted || (!!tb && !stand && tb.touching <= 2 && lean > 0.35 && Math.abs(tb.Y[2]) > 0.3 && Math.abs(tb.F[2]) < 0.35));
-    const what = stand > 0 ? ['wheelie', tb && tb.F[2] > 0.93 ? 'SKY WHEELIE' : 'WHEELIE', TRICKS.wheelie] : stand < 0 ? ['nose', 'NOSE STAND', TRICKS.noseStand] : onEdge ? ['edge', 'TWO WHEELS', TRICKS.twoWheels] : null;
+    const [fl, fr, rl, rr] = at.load, tilted = !tb && Math.abs(c.roll) > 0.2 && (fl + rl === 0 || fr + rr === 0) && fl + fr + rl + rr > 0;
+    const onEdge = !flying && c.speed > 2 && (tilted || (tb && !stand && at.touching <= 2 && lean > 0.35 && Math.abs(at.Y) > 0.3 && Math.abs(at.F) < 0.35));
+    const what = stand > 0 ? ['wheelie', tb && at.F > 0.93 ? 'SKY WHEELIE' : 'WHEELIE', TRICKS.wheelie] : stand < 0 ? ['nose', 'NOSE STAND', TRICKS.noseStand] : onEdge ? ['edge', 'TWO WHEELS', TRICKS.twoWheels] : null;
     if (what) {
       const [key, name, rate] = what as [string, string, number];
       if (this.hold?.key !== key) { this.endHold(); this.hold = { key, name, rate, t: 0, gap: 0 }; }
@@ -193,7 +190,7 @@ export class Freestyle {
     } else if ((this.turnGap += dt) > 0.5) this.endDonut();
 
     // --- saves ---
-    if (tb && !flying && !tb.stand && lean < 0.4) this.danger = true;
+    if (tb && !flying && !stand && lean < 0.4) this.danger = true;
     if (this.danger && !tb && !flying) { this.danger = false; if (!this.crashFlips()) this.pay('save', 'WHAT A SAVE', TRICKS.save); }
     // went over off the ground and came back round: worth it only once it is driving again
     this.spin.calm = tb || flying ? 0 : this.spin.calm + dt;
@@ -202,7 +199,7 @@ export class Freestyle {
       if (n) { this.flips += n; this.pay('crashflip', (n > 2 ? `${n}x ` : n === 2 ? 'DOUBLE ' : '') + 'CRASH FLIP', TRICKS.crashFlip * (0.5 + 0.5 * n)); }
       this.spin = { pitch: 0, roll: 0, paid: 0, calm: 0 };
     }
-    if (mon.overFor > 1.5 && tb?.settled) this.lose();
+    if (at.overFor > 1.5 && at.settled) this.lose();
 
     // --- what to show while it is happening ---
     if (this.flight && this.flight.air > 0.5) {

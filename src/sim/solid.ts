@@ -1,7 +1,7 @@
 import { Body, V3, cross3, dot3 } from './body';
 import type { Car } from './car';
 import type { Block, Exit, Land, Patch } from './land';
-import { Stop, TYRE_OUT, treadOf } from './wheels';
+import { STEP_UP, Stop, TYRE_OUT, treadOf } from './wheels';
 import { Vec, clamp } from './vec';
 
 /** a solid block of a vehicle, in its own frame, measured from its centre of mass */
@@ -9,6 +9,8 @@ export interface Box { lo: V3; hi: V3 }
 
 /** Something solid that can be run into: a body, and the blocks it is made of. */
 export interface Solid { car: Car; body: Body; boxes: Box[]; reach: number;
+  /** big tyres that stand outside the bodywork, and whether one is up on top of something else and so not up against it */
+  tyres: Box[]; standing(on: Solid, wheel: number): boolean;
   /** what it is up against the side of, and so cannot be lifted onto until it has been clear of it */
   beside: Set<Block> }
 
@@ -19,6 +21,8 @@ export interface Touch {
   p: V3; n: V3; deep: number; grip: number; bounce: number;
   /** a wheel at the end of its travel */
   wheel?: number;
+  /** what it rests on through its tread: the tyre does the gripping, so this only holds it up */
+  tread?: boolean;
   wall?: boolean;
   /** a blow between uprights, from the side: over in an instant, so it is worked out in one go and does not lock them together */
   blow?: boolean;
@@ -30,7 +34,7 @@ export interface Touch {
 
 /** The vehicle as blocks: body and cab, the size its dents have left them. */
 export function boxesOf(c: Car): Box[] {
-  const m = c.model, H = c.handling.cgHeight, e = c.ext, sq = c.damage.squash, waist = m.rideHeight + m.bodyHeight;
+  const m = c.model, H = c.handling.cgHeight, e = c.truck ? c.damage.deform.extents() : c.ext, sq = c.damage.squash, waist = m.rideHeight + m.bodyHeight;
   const crushed = (x: number) => (sq ? Math.max(0.3, Math.min(sq.cabinAt(x, -0.3), sq.cabinAt(x, 0.3))) : 1);
   const rf = m.cabinFront - m.rakeFront * 0.6, rr = m.cabinRear + m.rakeRear * 0.6, y = m.width / 2 - m.shoulder - m.cabinInset - m.tumble * 0.6;
   return [
@@ -95,7 +99,8 @@ export function vehicleTouches(a: Solid, b: Solid, out: Touch[]) {
   if (dx * dx + dy * dy + dz * dz > r * r) return;
   const bounce = (a.car.handling.restitution + b.car.handling.restitution) / 2;
   let side: { n: V3; deep: number; pts: V3[] } | null = null, height = 0;
-  for (const p of a.boxes) for (const q of b.boxes) {
+  const all = (s: Solid, on: Solid) => (s.tyres.length ? [...s.boxes, ...s.tyres.filter((_, i) => !s.standing(on, i))] : s.boxes), theirs = all(b, a);
+  for (const p of all(a, b)) for (const q of theirs) {
     const m = meet(a.body, p, b.body, q);
     if (!m) continue;
     if (Math.abs(m.n[2]) < 0.4) {
@@ -127,7 +132,7 @@ export function vehicleTouches(a: Solid, b: Solid, out: Touch[]) {
  */
 export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], out: Touch[]) {
   const { body, boxes } = s, mid = body.p, [hull, cab] = boxes, bounce = s.car.handling.restitution;
-  for (const q of stops) out.push({ a: s, b: q.on, p: [mid[0] + q.r[0], mid[1] + q.r[1], mid[2] + q.r[2]], n: q.n, deep: q.deep, grip: 0.6, bounce: 0, wheel: q.wheel, hit: 0, rub: 0, push: 0 });
+  for (const q of stops) out.push({ a: s, b: q.on, p: [mid[0] + q.r[0], mid[1] + q.r[1], mid[2] + q.r[2]], n: q.n, deep: q.deep, grip: s.tyres.length ? 0 : 0.6, tread: true, bounce: s.tyres.length && body.Z[2] < 0.6 ? BOUNCY : 0, wheel: q.wheel, hit: 0, rub: 0, push: 0 });
   const sheer = land.nearSheer(mid[0], mid[1], s.reach);
   // well clear of the ground on all four wheels: nothing else can be touching
   const lean = Math.abs(body.Z[2]), low = Math.abs(body.F[2]) * s.car.halfL + Math.abs(body.Y[2]) * s.car.halfW + s.car.handling.cgHeight * Math.max(0, lean);
@@ -139,11 +144,12 @@ export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], ou
   const solid = pts.length;
   for (const x of [-0.7, -0.35, 0, 0.35, 0.7]) for (const y of [-1, 0, 1]) add([x * hull.hi[0], y * hull.hi[1], hull.lo[2]]);
   // tyres on their sides
-  if (body.Z[2] < 0.6) {
-    const c = s.car, R = c.model.wheelRadius, H = c.handling.cgHeight;
+  const big = s.tyres.length > 0;
+  if (body.Z[2] < (big ? 0.35 : 0.6)) {
+    const c = s.car, R = c.model.wheelRadius, H = c.handling.cgHeight, half = big ? c.model.monster!.tyreWidth / 2 : 0.12;
     for (let i = 0; i < 4; i++) {
       if (c.damage.wheelOff[i]) continue;
-      const w = c.wheelLocal(i), y = w.y + (i % 2 ? 0.12 : -0.12);
+      const w = c.wheelLocal(i), y = w.y + (i % 2 ? half : -half);
       for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) add([w.x + x * R, y, R + z * R - H], i);
     }
   }
@@ -159,7 +165,7 @@ export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], ou
       const w = same.reduce((t, q) => t + q.d, 0) || 1, deep = Math.max(...same.map((q) => q.d));
       const p = [0, 1, 2].map((k) => same.reduce((t, q) => t + q.p[k] * q.d, 0) / w) as V3;
       // it meets the wall over as much of its side as there is wall
-      if (body.Z[2] > 0.7) p[2] = (lowest + Math.max(lowest, Math.min(top, shoulder))) / 2;
+      if (body.Z[2] > 0.7) p[2] = ((big ? Math.min(...s.tyres.map((q) => mid[2] + q.lo[2])) : lowest) + Math.max(lowest, Math.min(top, shoulder))) / 2;
       side(p, h.n, deep);
     }
   };
@@ -218,7 +224,7 @@ export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], ou
         const flat = (j: number): Exit => { const a = ax[j >> 1], w = j % 2 ? 1 : -1, z = Math.hypot(a[0], a[1]) || 1; return { n: { x: (a[0] * w) / z, y: (a[1] * w) / z }, d: way(j) }; };
         if (Math.abs(ax[k >> 1][2]) > 0.5) {
           const w = k % 2 ? 1 : -1;
-          if (line) out.push({ a: s, b: null, p, n: [ax[k >> 1][0] * w, ax[k >> 1][1] * w, ax[k >> 1][2] * w], deep: way(k), grip: 0.45, bounce: 0.05, hit: 0, rub: 0, push: 0 });
+          if (line) out.push({ a: s, b: null, p, n: [ax[k >> 1][0] * w, ax[k >> 1][1] * w, ax[k >> 1][2] * w], deep: way(k), grip: big && body.Z[2] > 0.7 ? SKID : 0.45, bounce: 0.05, hit: 0, rub: 0, push: 0 });
         } else if (!line || !inside.length || !climb) {
           const e = flat(k), o = k < 2 ? (way(2) < way(3) ? 2 : 3) : way(0) < way(1) ? 0 : 1, g = Math.abs(ax[o >> 1][2]) < 0.5 ? graze(e, flat(o)) : e;
           if (g) hits.push({ p, ...g });
@@ -236,18 +242,19 @@ export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], ou
     gather(hits, tall || b.posts[0]?.h || b.rim[0]?.a[2]);
   }
   s.beside = beside;
-  tyreSides(s, near, side);
+  if (big) tyreWalls(s, near, side); else tyreSides(s, near, side);
   pts.forEach(({ p, wheel }, i) => {
     const { h, b } = floor[i], under = h - p[2];
     if (under <= 0 || p[2] > 45) return;
     const n = b ? b.up(p[0], p[1]) : land.lie(p[0], p[1]);
-    out.push({ a: s, b: null, p, n, deep: under * n[2], grip: wheel === undefined ? 0.45 : 0.7 * treadOf(n, body.Y), bounce: 0.12, wheel, hit: 0, rub: 0, push: 0 });
+    out.push({ a: s, b: null, p, n, deep: under * n[2], grip: wheel === undefined ? (big && body.Z[2] > 0.7 ? SKID : 0.45) : 0.7 * treadOf(n, body.Y, s.car.rig!.gear.spec.side), bounce: big ? BOUNCY : 0.12, wheel, hit: 0, rub: 0, push: 0 });
   });
 
   // walls with no top
+  const rims = [...pts.slice(0, solid).map((q) => q.p), ...(sheer.length ? s.tyres : []).flatMap((q) => [0, 1, 2, 3, 4, 5, 6, 7].map((i) => { const r = body.out(...corner(q, i)); return [mid[0] + r[0], mid[1] + r[1], mid[2] + r[2]] as V3; }))];
   for (const w of sheer) {
     const ex = w.b.x - w.a.x, ey = w.b.y - w.a.y, l2 = ex * ex + ey * ey, hits: Hit[] = [];
-    for (const { p } of pts.slice(0, solid)) {
+    for (const p of rims) {
       const t = ((p[0] - w.a.x) * ex + (p[1] - w.a.y) * ey) / l2, d = -((p[0] - w.a.x) * w.n.x + (p[1] - w.a.y) * w.n.y);
       if (t >= -0.02 && t <= 1.02 && d > 0 && d < 2.5) hits.push({ p, n: w.n, d });
     }
@@ -274,6 +281,31 @@ function tyreSides(s: Solid, near: Patch, side: (p: V3, n: Vec, deep: number) =>
   }
 }
 
+/** Big tyres stand clear of the bodywork, so they are what meets a wall: anywhere round them, unless it is low enough to roll up */
+function tyreWalls(s: Solid, near: Patch, side: (p: V3, n: Vec, deep: number) => void) {
+  const { car: c, body } = s, rig = c.rig!, { gear } = rig, { axles, bump } = gear.spec;
+  if (!near.blocks.length || body.Z[2] < 0.35) return;
+  for (let i = 0; i < axles.length * 2; i++) {
+    const ax = axles[i >> 1], w = i % 2 ? 1 : -1, R = ax.radius, st = gear.steered[i] ?? 0, cs = Math.cos(st), sn = Math.sin(st), comp = gear.comp[i];
+    const at = (x: number, y: number, z: number) => { const r = body.out(ax.x + x * cs - y * sn, w * ax.y + x * sn + y * cs, R - c.handling.cgHeight + comp + z); return [body.p[0] + r[0], body.p[1] + r[1], body.p[2] + r[2]] as V3; };
+    // the same reach that decides what it can roll up
+    const reach = Math.min(bump, Math.max(0, comp) + STEP_UP) - comp, up = rig.follows(i);
+    for (const b of near.blocks) {
+      if (up.has(b)) continue;
+      let deep = 0, n: Vec | null = null, where: V3 | null = null;
+      for (const y of [-ax.width / 2, ax.width / 2]) for (const [x, z] of [[0, -1], [-0.7, -0.7], [0.7, -0.7], [-1, 0], [1, 0]]) {
+        const p = at(x * R, y, z * R), h = b.top(p[0], p[1]);
+        if (h <= p[2]) continue;
+        const out = b.out(p[0], p[1], p[2]).filter((o) => o.d > 0), gap = h - p[2] - reach;
+        if (!out.length || (!b.tall && (gap <= 0 || !out.some((o) => o.d < gap)))) continue;
+        const e = out.reduce((q, o) => (o.d < q.d ? o : q));
+        if (e.d > deep) { deep = e.d; n = e.n; where = [p[0], p[1], Math.max(p[2], Math.min(h, body.p[2])) ]; }
+      }
+      if (n) side(where!, n, deep);
+    }
+  }
+}
+
 /** Corners are round: out past the nearer of two faces, or off the curve between them. Null if it has not reached the curve */
 function graze(a: Exit, b: Exit): Exit | null {
   const p = ROUND - a.d, q = ROUND - b.d;
@@ -283,6 +315,10 @@ function graze(a: Exit, b: Exit): Exit | null {
 }
 /** nothing gets further into the top of something than this in one step. Any deeper and it did not come from above, m */
 const LIFT = 0.35;
+/** share of a fall that something on big soft tyres bounces back with when it lands on anything but its springs */
+const BOUNCY = 0.35;
+/** how much the plates under a truck drag when it slides over the top of something on its belly */
+const SKID = 0.15;
 /** how round, m */
 const ROUND = 0.25;
 /** how close together the points tried along an edge are, m */

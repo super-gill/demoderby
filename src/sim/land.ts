@@ -134,24 +134,24 @@ export class Land {
   /** the bare ground there, without anything that stands on it */
   floor(x: number, y: number) { return this.arena.terrain ? this.arena.terrain.at(x, y) : 0; }
 
-  /** what a wheel stands on, if it can be no lower than `z`: the ground, or the top of whatever it is over and not merely up against */
-  private under(x: number, y: number, z: number, near: Patch): { h: number; b: Block | null } {
+  /** what a wheel stands on, if it can be no lower than `z`: the ground, or the top of whatever it is over and not merely up against. `up`: things it can get on top of however low it is */
+  under(x: number, y: number, z: number, near: Patch, up?: Set<Block>): { h: number; b: Block | null } {
     let h = this.floor(x, y), b: Block | null = null;
     for (const q of near.blocks) {
       if (q.tall) continue;
       const t = q.top(x, y);
       if (t <= h) continue;
-      if (t > z && q.out(x, y, z).some((o) => o.d < t - z)) continue;
+      if (t > z && !up?.has(q) && q.out(x, y, z).some((o) => o.d < t - z)) continue;
       h = t; b = q;
     }
     return { h, b };
   }
-  height(x: number, y: number, z: number, near: Patch) { return near.bare ? 0 : this.under(x, y, z, near).h; }
+  height(x: number, y: number, z: number, near: Patch, up?: Set<Block>) { return near.bare ? 0 : this.under(x, y, z, near, up).h; }
 
   /** straight out of the ground there */
-  slope(x: number, y: number, z: number, near: Patch): V3 {
+  slope(x: number, y: number, z: number, near: Patch, up?: Set<Block>): V3 {
     if (near.bare) return UP;
-    const { b } = this.under(x, y, z, near);
+    const { b } = this.under(x, y, z, near, up);
     return b ? b.up(x, y) : this.lie(x, y);
   }
   /** straight out of the bare ground */

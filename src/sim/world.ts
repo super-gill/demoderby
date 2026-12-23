@@ -9,7 +9,7 @@ import type { Knock } from './monster';
 import { landOf } from './land';
 import { Rig, stepRigs } from './rig';
 import type { Touch } from './solid';
-import { Squash } from './squash';
+import { Squash, crush } from './squash';
 import { Rng, clamp } from './vec';
 
 export type SimEvent =
@@ -93,6 +93,7 @@ export class World {
     for (let s = 0; s < this.substeps; s++) {
       if (rigs.length) {
         for (const t of stepRigs(rigs, h, landOf(this.arena), (c) => (this.arena.gripAt ? this.arena.gripAt(c.trackIdx) : this.arena.surfaceGrip))) this.touched(t, rnd);
+        for (const r of rigs) this.after(r, h, rnd);
         continue;
       }
       for (const c of this.cars) {
@@ -204,7 +205,7 @@ export class World {
     }
     c.applyHandling();
     c.mon?.settle(c, this.arena);
-    c.rig?.place(0);
+    c.rig?.set(landOf(this.arena));
   }
 
   /** race distance in centre-line samples: laps done plus how far round this lap (negative on the grid) */
@@ -261,7 +262,7 @@ export class World {
   }
 
   /** put every vehicle in this world on the one physics engine. All of them or none: the two do not mix */
-  useRigs() { for (const c of this.cars) c.rig ??= new Rig(c); }
+  useRigs() { for (const c of this.cars) c.rig ??= new Rig(c, landOf(this.arena)); }
 
   /** seconds a rival lies still on its side or roof before its crew has it back on its wheels */
   static readonly RIGHTING = 3;
@@ -271,7 +272,7 @@ export class World {
     const line = this.arena.centerline;
     for (const c of this.cars) {
       const r = c.rig;
-      if (!r || c.isPlayer || c.wrecked) continue;
+      if (!r || c.isPlayer || c.wrecked || this.arena.parked || this.arena.terrain) continue;
       // up on the bank beside a track: nothing to race on up there
       r.lost = line && !this.arena.inside(c.pos, 0) ? r.lost + dt : 0;
       // or wedged in a heap that nobody in it can drive out of
@@ -283,6 +284,22 @@ export class World {
       r.right(landOf(this.arena));
       this.events.push({ t: 'righted', car: c.id });
     }
+  }
+
+  /** what else a substep on the new engine did to one vehicle: landings, wheels on their stops, and what it has crushed */
+  private after(r: Rig, dt: number, rnd: () => number) {
+    const c = r.car;
+    if (r.landed) {
+      this.events.push({ t: 'land', car: c.id, x: c.pos.x, y: c.pos.y, s: r.landed.hit, air: r.landed.air, loud: r.thump(r.landed.hit) || 0.4 });
+      r.landed = null;
+    }
+    if (c.model.monster?.fragile === 'all') for (const s of r.gear.slams) { const w = c.wheelLocal(s.wheel); this.knocked(c, { speed: s.speed, wheel: s.wheel, x: w.x, y: w.y, n: [0, 0, 1] }, rnd); }
+    for (const p of r.presses) {
+      const lost = crush(p.on.car, p.x, p.y, p.N, dt);
+      if (lost) this.flatten(c, p.on.car, lost, lost.x, lost.y, rnd);
+    }
+    if (!r.said && r.overFor > 0) { r.said = true; this.events.push({ t: 'over', car: c.id }); }
+    else if (r.said && !r.over && !r.tipped) { r.said = false; this.events.push({ t: 'righted', car: c.id }); }
   }
 
   /** what one touch between things on the new engine did: noise, sparks and damage */
@@ -389,11 +406,11 @@ export class World {
 
   /** a monster truck's wheel folding a car up from above */
   private flatten(by: Car, c: Car, lost: { cabin: number; body: number }, lx: number, ly: number, rnd: () => number) {
-    by.sinceContact = c.sinceContact = by.sinceCarHit = c.sinceCarHit = 0;
+    if (!by.rig || by.truck) by.sinceContact = c.sinceContact = by.sinceCarHit = c.sinceCarHit = 0;
     const d = c.damage, hl = c.model.length / 2;
-    if (by.mon!.crunch()) {
+    if ((by.rig ?? by.mon!).crunch()) {
       const p = c.toWorld(lx, ly);
-      this.events.push({ t: 'crush', car: c.id, by: by.id, x: p.x, y: p.y, s: by.mon!.load.reduce((a, b) => Math.max(a, b), 0) / 9000 });
+      this.events.push({ t: 'crush', car: c.id, by: by.id, x: p.x, y: p.y, s: (by.rig ? by.rig.gear.load : by.mon!.load).reduce((a, b) => Math.max(a, b), 0) / 9000 });
     }
     const pop = (id: PanelId) => {
       if (!d.attached(id)) return;
@@ -441,7 +458,8 @@ export class World {
     if (k.speed <= KNOCK.body) return;
     const [nx, ny, nz] = k.n, flat = Math.hypot(nx, ny);
     // bodywork that only looks hurt: it never costs the truck power, steering or a run
-    const looks = c.mon?.sus.fragile === 'body';
+    const looks = !!c.model.monster && c.model.monster.fragile !== 'all';
+    if (looks && c.rig) d.chassis -= Math.max(0, k.speed - 2.5) * 0.012;
     if (flat > 0.35 && looks) {
       for (const id of d.dentSkin(k.speed * flat, k.x, k.y, nx / flat, ny / flat)) this.events.push({ t: 'panel', car: c.id, panel: id });
     } else if (flat > 0.35) {
@@ -476,11 +494,11 @@ export class World {
     const dl = { x: pushDir.x * ca + pushDir.y * sa, y: -pushDir.x * sa + pushDir.y * ca };
     // snap the contact point onto the body outline so the dent starts at the skin
     const E = c.ext;
-    const lp = c.mon ? { x: clamp(l.x, -c.halfL, c.halfL), y: clamp(l.y, -c.halfW, c.halfW) } : { x: clamp(l.x, -E.rear, E.front), y: clamp(l.y, -E.left, E.right) };
+    const lp = c.truck ? { x: clamp(l.x, -c.halfL, c.halfL), y: clamp(l.y, -c.halfW, c.halfW) } : { x: clamp(l.x, -E.rear, E.front), y: clamp(l.y, -E.left, E.right) };
     const wheels = [0, 1, 2, 3].map((i) => c.wheelBase(i));
     const res = c.damage.applyImpact(speed, massFactor, lp.x, lp.y, dl.x, dl.y, wheels, rnd, c.model.wheelRadius, this.mode === 'lcs' ? 1.35 : 1);
     c.updateExtents();
-    if (c.mon) {
+    if (c.truck) {
       // axles like these don't come off
       const d = c.damage;
       for (let i = 0; i < 4; i++) { d.wheelOff[i] = false; d.wheels[i] = Math.max(0.4, d.wheels[i]); d.wheelShift[i] = { x: 0, y: 0 }; }

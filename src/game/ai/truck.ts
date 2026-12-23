@@ -1,5 +1,6 @@
 import { SPRINT } from '../../sim/arena';
 import type { Sprint } from '../../sim/events';
+import { poseOf } from '../../sim/pose';
 import { ControlInput, NO_INPUT } from '../../sim/types';
 import { Rng, clamp, wrapAngle } from '../../sim/vec';
 import { World } from '../../sim/world';
@@ -42,7 +43,7 @@ export class TruckRacer implements Controller {
     else if (toTurn < 60) want = Math.min(want, Math.sqrt((7 + this.skill * 2) ** 2 + 2 * (3.5 + this.skill * 1.5) * Math.max(0, toTurn - 2)));
     if (c.air > 0) return { throttle: c.pitch < -0.12 ? 1 : 0, brake: c.pitch > 0.35 ? 1 : 0, steer: 0, handbrake: false };
     if (this.back > 0) { this.back -= Math.abs(err) < 0.6 ? dt * 4 : dt; return { throttle: 0, brake: 1, steer: -Math.sign(err), handbrake: false }; }
-    this.stuck = c.speed < 1 && !c.mon!.tumble ? this.stuck + dt : 0;
+    this.stuck = c.speed < 1 && !poseOf(c).tipped ? this.stuck + dt : 0;
     if (this.stuck > 0.9) { this.back = 2.4; this.stuck = 0; }
     const over = c.speed - want;
     return { throttle: over < 0 ? 1 : 0, brake: over > 1.5 ? 1 : 0, steer: clamp(err * 2.2 - c.angVel * 0.25, -1, 1), handbrake: false };

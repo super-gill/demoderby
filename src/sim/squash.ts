@@ -1,4 +1,5 @@
 import type { Car } from './car';
+import type { Vec } from './vec';
 import { clamp } from './vec';
 
 const NX = 13, NY = 5;
@@ -76,4 +77,19 @@ export function carTop(c: Car, x: number, y: number) {
   const waist = m.rideHeight + m.bodyHeight;
   const b = sq ? sq.bodyAt(x, y) : 1, k = sq ? sq.cabinAt(x, y) : 1;
   return c.z + waist * b * ease(0.35 + edge / 0.2) + m.cabinHeight * k * cabinShare(c, x, y);
+}
+
+/**
+ * Weight `N` standing on a car at a point: fold the metal under it for `dt` seconds. Thin pillars go first, then the
+ * body shell, which gets harder as it packs down. Returns how much was lost and where on it, or null if it held.
+ */
+export function crush(u: Car, x: number, y: number, N: number, dt: number): { cabin: number; body: number; x: number; y: number } | null {
+  if (N < 2600) return null;
+  const l: Vec = u.toLocal({ x, y }), sq = u.damage.squash, cage = u.damage.loadout.cage === 'full' ? 2.2 : u.damage.loadout.cage === 'half' ? 1.5 : 1;
+  const left = sq ? sq.cabinAt(l.x, l.y) : 1, inCab = cabinShare(u, l.x, l.y) > 0.08 && left > 0.16;
+  const over = N - (inCab ? 2600 * cage * (1.6 - 0.6 * left) : 4200 * (1 + 2.4 * (1 - (sq ? sq.bodyAt(l.x, l.y) : 1))));
+  if (over <= 0) return null;
+  const sink = Math.min(10, over / 4000) * dt; // m
+  const lost = (u.damage.squash ??= new Squash(u.model.length / 2, u.model.width / 2)).press(l.x, l.y, inCab ? sink / u.model.cabinHeight : sink * 0.4, inCab ? 0 : sink / (u.model.rideHeight + u.model.bodyHeight));
+  return lost.cabin + lost.body > 0 ? { ...lost, x: l.x, y: l.y } : null;
 }

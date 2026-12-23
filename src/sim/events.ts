@@ -1,4 +1,5 @@
 import type { Car } from './car';
+import { poseOf, setUpright } from './pose';
 import type { World } from './world';
 
 /** An event with its own idea of when it is over. The world steps it; the HUD reads `board`. */
@@ -31,13 +32,13 @@ export class JumpTry implements TruckEvent {
   }
 
   step(dt: number) {
-    const c = this.car, x = c.pos.x;
+    const c = this.car, x = c.pos.x, at = poseOf(c);
     if (this.done) return;
     if (c.wrecked) return this.end(false, 'BROKE THE TRUCK');
     if (this.landed >= 0) {
       this.landed += dt;
-      if (c.mon!.tumble?.settled || c.mon!.overFor > 1.5) return this.end(false, 'OVER IT WENT');
-      if (this.landed > 1.4 && !c.mon!.tumble && c.air === 0) this.end(true, `${this.cars} CARS CLEARED`);
+      if (at.settled || at.overFor > 1.5) return this.end(false, 'OVER IT WENT');
+      if (this.landed > 1.4 && !at.tipped && c.air === 0) this.end(true, `${this.cars} CARS CLEARED`);
       return;
     }
     if (this.flying) {
@@ -51,7 +52,7 @@ export class JumpTry implements TruckEvent {
     }
     if (x > this.lip - 1.5 && c.air > 0) { this.flying = true; this.x0 = x; this.launch = c.speed; return; }
     if (x > this.lip + 4) return this.end(false, 'NEVER GOT OFF THE GROUND');
-    if (c.mon!.tumble?.settled) return this.end(false, 'OVER IT WENT');
+    if (at.settled) return this.end(false, 'OVER IT WENT');
     this.still = x > this.lip - 12 && c.speed < 0.5 ? this.still + dt : 0;
     if (this.still > 3) this.end(false, 'BALKED AT IT');
   }
@@ -81,7 +82,7 @@ export class Sprint implements TruckEvent {
 
   step(dt: number) {
     for (const c of this.w.cars) {
-      if (!c.mon || this.times.has(c.id)) continue;
+      if (!c.truck || this.times.has(c.id)) continue;
       if (!this.turned.has(c.id) && c.pos.x > this.turnX && Math.abs(c.pos.y) > this.turnY) this.turned.add(c.id);
       if (this.turned.has(c.id) && c.pos.x < this.finishX && Math.abs(c.pos.y) > this.turnY - 4) {
         this.times.set(c.id, this.w.time);
@@ -89,17 +90,17 @@ export class Sprint implements TruckEvent {
         this.w.events.push({ t: 'finish', car: c.id, pos: this.times.size, time: this.w.time });
       }
       if (c.isPlayer) continue;
-      const t = c.mon.tumble?.settled ? (this.lying.get(c.id) ?? 0) + dt : 0;
+      const t = poseOf(c).settled ? (this.lying.get(c.id) ?? 0) + dt : 0;
       this.lying.set(c.id, t);
-      if (t > RIGHTING) c.mon.flip(c);
+      if (t > RIGHTING) setUpright(c, this.w.arena, this.w.cars);
     }
-    const running = this.w.cars.filter((c) => c.mon && !c.wrecked && !this.times.has(c.id));
+    const running = this.w.cars.filter((c) => c.truck && !c.wrecked && !this.times.has(c.id));
     if (this.winner) this.after += dt;
     this.done = !running.length || this.after > 6 || this.w.time > 120;
   }
 
   board() {
     const f = (c: Car) => (this.times.has(c.id) ? this.times.get(c.id)!.toFixed(2) + 's' : c.wrecked ? 'out' : this.turned.has(c.id) ? 'coming back' : 'going out');
-    return { title: this.w.time.toFixed(1), right: 'SPRINT', rows: this.w.cars.filter((c) => c.mon).map((c) => `${c.name}: ${f(c)}`) };
+    return { title: this.w.time.toFixed(1), right: 'SPRINT', rows: this.w.cars.filter((c) => c.truck).map((c) => `${c.name}: ${f(c)}`) };
   }
 }

@@ -26,6 +26,10 @@ export interface OffRoad {
   bounce?: number;
   /** how firmly it levels itself in the air, and how hard throttle and brake swing the nose there */
   steady?: number; trim?: number;
+  /** on the new physics: how hard throttle and brake swing the nose in the air, and how firmly it stops swinging */
+  swing?: number; hush?: number;
+  /** grip of the edges and sidewalls of its tyres, as a share of the tread's. Big lugs all the way round dig in even better */
+  edge?: number;
   /** pedals hold it up on one axle, for wheelies and nose stands. Without that it drops back on its wheels unless it is thrown right over */
   stunts?: boolean;
   /** how hard the wheels dig in when it comes down sideways, rad/s of roll per m/s of slide. On loose ground that, not cornering, is what rolls it */
@@ -35,7 +39,7 @@ export interface OffRoad {
   /** too light to climb over cars: it runs into them like anything else */
   light?: boolean;
 }
-export const OFF_ROAD = { droop: 0.38, travel: 0.62, spread: [2.9, 1.25] as [number, number], rearSteer: 0.55, bar: 0, squat: 1, steady: 1, trim: 1.6, stunts: true, dig: 0, fragile: 'body' as 'body' | 'all', light: false };
+export const OFF_ROAD = { droop: 0.38, travel: 0.62, spread: [2.9, 1.25] as [number, number], rearSteer: 0.55, bar: 0, squat: 1, steady: 1, trim: 1.6, swing: 3.2, hush: 2, edge: 1.35, stunts: true, dig: 0, fragile: 'body' as 'body' | 'all', light: false };
 
 /**
  * Original car bodies. Dimensions in metres, x forward from the centre.
@@ -156,7 +160,7 @@ export const TROPHY_TRUCK: CarModel = {
   armor: 2.2,
   monster: {
     wheelY: 1.0, tyreWidth: 0.36, halfL: 2.5, halfW: 1.16,
-    droop: 0.3, travel: 1.05, spread: [2.3, 0.75], rearSteer: 0, unsprung: 130, blowOff: 4, bar: 0.2, squat: 1.8, bounce: 0.15, steady: 1, trim: 0.8, stunts: false, dig: 0.45, fragile: 'all', light: true,
+    droop: 0.3, travel: 1.05, spread: [2.3, 0.75], rearSteer: 0, unsprung: 130, blowOff: 4, bar: 0.2, squat: 1.8, bounce: 0.15, steady: 1, trim: 0.8, swing: 0.8, hush: 0, edge: 0.6, stunts: false, dig: 0.45, fragile: 'all', light: true,
   },
   handling: {
     mass: 2500, wheelbase: 3.3, enginePower: 520, maxDriveForce: 17500, drag: 3.6, rolling: 350, brakeForce: 30000, reverseForce: 9000, drive: 'AWD',
