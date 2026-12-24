@@ -170,9 +170,9 @@ export function jobsFor(d: Damage): Job[] {
   const toe = d.toe.reduce((s, t) => s + Math.abs(t), 0);
   if (toe > 0.02) {
     jobs.push({
-      id: 'align', label: 'Wheel alignment', state: `${(toe * 57).toFixed(0)}° out`, urgency: toe * 8,
+      id: 'align', label: d.wheels.length > 4 ? 'Track alignment' : 'Wheel alignment', state: `${(toe * 57).toFixed(0)}° out`, urgency: toe * 8,
       hint: 'Bent suspension: the car wanders and scrubs speed.',
-      fix: { label: 'Straighten and align', mins: 6, apply: (x) => { x.toe = [0, 0, 0, 0]; } },
+      fix: { label: 'Straighten and align', mins: 6, apply: (x) => { x.toe.fill(0); } },
       bodge: { label: 'Kick the wheels', mins: 2, apply: (x) => { x.toe = x.toe.map((t) => t * 0.5); } },
     });
   }
@@ -180,8 +180,8 @@ export function jobsFor(d: Damage): Job[] {
     const shift = Math.hypot(d.wheelShift[i].x, d.wheelShift[i].y);
     if (!d.wheelOff[i] && d.wheels[i] > 0.85 && shift < 0.08) continue;
     jobs.push({
-      id: 'wheel' + i, label: `${WHEEL[i]} wheel`, state: d.wheelOff[i] ? 'MISSING' : pct(d.wheels[i]), urgency: d.wheelOff[i] ? 8 : 2 * (1 - d.wheels[i]) + shift * 4,
-      hint: d.wheelOff[i] ? 'Gone. Three wheels and a lot of sparks.' : shift > 0.08 ? 'Hub pushed in by the crush. Less grip on that corner.' : 'Damaged tyre and rim. Less grip.',
+      id: 'wheel' + i, label: d.wheels.length > 4 ? `${i % 2 ? 'RIGHT' : 'LEFT'} road wheel ${(i >> 1) + 1}` : `${WHEEL[i]} wheel`, state: d.wheelOff[i] ? 'MISSING' : pct(d.wheels[i]), urgency: d.wheelOff[i] ? 8 : 2 * (1 - d.wheels[i]) + shift * 4,
+      hint: d.wheelOff[i] ? d.wheels.length > 4 ? 'Gone. The track is not what it was without it.' : 'Gone. Three wheels and a lot of sparks.' : shift > 0.08 ? 'Hub pushed in by the crush. Less grip on that corner.' : 'Damaged tyre and rim. Less grip.',
       fix: { label: d.wheelOff[i] ? 'New wheel and hub' : 'New wheel, reset hub', mins: d.wheelOff[i] ? 6 : 4, apply: (x) => { x.wheels[i] = 1; x.wheelOff[i] = false; x.wheelShift[i] = { x: 0, y: 0 }; x.toe[i] = 0; } },
       bodge: d.wheelOff[i] ? { label: 'Bolt on the spare', mins: 3, apply: (x) => { x.wheels[i] = 0.55; x.wheelOff[i] = false; } } : undefined,
     });

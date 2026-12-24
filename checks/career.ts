@@ -2,7 +2,7 @@ import { botFor } from './bots';
 import { rollPersonality } from '../src/game/ai/personality';
 import { CAREER_KEY, Career, crewFix, homeJobs, isBanger } from '../src/game/career/career';
 import { Knockout, Outing } from '../src/game/career/mode';
-import { packDamage } from '../src/game/career/save';
+import { packDamage, unpackDamage } from '../src/game/career/save';
 import { PARTS, driven, familyOf, inSlot, sensible } from '../src/game/career/parts';
 import { BangerNight } from '../src/game/banger';
 import { CHALLENGES, DISCIPLINES, DUELS, Discipline, LEAGUES, ROUNDS, SUITS, TIERS, standings } from '../src/game/career/leagues';
@@ -180,6 +180,9 @@ if (how === 'parts') {
     c.log.push({ week: 1, what: 'x', place: 1, prize: 0 });
     const back = Career.load(shelf(), c.text());
     ok(`${m.name} saved and read back`, !!back && JSON.stringify(packDamage(back.cars[0].damage)) === JSON.stringify(packDamage(d)) && back.cars[0].model === m);
+    const pit = unpackDamage(packDamage(d), DEFAULT_LOADOUT, m); pit.toe.fill(0.1);
+    for (const j of jobsFor(pit)) { j.bodge?.apply(pit); j.fix?.apply(pit); }
+    ok(`${m.name} leaves the pits with everything it had`, pit.toe.length === pit.wheels.length && pit.wheelShift.length === d.wheelShift.length && !jobsFor(pit).some((j) => j.label.includes('undefined')));
     crewFix(d);
     ok(`${m.name} runs after the crew has been at it`, d.engine === 1 && !d.wheelOff.some(Boolean) && d.steering === 1 && d.chassis >= 0.3);
     c.cash = 1e5;
