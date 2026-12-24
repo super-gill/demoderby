@@ -244,7 +244,7 @@ if (how === 'parts') {
   const lb = Career.load(shelf(), lc.text())!;
   ok('a table is saved', JSON.stringify(lb.tables) === JSON.stringify(lc.tables) && lb.round === 2 && lb.crew(lb.posters()[0])[0].name === 'Sal Brannigan');
   go(); go(); go();
-  ok('the last week is only championships', lc.round === 5 && lc.posters().length === 1 && lc.posters()[0].id === 'nightFinal');
+  ok('the last week is only championships', lc.round === 5 && lc.posters().every((p) => p.program && p.disc) && lc.posters()[0].id === 'nightFinal');
   ok('for double points', go(lc.posters()[0], 2).points === 16);
   ok('up for the top three, and a new season', !!lc.ended?.[0].up && lc.tables.bangers!.tier === 1 && lc.season === 2 && lc.round === 0 && lc.rank === 'LOCAL NUISANCE' && lc.posters()[0].purse === 600 && !lc.tables.bangers!.points.You, lc.ended);
   for (let i = 0; i < 6; i++) lc.finish(lc.posters()[0], null, 8, null);
@@ -252,7 +252,7 @@ if (how === 'parts') {
   // a save from before there were leagues
   const old = JSON.parse(lc.text()); for (const k of ['start', 'season', 'tables', 'ended']) delete old[k]; old.week = 9;
   const ol = Career.load(shelf(), JSON.stringify(old))!;
-  ok('an old save starts its first season now', ol.round === 0 && ol.season === 1 && ol.posters().length === 3 && ol.tables.bangers!.tier === 0);
+  ok('an old save starts its first season now', ol.round === 0 && ol.season === 1 && ol.posters().length === Object.keys(ol.tables).length + 2 && ol.tables.bangers!.tier === 0);
   // the challenges: a medal is a place that pays its own way, the best one is kept, and no league hears of it
   const mc = Career.begin(shelf(), 8); mc.choose(1); mc.finish(mc.posters()[0], null, 1, null);
   const ch = mc.posters().find((p) => p.medals)!, silver = mc.finish(ch, mc.cars[0].key, 2, mc.cars[0].damage), none = mc.finish(ch, mc.cars[0].key, 4, mc.cars[0].damage);

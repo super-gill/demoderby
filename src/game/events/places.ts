@@ -27,7 +27,7 @@ export interface Place {
 export const YARD: Place = { id: 'yard', title: 'TEST YARD', blurb: 'Open dirt, a slalom, a ramp that rolls you and five cars to wake up', arena: () => testYard(1), tip: 'The ramp by the top fence rolls it' };
 export const PIT_BOWL: Place = { id: 'pit', title: 'THE PIT', blurb: 'A walled bowl. Nowhere to hide', arena: () => bowl(1), tip: 'Walls all round and nowhere to go' };
 export const QUARRY_PIT: Place = { id: 'quarrypit', title: 'QUARRY PIT', blurb: 'A ledge to be shoved off, and ramps that roll you over', arena: () => quarryPit(1), tip: 'Catch them sideways on the ledge and they go over' };
-export const CAMPSITE: Place = { id: 'campsite', title: 'THE CAMPSITE', blurb: 'Hedges, pitches and somewhere to wash up. Please drive slowly', arena: () => campsite(1), tip: 'One pitch is free. The one with the line across it' };
+export const CAMPSITE: Place = { id: 'campsite', title: 'THE CAMPSITE', blurb: 'Hedges, pitches and an empty swimming pool. Please drive slowly', arena: () => campsite(1), tip: 'One pitch is free. The one with the line across it' };
 export const CRUSH: Place = { id: 'crush', title: 'CRUSH YARD', blurb: 'Two ramps and rows of scrap to drive over', arena: () => crushYard(1), tip: 'Drive over things' };
 export const DOME: Place = { id: 'dome', title: 'DIRT DOME', blurb: 'The stadium: flip ramp, big table, coaches to jump', arena: ({ size }) => stadium(size, 1), tip: 'Off the flip ramp: hold accelerate to backflip, brake to front flip, let go to land' };
 export const JUMP: Place = { id: 'jump', title: 'BIG JUMP', blurb: 'One long run-up, one big ramp, a row of cars', arena: ({ size }) => bigJump(6, size, 1), tip: 'Pick your speed, land on the far ramp' };

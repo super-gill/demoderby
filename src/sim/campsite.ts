@@ -9,7 +9,7 @@ export const pitchAt = (n: number): Vec => ({ x: (n - (PITCHES - 1) / 2) * PITCH
 /** the one that is always free */
 export const FREE = 4;
 
-/** A field with hedges round it, a row of pitches along one side and somewhere to wash up */
+/** A field with hedges round it, a row of pitches along one side and a swimming pool with nothing in it */
 export function campsite(soft = 0): Arena {
   const outer = roundedRect(92, 54, 8, 5), box = (x: number, y: number, w: number, h: number) => [{ x: x - w, y: y - h }, { x: x + w, y: y - h }, { x: x + w, y: y + h }, { x: x - w, y: y + h }];
   const hedges = Array.from({ length: PITCHES + 1 }, (_, i) => box((i - PITCHES / 2) * PITCH, (PITCH_AT.top + 1 + PITCH_AT.bottom) / 2, 0.45, (PITCH_AT.bottom - PITCH_AT.top - 1) / 2)), block = box(0, -19, 6, 2.6);

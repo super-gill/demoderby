@@ -260,8 +260,13 @@ export class Career {
   }
   /** who wants a word with them in that discipline, if anybody does */
   duel(d: Discipline) { const tier = this.tables[d]?.tier ?? 0; return DUELS[d].find((p) => !this.medals[p.id] && (p.from === undefined ? this.crowns.includes(d) : tier >= p.from)); }
-  /** something to do alone, from one discipline and then the other, for whichever league the player is in */
-  private challenge(): Poster { const open = DISCIPLINES.filter((d) => this.tables[d]), d = open[this.week % open.length]; const { tier } = this.tables[d]!; return this.duel(d) ?? CHALLENGES[d][Math.min(tier, CHALLENGES[d].length - 1)]; }
+  /** something to do alone, from one discipline and then another, for whichever league the player is in. While anybody wants a word, that is every other week */
+  private challenge(): Poster {
+    const open = DISCIPLINES.filter((d) => this.tables[d]), due = open.flatMap((d) => this.duel(d) ?? []), turn = due.length ? this.week >> 1 : this.week;
+    if (due.length && this.week % 2) return due[turn % due.length];
+    const d = open[turn % open.length], { tier } = this.tables[d]!;
+    return CHALLENGES[d][Math.min(tier, CHALLENGES[d].length - 1)];
+  }
   /** what could be taken to it, best first: the one last used, then the rest. Folded ones stay at home */
   entries(p: Poster) { return this.cars.filter((c) => suits(c.model, p) && c.damage.chassis > 0).sort((a, b) => +(b.key === this.pick) - +(a.key === this.pick)); }
   loan(p: Poster): Owned { const o = banger(0, SUITS[p.wants].loan, new Rng(this.seed + this.week)); o.paint = '#e8e2d0'; return o; }
