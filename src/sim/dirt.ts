@@ -240,25 +240,25 @@ export class SoftGround extends Terrain {
       if (Math.abs(t.dx) > 0.01) { const m = (-Y * t.dy) / t.dx, w = long1 / Math.abs(t.dx) + slack; from = Math.max(from, Math.ceil((t.x + m - w - this.x0) / cell)); to = Math.min(to, Math.floor((t.x + m + w - this.x0) / cell)); }
       if (Math.abs(t.dy) > 0.01) { const m = (Y * t.dx) / t.dy, w = half1 / Math.abs(t.dy) + slack; from = Math.max(from, Math.ceil((t.x + m - w - this.x0) / cell)); to = Math.min(to, Math.floor((t.x + m + w - this.x0) / cell)); }
       for (let i = from; i <= to; i++) {
-      const at = j * nx + i, g = give[at];
-      if (!g) continue;
-      const X = this.x0 + i * cell - t.x, a = X * t.dx + Y * t.dy, b = Y * t.dx - X * t.dy, u = Math.abs(a) - long, v = Math.abs(b) - half;
-      // clear of it altogether
-      if (u >= BANKS || v >= BANKS) continue;
-      const under = clamp(0.5 - v / cell, 0, 1);
-      if (u < 0 && under > 0) {
-        const was = h[at], to = -sink * g * under + Math.max(0, a * a - (a * lead > 0 ? lead * lead * 2 : 0)) / (2 * t.radius);
-        let now = was > to ? was + (to - was) * k : was;
-        pressed += was - now;
-        const deep = Math.max(-most * g, now - dig * g * under * (1 - (a / long) ** 2));
-        if (deep < now) { dug += now - deep; now = deep; }
-        h[at] = now;
-      }
-      if (under >= 1) { if (u < 0) continue; }
-      const side = u < 0 && v > 0 && v < BANKS ? (1 - v / BANKS) * Math.max(0, 1 + 1.6 * ahead * Math.sign(b)) : 0;
-      const tail = u >= 0 && u < BANKS && v < BANKS ? (1 - u / BANKS) * Math.max(0, back * Math.sign(a)) * 2 * (v > 0 ? 1 - v / BANKS : 1) : 0;
-      const w = (side + tail) * g * Math.max(0, 1 - h[at] / HEAP);
-      if (w > 0) { HEAPED[heaps] = at; SHARE[heaps++] = w; sum += w; }
+        const at = j * nx + i, g = give[at];
+        if (!g) continue;
+        const X = this.x0 + i * cell - t.x, a = X * t.dx + Y * t.dy, b = Y * t.dx - X * t.dy, u = Math.abs(a) - long, v = Math.abs(b) - half;
+        // clear of it altogether
+        if (u >= BANKS || v >= BANKS) continue;
+        const under = clamp(0.5 - v / cell, 0, 1);
+        if (u < 0 && under > 0) {
+          const was = h[at], to = -sink * g * under + Math.max(0, a * a - (a * lead > 0 ? lead * lead * 2 : 0)) / (2 * t.radius);
+          let now = was > to ? was + (to - was) * k : was;
+          pressed += was - now;
+          const deep = Math.max(-most * g, now - dig * g * under * (1 - (a / long) ** 2));
+          if (deep < now) { dug += now - deep; now = deep; }
+          h[at] = now;
+        }
+        if (under >= 1) { if (u < 0) continue; }
+        const side = u < 0 && v > 0 && v < BANKS ? (1 - v / BANKS) * Math.max(0, 1 + 1.6 * ahead * Math.sign(b)) : 0;
+        const tail = u >= 0 && u < BANKS && v < BANKS ? (1 - u / BANKS) * Math.max(0, back * Math.sign(a)) * 2 * (v > 0 ? 1 - v / BANKS : 1) : 0;
+        const w = (side + tail) * g * Math.max(0, 1 - h[at] / HEAP);
+        if (w > 0) { HEAPED[heaps] = at; SHARE[heaps++] = w; sum += w; }
       }
     }
     const moved = pressed + dug;

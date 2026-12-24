@@ -152,11 +152,7 @@ const outlines = new WeakMap<Vec[], Outline>();
 /** is a point over a wall? For anything that asks often, `outlineOf` its corners once and keep that */
 export const outlineOf = (poly: Vec[]) => { let o = outlines.get(poly); if (!o) outlines.set(poly, o = new Outline(poly)); return o; };
 
-/** where a point is over a wall: how far in from its face, and the way back out. Null if it is not over it */
-export function overTop(w: WallTop, p: Vec): { d: number; n: Vec } | null {
-  return outlineOf(w.poly).has(p.x, p.y) === !!w.bank ? null : wayOut(w, p);
-}
-/** the same for a point that is known to be over it */
+/** where a point that is over a wall is on it: how far in from its face, and the way back out */
 export function wayOut(w: WallTop, p: Vec): { d: number; n: Vec } {
   let best = Infinity, near = Infinity, n: Vec = { x: 1, y: 0 };
   for (let i = 0; i < w.poly.length; i++) {
