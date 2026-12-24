@@ -12,7 +12,8 @@ import { assistPanel, helps, padPanel } from '../assists';
 import type { Pad } from '../pad';
 import type { TunePanel } from '../tune';
 import type { MouseLook } from '../mouse';
-import { Career, Owned, Poster, Report, homeJobs, isBanger } from './career';
+import { Career, Owned, Report, homeJobs, isBanger } from './career';
+import { DISCIPLINES, LEAGUES, NAMES, Poster, ROUNDS, SUITS, SeasonEnd, TIERS, YOU, standings } from './leagues';
 import { FAMILIES, Part, SHOPS, Shop, driven, familyOf, fits, partById } from './parts';
 import { refit } from './save';
 
@@ -26,15 +27,16 @@ const WALK = 3.1, RUN = 5.4, EYES = 1.68, WIDE = 0.32;
 const REACH = 2.1;
 
 export interface Around extends Host { tune: TunePanel; renderer: Renderer; kb: Keyboard; pad: Pad; mouse: MouseLook; hide(): void }
-type Panel = 'choose' | 'board' | 'work' | 'yard' | 'papers' | 'help' | 'news';
+type Panel = 'choose' | 'board' | 'work' | 'yard' | 'papers' | 'help' | 'leagues' | 'news';
 /** in the order of the row of buttons, and of the number keys */
-const JOBS: Panel[] = ['board', 'work', 'yard', 'papers', 'help'];
+const JOBS: Panel[] = ['board', 'work', 'yard', 'papers', 'help', 'leagues'];
 interface Pose { x: number; y: number; yaw: number; pitch: number }
 
 /** rows on top of the results: what it paid, and what became of the car */
 function takings(r: Report): string {
   const line = (text: string, bad = false) => `<tr class="takings${bad ? ' bad' : ''}"><td colspan="6">${text}</td></tr>`;
   return line(`${nth(r.place)} PLACE PAYS £${r.prize}${r.borrowed ? ' (HALF, FOR A BORROWED CAR)' : ''}`)
+    + (r.points !== undefined ? line(`${r.points} LEAGUE POINTS: ${nth(r.standing!).toUpperCase()} IN THE TABLE`) : '')
     + (r.won ? line('AND A BUGGY: THE GNAT IS YOURS') : '') + (r.rank ? line(`YOU ARE NOW A ${r.rank}`) : '')
     + (r.lost ? line(`${r.lost.name}'s frame has gone, and with it ${r.lost.name}. The scrapyard gave you £${r.lost.back}${r.lost.saved ? `, and the crew got ${r.lost.saved === 1 ? 'one part' : `${r.lost.saved} parts`} off first` : ''}.`, true) : '')
     + (r.folded ? line(`${r.folded} came home folded. It needs rebuilding before it goes anywhere.`, true) : '');
@@ -55,7 +57,7 @@ export class Outing implements Series {
   intro({ say }: Run) { say.push(`${this.poster.title}: £${this.poster.purse} TO WIN`, '#ffd23a'); }
   results(run: Run): Results {
     const res = (run.def.results ?? lastStandingResults)(run) as Results, { w, me } = run, order = w.raceLaps ? w.standings() : rankLcs(w);
-    const r = this.mode.career!.finish(this.poster, this.car?.key ?? null, order.indexOf(me) + 1, me.damage);
+    const r = this.mode.career!.finish(this.poster, this.car?.key ?? null, order.indexOf(me) + 1, me.damage, order.map((c) => c.name));
     return { title: me.left ? 'PULLED OUT' : res.title, table: takings(r) + res.table, again: 'TO THE GARAGE' };
   }
   next() { this.mode.garage(); }
@@ -139,9 +141,10 @@ export class CareerMode {
     if (c.choosing) this.show('choose');
     else if (m) this.tell('YOU LEFT EARLY', `<p>You walked out of ${m.title}, so it counts as last.</p><table>${takings(m)}</table>`);
     else if (won && c.log[c.log.length - 1]?.what === 'BANGER NIGHT' && c.nights === 1 && c.log[c.log.length - 1].place === 1) {
-      this.tell('SHE\'S ALL YOURS', '<p>The Gnat: a seat, an engine and some scaffolding. There is an off-road event on the board from now on, buggies only.</p><p>She is no banger, so if you fold her she comes home and can be rebuilt.</p>');
+      this.tell('SHE\'S ALL YOURS', '<p>The Gnat: a seat, an engine and some scaffolding. The off-road league is open to you from now on, with something for buggies every week.</p><p>She is no banger, so if you fold her she comes home and can be rebuilt.</p>');
       this.goTo(this.beside(won));
-    } else this.shut();
+    } else if (c.ended) this.season();
+    else this.shut();
   }
   leave() {
     this.here = false;
@@ -278,7 +281,7 @@ export class CareerMode {
     const c = this.career!;
     if (p !== this.panel) { this.sure = ''; this.note = ''; }
     this.panel = p;
-    if (p === 'board') this.goTo(this.spotAt('board'));
+    if (p === 'board' || p === 'leagues') this.goTo(this.spotAt('board'));
     else if (p === 'yard') this.goTo(this.spotAt('computer'));
     else if (p === 'papers') this.goTo(this.spotAt('papers'));
     else if ((p === 'work' || p === 'help') && c.picked) this.goTo(this.beside(c.picked));
@@ -287,6 +290,23 @@ export class CareerMode {
   private toggle(p: Panel) { if (this.panel === p) this.shut(); else this.show(p); }
   private shut() { this.panel = null; this.note = this.sure = ''; $('desk').classList.add('hidden'); this.buttons(); }
   private tell(title: string, html: string) { this.news = `<h2>${title}</h2>${html}<div class="row"><button class="go" data-do="shut">RIGHT THEN</button></div>`; this.show('news'); }
+  /** what a season came to, once */
+  private season() {
+    const c = this.career!, ends = c.ended!;
+    c.ended = undefined; c.save();
+    const said = (e: SeasonEnd) => (e.up ? `<b style="color:#ffd23a">${nth(e.place)}, so you go up. It is the ${TIERS[e.tier + 1]} league from now on: better drivers, better parts, and more money.</b>` : e.place <= 3 && e.rows.some(([n, pts]) => n === YOU && pts) ? `${nth(e.place)}. There is nothing above the ${TIERS[e.tier]} league yet, so enjoy it.` : `${nth(e.place)}. The top three go up, and there is always next season.`);
+    this.tell('THE SEASON IS OVER', ends.map((e) => `<h3>${TIERS[e.tier]} ${NAMES[e.disc]}</h3><p>${said(e)}</p>${this.tableOf(e.rows)}`).join(''));
+  }
+  private tableOf(rows: [string, number][]) { return `<table>${rows.map(([n, pts], i) => `<tr class="${n === YOU ? 'mine' : ''}"><td>${i + 1}</td><td>${n}</td><td>${pts}</td></tr>`).join('')}</table>`; }
+  private leaguesHtml() {
+    const c = this.career!;
+    return `<h2>SEASON ${c.season}</h2><p>Six weeks, one event a week, and every league scores whether you turn up or not. The last week is the championships, for double points. The top three go up. In a race the leaders start at the back.${c.log.length ? ` This is week ${c.round + 1} of ${ROUNDS}.` : ' It starts next week.'}</p>`
+      + DISCIPLINES.map((d) => {
+        const t = c.tables[d];
+        if (!t) return `<div class="card"><h3>${NAMES[d]}</h3><small>Get hold of a buggy and you are in. There is one for your first win at a banger night.</small></div>`;
+        return `<div class="card top"><h3>${TIERS[t.tier]} ${NAMES[d]}<small>For ${SUITS[LEAGUES[d][t.tier].final.wants].name}</small></h3>${this.tableOf(standings(t, d))}</div>`;
+      }).join('');
+  }
   private workOn(o: Owned) { this.career!.pick = o.key; this.show('work'); }
 
   /** from the keys to the controller, or back */
@@ -296,14 +316,14 @@ export class CareerMode {
     $('garage').classList.toggle('desked', !!this.panel);
     const c = this.career!, all: [string, string, () => void, boolean][] = c.choosing ? [] : [
       ['1', "WHAT'S ON", () => this.toggle('board'), this.panel === 'board'], ['2', 'WORKSHOP', () => this.toggle('work'), this.panel === 'work'],
-      ['3', 'SHOPS', () => this.toggle('yard'), this.panel === 'yard'], ['4', 'PAPERWORK', () => this.toggle('papers'), this.panel === 'papers'], ['5', 'DRIVING HELP', () => this.toggle('help'), this.panel === 'help']];
+      ['3', 'SHOPS', () => this.toggle('yard'), this.panel === 'yard'], ['4', 'PAPERWORK', () => this.toggle('papers'), this.panel === 'papers'], ['5', 'DRIVING HELP', () => this.toggle('help'), this.panel === 'help'], ['6', 'LEAGUES', () => this.toggle('leagues'), this.panel === 'leagues']];
     all.push([this.at.pad.inUse ? this.at.pad.label('options') : 'Esc', 'MENU', () => this.at.menu(), false]);
     $('jobs').replaceChildren(...all.map(([key, text, go, on]) => { const b = document.createElement('button'); b.className = on ? 'hot' : ''; b.innerHTML = `${this.at.pad.inUse && text !== 'MENU' ? '' : `<kbd>${key}</kbd>`}${text}`; b.onclick = () => { b.blur(); go(); }; return b; }));
     if (this.at.pad.inUse && all.length > 1) for (const [side, name] of [['prepend', 'l1'], ['append', 'r1']] as const) { const k = document.createElement('kbd'); k.textContent = this.at.pad.label(name); $('jobs')[side](k); }
   }
 
   private draw() {
-    const html = { choose: () => this.chooseHtml(), board: () => this.boardHtml(), work: () => this.workHtml(), yard: () => this.yardHtml(), papers: () => this.papersHtml(), help: () => this.helpHtml(), news: () => this.news }[this.panel!]();
+    const html = { choose: () => this.chooseHtml(), board: () => this.boardHtml(), work: () => this.workHtml(), yard: () => this.yardHtml(), papers: () => this.papersHtml(), help: () => this.helpHtml(), leagues: () => this.leaguesHtml(), news: () => this.news }[this.panel!]();
     const d = $('desk'), was = d.scrollTop;
     d.innerHTML = (this.career!.choosing ? '' : '<button class="shut" data-do="shut" aria-label="Close">X</button>') + html + (this.note ? `<p style="color:#ff8a6a">${this.note}</p>` : '');
     d.classList.remove('hidden');
@@ -353,7 +373,7 @@ export class CareerMode {
     const c = this.career!, { car } = this.going(p), drives = car ?? c.loan(p);
     c.enter(p, car);
     this.leave();
-    if (p.def) this.at.launch(p.def, new Outing(this, p, car, drives, this.at.tuned));
+    if (p.def) this.at.launch(c.eventOf(p), new Outing(this, p, car, drives, this.at.tuned));
     else this.evening().go();
   }
   /** what is being taken to it: the last one asked for, or the best there is, or else a borrowed one */
@@ -365,11 +385,12 @@ export class CareerMode {
   }
   private boardHtml() {
     const c = this.career!;
-    return `<h2>WEEK ${c.week}</h2><p>${c.log.length ? 'One event a week, so pick. What you do not go to, you miss.' : 'One short race to start with. No need to win it, but it pays better if you do.'}</p>`
+    return `<h2>WEEK ${c.week}</h2><p>${c.log.length ? `${c.round === ROUNDS - 1 ? 'Championship week, for double points.' : `Week ${c.round + 1} of ${ROUNDS} in the season.`} One event a week, so pick. What you do not go to, you miss.` : 'One short race to start with. No need to win it, but it pays better if you do.'}</p>`
       + c.posters().map((p, i) => {
-        const { fit, car } = this.going(p), pay = [1, 2, 3, 4, 99].map((n) => `£${c.prize(p, n, !car)}`), win = p.id === 'night' && !c.nights;
+        const { fit, car } = this.going(p), pay = [1, 2, 3, 4, 99].map((n) => `£${c.prize(p, n, !car)}`), win = p.buggy && !c.nights, t = p.disc && c.tables[p.disc], me = t && standings(t, p.disc!).findIndex(([n]) => n === YOU) + 1, scored = t && t.points[YOU];
+        const league = !p.disc ? (c.log.length ? 'OPEN EVENT, NO LEAGUE POINTS' : 'LOCAL') : `${TIERS[p.tier]} ${NAMES[p.disc]}${p.program ? ' CHAMPIONSHIP, DOUBLE POINTS' : ''}${scored ? `, YOU ARE ${nth(me as number).toUpperCase()}` : ''}`;
         const who = [...fit.map((o) => `<button class="${o === car ? 'on' : ''}" data-do="with" data-a="${p.id}" data-b="${o.key}">${o.model.name.toUpperCase()} · FRAME ${pct(o.damage.chassis)}</button>`), `<button class="${car ? '' : 'on'}" data-do="with" data-a="${p.id}" data-b="0">BORROW ${c.loan(p).model.name.toUpperCase()} · HALF PAY</button>`].join('');
-        return `<div class="card${i ? '' : ' top'}"><h3>${p.title}<i>£${p.purse}</i></h3><small>${p.league} · ${p.blurb}<br>Pays ${pay[0]}, ${pay[1]}, ${pay[2]}, ${pay[3]}, down to ${pay[4]} for turning up.${win ? ' <b style="color:#ffd23a">Win it and take home a Gnat buggy.</b>' : ''}</small><div class="row">${who}</div><div class="row"><button class="go" data-do="enter" data-a="${p.id}">GO</button></div></div>`;
+        return `<div class="card${i ? '' : ' top'}"><h3>${p.title}<i>£${p.purse}</i></h3><small>${league} · ${p.blurb}<br>Pays ${pay[0]}, ${pay[1]}, ${pay[2]}, ${pay[3]}, down to ${pay[4]} for turning up.${win ? ' <b style="color:#ffd23a">Win it and take home a Gnat buggy.</b>' : ''}</small><div class="row">${who}</div><div class="row"><button class="go" data-do="enter" data-a="${p.id}">GO</button></div></div>`;
       }).join('') + '<p><small>A banger with a broken frame is gone for good, for half its price. You always come home with something running, or somebody lends you a car.</small></p>';
   }
   private workHtml() {
@@ -432,7 +453,7 @@ export class CareerMode {
   }
   private papersHtml() {
     const c = this.career!;
-    return `<h2>${c.rank}</h2><p>${c.nights ? 'Winner of a Local championship.' : 'Win a banger night to be taken seriously.'} ${c.wins} ${c.wins === 1 ? 'win' : 'wins'} from ${c.log.length} ${c.log.length === 1 ? 'event' : 'events'}.</p>`
+    return `<h2>${c.rank}</h2><p>${c.nights ? 'Winner of a banger night.' : 'Win a banger night to be taken seriously.'} ${c.wins} ${c.wins === 1 ? 'win' : 'wins'} from ${c.log.length} ${c.log.length === 1 ? 'event' : 'events'}.</p>`
       + (c.log.length ? `<table>${[...c.log].reverse().slice(0, 8).map((l) => `<tr><td>Week ${l.week}</td><td>${l.what}</td><td>${nth(l.place)}</td><td>£${l.prize}</td></tr>`).join('')}</table>` : '')
       + `<div class="card"><h3>Your save</h3><small>${this.kept ? 'It saves itself after everything you do, in this browser. For safe keeping, or to move it to another one, copy this text. To bring one back, paste it in here and press LOAD.' : '<b style="color:#ff8a6a">This browser is not keeping saves, so copy this before you close the page.</b>'}</small><textarea id="saveText" spellcheck="false" aria-label="Save">${c.text().replace(/&/g, '&amp;')}</textarea><div class="row"><button data-do="copy">COPY</button>${window.top === window ? '<button data-do="file">KEEP A FILE</button>' : ''}<button data-do="load">LOAD</button></div></div>`
       + `<div class="card"><h3>Reset career</h3><small>Back to week 1 with three bangers to choose from. Your driving help stays as you set it.</small><div class="row"><button class="${this.sure === 'again' ? 'go' : ''}" data-do="again">${this.sure === 'again' ? 'SURE? IT ALL GOES' : 'RESET CAREER'}</button></div></div>`;

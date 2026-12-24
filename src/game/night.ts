@@ -2,6 +2,7 @@ import { CAR_MODELS, CarModel, DRIVER_NAMES, PAINTS } from '../sim/data';
 import { Damage, Loadout, PANELS, Zone, panelName } from '../sim/damage';
 import { rivalPrep } from './prep';
 import { Rng } from '../sim/vec';
+import type { Regular } from './events/event';
 import { Personality, rollPersonality, describe } from './ai/personality';
 
 /**
@@ -9,7 +10,7 @@ import { Personality, rollPersonality, describe } from './ai/personality';
  * Between events there is only so much time in the pits, so every problem is a choice:
  * fix it properly, bodge it, or leave it and drive round it.
  */
-export type NightVenue = 'oval' | 'figure8' | 'caravans' | 'pit';
+export type NightVenue = 'oval' | 'figure8' | 'caravans' | 'pit' | 'rallycross' | 'circuit' | 'desert';
 export interface NightEvent { venue: NightVenue; title: string; /** what the results call it */ name: string; laps: number; mul: number }
 export const NIGHT_EVENTS: NightEvent[] = [
   { venue: 'oval', title: 'HEAT: SPEEDWAY OVAL', name: 'Heat', laps: 4, mul: 1 },
@@ -19,6 +20,9 @@ export const NIGHT_EVENTS: NightEvent[] = [
   { venue: 'pit', title: 'FINAL: LAST CAR STANDING', name: 'Final', laps: 0, mul: 2 },
 ];
 export const PIT_MINUTES = 30;
+/** several events in one vehicle, and how long there is in the pits between them */
+export interface Program { name: string; events: NightEvent[]; minutes: number }
+export const BANGER_NIGHT: Program = { name: 'BANGER NIGHT', events: NIGHT_EVENTS, minutes: PIT_MINUTES };
 export const POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
 
 export interface Entrant {
@@ -28,12 +32,19 @@ export interface Entrant {
 
 export class Night {
   idx = 0;
+  /** how good the rivals are, 0 to 1. Left out, as good as anywhere */
+  level?: number;
   entrants: Entrant[] = [];
   /** what the rivals did in the pits, for the pit screen */
   rivalNotes: string[] = [];
-  constructor(player: { model: CarModel; color: string; loadout: Loadout }, seed: number) {
+  /** `crew` are the ones who turn up. Left out, any seven */
+  constructor(player: { model: CarModel; color: string; loadout: Loadout }, seed: number, readonly program: Program = BANGER_NIGHT, crew?: Regular[]) {
     const rng = new Rng(seed);
     this.entrants.push({ name: 'You', model: player.model, color: player.color, number: 7, loadout: player.loadout, damage: Damage.forModel(player.loadout, player.model), isPlayer: true, points: 0, places: [] });
+    if (crew) {
+      for (const r of crew) this.entrants.push({ ...r, damage: Damage.forModel(r.loadout, r.model), tag: describe(r.pers), isPlayer: false, points: 0, places: [] });
+      return;
+    }
     const names = [...DRIVER_NAMES].sort(() => rng.next() - 0.5);
     const paints = PAINTS.filter((p) => p !== player.color);
     const numbers = Array.from({ length: 89 }, (_, i) => i + 10).filter((x) => x !== 7).sort(() => rng.next() - 0.5);
@@ -45,9 +56,9 @@ export class Night {
     }
   }
   /** one that was put down part way through */
-  static resume(entrants: Entrant[], idx: number): Night { return Object.assign(Object.create(Night.prototype) as Night, { entrants, idx, rivalNotes: [] }); }
-  get event() { return NIGHT_EVENTS[this.idx]; }
-  get done() { return this.idx >= NIGHT_EVENTS.length; }
+  static resume(entrants: Entrant[], idx: number, program: Program): Night { return Object.assign(Object.create(Night.prototype) as Night, { entrants, idx, program, rivalNotes: [] }); }
+  get event() { return this.program.events[this.idx]; }
+  get done() { return this.idx >= this.program.events.length; }
   get player() { return this.entrants[0]; }
   /** the player's prep, chosen before the first event */
   setPlayerPrep(lo: Loadout) {
@@ -74,7 +85,7 @@ export class Night {
     this.rivalNotes = [];
     for (const e of this.entrants) {
       if (e.isPlayer) continue;
-      let mins = PIT_MINUTES;
+      let mins = this.program.minutes;
       const done: string[] = [];
       const jobs = jobsFor(e.damage).sort((a, b) => b.urgency - a.urgency);
       // whatever would stop it running comes first, and nobody spends so long on one of those that the next has to be left

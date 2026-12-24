@@ -1,5 +1,6 @@
 import type { Arena } from '../../sim/arena';
 import type { Car } from '../../sim/car';
+import type { Loadout } from '../../sim/damage';
 import type { CarModel } from '../../sim/data';
 import type { Rng } from '../../sim/vec';
 import type { Mode, SimEvent, World } from '../../sim/world';
@@ -17,6 +18,9 @@ export const WHITE = '#e8e2d0', YELLOW = '#ffd23a', GREEN = '#58d16a', RED = '#f
 /** From the tuning panel: how long a freestyle run is, and how big ramps are */
 export interface ShowSettings { secs: number; size: number }
 
+/** Somebody who is there every week, in the same vehicle */
+export interface Regular { name: string; model: CarModel; color: string; number: number; loadout: Loadout; pers: Personality }
+
 /** Who else turns up */
 export interface Rivals {
   count: number;
@@ -26,6 +30,8 @@ export interface Rivals {
   driver?(i: number): Partial<Personality>;
   /** how good they all are, 0 to 1. Left out, LEVEL in ai/driver.ts */
   level?: number;
+  /** these ones, rather than anybody. As many of them as there is room for, in this order */
+  drivers?: Regular[];
   /** parked until somebody wakes them */
   parked?: boolean;
   /** where the player starts among them, counted from the front */

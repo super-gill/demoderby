@@ -1,5 +1,5 @@
 import { Car } from '../sim/car';
-import { CarModel, modelHandling } from '../sim/data';
+import { CAR_MODELS, CarModel, modelHandling } from '../sim/data';
 import { DEFAULT_LOADOUT, Loadout } from '../sim/damage';
 import type { Handling } from '../sim/types';
 import { Rng } from '../sim/vec';
@@ -7,13 +7,14 @@ import { AIDriver, LEVEL } from './ai/driver';
 import type { Controller } from './controllers';
 import { PIT } from './events/derby';
 import { EventDef, Results, Run, Series, Store, YELLOW } from './events/event';
-import { CARAVAN_OVAL, FIGURE8, OVAL } from './events/race';
+import { CIRCUIT, LOOP, RALLY } from './events/places';
+import { CARAVAN_OVAL, FIGURE8, OVAL, race } from './events/race';
 import { MINE, OUT, caravanOf, driver, head, rankLcs, row } from './events/results';
-import { bring, makeRoom } from './events/start';
-import { Job, NIGHT_EVENTS, Night, NightVenue, PIT_MINUTES, jobsFor, restBetweenEvents } from './night';
+import { bring, handlingOf, lineUp, makeRoom } from './events/start';
+import { Job, Night, NightVenue, jobsFor, restBetweenEvents } from './night';
 import { PREP_BUDGET, prepCost, prepSlots, prepSummary, setPrep } from './prep';
 
-export const VENUES: Record<NightVenue, EventDef> = { oval: OVAL, figure8: FIGURE8, caravans: CARAVAN_OVAL, pit: PIT };
+export const VENUES: Record<NightVenue, EventDef> = { oval: OVAL, figure8: FIGURE8, caravans: CARAVAN_OVAL, pit: PIT, rallycross: race(RALLY), circuit: race(CIRCUIT), desert: race(LOOP) };
 const $ = (id: string) => document.getElementById(id)!;
 
 /** What a night needs from the game around it */
@@ -56,11 +57,12 @@ export class BangerNight implements Series {
     this.entrant.clear();
     const order = night.idx === 0 ? night.entrants.map((_, i) => i).sort(() => rng.next() - 0.5) : night.standings().reverse().map((e) => night.entrants.indexOf(e));
     const long = order.findIndex((ei) => night.entrants[ei].model.bus);
-    if (long >= 0 || def.tow) makeRoom(arena, long >= 0 ? long : undefined, !!def.tow);
+    if (night.entrants.some((e) => !e.model.bus && !CAR_MODELS.includes(e.model))) lineUp(arena, order.map((ei) => night.entrants[ei].model), def);
+    else if (long >= 0 || def.tow) makeRoom(arena, long >= 0 ? long : undefined, !!def.tow);
     let player: Car | undefined;
     order.forEach((ei, slot) => {
       const e = night.entrants[ei], sp = arena.spawns[slot % arena.spawns.length], sv = e.isPlayer ? host.tuned(e.model) : null;
-      const c = new Car(e.model, e.name, e.color, e.number, sp.p, sp.angle, e.loadout, sv ? { ...modelHandling(e.model), ...sv } : undefined);
+      const c = new Car(e.model, e.name, e.color, e.number, sp.p, sp.angle, e.loadout, sv ? { ...modelHandling(e.model), ...sv } : handlingOf(e.model, e.loadout));
       restBetweenEvents(e.damage);
       c.damage = e.damage;
       c.updateExtents();
@@ -72,14 +74,14 @@ export class BangerNight implements Series {
       if (def.tow) bring(w, c, def.tow);
       if (e.isPlayer) player = c;
       if (e.isPlayer) { controllers.push(drive(c)); return; }
-      const ai = new AIDriver(c.id, seed + slot * 77, e.pers!, def.ai);
-      ai.level = def.rivals?.level ?? LEVEL;
+      const ai = new AIDriver(c.id, seed + slot * 77, e.pers!, def.aiFor?.(e.model) ?? def.ai);
+      ai.level = night.level ?? def.rivals?.level ?? LEVEL;
       controllers.push(ai);
     });
     return player!;
   }
 
-  intro({ say }: Run) { say.push(`BANGER NIGHT ${this.night.idx + 1}/${NIGHT_EVENTS.length}: ${this.night.event.title}`, YELLOW); }
+  intro({ say }: Run) { say.push(`${this.night.program.name} ${this.night.idx + 1}/${this.night.program.events.length}: ${this.night.event.title}`, YELLOW); }
 
   results({ w, me }: Run): Results {
     const n = this.night, ev = n.event, order = w.raceLaps ? w.standings() : rankLcs(w), who = (c: Car) => this.entrant.get(c.id)!;
@@ -88,11 +90,11 @@ export class BangerNight implements Series {
     const champ = n.standings()[0], end = n.done ? this.home?.over() : this.home?.keep(false);
     if (n.done) return {
       title: end?.title ? end.title : champ.isPlayer ? 'YOU WON THE NIGHT!' : `${champ.name.toUpperCase()} TAKES THE NIGHT`, again: end ? 'TO THE GARAGE' : 'NEW NIGHT',
-      table: (end?.rows ?? '') + head('#', 'Driver', 'Car', NIGHT_EVENTS.map((e) => e.name).join(' · '), '', 'Points') + n.standings().map((e, i) => row(e.isPlayer ? MINE : '', i + 1, e.name, e.model.name, e.places.join(' · '), '', e.points)).join(''),
+      table: (end?.rows ?? '') + head('#', 'Driver', 'Car', n.program.events.map((e) => e.name).join(' · '), '', 'Points') + n.standings().map((e, i) => row(e.isPlayer ? MINE : '', i + 1, e.name, e.model.name, e.places.join(' · '), '', e.points)).join(''),
     };
     return {
       title: `${ev.title.split(':')[0]}: P${order.indexOf(me) + 1}`, again: 'TO THE PITS', menu: this.home ? 'MENU: IT WILL KEEP' : 'QUIT NIGHT',
-      table: head('Pos', 'Driver', 'Car', w.mustTow ? 'Caravan' : 'Status', 'Pts', 'Night') + order.map((c, i) => {
+      table: head('Pos', 'Driver', 'Car', w.mustTow ? 'Caravan' : 'Status', 'Pts', 'Total') + order.map((c, i) => {
         const e = n.entrants[who(c)];
         return row(c.isPlayer ? MINE : c.wrecked ? OUT : '', i + 1, driver(c), c.model.name, c.left ? 'Pulled out' : c.wrecked ? 'Wrecked' : w.mustTow ? caravanOf(w, c) : c.finished || !w.raceLaps ? 'Finished' : 'Running', `+${e.points - before.get(e)!}`, e.points);
       }).join(''),
@@ -147,8 +149,8 @@ export class BangerNight implements Series {
     const used = () => jobs.reduce((s, j) => s + (choice.get(j.id) === 'fix' ? j.fix!.mins : choice.get(j.id) === 'bodge' ? j.bodge!.mins : 0), 0);
     $('pitTitle').textContent = `THE PITS · NEXT: ${n.event.title}`;
     const render = () => {
-      const left = PIT_MINUTES - used();
-      $('pitClock').textContent = `${left} of ${PIT_MINUTES} minutes left`;
+      const left = n.program.minutes - used();
+      $('pitClock').textContent = `${left} of ${n.program.minutes} minutes left`;
       const dead = (d.engine <= 0 && choice.get('engine') === 'leave') || (d.chassis <= 0 && choice.get('chassis') === 'leave');
       $('pitWarn').textContent = dead ? "As it stands the car won't run. You'll be out of the next event." : '';
       const btn = (j: Job, kind: 'fix' | 'bodge') => {

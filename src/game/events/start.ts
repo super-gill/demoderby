@@ -8,6 +8,7 @@ import { Rng, Vec } from '../../sim/vec';
 import { World } from '../../sim/world';
 import { AIDriver, LEVEL } from '../ai/driver';
 import { describe, rollPersonality } from '../ai/personality';
+import { driven } from '../career/parts';
 import type { Controller } from '../controllers';
 import type { EventDef, Run, Say, Series, ShowSettings, Store } from './event';
 
@@ -40,7 +41,7 @@ export function startEvent(def: EventDef, entry: Entry, { seed, show, dirt, stor
 /** the player and whoever turns up for a single event */
 export function field({ def, w, rng, seed, controllers }: Omit<Run, 'me'>, entry: Entry): Car {
   const { arena } = w, { model } = entry, tuned = entry.tuned(model), r = def.rivals, mine = r?.playerSlot ?? 0;
-  const theirs = Array.from({ length: r?.count ?? 0 }, () => (r!.models ? rng.pick(r!.models) : null)), all = [...theirs];
+  const theirs = Array.from({ length: r?.count ?? 0 }, (_, i) => (r!.drivers ? r!.drivers[i].model : r!.models ? rng.pick(r!.models) : null)), all = [...theirs];
   all.splice(mine, 0, model);
   lineUp(arena, all, def);
   const at = arena.spawns[mine];
@@ -53,15 +54,15 @@ export function field({ def, w, rng, seed, controllers }: Omit<Run, 'me'>, entry
   const numbers = Array.from({ length: 89 }, (_, i) => i + 10).filter((x) => x !== 7).sort(() => rng.next() - 0.5);
   for (let i = 0; i < (r?.count ?? 0); i++) {
     const s = arena.spawns[i + (i >= mine ? 1 : 0)];
-    const m = theirs[i] ?? rng.pick(CAR_MODELS);
-    const lo: Loadout = theirs[i] ? DEFAULT_LOADOUT : {
+    const m = theirs[i] ?? rng.pick(CAR_MODELS), who = r!.drivers?.[i];
+    const lo: Loadout = who ? who.loadout : theirs[i] ? DEFAULT_LOADOUT : {
       bullBar: rng.next() < 0.3, radiator: rng.pick(['stock', 'stock', 'heavy', 'relocated']), cage: rng.pick(['none', 'half', 'full']),
       tyres: rng.pick(['street', 'dirt', 'reinforced']), engineTune: rng.pick(['stock', 'stock', 'hot']), fuelCell: rng.next() < 0.4,
     };
-    const c = new Car(m, names[i], paints[i % paints.length], numbers[i], s.p, s.angle, lo);
+    const c = new Car(m, who?.name ?? names[i], who?.color ?? paints[i % paints.length], who?.number ?? numbers[i], s.p, s.angle, lo, handlingOf(m, lo));
     w.cars.push(c);
     if (def.tow) bring(w, c, def.tow);
-    const pers = rollPersonality(rng, r!.driver?.(i) ?? {}), ai = new AIDriver(c.id, seed + i * 77, pers, def.aiFor?.(m) ?? def.ai);
+    const pers = who?.pers ?? rollPersonality(rng, r!.driver?.(i) ?? {}), ai = new AIDriver(c.id, seed + i * 77, pers, def.aiFor?.(m) ?? def.ai);
     c.tag = describe(pers);
     ai.level = r!.level ?? LEVEL;
     ai.passive = !!r!.parked;
@@ -79,7 +80,7 @@ const lengthOf = (m: CarModel | null, tow?: CarModel) => (m?.length ?? 5) + (tow
 const ELBOW = 5;
 
 /** Somewhere to start for each of them (null is any ordinary car), wherever this is and however big they are */
-function lineUp(arena: Arena, all: (CarModel | null)[], { tow, lineUp: way, mode }: EventDef) {
+export function lineUp(arena: Arena, all: (CarModel | null)[], { tow, lineUp: way, mode }: EventDef) {
   const n = all.length, line = arena.centerline, long = Math.max(...all.map((m) => lengthOf(m, tow))), plain = all.every((m) => !m || CAR_MODELS.includes(m));
   if (line) {
     // alone, it starts where the place says
@@ -126,6 +127,9 @@ function spread(arena: Arena, n: number, long: number, inwards: boolean): Spawn[
   }
   return out;
 }
+
+/** what a rival's vehicle drives like with the parts on it, or nothing if they change nothing */
+export const handlingOf = (m: CarModel, l: Loadout) => (l.fitted ? { ...modelHandling(m), ...driven(m, l) } : undefined);
 
 /** hitch something new on behind, in the same colours */
 export function bring(w: World, c: Car, what: CarModel) {
