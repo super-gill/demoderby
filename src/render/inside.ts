@@ -1,4 +1,5 @@
 import type { Car } from '../sim/car';
+import { folded } from '../sim/squash';
 import { clamp } from '../sim/vec';
 import { mix, RGB } from './color';
 import { P3, Tris } from './gl';
@@ -10,6 +11,26 @@ type Put = (x: number, y: number, z: number) => P3;
 export function bar(T: Tris, W: Put, a: P3, b: P3, width: number, col: number) {
   const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 0.45)), at = (t: number) => W(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t);
   for (let i = 0; i < n; i++) T.rod(at(i / n), at((i + 1) / n), width, col);
+}
+
+/**
+ * A tube of a frame. It is straight from joint to joint, and it does not get any shorter: with its ends pushed together it
+ * kinks in the middle, and past that, or pulled, it snaps and leaves its two ends. `light` ones, the bracing, also go
+ * where the bodywork has been folded right down on them, more of them the more the frame has been through.
+ */
+function tube(T: Tris, c: Car, W: Put, a: P3, b: P3, width: number, col: number, light = false) {
+  const A = W(a[0], a[1], a[2]), B = W(b[0], b[1], b[2]), long = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), now = Math.hypot(B[0] - A[0], B[1] - A[1], B[2] - A[2]), r = now / long;
+  const sq = c.damage.squash, fold = light && sq ? folded(Math.min(sq.bodyAt(a[0], a[1]), sq.bodyAt(b[0], b[1]))) : 0;
+  const at = (t: number, dy: number, dz: number): P3 => [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t + dy, A[2] + (B[2] - A[2]) * t + dz];
+  // away from the middle of the vehicle if it runs along the side, down if it runs across
+  const side = Math.sign(A[1] + B[1]) * (Math.abs(b[1] - a[1]) > Math.abs(a[1]) ? 0 : 1);
+  if (r < 0.55 || r > 1.3 || fold * (1 - clamp(c.damage.chassis, 0, 1)) > 0.3) {
+    const out = Math.min(0.09, long * 0.12);
+    T.rod(A, at(0.36, side * out, -out), width, col); T.rod(B, at(0.7, side * out * 0.3, -out * 0.4), width, col);
+  } else if (r < 0.92 || fold > 0.8) {
+    const out = Math.min(0.13, Math.max(0.05, Math.sqrt(Math.max(0, long * long - now * now)) * 0.4)), M = at(0.5, side * out, side ? 0 : -out);
+    T.rod(A, M, width, col); T.rod(M, B, width, col);
+  } else T.rod(A, B, width, col);
 }
 
 /**
@@ -56,19 +77,20 @@ export function buildInside(T: Tris, c: Car, W: Put, roof: number) {
   // --- cage: hoops behind the driver and up the windscreen, joined over the doors ---
   const paint = pack(shade(tubes ? (middle ? [214, 176, 52] : [228, 226, 220]) : [186, 186, 182])), full = tubes || L.cage === 'full';
   if (full || L.cage === 'half') {
+    const rod = (a: P3, b: P3, width: number, col: number) => (tubes ? tube(T, c, W, a, b, width, col) : bar(T, W, a, b, width, col));
     const thick = tubes ? 0.085 : 0.06, rw = w - m.tumble, zr = top + 0.02, xr = Math.max(cr + m.rakeRear + 0.08, sx - 0.42), xf = Math.max(xr + 0.25, cf - m.rakeFront - 0.06), foot = cf - 0.16;
     for (const s of [-1, 1]) {
-      bar(T, W, [xr, s * w, zs], [xr, s * w, zt], thick, paint); bar(T, W, [xr, s * w, zt], [xr, s * rw, zr], thick, paint);
+      rod([xr, s * w, zs], [xr, s * w, zt], thick, paint); rod([xr, s * w, zt], [xr, s * rw, zr], thick, paint);
       if (full) {
-        bar(T, W, [foot, s * w, zs], [foot, s * w, zt - 0.04], thick, paint); bar(T, W, [foot, s * w, zt - 0.04], [xf, s * rw, zr], thick, paint);
-        bar(T, W, [xf, s * rw, zr], [xr, s * rw, zr], thick, paint);
-        bar(T, W, [foot, s * w, zs + 0.12], [xr, s * w, zt - 0.1], thick * 0.85, paint); bar(T, W, [foot, s * w, zt - 0.1], [xr, s * w, zs + 0.12], thick * 0.85, paint);
+        rod([foot, s * w, zs], [foot, s * w, zt - 0.04], thick, paint); rod([foot, s * w, zt - 0.04], [xf, s * rw, zr], thick, paint);
+        rod([xf, s * rw, zr], [xr, s * rw, zr], thick, paint);
+        rod([foot, s * w, zs + 0.12], [xr, s * w, zt - 0.1], thick * 0.85, paint); rod([foot, s * w, zt - 0.1], [xr, s * w, zs + 0.12], thick * 0.85, paint);
       }
-      if (xr - cr > 0.5) bar(T, W, [xr, s * rw, zr], [cr + 0.2, s * w, zt - 0.06], thick * 0.9, paint);
+      if (xr - cr > 0.5) rod([xr, s * rw, zr], [cr + 0.2, s * w, zt - 0.06], thick * 0.9, paint);
     }
-    bar(T, W, [xr, -rw, zr], [xr, rw, zr], thick, paint);
-    bar(T, W, [xr, -w, zs + 0.05], [xr, rw, zr], thick * 0.85, paint);
-    if (full) bar(T, W, [xf, -rw, zr], [xf, rw, zr], thick, paint);
+    rod([xr, -rw, zr], [xr, rw, zr], thick, paint);
+    rod([xr, -w, zs + 0.05], [xr, rw, zr], thick * 0.85, paint);
+    if (full) rod([xf, -rw, zr], [xf, rw, zr], thick, paint);
   }
   if (tubes) skeleton(T, c, W, paint, shade, middle);
 }
@@ -79,16 +101,19 @@ function skeleton(T: Tris, c: Car, W: Put, paint: number, shade: (q: RGB) => RGB
   const wl = m.width / 2 - 0.36, wu = m.width / 2 - 0.3, nose = hl - 0.28, tail = -hl + 0.24;
   const run = (from: number, to: number, bays: number, dropTo: number) => {
     const x = (k: number) => from + ((to - from) * k) / bays, z = (k: number) => zu + ((dropTo - zu) * k) / bays;
-    for (const s of [-1, 1]) {
-      bar(T, W, [from, s * wl, zl], [to, s * wl, zl], 0.08, paint); bar(T, W, [from, s * wu, zu], [to, s * wu, dropTo], 0.08, paint);
-      for (let k = 0; k <= bays; k++) { bar(T, W, [x(k), s * wl, zl], [x(k), s * wu, z(k)], 0.065, paint); if (k) bar(T, W, [x(k - 1), s * wl, zl], [x(k), s * wu, z(k)], 0.06, paint); }
+    for (const s of [-1, 1]) for (let k = 0; k <= bays; k++) {
+      const low: P3 = [x(k), s * wl, zl], high: P3 = [x(k), s * wu, z(k)];
+      tube(T, c, W, low, high, 0.065, paint);
+      if (!k) continue;
+      const was: P3 = [x(k - 1), s * wl, zl];
+      tube(T, c, W, was, low, 0.08, paint); tube(T, c, W, [x(k - 1), s * wu, z(k - 1)], high, 0.08, paint); tube(T, c, W, was, high, 0.06, paint, true);
     }
-    for (let k = 0; k <= bays; k++) bar(T, W, [x(k), -wu, z(k)], [x(k), wu, z(k)], 0.065, paint);
-    bar(T, W, [to, -wl, zl], [to, wl, zl], 0.08, paint);
+    for (let k = 0; k <= bays; k++) tube(T, c, W, [x(k), -wu, z(k)], [x(k), wu, z(k)], 0.065, paint);
+    tube(T, c, W, [to, -wl, zl], [to, wl, zl], 0.08, paint);
   };
   // a load bed hides the back half until its bodywork is gone
   run(cf - 0.1, nose, 2, zu - m.noseDrop * 0.8); if (!d.attached('boot')) run(cr + 0.1, tail, 3, zu);
-  for (const s of [-1, 1]) bar(T, W, [cf, s * wl, zl], [cr, s * wl, zl], 0.09, paint);
+  for (const s of [-1, 1]) tube(T, c, W, [cf, s * wl, zl], [cr, s * wl, zl], 0.09, paint);
 
   const hot = (q: RGB, health: number): RGB => shade(d.fire > 0 ? [200, 96, 30] : mix([46, 34, 28], q, clamp(health, 0, 1)));
   const part = d.components(), block = pack(hot([146, 146, 150], d.engine)), blower = pack(hot([206, 208, 214], d.engine)), core = pack(hot([92, 116, 134], d.radiator)), cell = pack(hot([196, 40, 32], d.fuelTank));

@@ -1,4 +1,5 @@
 import type { Car } from './car';
+import type { CarModel } from './data';
 import type { Vec } from './vec';
 import { clamp } from './vec';
 
@@ -55,6 +56,32 @@ export class Squash {
     for (let k = 0; k < NX * NY; k++) { c += 1 - this.cabin[k]; b += 1 - this.body[k]; }
     return clamp((c / (1 - MIN_CABIN) * 0.55 + b / (1 - MIN_BODY) * 0.45) / (NX * NY), 0, 1);
   }
+}
+
+/** share of the body's height that rolls and knocks can never take, however thin its panels. Over tubes, all that is lost down to here is bodywork */
+export const SHELL = 0.6;
+/** how far bodywork stands clear of the tubes under it, and the least height a frame of them packs down to, m */
+const CLEAR = 0.15, PACKED = 0.15;
+
+/** height of the top of the frame inside a body of which `b` is left, before the ground it stands on */
+export const frameTop = (m: CarModel, b: number) => Math.max(m.rideHeight + PACKED, (m.rideHeight + m.bodyHeight) * Math.min(1, b / SHELL));
+/** 0 for bodywork as it was made, 1 once it lies on the tubes */
+export const folded = (b: number) => clamp((1 - b) / (1 - SHELL), 0, 1);
+
+/** Where a point of the outside is drawn once flattened, for its height. A shell folds down as a whole. Over tubes it is pressed down towards the floor of the vehicle, which stays where the frame holds it */
+export function settled(c: Car, x: number, y: number, z: number) {
+  const m = c.model, sq = c.damage.squash, waist = m.rideHeight + m.bodyHeight;
+  if (!sq) return z;
+  if (!c.damage.structure.tubes) return sq.warp(x, y, z, waist);
+  const b = sq.bodyAt(x, y), top = frameTop(m, b) - CLEAR * folded(b);
+  return z > waist ? top + (z - waist) * sq.cabinAt(x, y) : z > m.rideHeight ? m.rideHeight + ((z - m.rideHeight) * (top - m.rideHeight)) / m.bodyHeight : z;
+}
+/** the same for a joint of the frame underneath, which hardly gives until there is no bodywork left to fold */
+export function jointAt(c: Car, x: number, y: number, z: number) {
+  const m = c.model, sq = c.damage.squash, waist = m.rideHeight + m.bodyHeight;
+  if (!sq || z <= m.rideHeight) return z;
+  const b = sq.bodyAt(x, y), top = Math.max(m.rideHeight + PACKED, frameTop(m, b) - 0.07 * folded(b));
+  return z > waist ? top + (z - waist) * sq.cabinAt(x, y) : m.rideHeight + ((z - m.rideHeight) * (top - m.rideHeight)) / m.bodyHeight;
 }
 
 const ease = (t: number) => { const k = clamp(t, 0, 1); return k * k * (3 - 2 * k); };

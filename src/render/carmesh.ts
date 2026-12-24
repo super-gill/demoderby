@@ -1,6 +1,7 @@
 import { Car } from '../sim/car';
 import type { PanelId } from '../sim/damage';
 import { pairAt } from '../sim/data';
+import { jointAt, settled } from '../sim/squash';
 import { Vec, clamp } from '../sim/vec';
 import { mix, rgb, RGB } from './color';
 import { GLOW, NONE, P3, Tris } from './gl';
@@ -181,7 +182,7 @@ export function buildBody(T: Tris, c: Car) {
   const inner: RGB = wreck ? [26, 24, 22] : [62, 58, 54], cabinDark: RGB = [24, 23, 24], black: RGB = [0, 0, 0];
   const floor: RGB = wreck ? [20, 19, 18] : [52, 50, 49], trim: RGB = wreck ? [24, 22, 21] : [74, 70, 66], cwh = m.width / 2 - m.shoulder - m.cabinInset;
   const waist = m.rideHeight + m.bodyHeight;
-  const W = (x: number, y: number, z: number): P3 => [x, y, sq ? sq.warp(x, y, z, waist) : z];
+  const W = (x: number, y: number, z: number): P3 => [x, y, settled(c, x, y, z)];
   const cf = m.cabinFront, cr = m.cabinRear, zs = m.rideHeight, zt = waist, dome = m.dome ?? 0;
   const shape = df.cur, n = shape.length, nrm = df.inward, intr = shape.map((_, i) => df.intrusion(i));
   const drop = (x: number) => (x > hl * 0.4 ? m.noseDrop * Math.pow((x - hl * 0.4) / (hl * 0.6), 1.4) : x < -hl * 0.5 ? m.tailDrop * Math.pow((-x - hl * 0.5) / (hl * 0.5), 1.4) : 0);
@@ -391,7 +392,11 @@ export function buildBody(T: Tris, c: Car) {
   const g1 = roof.map((p) => W(p.x, p.y, zr - dome - 0.07));
   const roofOff = !d.attached('roof');
   if (!roofOff) T.loft(base.map((p) => W(p.x, p.y, zt - drop(p.x) - 0.06)), g1, (i) => { const c = glassCol(i); return c ? pack(c) : NONE; });
-  buildInside(T, c, (x, y, z) => { const q = shove({ x, y }); return W(q.x, q.y, z); }, zr);
+  buildInside(T, c, tubes ? (x, y, z) => {
+    // the skin has this far to go before it meets the tubes
+    const q = shove({ x, y }), far = Math.hypot(q.x - x, q.y - y), k = far ? Math.max(0, far - 0.14) / far : 0;
+    return [x + (q.x - x) * k, y + (q.y - y) * k, jointAt(c, x, y, z)];
+  } : (x, y, z) => { const q = shove({ x, y }); return W(q.x, q.y, z); }, zr);
   const rcx = (roofF + roofR) / 2, rw = cwh - m.tumble;
   if (!roofOff) {
   // a rounded one falls away from the middle to its edges

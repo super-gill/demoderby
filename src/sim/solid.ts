@@ -5,6 +5,7 @@ import { SoftGround } from './dirt';
 import type { Hitch } from './hitch';
 import type { Block, Exit, Land, Patch } from './land';
 import { STEP_UP, Stop, TYRE_OUT, treadOf } from './wheels';
+import { frameTop } from './squash';
 import { Vec, clamp } from './vec';
 
 /** a solid block of a vehicle, in its own frame, measured from its centre of mass */
@@ -43,16 +44,13 @@ export interface Touch {
   push: number;
 }
 
-/** share of the body's height that rolls and knocks can never take, however thin its panels */
-export const SHELL = 0.6;
-
 /** The vehicle as blocks: body and cab, the size its dents have left them. */
 export function boxesOf(c: Car): Box[] {
   const m = c.model, H = c.handling.cgHeight, e = c.truck ? c.damage.deform.extents() : c.ext, sq = c.damage.squash, sill = m.rideHeight + m.bodyHeight;
   // flattened by a truck, it is only as tall as what is left
+  const left = sq ? Math.max(...[-0.6, -0.2, 0.2, 0.6].flatMap((x) => [-0.4, 0.4].map((y) => sq.bodyAt(x * e.front, y * e.right)))) : 1;
   // (over tubes the first part of that is only bodywork)
-  const slack = c.damage.structure.tubes ? SHELL : 1;
-  const waist = Math.max(m.rideHeight + 0.15, sill * (sq ? Math.min(1, Math.max(...[-0.6, -0.2, 0.2, 0.6].flatMap((x) => [-0.4, 0.4].map((y) => sq.bodyAt(x * e.front, y * e.right)))) / slack) : 1));
+  const waist = c.damage.structure.tubes ? frameTop(m, left) : Math.max(m.rideHeight + 0.15, sill * left);
   const crushed = (x: number) => (sq ? Math.max(0.12, Math.min(sq.cabinAt(x, -0.3), sq.cabinAt(x, 0.3))) : 1);
   const rf = m.cabinFront - m.rakeFront * 0.6, rr = m.cabinRear + m.rakeRear * 0.6, y = m.width / 2 - m.shoulder - m.cabinInset - m.tumble * 0.6;
   const t = m.trailer, out: Box[] = [
