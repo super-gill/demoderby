@@ -1,10 +1,10 @@
-import { BAJA_BUG, BEACH_BUGGY, BUGGY, CAR_MODELS, CarModel, PAINTS, STADIUM_TRUCK, TRUGGY } from '../../sim/data';
+import { BEACH_BUGGY, BUGGIES, CAR_MODELS, CarModel, PAINTS, TRUGGIES, TRUGGY } from '../../sim/data';
 import { DEFAULT_LOADOUT, Loadout, PartSlot } from '../../sim/damage';
 import { Rng } from '../../sim/vec';
 import { rollPersonality } from '../ai/personality';
 import type { Regular } from '../events/event';
 import { PIT } from '../events/derby';
-import { CIRCUIT, LOOP, OVAL_TRACK, RALLY } from '../events/places';
+import { CIRCUIT, CLOVER, LOOP, OVAL_TRACK, QUARRY, RALLY } from '../events/places';
 import { CARAVAN_OVAL, FIGURE8, OVAL, race } from '../events/race';
 import type { EventDef } from '../events/event';
 import { BANGER_NIGHT, POINTS, Program } from '../night';
@@ -35,8 +35,8 @@ export type Wants = 'banger' | 'buggy' | 'truggy';
 /** what may be taken to it */
 export const SUITS: Record<Wants, { models: CarModel[]; name: string; /** what is lent to anybody without one */ loan: CarModel }> = {
   banger: { models: CAR_MODELS, name: 'bangers', loan: CAR_MODELS.find((m) => m.id === 'mule')! },
-  buggy: { models: [BUGGY, BAJA_BUG, BEACH_BUGGY], name: 'buggies', loan: BEACH_BUGGY },
-  truggy: { models: [TRUGGY, STADIUM_TRUCK], name: 'truggies and stadium trucks', loan: TRUGGY },
+  buggy: { models: BUGGIES, name: 'buggies', loan: BEACH_BUGGY },
+  truggy: { models: TRUGGIES, name: 'truggies and stadium trucks', loan: TRUGGY },
 };
 
 const called = (def: EventDef, id: string, label: string, laps?: number): EventDef => ({ ...def, id: 'career-' + id, label, ...(laps ? { laps } : {}) });
@@ -46,9 +46,9 @@ const singles = (disc: Discipline, tier: number, wants: Wants, purse: number, ro
 const SANDPIT: Program = { name: 'SANDPIT SERIES', minutes: 30, events: [
   { venue: 'rallycross', title: 'RALLYCROSS', name: 'Rallycross', laps: 2, mul: 1 }, { venue: 'circuit', title: 'TEST CIRCUIT', name: 'Circuit', laps: 3, mul: 1 }, { venue: 'desert', title: 'FINAL: DESERT LOOP', name: 'Desert', laps: 2, mul: 1 }] };
 const RUST_BUCKET: Program = { name: 'RUST BUCKET SERIES', minutes: 15, events: [
-  { venue: 'oval', title: 'SPEEDWAY OVAL', name: 'Oval', laps: 4, mul: 1 }, { venue: 'rallycross', title: 'RALLYCROSS', name: 'Rallycross', laps: 2, mul: 1 }, { venue: 'figure8', title: 'FIGURE 8', name: 'Figure 8', laps: 4, mul: 1 }, { venue: 'pit', title: 'FINAL: LAST CAR STANDING', name: 'Final', laps: 0, mul: 2 }] };
+  { venue: 'oval', title: 'SPEEDWAY OVAL', name: 'Oval', laps: 4, mul: 1 }, { venue: 'rallycross', title: 'RALLYCROSS', name: 'Rallycross', laps: 2, mul: 1 }, { venue: 'cloverleaf', title: 'CLOVERLEAF', name: 'Cloverleaf', laps: 3, mul: 1 }, { venue: 'pit', title: 'FINAL: LAST CAR STANDING', name: 'Final', laps: 0, mul: 2 }] };
 const DUST_UP: Program = { name: 'DUST-UP TROPHY', minutes: 20, events: [
-  { venue: 'oval', title: 'SPEEDWAY OVAL', name: 'Oval', laps: 4, mul: 1 }, { venue: 'rallycross', title: 'RALLYCROSS', name: 'Rallycross', laps: 3, mul: 1 }, { venue: 'desert', title: 'FINAL: DESERT LOOP', name: 'Desert', laps: 2, mul: 2 }] };
+  { venue: 'quarry', title: 'SAND QUARRY', name: 'Quarry', laps: 3, mul: 1 }, { venue: 'rallycross', title: 'RALLYCROSS', name: 'Rallycross', laps: 3, mul: 1 }, { venue: 'desert', title: 'FINAL: DESERT LOOP', name: 'Desert', laps: 2, mul: 2 }] };
 
 export interface League {
   /** in turn over the season, then the championship */
@@ -75,7 +75,7 @@ export const LEAGUES: Record<Discipline, League[]> = {
       ['reg-oval', 'THE LONG SATURDAY', 'Six laps of the oval. Look after it.', OVAL, 6],
       ['reg-smash', 'CLOSING TIME', 'The Pit again, with people who know what they are doing.', PIT],
       ['reg-circuit', 'THE COUNTY CIRCUIT', 'Five laps of the test circuit.', race(CIRCUIT), 5],
-      ['reg-eight', 'CROSS WORDS', 'Five laps of the figure 8.', FIGURE8, 5],
+      ['clover', 'CROSS WORDS', 'Four laps of the cloverleaf, which crosses itself three times. So will you.', race(CLOVER), 4],
     ]),
     final: { id: 'rust', title: 'RUST BUCKET SERIES', blurb: 'Three races and The Pit in one car, with only fifteen minutes in the pits each time.', wants: 'banger', purse: 1500, program: RUST_BUCKET, disc: 'bangers', tier: 1 },
     names: ['Sal Brannigan', 'Knuckles Moran', 'Pearl Hemsley', 'Terry Rust', 'Brenda Crank', 'Stan Girdle', 'Ozzie Fenn'], models: CAR_MODELS, skill: [0.68, 0.95], level: 0.9, grade: 1,
@@ -85,7 +85,7 @@ export const LEAGUES: Record<Discipline, League[]> = {
       ['rally', 'THE BUGGY SCRAMBLE', 'Three laps of the rallycross, buggies only.', race(RALLY), 3],
       ['dunes', 'SAND IN EVERYTHING', 'Two laps of the desert loop, buggies only.', race(LOOP), 2],
       ['bug-circuit', 'DUST TO DUST', 'Four laps of the test circuit, buggies only.', race(CIRCUIT), 4],
-      ['bug-dunes', 'GRIT YOUR TEETH', 'Three laps of the desert loop, buggies only.', race(LOOP), 3],
+      ['bug-quarry', 'GRIT YOUR TEETH', 'Three laps of the sand quarry, buggies only. None of it is flat.', race(QUARRY), 3],
       ['bug-oval', 'ROUND THE HOUSES', 'Five laps of the oval, buggies only.', race(OVAL_TRACK), 5],
     ]),
     final: { id: 'sandpit', title: 'SANDPIT SERIES', blurb: 'Three short races in one buggy, with thirty minutes in the pits between them.', wants: 'buggy', purse: 600, program: SANDPIT, disc: 'offroad', tier: 0 },
@@ -95,7 +95,7 @@ export const LEAGUES: Record<Discipline, League[]> = {
       ['reg-dunes', 'BIGGER DUNES', 'Three laps of the desert loop, in something with a bit more under it.', race(LOOP), 3],
       ['trug-oval', 'LEFT TURN CLUB', 'Six laps of the oval, truggies and stadium trucks.', race(OVAL_TRACK), 6],
       ['trug-rally', 'CREST FALLEN', 'Four laps of the rallycross, truggies and stadium trucks.', race(RALLY), 4],
-      ['trug-dunes', 'SPRING CLEANING', 'Two laps of the desert loop, flat out.', race(LOOP), 2],
+      ['trug-quarry', 'SPRING CLEANING', 'Four laps of the sand quarry, off both ledges every time.', race(QUARRY), 4],
       ['trug-circuit', 'THE HAIRPIN SOCIETY', 'Five laps of the test circuit.', race(CIRCUIT), 5],
     ]),
     final: { id: 'dustup', title: 'DUST-UP TROPHY', blurb: 'Two races and a final for double points, in one truck, with twenty minutes in the pits between them.', wants: 'truggy', purse: 1500, program: DUST_UP, disc: 'offroad', tier: 1 },
@@ -109,8 +109,8 @@ export function regulars(seed: number, disc: Discipline, tier: number): Regular[
   const l = LEAGUES[disc][tier], rng = new Rng(seed + DISCIPLINES.indexOf(disc) * 5003 + tier * 401), [lo, hi] = l.skill, last = l.names.length - 1;
   const paints = [...PAINTS].sort(() => rng.next() - 0.5), numbers = Array.from({ length: 89 }, (_, i) => i + 10).sort(() => rng.next() - 0.5);
   return l.names.map((name, i) => {
-    // Sal is the one to beat, and Ozzie is happy to be there
-    const skill = i === 0 ? hi : i === last ? lo : lo + (hi - lo) * rng.next(), pers = rollPersonality(rng, { skill }), model = rng.pick(l.models);
+    // Sal is the one to beat, and off-road that takes the right thing to do it in. Ozzie is happy to be there
+    const skill = i === 0 ? hi : i === last ? lo : lo + (hi - lo) * rng.next(), pers = rollPersonality(rng, { skill }), any = rng.pick(l.models), model = i === 0 && disc === 'offroad' ? l.models[0] : any;
     let loadout: Loadout = l.models === CAR_MODELS ? rivalPrep(pers, rng) : { ...DEFAULT_LOADOUT };
     if (l.grade && i !== last) {
       const fitted: Loadout['fitted'] = {}, slots: PartSlot[] = ['power', 'grip', 'springs', 'brakes', 'strength'];

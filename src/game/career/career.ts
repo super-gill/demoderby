@@ -42,7 +42,7 @@ const RATE = 2;
 const SOUND = 0.3;
 
 /** what each is worth second hand, £. Bangers are common, and gone once the frame breaks. Anything else can be rebuilt */
-const WORTH: Record<string, number> = { pip: 220, jackal: 300, longhorn: 280, mule: 290, hauler: 310, ox: 360, bison: 380, gnat: 900, magpie: 2000 };
+const WORTH: Record<string, number> = { pip: 220, jackal: 300, longhorn: 280, mule: 290, hauler: 310, ox: 360, bison: 380, gnat: 900 };
 const RUSTY = ['#8d5a44', '#7c7d5e', '#5f7480', '#9a8f78', '#7a5a68', '#85452f', '#4f5d4a', '#a88a4e'];
 const [PIP, LONGHORN, OLD_MULE] = ['pip', 'longhorn', 'mule'].map((id) => CAR_MODELS.find((m) => m.id === id)!);
 

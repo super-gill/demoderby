@@ -38,6 +38,8 @@ export interface Arena extends Ground {
   desert?: boolean;
   /** the same, somewhere cold and wet: peat, heather and grey rock */
   moor?: boolean;
+  /** dug out rather than worn away: cut faces in steps all round, and a digger left standing here */
+  dug?: { x: number; y: number };
   /** a course that has to be followed: cutting across to another part of it does not count, progress waits where it was left */
   course?: boolean;
   /** named stretches of the course, in order, each from a centre-line index to the start of the next */
@@ -462,6 +464,14 @@ export function figureEight(soft = 0): Arena {
   const startAt = line.reduce((bi, p, i) => (p.x > line[bi].x ? i : bi), 0);
   const rotated = [...line.slice(startAt), ...line.slice(0, startAt)];
   return buildTrack('figure8', 'Figure 8', rotated, 13, { soft });
+}
+
+/** Cloverleaf: three wide loops round a middle nobody can get to, so every lap goes through three crossings, twice each. All of it turns the same way. */
+export function cloverleaf(soft = 0): Arena {
+  const pts: Vec[] = [], N = 600, R = 17.5;
+  // from halfway along one of the long inside legs, with the grid behind it
+  for (let k = 0; k < N; k++) { const t = (k / N + 1 / 6) * Math.PI * 2; pts.push({ x: R * (Math.cos(t) + 2 * Math.cos(2 * t)) * 1.12, y: R * (2 * Math.sin(2 * t) - Math.sin(t)) }); }
+  return buildTrack('cloverleaf', 'Cloverleaf', resample(pts, 2), 12, { soft });
 }
 
 /** Speedway oval: two long straights and two constant-radius turns, wide enough to run three abreast. */

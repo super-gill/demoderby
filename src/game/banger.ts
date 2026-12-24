@@ -7,14 +7,14 @@ import { AIDriver, LEVEL } from './ai/driver';
 import type { Controller } from './controllers';
 import { PIT } from './events/derby';
 import { EventDef, Results, Run, Series, Store, YELLOW } from './events/event';
-import { CIRCUIT, LOOP, RALLY } from './events/places';
+import { CIRCUIT, CLOVER, LOOP, QUARRY, RALLY } from './events/places';
 import { CARAVAN_OVAL, FIGURE8, OVAL, race } from './events/race';
 import { MINE, OUT, caravanOf, driver, head, rankLcs, row } from './events/results';
 import { bring, handlingOf, lineUp, makeRoom } from './events/start';
 import { Job, Night, NightVenue, jobsFor, restBetweenEvents } from './night';
 import { PREP_BUDGET, prepCost, prepSlots, prepSummary, setPrep } from './prep';
 
-export const VENUES: Record<NightVenue, EventDef> = { oval: OVAL, figure8: FIGURE8, caravans: CARAVAN_OVAL, pit: PIT, rallycross: race(RALLY), circuit: race(CIRCUIT), desert: race(LOOP) };
+export const VENUES: Record<NightVenue, EventDef> = { oval: OVAL, figure8: FIGURE8, caravans: CARAVAN_OVAL, pit: PIT, rallycross: race(RALLY), circuit: race(CIRCUIT), desert: race(LOOP), cloverleaf: race(CLOVER), quarry: race(QUARRY) };
 const $ = (id: string) => document.getElementById(id)!;
 
 /** What a night needs from the game around it */

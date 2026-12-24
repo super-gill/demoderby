@@ -241,6 +241,43 @@ export const STADIUM_TRUCK: CarModel = {
   },
 };
 
+/**
+ * Four more of the same sort, each made from one of those above and set up to finish close to its own kind: they are for racing against each
+ * other, so what tells them apart is where on the lap they are quick, not how quick they are.
+ */
+export const LIGHT_BUGGY: CarModel = {
+  ...BUGGY, id: 'midge', name: 'Midge', blurb: 'Sand buggy, the smaller sort. Not much engine, but it hangs on: it gets its own back in the corners.',
+  length: 3.05, width: 1.2, rideHeight: 0.4, bodyHeight: 0.44, noseDrop: 0.24, cabinFront: 0.62, cabinRear: -0.6, cabinHeight: 0.62,
+  pairs: [{ radius: 0.33, width: 0.18, y: 0.84 }, {}], wheelRadius: 0.4,
+  tip: 'It hangs on longer than you expect. Brake late, carry the speed, and never lift on a straight',
+  monster: { ...BUGGY.monster!, wheelY: 0.84, tyreWidth: 0.3, halfL: 1.62, halfW: 0.98, travel: 0.7, spread: [0.98, 0.42] },
+  handling: { ...BUGGY.handling, mass: 690, wheelbase: 2.3, enginePower: 92, maxDriveForce: 4700, rolling: 105, brakeForce: 8300, cgFront: 0.42, cgHeight: 0.52, gripFront: 1.13, gripRear: 1.07, inertiaScale: 1.15 },
+};
+export const LONG_BUG: CarModel = {
+  ...BAJA_BUG, id: 'earwig', name: 'Earwig', blurb: 'Dirt bug, stretched. Longer, heavier and steadier than a Doodlebug, with two pipes at the back that look ready to nip you.',
+  length: 4.15, width: 1.52, rideHeight: 0.52, bodyHeight: 0.47, noseDrop: 0.24, tailDrop: 0.12, cabinFront: 0.7, cabinRear: -1.62, cabinHeight: 0.72, rakeRear: 0.34, tumble: 0.13, dome: 0.1, pillars: [0.4, 0.72],
+  tip: 'Slow to turn and slow to upset. Get it straight early and let it run',
+  monster: { ...BAJA_BUG.monster!, wheelY: 0.84, halfL: 2.14, halfW: 1.0, travel: 0.55, spread: [1.5, 0.52], bar: 0.12, bounce: 0.18 },
+  handling: { ...BAJA_BUG.handling, mass: 1080, wheelbase: 2.7, enginePower: 122, maxDriveForce: 6700, drag: 1.55, rolling: 150, brakeForce: 11200, reverseForce: 3600, cgFront: 0.43, cgHeight: 0.6, gripFront: 1.05, gripRear: 0.99, steerSpeed: 2.6, pitchDamping: 0.5 },
+};
+export const SHORT_TRUGGY: CarModel = {
+  ...TRUGGY, id: 'jackdaw', name: 'Jackdaw', blurb: 'Truggy with a slice taken out of the middle. Lighter, twitchier, and quicker to change its mind than a Magpie.',
+  length: 3.95, width: 1.46, rideHeight: 0.57, bodyHeight: 0.5, noseDrop: 0.3, cabinFront: 0.86, cabinRear: -0.42, cabinHeight: 0.6,
+  tip: 'It turns before you have finished asking. Be gentle, then flat out',
+  monster: { ...TRUGGY.monster!, wheelY: 0.96, halfL: 2.08, halfW: 1.13, unsprung: 70, travel: 0.85, spread: [1.52, 0.6], squat: 1.8 },
+  handling: { ...TRUGGY.handling, mass: 1400, wheelbase: 2.8, enginePower: 335, maxDriveForce: 11600, drag: 3.1, rolling: 190, brakeForce: 16500, reverseForce: 5600, cgFront: 0.44, cgHeight: 0.63, gripRear: 1.05, inertiaScale: 1.1, pitchFreq: 1.15, pitchDamping: 0.6 },
+};
+export const STIFF_STADIUM: CarModel = {
+  ...STADIUM_TRUCK, id: 'bodger', name: 'Bodger', blurb: 'Stadium truck built out of four others. More engine than a Pogo and a good deal less hopping about.',
+  length: 4.25, width: 1.66, bodyHeight: 0.55, shoulder: 0.07, noseDrop: 0.08, cabinFront: 0.62, cabinRear: -0.62, cabinHeight: 0.62, rakeFront: 0.36,
+  tip: 'It stays down where a Pogo would bounce, so use the power sooner',
+  monster: { ...STADIUM_TRUCK.monster!, wheelY: 0.92, halfL: 2.13, halfW: 1.09, unsprung: 65, travel: 0.6, spread: [1.52, 0.54], bar: 0.12, bounce: 0.3 },
+  handling: { ...STADIUM_TRUCK.handling, mass: 1480, wheelbase: 2.9, enginePower: 420, maxDriveForce: 12400, drag: 3.1, rolling: 190, brakeForce: 16500, reverseForce: 5400, cgHeight: 0.63, gripFront: 1.18, gripRear: 1.1, pitchFreq: 1.3, pitchDamping: 0.48 },
+};
+/** what races against what */
+export const BUGGIES: CarModel[] = [BUGGY, LIGHT_BUGGY, BAJA_BUG, LONG_BUG, BEACH_BUGGY];
+export const TRUGGIES: CarModel[] = [TRUGGY, SHORT_TRUGGY, STADIUM_TRUCK, STIFF_STADIUM];
+
 /** Three wheels, the odd one at the front. A car in every other way, which is the trouble with it. */
 export const THREE_WHEELER: CarModel = {
   id: 'tipsy', cls: 'trike', name: 'Tipsy', blurb: 'Three-wheeled delivery van. One wheel at the front, which is one too few. Corners are a matter of opinion.',
