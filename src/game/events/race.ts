@@ -25,6 +25,9 @@ export function race(at: Place): EventDef {
   };
 }
 
+/** s for a missing wall, where they count them */
+export const FINE = 5;
+
 /** The same, towing: bring your caravan home, or whatever is left of it. Lose it and you can go on, but behind everyone who has not. `fine` is s on your time for every wall that is missing */
 export const caravanRace = (at: Place, tow: CarModel = CARAVAN, fine = 0): EventDef => ({
   ...race(at), id: 'caravans', label: `CARAVAN RACE: ${at.title}`, laps: at.towLaps ?? at.laps, tow, chase: true, results: caravanResults,

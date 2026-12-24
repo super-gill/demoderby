@@ -42,6 +42,8 @@ export const CAREER_KEY = 'demoderby.career.v1';
 const START_CASH = 400, NIGHT_PURSE = 600, FIRST_PURSE = 250;
 /** where they could live, and what moving there costs, £ */
 export const GARAGES: { plan: RoomPlan; cost: number }[] = [{ plan: LOCKUP, cost: 0 }, { plan: UNIT, cost: 2000 }];
+/** the events for ordinary bangers that have a caravan in them somewhere */
+const TOWED = ['BANK HOLIDAY GETAWAY', 'BANGER NIGHT', 'SCRAPHEAP OPEN'];
 /** for a duel there is not much for coming second */
 const DUEL_LOST = 0.1;
 /** share of the purse for coming in there, and for anybody after that */
@@ -227,9 +229,13 @@ export class Career {
   /** the off-road league is there once there is something to take to it */
   private openUp() {
     if (!this.tables.offroad && this.cars.some((c) => OFFROAD.includes(c.model))) this.tables.offroad = { tier: 0, points: {} };
+    // anybody who has had a caravan on once is known to the caravan people
+    if (!this.tables.caravans && this.towed) this.tables.caravans = { tier: 0, points: {} };
     // the monster trucks take anybody who has seen a season out, in something borrowed if need be
     if (!this.tables.monsters && (this.season > 1 || this.cars.some((c) => BIG_MONSTERS.includes(c.model)))) this.tables.monsters = { tier: 0, points: {} };
   }
+  /** whether they have ever had a caravan on, or been a whole season without */
+  private get towed() { return this.season > 1 || this.nights > 0 || this.log.some((w) => TOWED.includes(w.what)); }
   levelOf(p: Poster) { return p.level ?? (p.disc && LEAGUES[p.disc][p.tier].level); }
   /** who turns up for one of them. There is not always room for all seven, and they take it in turns */
   crew(p: Poster) {
@@ -259,7 +265,7 @@ export class Career {
   /** what could be taken to it, best first: the one last used, then the rest. Folded ones stay at home */
   entries(p: Poster) { return this.cars.filter((c) => suits(c.model, p) && c.damage.chassis > 0).sort((a, b) => +(b.key === this.pick) - +(a.key === this.pick)); }
   loan(p: Poster): Owned { const o = banger(0, SUITS[p.wants].loan, new Rng(this.seed + this.week)); o.paint = '#e8e2d0'; return o; }
-  prize(p: Poster, place: number, borrowed: boolean) { const share = p.against ? (place === 1 ? 1 : DUEL_LOST) : p.medals ? MEDAL_SHARE[place - 1] ?? NO_MEDAL : p.program && p.wants === 'banger' ? NIGHT_SHARE[place - 1] ?? NIGHT_REST : SHARE[place - 1] ?? REST; return round5(p.purse * share * (borrowed ? 0.5 : 1)); }
+  prize(p: Poster, place: number, borrowed: boolean) { const share = p.against ? (place === 1 ? 1 : DUEL_LOST) : p.medals ? MEDAL_SHARE[place - 1] ?? NO_MEDAL : p.program && (p.wants === 'banger' || p.wants === 'tower') ? NIGHT_SHARE[place - 1] ?? NIGHT_REST : SHARE[place - 1] ?? REST; return round5(p.purse * share * (borrowed ? 0.5 : 1)); }
 
   /** off to it, in something of theirs or something borrowed */
   enter(p: Poster, car: Owned | null) {

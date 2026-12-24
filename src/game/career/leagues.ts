@@ -1,15 +1,15 @@
-import { BEACH_BUGGY, BIG_MONSTERS, BUGGIES, CAR_MODELS, CarModel, FARM_MONSTER, HEARSE, HEAVY_MONSTER, LIGHT_MONSTER, LIGHT_TROPHY, OLD_MONSTER, PAINTS, RAID_TRUCK, TROPHIES, TRUGGIES, TRUGGY } from '../../sim/data';
+import { BEACH_BUGGY, BIG_CARAVAN, BIG_MONSTERS, CARAVAN, BUGGIES, CAR_MODELS, CarModel, DRIVEN_COACH, FARM_MONSTER, HEARSE, HEAVY_MONSTER, LIGHT_MONSTER, LIGHT_TROPHY, OLD_MONSTER, PAINTS, RAID_TRUCK, SMALL_CARAVAN, TROPHIES, TRUGGIES, TRUGGY } from '../../sim/data';
 import { DEFAULT_LOADOUT, Loadout, PartSlot } from '../../sim/damage';
 import { Rng } from '../../sim/vec';
 import { rollPersonality } from '../ai/personality';
 import type { Regular } from '../events/event';
-import { BERYLS_COMING, CLEAR_EIGHT, EGG_TIMER, GET_ME_HOME, ON_EDGE, RATTLE_TRIAL, SECTION_HUNTER, TIPTOE, TWO_MINUTES } from '../events/challenges';
-import { DERBY, PIT } from '../events/derby';
+import { BERYLS_COMING, CLEAR_EIGHT, CROCKERY, EGG_TIMER, FERRY, GET_ME_HOME, ON_EDGE, PITCHED, RATTLE_TRIAL, SECTION_HUNTER, TIPTOE, TWO_MINUTES } from '../events/challenges';
+import { DERBY, PIT, caravanDerby } from '../events/derby';
 import { CRUSH_SHOW, DOME_SHOW, showFor } from '../events/freestyle';
 import { BIG_JUMP, jumpFrom } from '../events/jump';
 import { SPRINT_RACE } from '../events/sprint';
-import { CIRCUIT, CLOVER, CRUSH, DOME, LOOP, OVAL_TRACK, PROVING, QUARRY, QUARRY_PIT, RALLY, RATTLESNAKE, SHORT } from '../events/places';
-import { CARAVAN_OVAL, FIGURE8, OVAL, race } from '../events/race';
+import { CIRCUIT, CLOVER, CRUSH, DOME, EIGHT, LOOP, OVAL_TRACK, PIT_BOWL, PROVING, QUARRY, QUARRY_PIT, RALLY, RATTLESNAKE, SHORT } from '../events/places';
+import { CARAVAN_OVAL, FIGURE8, FINE, OVAL, caravanRace, race } from '../events/race';
 import type { EventDef } from '../events/event';
 import { BANGER_NIGHT, NightEvent, POINTS, Program } from '../night';
 import { rivalPrep } from '../prep';
@@ -18,9 +18,9 @@ import { rivalPrep } from '../prep';
  * The leagues. A season is six weeks, the same six for every discipline, and there is one event a week: what is not gone to is
  * missed, and the others score without you. The last week is the championships, for double points. The top three go up.
  */
-export type Discipline = 'bangers' | 'offroad' | 'monsters';
-export const DISCIPLINES: Discipline[] = ['bangers', 'offroad', 'monsters'];
-export const NAMES: Record<Discipline, string> = { bangers: 'BANGERS', offroad: 'OFF-ROAD', monsters: 'MONSTER TRUCKS' };
+export type Discipline = 'bangers' | 'offroad' | 'monsters' | 'caravans';
+export const DISCIPLINES: Discipline[] = ['bangers', 'offroad', 'monsters', 'caravans'];
+export const NAMES: Record<Discipline, string> = { bangers: 'BANGERS', offroad: 'OFF-ROAD', monsters: 'MONSTER TRUCKS', caravans: 'CARAVANS' };
 /** not every discipline has all of them yet */
 export const TIERS = ['LOCAL', 'REGIONAL', 'NATIONAL', 'MINISTRY'];
 export const ROUNDS = 6, GOING_UP = 3;
@@ -43,7 +43,7 @@ export interface Poster {
   /** the first win brings a buggy home */
   buggy?: boolean;
 }
-export type Wants = 'banger' | 'buggy' | 'truggy' | 'trophy' | 'monster';
+export type Wants = 'banger' | 'buggy' | 'truggy' | 'trophy' | 'monster' | /** a banger, with a caravan found for it */ 'tower';
 /** what may be taken to it */
 export const SUITS: Record<Wants, { models: CarModel[]; /** won, not bought, and allowed in all the same */ also?: CarModel[]; name: string; /** what is lent to anybody without one */ loan: CarModel }> = {
   banger: { models: CAR_MODELS, also: [HEARSE], name: 'bangers', loan: CAR_MODELS.find((m) => m.id === 'mule')! },
@@ -51,6 +51,7 @@ export const SUITS: Record<Wants, { models: CarModel[]; /** won, not bought, and
   truggy: { models: TRUGGIES, name: 'truggies and stadium trucks', loan: TRUGGY },
   trophy: { models: TROPHIES, also: [RAID_TRUCK], name: 'trophy trucks', loan: LIGHT_TROPHY },
   monster: { models: BIG_MONSTERS, also: [LIGHT_MONSTER, OLD_MONSTER, HEAVY_MONSTER], name: 'monster trucks', loan: FARM_MONSTER },
+  tower: { models: CAR_MODELS, also: [HEARSE, DRIVEN_COACH], name: 'bangers with a tow bar', loan: CAR_MODELS.find((m) => m.id === 'mule')! },
 };
 
 const called = (def: EventDef, id: string, label: string, laps?: number): EventDef => ({ ...def, id: 'career-' + id, label, ...(laps ? { laps } : {}) });
@@ -86,8 +87,17 @@ const TALL_STORIES: Program = { name: 'TALL STORIES', minutes: 15, events: [
 const HEAVY_WEATHER: Program = { name: 'HEAVY WEATHER', minutes: 30, stops: [3], events: [
   { venue: 'crushshow', title: 'CAR CRUSHING', name: 'Crushing', laps: 0, mul: 1 }, { venue: 'tiptoe', title: 'ON TIPTOE', name: 'Tiptoe', laps: 0, mul: 1 }, { venue: 'biggerjump', title: 'BIG JUMP, FROM TEN', name: 'Big Jump', laps: 0, mul: 1 },
   { venue: 'lanes', title: 'SIDE BY SIDE SPRINT', name: 'Sprint', laps: 0, mul: 1 }, { venue: 'domeshow', title: 'FINAL: FREESTYLE', name: 'Freestyle', laps: 0, mul: 2 }] };
+const WEEKENDER: Program = { name: 'BANK HOLIDAY WEEKEND', minutes: 20, events: [
+  { venue: 'caravans', title: 'SATURDAY: THE OVAL', name: 'Oval', laps: 4, mul: 1 }, { venue: 'toweight', title: 'SUNDAY: THE FIGURE 8', name: 'Figure 8', laps: 3, mul: 1 }, { venue: 'towpit', title: 'MONDAY: LAST ONE TOWING', name: 'The Pit', laps: 0, mul: 2 }] };
+const LAY_BY: Program = { name: 'LAY-BY TROPHY', minutes: 20, events: [
+  { venue: 'laycircuit', title: 'TEST CIRCUIT, EVERY WALL COUNTS', name: 'Circuit', laps: 4, mul: 1 }, { venue: 'layrally', title: 'RALLYCROSS, EVERY WALL COUNTS', name: 'Rallycross', laps: 3, mul: 1 }, { venue: 'layquarrypit', title: 'FINAL: LAST ONE TOWING', name: 'Quarry Pit', laps: 0, mul: 2 }] };
+const TAILBACK: Program = { name: 'THE GREAT TAILBACK', minutes: 20, events: [
+  { venue: 'bigoval', title: 'NORTHBOUND: THE OVAL', name: 'Oval', laps: 5, mul: 1 }, { venue: 'bigrally', title: 'DIVERSION: RALLYCROSS', name: 'Rallycross', laps: 3, mul: 1 }, { venue: 'bigeight', title: 'SOUTHBOUND: THE FIGURE 8', name: 'Figure 8', laps: 3, mul: 1 }, { venue: 'bigpit', title: 'STANDSTILL: LAST ONE TOWING', name: 'The Pit', laps: 0, mul: 2 }] };
+const DUNROAMIN: Program = { name: 'THE DUNROAMIN CUP', minutes: 30, stops: [3], events: [
+  { venue: 'laycircuit', title: 'TEST CIRCUIT, EVERY WALL COUNTS', name: 'Circuit', laps: 5, mul: 1 }, { venue: 'toweight', title: 'THE FIGURE 8', name: 'Figure 8', laps: 4, mul: 1 }, { venue: 'layquarrypit', title: 'THE QUARRY PIT: LAST ONE TOWING', name: 'Quarry Pit', laps: 0, mul: 1 },
+  { venue: 'bigrally', title: 'RALLYCROSS, EVERY WALL COUNTS', name: 'Rallycross', laps: 3, mul: 1 }, { venue: 'towpit', title: 'FINAL: LAST ONE TOWING', name: 'The Pit', laps: 0, mul: 2 }] };
 /** the best of three things for one truck against another */
-const bestOf = (name: string, ...events: [venue: NightEvent['venue'], title: string][]): Program => ({ name, minutes: 15, first: 2, events: events.map(([venue, title], i) => ({ venue, title: `${['ROUND ONE', 'ROUND TWO', 'DECIDER'][i]}: ${title}`, name: title[0] + title.slice(1).toLowerCase(), laps: 0, mul: 1 })) });
+const bestOf = (name: string, ...events: [venue: NightEvent['venue'], title: string, laps?: number][]): Program => ({ name, minutes: 15, first: 2, events: events.map(([venue, title, laps = 0], i) => ({ venue, title: `${['ROUND ONE', 'ROUND TWO', 'DECIDER'][i]}: ${title}`, name: title[0] + title.slice(1).toLowerCase(), laps, mul: 1 })) });
 const LAST_RIDE: Program = { name: 'THE LAST RIDE', minutes: 15, first: 2, events: ['ROUND ONE', 'ROUND TWO', 'DECIDER'].map((title): NightEvent => ({ venue: 'pit', title, name: title[0] + title.slice(1).toLowerCase(), laps: 0, mul: 1 })) };
 
 export interface League {
@@ -228,6 +238,48 @@ export const LEAGUES: Record<Discipline, League[]> = {
     final: { id: 'heavyweather', title: 'HEAVY WEATHER', blurb: 'All five of them, crushing, two wheels, the big jump, a sprint and freestyle, with one visit to the pits, after the third.', wants: 'monster', purse: 15000, program: HEAVY_WEATHER, disc: 'monsters', tier: 3 },
     names: ['Frank Furter', 'Sal Brannigan', 'Arthur Itis', 'Dinah Mite', 'Iona Truck', 'Stan Still', 'Ozzie Fenn'], models: BIG_MONSTERS, skill: [0.86, 1], level: 1, grade: 3,
   }],
+  // which caravan it is goes with the league, and the last one has all three
+  caravans: [{
+    rounds: singles('caravans', 0, 'tower', 250, [
+      ['tow-oval', 'BANK HOLIDAY TRAFFIC', 'Four laps of the oval, everybody with a four-berth on. What is left of it will do, as long as you bring it home.', caravanRace(OVAL_TRACK), 4],
+      ['tow-pit', 'NO VACANCIES', 'The Pit, and the last one still towing wins. Lose your caravan and you are out, so go for theirs.', caravanDerby(PIT_BOWL)],
+      ['tow-circuit', 'ARE WE NEARLY THERE YET', 'Three laps of the test circuit with a caravan on.', caravanRace(CIRCUIT), 3],
+      ['tow-eight', 'CROSS COUNTRY', 'Three laps of the figure 8. They are longer than you think, and they stick out in the middle.', caravanRace(EIGHT), 3],
+      ['tow-rally', 'THE SCENIC ROUTE', 'Three laps of the rallycross, and the crest will find out what is not tied down.', caravanRace(RALLY), 3],
+    ]),
+    final: { id: 'weekender', title: 'BANK HOLIDAY WEEKEND', blurb: 'The oval, the figure 8 and a caravan derby for double points, in one banger, with twenty minutes in the pits each time. A fresh caravan every day.', wants: 'tower', purse: 600, program: WEEKENDER, disc: 'caravans', tier: 0 },
+    names: ['Sal Brannigan', 'Carrie Van', 'Wayne Bow', 'Holly Day', 'Otto Route', 'Annie Versary', 'Ozzie Fenn'], models: CAR_MODELS, skill: [0.5, 0.86], level: 0.75, grade: 0,
+  }, {
+    rounds: singles('caravans', 1, 'tower', 600, [
+      ['tow-reg-circuit', 'NO CLAIMS BONUS', 'Four laps of the test circuit with a little teardrop on. Five seconds on your time for every wall that does not come home.', caravanRace(CIRCUIT, SMALL_CARAVAN, FINE), 4],
+      ['tow-reg-quarry', 'ROUGH CAMPING', 'The Quarry Pit. The last one still towing wins, and the ledge does not care.', caravanDerby(QUARRY_PIT, SMALL_CARAVAN)],
+      ['tow-reg-clover', 'JUNCTION SEVENTEEN', 'Three laps of the cloverleaf, with a caravan and three crossroads.', caravanRace(CLOVER, SMALL_CARAVAN), 3],
+      ['tow-reg-rally', 'HANDLE WITH CARE', 'Three laps of the rallycross, five seconds a wall.', caravanRace(RALLY, SMALL_CARAVAN, FINE), 3],
+      ['tow-reg-short', 'INDOOR POOL', 'Four laps of the short course. Nobody has ever got a whole caravan round it.', caravanRace(SHORT, SMALL_CARAVAN), 4],
+    ]),
+    final: { id: 'layby', title: 'LAY-BY TROPHY', blurb: 'Two races where every missing wall is five seconds, then the Quarry Pit for double points. Twenty minutes in the pits each time.', wants: 'tower', purse: 1500, program: LAY_BY, disc: 'caravans', tier: 1 },
+    names: ['Sal Brannigan', 'Ray Diator', 'Belle Vue', 'Al Fresco', 'Bill Board', 'Penny Farthing', 'Ozzie Fenn'], models: CAR_MODELS, skill: [0.68, 0.95], level: 0.9, grade: 1,
+  }, {
+    rounds: singles('caravans', 2, 'tower', 1500, [
+      ['tow-nat-oval', 'LONG VEHICLE', 'Five laps of the oval with six metres of caravan. It has two axles and its own ideas.', caravanRace(OVAL_TRACK, BIG_CARAVAN), 5],
+      ['tow-nat-pit', 'ROOM AT THE INN', 'The Pit, in the big ones. The last one still towing wins.', caravanDerby(PIT_BOWL, BIG_CARAVAN)],
+      ['tow-nat-circuit', 'CONTRAFLOW', 'Four laps of the test circuit, and the hairpin is not as wide as it was.', caravanRace(CIRCUIT, BIG_CARAVAN), 4],
+      ['tow-nat-eight', 'GIVE WAY', 'Three laps of the figure 8 with six metres of caravan. Nobody will.', caravanRace(EIGHT, BIG_CARAVAN), 3],
+      ['tow-nat-rally', 'CONTENTS MAY HAVE SETTLED', 'Three laps of the rallycross, five seconds a wall.', caravanRace(RALLY, BIG_CARAVAN, FINE), 3],
+    ]),
+    final: { id: 'tailback', title: 'THE GREAT TAILBACK', blurb: 'Three races with six metres of caravan on, then a derby in them for double points. Twenty minutes in the pits each time.', wants: 'tower', purse: 4000, program: TAILBACK, disc: 'caravans', tier: 2 },
+    names: ['June Petrov', 'Sal Brannigan', 'Miles Behind', 'Dee Tour', 'Roland Butter', 'Laine Closure', 'Ozzie Fenn'], models: CAR_MODELS, skill: [0.78, 0.97], level: 0.95, grade: 2,
+  }, {
+    rounds: singles('caravans', 3, 'tower', 4000, [
+      ['tow-min-clover', 'MINISTRY OF TRANSPORT', 'Four laps of the cloverleaf, five seconds a wall.', caravanRace(CLOVER, CARAVAN, FINE), 4],
+      ['tow-min-pit', 'SECOND HOMES', 'The Pit, in the big ones, with the people who have won it.', caravanDerby(PIT_BOWL, BIG_CARAVAN)],
+      ['tow-min-quarry', 'OFF THE BEATEN TRACK', 'Three laps of the sand quarry with a teardrop on. Both ledges, every time.', caravanRace(QUARRY, SMALL_CARAVAN), 3],
+      ['tow-min-rally', 'THE WHITE LINE', 'Four laps of the rallycross with six metres of caravan, five seconds a wall.', caravanRace(RALLY, BIG_CARAVAN, FINE), 4],
+      ['tow-min-ledge', 'PLANNING PERMISSION', 'The Quarry Pit with a four-berth on. Last one still towing.', caravanDerby(QUARRY_PIT)],
+    ]),
+    final: { id: 'dunroamincup', title: 'THE DUNROAMIN CUP', blurb: 'Three races and two derbies, all three kinds of caravan, one banger, and one visit to the pits, after the third.', wants: 'tower', purse: 10000, program: DUNROAMIN, disc: 'caravans', tier: 3 },
+    names: ['June Petrov', 'Sal Brannigan', 'Norman Conquest', 'Crystal Clear', 'Rhoda Works', 'Hugo First', 'Ozzie Fenn'], models: CAR_MODELS, skill: [0.86, 1], level: 1, grade: 3,
+  }],
 };
 for (const l of LEAGUES.monsters) for (const p of l.rounds) if (p.def!.id.includes('sprint')) p.knockout = true;
 /** Against the clock, for medals: one for each league. They pay like its events do, and score nothing */
@@ -247,10 +299,16 @@ export const CHALLENGES: Record<Discipline, Poster[]> = {
     alone(0, 'monster', 400, CLEAR_EIGHT, 'Eight cars and three goes at them. Gold for clearing them first time, silver for the second, bronze for the third.'),
     alone(1, 'monster', 900, ON_EDGE, 'The Crush Yard, on two side wheels. Bronze for staying up 3 seconds, silver for 6, gold for 10, and 90 seconds to do it in.'),
   ],
+  caravans: [
+    alone(0, 'tower', 250, CROCKERY, 'Two laps of the figure 8 with a caravan on, and seven people without one. Bronze for 5 things still in it, silver for 9, gold for all 12.'),
+    alone(1, 'tower', 600, PITCHED, 'The Campsite has one pitch left. Back a caravan on to it in 2 minutes for bronze, 65 seconds for silver, 40 for gold. Five seconds for every neighbour you hit.'),
+    alone(2, 'tower', 1500, FERRY, 'Two laps of the rallycross with six metres of caravan on. Bronze under 1:35, silver under 1:21, gold under 1:14.'),
+  ],
 };
 const champion = (name: string, model: CarModel, color: string, number: number, loadout: Partial<Loadout> = {}): Regular => ({ name, model, color, number, loadout: { ...DEFAULT_LOADOUT, ...loadout }, pers: rollPersonality(new Rng(number), { skill: 0.97, aggression: 0.85, consistency: 0.95 }) });
 const LENNY = champion('Big Lenny', HEARSE, '#17171b', 13, { fitted: { power: 1 } }), DUSTY = champion('Dusty Rhoads', RAID_TRUCK, '#d9a066', 99, { fitted: { power: 1, brakes: 2 } });
 const ROSA = champion('Rosa Vega', LIGHT_MONSTER, '#e84393', 21, { fitted: { grip: 1 } }), ARTHUR = champion('Arthur Itis', OLD_MONSTER, '#5b7f95', 74, { fitted: { power: 2, springs: 1 } }), FRANK = champion('Frank Furter', HEAVY_MONSTER, '#d8322a', 57, { fitted: { power: 2, brakes: 1 } });
+const JUNE = champion('June Petrov', DRIVEN_COACH, '#2f6f73', 52);
 /** One against one, for what the other one drives. Mostly with the champion, for whoever has won the Ministry league. Won once, and never lost again */
 export const DUELS: Record<Discipline, Poster[]> = {
   bangers: [{ id: 'lastride', title: 'THE LAST RIDE', blurb: 'Big Lenny wants a word. One against one in The Pit, first to win two, with fifteen minutes in the pits between.', wants: 'banger', purse: 5000, tier: 3, program: LAST_RIDE, against: LENNY }],
@@ -261,6 +319,7 @@ export const DUELS: Record<Discipline, Poster[]> = {
     { id: 'grandadduel', title: 'RESPECT YOUR ELDERS', blurb: 'Arthur Itis and Grandad were doing this before you were born. Two wheels, the big jump and freestyle. First to win two.', wants: 'monster', purse: 5000, tier: 3, from: 3, level: 0.95, program: bestOf('RESPECT YOUR ELDERS', ['tiptoe', 'TIPTOE'], ['bigjump', 'JUMP'], ['domeshow', 'FREESTYLE']), against: ARTHUR },
     { id: 'barryduel', title: 'LAST ORDERS AT THE VAN', blurb: 'Frank Furter has shut the hatch and started Fat Barry. Crushing, a sprint and more crushing. First to win two.', wants: 'monster', purse: 7500, tier: 3, level: 1, program: bestOf('LAST ORDERS AT THE VAN', ['crushshow', 'CRUSHING'], ['lanes', 'SPRINT'], ['crushshow', 'CRUSHING']), against: FRANK },
   ],
+  caravans: [{ id: 'duchessduel', title: 'NO HANGERS ON', blurb: 'June Petrov tows a caravan behind a coach called Duchess, and has never lost either. A derby, a race round the oval, a derby. First to win two.', wants: 'tower', purse: 5000, tier: 3, level: 1, program: bestOf('NO HANGERS ON', ['towpit', 'LAST ONE TOWING'], ['caravans', 'THE OVAL', 3], ['towpit', 'LAST ONE TOWING']), against: JUNE }],
 };
 export const LEGENDS = DISCIPLINES.flatMap((d) => DUELS[d].map((p) => p.against!.model));
 export const LEAGUE_POSTERS = DISCIPLINES.flatMap((d) => LEAGUES[d].flatMap((l) => [...l.rounds, l.final]));

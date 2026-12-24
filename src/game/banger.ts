@@ -1,5 +1,5 @@
 import { Car } from '../sim/car';
-import { CAR_MODELS, CarModel, modelHandling } from '../sim/data';
+import { BIG_CARAVAN, CAR_MODELS, CarModel, SMALL_CARAVAN, modelHandling } from '../sim/data';
 import { DEFAULT_LOADOUT, Loadout } from '../sim/damage';
 import type { Handling } from '../sim/types';
 import { Rng } from '../sim/vec';
@@ -10,18 +10,20 @@ import { CRUSH_SHOW, DOME_SHOW, showFor } from './events/freestyle';
 import { Mark, judgedTable, othersAt, ranked } from './events/judged';
 import { TIPTOE } from './events/challenges';
 import { BIG_JUMP, jumpFrom } from './events/jump';
-import { DERBY, PIT } from './events/derby';
+import { DERBY, PIT, caravanDerby } from './events/derby';
 import { EventDef, Results, Run, Series, Store, YELLOW } from './events/event';
 import { heatAgainst, SPRINT_RACE } from './events/sprint';
-import { CIRCUIT, CLOVER, CRUSH, DOME, LOOP, PROVING, QUARRY, QUARRY_PIT, RALLY, RATTLESNAKE, SHORT } from './events/places';
-import { CARAVAN_OVAL, FIGURE8, OVAL, race } from './events/race';
+import { CIRCUIT, CLOVER, CRUSH, DOME, EIGHT, LOOP, OVAL_TRACK, PIT_BOWL, PROVING, QUARRY, QUARRY_PIT, RALLY, RATTLESNAKE, SHORT } from './events/places';
+import { CARAVAN_OVAL, FIGURE8, FINE, OVAL, caravanRace, race } from './events/race';
 import { MINE, OUT, caravanOf, driver, head, rankLcs, row } from './events/results';
 import { bring, handlingOf, lineUp, makeRoom } from './events/start';
 import { Job, Night, NightVenue, jobsFor, restBetweenEvents } from './night';
 import { PREP_BUDGET, prepCost, prepSlots, prepSummary, setPrep } from './prep';
 
 export const VENUES: Record<NightVenue, EventDef> = { oval: OVAL, figure8: FIGURE8, caravans: CARAVAN_OVAL, pit: PIT, rallycross: race(RALLY), circuit: race(CIRCUIT), desert: race(LOOP), cloverleaf: race(CLOVER), quarry: race(QUARRY), shortcourse: race(SHORT), rattlesnake: race(RATTLESNAKE), proving: race(PROVING), quarrypit: { ...DERBY, id: 'quarrypit', label: 'QUARRY PIT: LAST CAR STANDING', arena: QUARRY_PIT.arena },
-  crushshow: showFor(CRUSH, 60, CRUSH_SHOW), domeshow: showFor(DOME, 60, DOME_SHOW), lanes: SPRINT_RACE, bigjump: BIG_JUMP, biggerjump: jumpFrom(10), tiptoe: TIPTOE };
+  crushshow: showFor(CRUSH, 60, CRUSH_SHOW), domeshow: showFor(DOME, 60, DOME_SHOW), lanes: SPRINT_RACE, bigjump: BIG_JUMP, biggerjump: jumpFrom(10), tiptoe: TIPTOE,
+  toweight: caravanRace(EIGHT), towpit: caravanDerby(PIT_BOWL), layrally: caravanRace(RALLY, SMALL_CARAVAN, FINE), laycircuit: caravanRace(CIRCUIT, SMALL_CARAVAN, FINE), layquarrypit: caravanDerby(QUARRY_PIT, SMALL_CARAVAN),
+  bigoval: caravanRace(OVAL_TRACK, BIG_CARAVAN), bigeight: caravanRace(EIGHT, BIG_CARAVAN), bigpit: caravanDerby(PIT_BOWL, BIG_CARAVAN), bigrally: caravanRace(RALLY, BIG_CARAVAN, FINE) };
 const $ = (id: string) => document.getElementById(id)!;
 
 /** What a night needs from the game around it */
