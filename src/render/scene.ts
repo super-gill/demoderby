@@ -415,6 +415,19 @@ export abstract class Scene {
     }
   }
 
+  /** the air that gets out from under a cushion takes whatever is lying about with it: spray, or dust */
+  private blowOut(c: Car, dt: number) {
+    const { air } = c.rig, { over } = air, q = c.model.cushion!, low = air.borne > 0.3;
+    if (!low || air.full < 0.3) return;
+    const loose = over ? 1 : this.arena.terrain ? 0.5 : 0.16, n = air.full * loose * (26 + c.speed * 2.2) * dt;
+    for (let i = 0; i < n; i++) if (Math.random() < n - i) {
+      const a = Math.random() * Math.PI * 2, x = Math.cos(a), y = Math.sin(a), k = 1 / Math.max(Math.abs(x), Math.abs(y)), p = c.toWorld((x * k * q.long) / 2 * 1.05, (y * k * q.wide) / 2 * 1.1);
+      const f = c.forward, r = c.right, out = 2 + Math.random() * 3.5, vx = (f.x * x + r.x * y) * out + c.vel.x * 0.35, vy = (f.y * x + r.y * y) * out + c.vel.y * 0.35;
+      if (over) this.sling(over.of === 'mud', p.x, p.y, over.level + 0.05, vx, vy, 0.8 + Math.random() * 2.4, over.of === 'mud' ? 0.35 : 0.6);
+      else this.emit('dust', p.x, p.y, Math.max(0, c.z) + 0.1, vx, vy, 0.4 + Math.random() * 0.7, 0.7 + Math.random() * 0.8, 0.5 + c.speed * 0.015, this.dirt);
+    }
+  }
+
   /** Per-frame continuous effects: skids, smoke, steam, fire, leaks. */
   protected carEffects(c: Car, dt: number) {
     const prev = this.prevWheels.get(c.id);
@@ -425,6 +438,7 @@ export abstract class Scene {
     const soak = c.rig.soak, was = this.muck.get(c.id) ?? 0, muddy = soak?.pool.of === 'mud' ? Math.min(1, was + dt * (0.15 + c.speed * 0.05)) : soak ? Math.max(0, was - dt * 0.5) : was - was * dt * 0.012;
     if (was || muddy) this.muck.set(c.id, muddy);
     if (soak) this.wash(c, soak, dt);
+    if (c.model.cushion) this.blowOut(c, dt);
     else if (muddy > 0.5 && prev && c.speed > 1 && c.rig.gear.down) for (const i of ends) this.skid(prev[i], cur[i], c.model.monster ? c.model.monster.tyreWidth * 0.9 : 0.24, MUDDY, (muddy - 0.5) * 0.25);
     if (prev && !soak) {
       const dirt = this.arena.terrain instanceof SoftGround ? this.arena.terrain : null;

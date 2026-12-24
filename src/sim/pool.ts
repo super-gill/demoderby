@@ -58,6 +58,8 @@ const MOST = 0.4;
 const UNDER = 0.6;
 /** the lie of the lumps in a surface at a point, -1 to 1: a few metres from one to the next, whichever way they are crossed */
 const lumps = (x: number, y: number) => (Math.sin(x * 0.95 + Math.sin(y * 0.6)) + Math.sin(y * 0.95 + Math.sin(x * 0.6))) / 2;
+/** how far the surface of a pool is above its level at a point, m */
+export const chop = (q: Pool, x: number, y: number) => LIQUIDS[q.of].chop * lumps(x, y);
 
 /** how a vehicle is in it: added up over a frame by whoever wants to show it */
 export interface Soak {
@@ -104,7 +106,7 @@ export function wade(c: Car, body: Body, gear: Wheels, pools: Pool[], reach: num
     const r = body.out(q.x, q.y, q.z), x = p[0] + r[0], y = p[1] + r[1], on = near.find((o) => inPool(o, x, y));
     if (!on) continue;
     // upside down it is the other side of it that is lowest
-    const deep = on.level + LIQUIDS[on.of].chop * lumps(x, y) - (p[2] + r[2]) + (body.Z[2] < 0 ? q.tall * -body.Z[2] : 0);
+    const deep = on.level + chop(on, x, y) - (p[2] + r[2]) + (body.Z[2] < 0 ? q.tall * -body.Z[2] : 0);
     if (deep <= 0) continue;
     // (a wheel that is steered goes, paddles and drags the way it is pointing, which is all there is to steer by when it floats)
     const st = q.tread >= 0 ? gear.steered[q.tread] : 0, cs = Math.cos(st), sn = Math.sin(st), fx = ahead * cs - across * sn, fy = across * cs + ahead * sn;

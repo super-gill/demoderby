@@ -106,6 +106,15 @@ Ground that can be dug goes below 0, and a block's `top` is 0 where the block is
 
 How deep it goes, how much weight matters to that and how hard it drags are one setting for every arena (`DIRT`), with sliders in the tuning panel (T).
 
+## Hovercraft
+Flo stands on air and is pushed by a fan. Both are engine parts in `src/sim/air.ts` that any model can have, with or without wheels: give it a `cushion`, a `fan` or both (`share` says how much of the engine goes to the fan rather than the wheels), and `afloat` if it has no wheels at all.
+
+- **Cushion**: fifteen places under the hull. A lift fan pumps air in and it leaks out through the gap under the skirt, so the lower it sits the harder it is held up. Pushing is always square to what is underneath, so it slides down hills. It stands on ground, ramps, other vehicles, water and mud. It dents water, and has to climb over its own wave to get going. Dents in the hull let air out.
+- **Fan**: push, limited by power, with fins, rudders and a flap in the air behind it. They bite on moving air only, so steering needs power.
+- **Driver helps**: the rudders are moved to get the rate of turn asked for, the fan is blipped if there is steering and no power, and off the ground the flap stops it pitching (it does not level it). The handbrake shuts off the lift, which drops it on its belly. The brake pedal turns the push round.
+- **Rivals**: `glide` in `src/game/ai/driver.ts` drives whatever `drifts`, by pointing the push at the difference between how it is moving and how it wants to be.
+- Drawn by `src/render/hover.ts`: `buildHover` for what keeps still, `drawHover` for skirt, blades and rudders.
+
 ## Every other vehicle
 
 `src/sim/garage.ts` lists everything the player can drive, by kind (`EVERYTHING`, `kindOf`). A new vehicle is a `CarModel` in `src/sim/data.ts` and a place in there; the menu, events and checks read the list. `cls` or `id` picks what is bolted on over the plain body, in `TRIMS` in `src/render/offroad.ts`.

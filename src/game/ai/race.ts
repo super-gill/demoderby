@@ -3,7 +3,7 @@ import { Arena } from '../../sim/arena';
 import { ControlInput } from '../../sim/types';
 import { clamp, wrapAngle } from '../../sim/vec';
 import { World } from '../../sim/world';
-import { AIDriver, AIProfile } from './driver';
+import { AIDriver, AIProfile, drifts, glide, pulls } from './driver';
 
 const G = 9.81;
 
@@ -12,6 +12,7 @@ interface Plan {
   n: number;
   tx: Float32Array; ty: Float32Array; // unit tangent
   off: Float32Array; // racing line, metres left (+) of the centre line
+  bend: Float32Array; // how sharply it bends, 1/m, + to the left
   vmax: Float32Array; // corner speed limit after braking pass
 }
 const plans = new WeakMap<AIDriver, { arena: Arena; tow: boolean; plan: Plan }>();
@@ -50,7 +51,7 @@ function buildPlan(arena: Arena, me: Car, d: AIDriver): Plan {
   const h = me.handling;
   // (a tall one goes up on two wheels before its tyres let go)
   const tips = (0.8 * (me.model.width / 2 - 0.22)) / h.cgHeight;
-  const mu = Math.min(Math.min(h.gripFront, h.gripRear) * arena.surfaceGrip * 0.92, tips) * (me.towing ? TOWING : 1);
+  const mu = drifts(me) ? pulls(me) : Math.min(Math.min(h.gripFront, h.gripRear) * arena.surfaceGrip * 0.92, tips) * (me.towing ? TOWING : 1);
   const pace = 0.74 + d.p.skill * 0.22;
   const vmax = new Float32Array(n);
   for (let i = 0; i < n; i++) {
@@ -65,7 +66,7 @@ function buildPlan(arena: Arena, me: Car, d: AIDriver): Plan {
       const nx = vmax[(i + 1) % n];
       vmax[i] = Math.min(vmax[i], Math.sqrt(nx * nx + 2 * decel * 2));
     }
-  return { n, tx, ty, off, vmax };
+  return { n, tx, ty, off, bend: ks, vmax };
 }
 
 function planFor(d: AIDriver, w: World, me: Car) {
@@ -234,12 +235,14 @@ export function makeRaceProfile(opts: RaceOptions): AIProfile {
         }
       }
 
+      if (drifts(me)) return glide(me, { x: tgx, y: tgy }, Math.max(4, vt), -plan.bend[j]);
+
       let throttle = 0, brake = 0;
       if (speed < vt - 1) throttle = 1;
       else if (speed < vt + 0.5) throttle = 0.45;
       else brake = clamp((speed - vt) / 6, 0.15, 1);
       // throttle control: ease off when the rear lights up or the car is sideways
-      const rearSpin = Math.max(me.wheels[2].spin, me.wheels[3].spin);
+      const rearSpin = Math.max(0, ...me.wheels.slice(2, 4).map((w) => w.spin));
       const vR = me.vel.x * -f.y + me.vel.y * f.x;
       const beta = Math.abs(Math.atan2(vR, Math.max(Math.abs(vF), 1)));
       // (a slide builds instead of settling by itself, so it is caught early)

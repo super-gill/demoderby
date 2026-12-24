@@ -66,6 +66,8 @@ const DIRT_RANGES: [keyof DirtFeel, string, number, number, number, string][] = 
 
 /** what only wheels have: tracks are joined for good, and only the steering parts them */
 const WHEELED: (keyof Handling)[] = ['diffFront', 'diffRear', 'diffCentre'];
+/** and those that mean nothing with no wheels at all */
+const TYRED: (keyof Handling)[] = ['gripFront', 'gripRear', 'peakSlip', 'slideGrip', 'handbrakeGrip', 'loadSensitivity', 'relaxLength', 'brakeForce', 'rollGain', 'rollFreq', 'rollDamping', 'rollBalance', 'pitchGain', 'pitchFreq', 'pitchDamping', 'wheelbase', 'revs', 'steerHighSpeed', 'counterSteer'];
 
 const STORE = 'demoderby.handling.v1', DIRT_STORE = 'demoderby.dirt.v1';
 
@@ -130,7 +132,7 @@ export class TunePanel {
     let html = `<h3>HANDLING: ${c.model.name.toUpperCase()}</h3><div class="hint">Changes apply live and are saved per car.</div>`;
     html += `<label>Preset<select id="tPreset" style="grid-column: span 2">${Object.keys(HANDLING_PRESETS).map((p) => `<option>${p}</option>`).join('')}</select></label>`;
     const tracks = c.model.monster?.tracks;
-    if (!tracks) html += `<label>Drive<select id="tDrive" style="grid-column: span 2">${['RWD', 'FWD', 'AWD'].map((d) => `<option ${h.drive === d ? 'selected' : ''}>${d}</option>`).join('')}</select></label>`;
+    if (!tracks && !c.model.afloat) html += `<label>Drive<select id="tDrive" style="grid-column: span 2">${['RWD', 'FWD', 'AWD'].map((d) => `<option ${h.drive === d ? 'selected' : ''}>${d}</option>`).join('')}</select></label>`;
     const slider = (of: 'show' | 'dirt', k: string, label: string, lo: number, hi: number, step: number, value: number, hint = '') =>
       `<label title="${hint}">${label}<input type="range" data-${of}="${k}" min="${lo}" max="${hi}" step="${step}" value="${value}"><span class="v">${value}</span></label>`;
     if (this.inShow) {
@@ -143,10 +145,13 @@ export class TunePanel {
       html += `<button id="tDirt">Dirt defaults</button>`;
     }
     for (const [g, ranges] of GROUPS) {
+      if (c.model.afloat && ranges.every(([k]) => WHEELED.includes(k) || TYRED.includes(k))) continue;
       html += `<h3>${g}</h3>`;
       for (const [k, label, lo, hi, step, hint] of ranges) {
-        if (tracks && WHEELED.includes(k)) continue;
-        html += `<label title="${hint}">${label}<input type="range" data-k="${k}" min="${lo}" max="${Math.max(hi, +modelHandling(c.model)[k] * 1.5)}" step="${step}" value="${h[k]}"><span class="v" id="v_${k}">${(+h[k]).toFixed(step < 0.1 ? 2 : step < 1 ? 1 : 0)}</span></label>`;
+        const stock = +modelHandling(c.model)[k];
+        if ((tracks || c.model.afloat) && WHEELED.includes(k)) continue;
+        if (c.model.afloat && TYRED.includes(k)) continue;
+        html += `<label title="${hint}">${label}<input type="range" data-k="${k}" min="${stock < lo ? stock * 0.5 : lo}" max="${Math.max(hi, stock * 1.5)}" step="${step}" value="${h[k]}"><span class="v" id="v_${k}">${(+h[k]).toFixed(step < 0.1 ? 2 : step < 1 ? 1 : 0)}</span></label>`;
       }
     }
     const L = c.damage.loadout;

@@ -12,6 +12,7 @@ import { LEVEL, buildCliff, buildRock, buildScenery, buildTerrain, shadeTerrain 
 import { CROWD, Eye, GLOW, IDENTITY, Mat, Mesh, P3, Program, Tris, eyeAt, frame, ortho, perspective, toScreen } from './gl';
 import { Pools } from './pools';
 import { Scene } from './scene';
+import { drawHover } from './hover';
 import { drawTracks } from './tank';
 
 const pack = Tris.pack;
@@ -506,8 +507,8 @@ export class Renderer extends Scene {
   private place(c: Car): Mat {
     const { F, Y, Z, p } = c.rig.body, H = c.handling.cgHeight;
     if (c.truck) return frame(F, Y, Z, p.map((q, k) => q - Z[k] * H));
-    // a trailer is drawn just as it is, or its coupling would not meet the ball
-    if (c.model.trailer) return frame(F, Y, Z, p.map((q, k) => q - Z[k] * H));
+    // a trailer is drawn just as it is, or its coupling would not meet the ball, and what has no wheels has no springs to lean on
+    if (c.model.trailer || c.model.afloat) return frame(F, Y, Z, p.map((q, k) => q - Z[k] * H));
     // the lean on its springs is drawn larger than life, as it always has been. Slopes and rolls are drawn as they are
     const [l, r, rl, rr] = c.rig.gear.comp, down = this.sat(c) * (Scene.ROLL_VIS - 1);
     const nose = ((rl + rr - l - r) / 2 / c.handling.wheelbase) * down, tip = ((l + rl - r - rr) / 2 / (c.model.width - 0.44)) * down, h = c.model.wheelRadius;
@@ -548,6 +549,7 @@ export class Renderer extends Scene {
       seen.add(c.id);
       const m = this.modelOf(c), at = this.place(c), muck = this.muck.get(c.id) ?? 0;
       out.push({ m: m.body, at, muck });
+      if (c.model.cls === 'hover') drawHover(bits, c, (x, y, z) => [0, 1, 2].map((k) => at[k] * x + at[4 + k] * y + at[8 + k] * z + at[12 + k]));
       if (!c.truck) {
         const { body, gear } = c.rig, { F, Y, Z } = body;
         gear.spec.axles.forEach((ax, k) => [0, 1].forEach((side) => {

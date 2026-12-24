@@ -11,6 +11,7 @@ import { buildPair } from './pairs';
 import { bolted, buildTrim } from './offroad';
 import { buildRacingTank } from './racingtank';
 import { buildTank } from './tank';
+import { buildHover } from './hover';
 
 const pack = Tris.pack;
 type Fn = (x: number, y: number) => number;
@@ -173,6 +174,10 @@ export function buildBody(T: Tris, c: Car) {
   if (c.model.cls === 'tank') {
     const m = c.model, sq = c.damage.squash, waist = m.rideHeight + m.bodyHeight;
     return (m.make ? buildPair : m.open ? buildRacingTank : buildTank)(T, c, bolted(c, (x, y, z) => [x, y, sq ? sq.warp(x, y, z, waist) : z]), waist + m.cabinHeight);
+  }
+  if (c.model.cls === 'hover') {
+    const m = c.model, sq = c.damage.squash, waist = m.rideHeight + m.bodyHeight;
+    return buildHover(T, c, bolted(c, (x, y, z) => [x, y, sq ? sq.warp(x, y, z, waist) : z]));
   }
   const d = c.damage, df = d.deform, m = c.model, hl = df.hl, hw = df.hw, sq = d.squash;
   const wreck = c.wrecked, wear = 1 - Math.min(d.chassis, 1);

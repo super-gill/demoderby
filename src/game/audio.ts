@@ -9,6 +9,7 @@ export class Audio {
   private eng?: { o1: OscillatorNode; o2: OscillatorNode; f: BiquadFilterNode; g: GainNode };
   private noise?: AudioBuffer;
   private crowd?: { g: GainNode };
+  private fan?: { f: BiquadFilterNode; g: GainNode };
 
   init() {
     if (this.ctx) { this.ctx.resume(); return; }
@@ -35,6 +36,13 @@ export class Audio {
     const cg = ctx.createGain(); cg.gain.value = 0.02;
     src.connect(bp); bp.connect(cg); cg.connect(this.master); src.start();
     this.crowd = { g: cg };
+
+    // a big fan: the same hiss, chopped up lower down
+    const fs = ctx.createBufferSource(); fs.buffer = this.noise; fs.loop = true; fs.playbackRate.value = 0.7;
+    const ff = ctx.createBiquadFilter(); ff.type = 'bandpass'; ff.frequency.value = 300; ff.Q.value = 1.1;
+    const fg = ctx.createGain(); fg.gain.value = 0;
+    fs.connect(ff); ff.connect(fg); fg.connect(this.master); fs.start();
+    this.fan = { f: ff, g: fg };
   }
 
   toggleMute() {
@@ -57,6 +65,11 @@ export class Audio {
     else if (c.model.monster?.tracks) base = c.wrecked ? 0 : (base + (c.rig.gear.turning ? 14 : 0)) * 0.42; // a very big diesel, working hard to turn
     else if (c.truck) base *= 0.62; // big lazy V8
     if (c.model.bus) base *= 0.5; // slow-revving diesel
+    const { air } = c.rig, blow = c.model.fan ? Math.abs(air.push) / (c.handling.maxDriveForce * c.model.fan.share) : 0;
+    // a fan holds its engine to its own speed, whatever the ground is doing
+    if (c.model.fan?.share === 1) base = c.wrecked ? 0 : 62 + blow * 95;
+    this.fan!.f.frequency.setTargetAtTime(240 + blow * 900 + air.full * 80, t, 0.08);
+    this.fan!.g.gain.setTargetAtTime(c.wrecked ? 0 : blow * 0.3 + air.full * (c.model.cushion ? 0.06 : 0), t, 0.08);
     base *= 1 + (Math.random() - 0.5) * dmg * 0.25; // rough running
     this.eng.o1.frequency.setTargetAtTime(base, t, 0.05);
     this.eng.o2.frequency.setTargetAtTime(base * 0.5, t, 0.05);

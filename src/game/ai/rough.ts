@@ -4,7 +4,7 @@ import { poseOf, setUpright } from '../../sim/pose';
 import type { ControlInput } from '../../sim/types';
 import { Vec, clamp, lerp, wrapAngle } from '../../sim/vec';
 import type { World } from '../../sim/world';
-import type { AIDriver, AIProfile } from './driver';
+import { type AIDriver, type AIProfile, drifts, glide, pulls } from './driver';
 
 /** how much of the road a racing line leaves at each edge, m */
 const EDGE = 3.5;
@@ -110,7 +110,7 @@ function flight(c: Course, k: number, v: number): { hit: number; on: number } | 
 
 /** Reads the whole course once: corners by grip, crests by how hard the landing would be, then the braking for both. */
 function plan(arena: Arena, me: Car, skill: number): Float32Array {
-  const t = mannerOf(me, arena), c = survey(arena, !!t.slides), n = c.n, mu = Math.min(me.handling.gripFront, me.handling.gripRear) * arena.surfaceGrip, tight = t === INDOORS ? walled(arena.trackWidth!) : 1;
+  const t = mannerOf(me, arena), c = survey(arena, !!t.slides), n = c.n, mu = drifts(me) ? pulls(me) * 1.5 : Math.min(me.handling.gripFront, me.handling.gripRear) * arena.surfaceGrip, tight = t === INDOORS ? walled(arena.trackWidth!) : 1;
   const lateral = t.slides ? lerp(t.slides[0], t.slides[1], skill) : mu * lerp(0.42, 0.68, skill) * tight, nerve = lerp(3.2, 6.4, skill) * t.nerve, top = lerp(21, TOP, skill) * tight, slow = t.slides ? G * lerp(0.3, 0.6, skill) : mu * G * lerp(0.35, 0.55, skill) * t.slow;
   const dare = new Float32Array(n), land: { i: number; to: number }[] = [];
   for (let i = 0; i < n; i++) {
@@ -227,6 +227,7 @@ export const RoughProfile: AIProfile = {
     const fast = speed - want;
     const hot = me.damage.temp - 104, ease = hot > 0 ? clamp(1 - hot / 18, 0.3, 1) : 1;
     if (t.slides) { const k = slideTo(me, c, i, m.lane, half, want, cap < speed, line); return { ...k, throttle: k.throttle * ease }; }
+    if (drifts(me)) { const k = glide(me, { x: line[j].x - c.ty[j] * o, y: line[j].y + c.tx[j] * o }, want, -c.bend[j]); return { ...k, throttle: k.throttle * ease }; }
     let throttle = fast < -0.7 ? 1 : fast < 0.6 ? 0.45 : 0;
     if (Math.abs(slide) > t.loose) throttle *= 0.5;
     return { throttle: throttle * ease, brake: fast > 1.5 ? clamp(fast / 6, 0.2, 1) : 0, steer: clamp(steer, -1, 1), handbrake: false };

@@ -67,6 +67,8 @@ export const CONSTRUCTIONS = {
   tubular: { name: 'Tubular chassis', strength: { nose: 2.3, middle: 2.8, tail: 2.3, roof: 2.8 }, skin: SKINS.composite, stiff: 0.35, tubes: TUBES },
   /** a box of thick welded plate that is its own frame, thickest where it faces what it is driven at and thinnest on top */
   hull: { name: 'Armoured hull', strength: { nose: 6, middle: 4.5, tail: 3.5, roof: 3.5 }, skin: SKINS.armour, stiff: 0.12 },
+  /** one moulded tub of glass fibre with foam in it, and a fat skirt all the way round to bounce off things with */
+  tub: { name: 'Moulded tub', strength: { nose: 3, middle: 3, tail: 2.6, roof: 1.6 }, skin: SKINS.fibreglass },
   /** caravans: a light steel frame with a wooden box on it, held together by habit */
   caravan: { name: 'Plywood box on a chassis', strength: { nose: 0.2, middle: 0.16, tail: 0.18, roof: 0.1 }, skin: SKINS.board, hollow: true },
 } satisfies Record<string, Construction>;

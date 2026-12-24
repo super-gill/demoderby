@@ -1,3 +1,4 @@
+import { Air, Below } from './air';
 import { Body, V3, dot3 } from './body';
 import type { Car } from './car';
 import { Balance } from './balance';
@@ -42,6 +43,8 @@ const HAULED = 0.8;
 export class Rig implements Solid {
   body = new Body();
   gear = new Wheels();
+  /** the cushion it rides on and the fan that pushes it, if it has either */
+  air = new Air();
   boxes: Solid['boxes'] = [];
   reach = 0;
   beside: Solid['beside'] = new Set();
@@ -113,12 +116,16 @@ export class Rig implements Solid {
     const f = this.car.damage.structure.stiff, d = this.car.damage.deform;
     if (f) d.limit = d.stock.map((l) => l * f);
     this.boxes = boxesOf(this.car);
+    this.air.dent(this.car);
   }
 
   /** stand it upright on whatever ground is where the car says it is */
   set(land: Land) { this.fit(); this.place(land.arena.terrain && !land.arena.terrain.level(this.car.pos.x, this.car.pos.y, this.reach) ? this.highest(land) + 0.05 : 0); this.placed = true; this.tow?.follow(land); }
   /** the highest bit of ground under its wheels */
-  private highest(land: Land) { return Math.max(...this.car.wheels.map((_, i) => { const w = this.car.wheelBase(i), p = this.car.toWorld(w.x, w.y); return land.floor(p.x, p.y); })); }
+  private highest(land: Land) { return Math.max(...this.feet().map((p) => land.floor(p.x, p.y))); }
+
+  /** where it stands: each of its wheels, or the corners of its cushion */
+  private feet() { const c = this.car; return c.model.afloat ? Air.corners(c) : c.wheels.map((_, i) => { const w = c.wheelBase(i); return c.toWorld(w.x, w.y); }); }
 
   /** stand it upright where the car says it is, on ground at height `floor`, moving as the car is */
   place(floor: number) {
@@ -128,6 +135,7 @@ export class Rig implements Solid {
     b.w = [0, 0, c.angVel];
     b.aim(c.angle, 0, 0);
     this.gear.reset();
+    this.air.reset();
     this.aboard.clear();
     this.said = false; this.stood = []; this.packed = []; this.presses = []; this.landed = null;
     this.tipped = this.scraping = false; this.tippedFor = 0;
@@ -220,14 +228,25 @@ export class Rig implements Solid {
       under.slope = (x, y, z, on) => (flat || on || !under.gives!(x, y, z) ? firm(x, y, z, on) : dirt.lie(x, y, wide, tall, axle[0], axle[1], this.packed[wheel]));
     }
     if (land.arena.terrain) {
-      const g = this.gear.spec.corners.map((i) => land.floor(c.wheels[i].x, c.wheels[i].y));
-      this.slope = { pitch: Math.atan((g[0] + g[1] - g[2] - g[3]) / 2 / h.wheelbase), roll: Math.atan((g[1] + g[3] - g[0] - g[2]) / 2 / this.gear.spec.track) };
+      const q = c.model.afloat ? Air.corners(c) : this.gear.spec.corners.map((i) => c.wheels[i]), g = q.map((o) => land.floor(o.x, o.y)), long = c.model.afloat ? c.model.cushion!.long * 0.8 : h.wheelbase;
+      this.slope = { pitch: Math.atan((g[0] + g[1] - g[2] - g[3]) / 2 / long), roll: Math.atan((g[1] + g[3] - g[0] - g[2]) / 2 / this.gear.spec.track) };
     }
     this.soak = land.arena.pools ? wade(c, b, this.gear, land.arena.pools, this.reach, dt) : null;
     surface *= slick(this.soak);
     const pedals = this.poise?.look(this, dt);
     this.gear.step(c, b, dt, under, flat, surface, pedals);
     this.poise?.act(this, dt);
+    if (c.model.cushion || c.model.fan) {
+      // the cushion spans ruts as bodywork does, and stands on whatever is under the hull and not up against it
+      const at: Below = (x, y, z) => {
+        const u = land.under(x, y, z, near);
+        let h = dirt instanceof SoftGround && !u.b ? dirt.bed(x, y, z) : u.h, on: Rig | null = null;
+        for (const o of below) { const top = o.top(x, y); if (top > h && top < z) { h = top; on = o; } }
+        return { h, on };
+      };
+      this.air.step(c, b, dt, at, land.arena.pools);
+      this.gear.down += this.air.down;
+    }
     const { spec, load } = this.gear;
     if (spec.squat !== 1) {
       // long soft arms throw more of its weight back under power, and forward under braking, than its height alone would.

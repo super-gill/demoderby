@@ -148,7 +148,7 @@ export function jobsFor(d: Damage): Job[] {
       bodge: { label: 'Kick the wheels', mins: 2, apply: (x) => { x.toe = x.toe.map((t) => t * 0.5); } },
     });
   }
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < d.wheels.length; i++) {
     const shift = Math.hypot(d.wheelShift[i].x, d.wheelShift[i].y);
     if (!d.wheelOff[i] && d.wheels[i] > 0.85 && shift < 0.08) continue;
     jobs.push({

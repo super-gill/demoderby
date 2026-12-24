@@ -2,7 +2,7 @@ import { Car } from '../../sim/car';
 import { ControlInput } from '../../sim/types';
 import { Vec, clamp, wrapAngle } from '../../sim/vec';
 import { World } from '../../sim/world';
-import { AIDriver, AIProfile } from './driver';
+import { AIDriver, AIProfile, drifts, glide } from './driver';
 
 /**
  * Arena derby: pick a victim, lead the aim, ram. Cautious drivers protect their radiator and
@@ -23,7 +23,7 @@ export const DerbyProfile: AIProfile = {
     const speed = me.speed, f = me.forward;
     const dm = me.damage;
     // which end still has wheels decides which way the car can actually push
-    const offF = +dm.wheelOff[0] + +dm.wheelOff[1], offR = +dm.wheelOff[2] + +dm.wheelOff[3];
+    const offF = +!!dm.wheelOff[0] + +!!dm.wheelOff[1], offR = +!!dm.wheelOff[2] + +!!dm.wheelOff[3];
     // (a coach keeps its engine in the tail, so it never does better backwards)
     const frontHurt = offR > offF ? false : offF > offR ? true : me.model.bus ? false : dm.crush.front > 75 - p.caution * 35 || (dm.loadout.radiator !== 'relocated' && dm.radiator < 0.2 + p.caution * 0.3) || dm.temp > 118;
 
@@ -82,6 +82,7 @@ export const DerbyProfile: AIProfile = {
       if (!w.arena.inside({ x: me.pos.x - f.x * 7, y: me.pos.y - f.y * 7 }, 2)) steer = clamp(steer * 0.3 + (d.rng.next() < 0.5 ? 0.6 : -0.6), -1, 1);
       return { throttle: 0, brake: Math.abs(diff) > 2.4 ? 0.5 : 1, steer, handbrake: false };
     }
+    if (drifts(me)) return glide(me, round ?? { x: tx, y: ty }, (round ? 9 : 13) + p.aggression * 6);
     const diff = wrapAngle(want - me.angle);
     let steer = clamp(diff * 2.0 + wobble, -1, 1);
     let throttle = (0.6 + p.aggression * 0.4) * (dm.temp > 112 ? 1 - p.caution * 0.5 : 1);

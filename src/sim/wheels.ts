@@ -126,6 +126,7 @@ const CLIMB = 1.2;
 export function chassisOf(c: Car): Chassis {
   if (c.model.monster) return truckOf(c);
   if (c.model.trailer) return trailerOf(c);
+  if (c.model.afloat) return bare(c);
   const h: Handling = c.handling, m = c.mass, H = h.cgHeight, L = h.wheelbase, a = L * (1 - h.cgFront), b = L * h.cgFront;
   const tip = m * G * H;
   const mode = (gain: number, freq: number, damping: number, least: number) => {
@@ -149,6 +150,12 @@ export function chassisOf(c: Car): Chassis {
   };
   const sag = (m * G * a * b) / pitch.K;
   return { axles: [axle(true), axle(false)], corners: [0, 1, 2, 3], centre: h.diffCentre, invI: [1 / roll.I, 1 / pitch.I, c.invInertia], droop: clamp(sag * 0.7, 0.07, 0.2), bump: 0.14, track: 2 * Math.max(pairAt(c.model, 0).y, pairAt(c.model, 1).y), rubber: Infinity, back: 1, blow: 3, closing: 1, opening: 1, most: 2.5, unsprung: 0, squat: 1, side: SIDEWALL, flywheel: WHEEL_MASS, heavy: false };
+}
+
+/** With no wheels there is only how hard it is to turn over: the same as a block of its size */
+function bare(c: Car): Chassis {
+  const { length: L, width: W, rideHeight, bodyHeight, cabinHeight } = c.model, m = (c.mass / 12) * c.handling.inertiaScale, T = rideHeight + bodyHeight + cabinHeight;
+  return { axles: [], corners: [], centre: 0, invI: [1 / (m * (W * W + T * T)), 1 / (m * (L * L + T * T)), c.invInertia], track: W, droop: 0, bump: 0, rubber: Infinity, back: 1, blow: 3, closing: 1, opening: 1, most: 0, unsprung: 0, squat: 1, side: SIDEWALL, flywheel: WHEEL_MASS, heavy: false };
 }
 
 /** The same for a trailer: axles anywhere along it, sharing what the coupling does not carry. `pitchFreq` is how fast it bobs on them */
@@ -443,6 +450,8 @@ export class Wheels implements Gear {
     if (ctl.throttle > 0) { if (vF < -0.5) brake = ctl.throttle; else want = Math.min(h.maxDriveForce, power / Math.max(Math.abs(vF), 1)) * ctl.throttle; }
     if (ctl.brake > 0) { if (vF > 0.8) brake = Math.max(brake, ctl.brake); else want -= Math.min(h.reverseForce, power / Math.max(Math.abs(vF), 1)) * ctl.brake * d.powerFactor(); }
     if (pedals?.dab) brake = Math.max(brake, pedals.dab);
+    // (whatever turns a fan is not turning wheels)
+    if (c.model.fan) want *= 1 - c.model.fan.share;
     // the engine turns the average of the wheels it drives. Spun up far enough it is out of revs
     let mean = 0;
     const { belt } = this.spec, one = belt && this.hold(c);

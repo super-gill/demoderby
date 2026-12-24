@@ -1,7 +1,7 @@
 import { Arena, bigJump, crushYard, stadium } from '../src/sim/arena';
 import { desertLoop } from '../src/sim/desert';
 import { Car } from '../src/sim/car';
-import { BAJA_BUG, BEACH_BUGGY, BUGGY, CAR_MODELS, CarModel, DRIVEN_COACH, HEAVY_MONSTER, HOT_ROD, LIGHT_MONSTER, LIGHT_TROPHY, MONSTER_TRUCK, OLD_MONSTER, RACING_TANKS, RAID_TRUCK, STADIUM_TRUCK, TANKS, THREE_WHEELER, TROPHY_TRUCK, TRUGGY } from '../src/sim/data';
+import { BAJA_BUG, BEACH_BUGGY, BUGGY, CAR_MODELS, CarModel, DRIVEN_COACH, HEAVY_MONSTER, HOT_ROD, HOVERCRAFT, LIGHT_MONSTER, LIGHT_TROPHY, MONSTER_TRUCK, OLD_MONSTER, RACING_TANKS, RAID_TRUCK, STADIUM_TRUCK, TANKS, THREE_WHEELER, TROPHY_TRUCK, TRUGGY } from '../src/sim/data';
 import { ControlInput } from '../src/sim/types';
 import { World } from '../src/sim/world';
 
@@ -76,6 +76,7 @@ export const VEHICLES: { model: CarModel; drives: Drive[] }[] = [
   { model: TROPHY_TRUCK, drives: [...DRIVES, ...SAND] },
   ...[...TANKS, ...RACING_TANKS].map((model) => ({ model, drives: DRIVES })),
   { model: THREE_WHEELER, drives: DRIVES },
+  { model: HOVERCRAFT, drives: [...DRIVES, ...SAND] },
   ...[BUGGY, TRUGGY, BAJA_BUG, BEACH_BUGGY, STADIUM_TRUCK, LIGHT_TROPHY, RAID_TRUCK, HOT_ROD].map((model) => ({ model, drives: [...DRIVES, ...SAND] })),
 ];
 

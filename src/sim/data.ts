@@ -2,7 +2,7 @@ import type { Build } from './build';
 import type { PanelId } from './damage';
 import { DEFAULT_HANDLING, Handling } from './types';
 
-export type CarClass = 'compact' | 'sedan' | 'estate' | 'pickup' | 'suv' | 'van' | 'coupe' | 'monster' | 'coach' | 'trophy' | 'tank' | 'caravan' | 'buggy' | 'truggy' | 'bug' | 'beach' | 'stadium' | 'raid' | 'trike' | 'hotrod';
+export type CarClass = 'compact' | 'sedan' | 'estate' | 'pickup' | 'suv' | 'van' | 'coupe' | 'monster' | 'coach' | 'trophy' | 'tank' | 'caravan' | 'buggy' | 'truggy' | 'bug' | 'beach' | 'stadium' | 'raid' | 'trike' | 'hotrod' | 'hover';
 
 /** nose: engine up front, tank at the back. tail: the other way about, tank between the axles. middle: all of it low down inside the frame, under the cockpit */
 export type Layout = 'nose' | 'tail' | 'middle';
@@ -87,6 +87,31 @@ export interface Trailer {
   aboard: string[];
 }
 
+/** A cushion of air under a skirt, pumped by a fan of its own that runs off the engine (air.ts). The handbrake shuts that off, and it sits down */
+export interface Cushion {
+  /** how much ground it covers, and how far ahead of the centre of mass the middle of that is, m */
+  long: number; wide: number; x?: number;
+  /** how high the skirt floats clear of level ground, m. From there up to `rideHeight` is skirt, which folds */
+  gap: number;
+  /** how many times the vehicle's weight it can hold with no gap at all. More is firmer */
+  spare: number;
+  /** how much moving up or down changes that, s/m: more settles sooner */
+  settle: number;
+}
+/** A big fan that pushes it along, with rudders behind (air.ts). Its strength is `maxDriveForce`, `reverseForce` and `enginePower`, as for wheels */
+export interface Fan {
+  /** where it pushes, m ahead of the centre of mass and above the ground */
+  x: number; z: number;
+  /** size of the fan, and of all the fins and rudders behind it, m2 */
+  disc: number; fin: number;
+  /** how fast the driver tries to turn it with the steering hard over, rad/s */
+  spin: number;
+  /** how long it takes to spin up, s */
+  spool: number;
+  /** share of the engine that goes to it. Any wheels get the rest */
+  share: number;
+}
+
 /** One axle's wheels */
 export interface Pair { y: number; radius: number; width: number }
 
@@ -147,6 +172,10 @@ export interface CarModel {
   open?: boolean;
   /** open exhausts, straight off the engine: where each ends. They are loud and spit flame */
   pipes?: [number, number, number][];
+  /** rides on air, and is pushed by it. Either can go on something with wheels, or `afloat` says that it has none */
+  cushion?: Cushion;
+  fan?: Fan;
+  afloat?: boolean;
   /** it has no engine and is towed */
   trailer?: Trailer;
   /** where on it a trailer couples up, m ahead of its middle and above the ground. Left out, that is a ball behind the back bumper, at the height the trailer needs */
@@ -645,6 +674,24 @@ export const RACING_AGATHA: CarModel = {
   },
 };
 
+/**
+ * A racing hovercraft: one seat, one skirt, one big fan. It has no wheels, so nothing holds it to the ground but the air it is
+ * standing on. It goes where it is pushed, which is not always where it is pointing.
+ */
+export const HOVERCRAFT: CarModel = {
+  id: 'flo', cls: 'hover', name: 'Flo', blurb: 'Racing hovercraft. A bathtub, a skirt and a very large fan. Land, mud and water are all the same to her, and so is your steering.',
+  tip: 'Turn early and power out: she goes where she is pushed. SPACE drops her on her belly to stop',
+  length: 3.5, width: 1.9, rideHeight: 0.4, bodyHeight: 0.24, shoulder: 0.1, noseDrop: 0.05, tailDrop: 0,
+  cabinFront: 0.62, cabinRear: -1.62, cabinInset: 0.24, cabinHeight: 0.88, rakeFront: 0.7, rakeRear: 0, tumble: 0.05, wheelRadius: 0.3,
+  doorFrom: 0, grille: 0, bumper: 'black', build: 'tub', layout: 'tail', afloat: true,
+  cushion: { long: 3.3, wide: 1.8, gap: 0.09, spare: 2.3, settle: 0.32 },
+  fan: { x: -1.3, z: 0.95, disc: 0.8, fin: 0.55, spin: 2.7, spool: 0.22, share: 1 },
+  handling: {
+    mass: 390, enginePower: 95, maxDriveForce: 2650, reverseForce: 1250, drag: 1.55, rolling: 60, brakeForce: 0, drive: 'RWD', wheelbase: 2.4, cgFront: 0.5, cgHeight: 0.56,
+    inertiaScale: 1.15, steerMax: 0.5, steerSpeed: 5, steerHighSpeed: 1, counterSteer: 0, restitution: 0.3,
+  },
+};
+
 /** every tank, and every racing one, in the order they are offered. The nth racer is the nth tank cut down */
 export const TANKS: CarModel[] = [TANK, MABEL, OLGA, COLETTE, DOT, AGATHA];
 export const RACING_TANKS: CarModel[] = [RACING_TANK, RACING_MABEL, RACING_OLGA, RACING_COLETTE, RACING_DOT, RACING_AGATHA];
@@ -692,6 +739,7 @@ export const PLAYER_MODELS: CarModel[] = [...CAR_MODELS, DRIVEN_COACH];
 /** how far ahead of the centre of mass each axle is, front to back. A track has one for each of the wheels in it */
 export function axlesAt(m: CarModel, h: { wheelbase: number; cgFront: number }): number[] {
   if (m.trailer) return m.trailer.axles;
+  if (m.afloat) return [];
   const a = h.wheelbase * (1 - h.cgFront), b = h.wheelbase * h.cgFront, t = m.monster?.tracks;
   if (!t) return [a, -b];
   return [a + t.ends[0].out, ...Array.from({ length: t.rollers }, (_, k) => a - h.wheelbase * (t.at?.[k] ?? k / (t.rollers - 1))), -b - t.ends[1].out];
@@ -699,7 +747,7 @@ export function axlesAt(m: CarModel, h: { wheelbase: number; cgFront: number }):
 /** the wheels on its front or back axle */
 export const pairAt = (m: CarModel, axle: number): Pair => ({ y: m.monster?.wheelY ?? m.width / 2 - 0.22, radius: m.wheelRadius, width: m.monster?.tyreWidth ?? 0.24, ...m.pairs?.[axle] });
 /** how many wheels it has altogether, left then right on each axle */
-export const wheelCount = (m: CarModel) => (m.trailer ? 2 * m.trailer.axles.length : m.monster?.tracks ? 2 * (m.monster.tracks.rollers + 2) : 4);
+export const wheelCount = (m: CarModel) => (m.afloat ? 0 : m.trailer ? 2 * m.trailer.axles.length : m.monster?.tracks ? 2 * (m.monster.tracks.rollers + 2) : 4);
 
 export const modelHandling = (m: CarModel): Handling => ({ ...DEFAULT_HANDLING, ...m.handling });
 

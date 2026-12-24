@@ -94,7 +94,7 @@ export class Pools {
   /** what everything in them has done to the surface since the last picture */
   step(world: World, dt: number) {
     for (const s of this.sheets) {
-      for (const c of world.cars) if (c.rig.soak?.pool === s.pool) { this.disturb(s, c, dt); s.busy = 12; }
+      for (const c of world.cars) if ((c.rig.soak?.pool ?? c.rig.air.over) === s.pool) { this.disturb(s, c, dt); s.busy = 12; }
       // left alone it goes flat, and then costs nothing
       if (s.busy <= 0) continue;
       s.busy -= dt;
@@ -110,20 +110,21 @@ export class Pools {
     const { pool, nx, ny, at, v } = s, mud = pool.of === 'mud', { body, gear } = c.rig, H = c.handling.cgHeight, m = c.model, reach = c.halfL + 2.5, f = c.forward, r = c.right, fast = Math.min(1, c.speed / 14);
     // water closes in again round what is only floating there
     const dent = mud ? 1 : fast, churn = Math.min(1, Math.abs(gear.tread[0] ?? 0) / 14);
-    const belly = body.p[2] - H + m.rideHeight - pool.level, foot = body.p[2] - H - pool.level, lane = gear.spec.axles[0], [x0, y0] = pool.box;
+    // (a cushion presses all of what is under it down, as deep as it stands in it itself)
+    const air = !!m.cushion && c.rig.air.borne > 0.3, belly = body.p[2] - H + (air ? 0 : m.rideHeight) - pool.level, foot = body.p[2] - H - pool.level, lane = gear.spec.axles[0], [x0, y0] = pool.box;
     const i0 = Math.max(1, Math.floor((c.pos.x - reach - x0) / CELL)), i1 = Math.min(nx - 2, Math.ceil((c.pos.x + reach - x0) / CELL)), j0 = Math.max(1, Math.floor((c.pos.y - reach - y0) / CELL)), j1 = Math.min(ny - 2, Math.ceil((c.pos.y + reach - y0) / CELL));
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const dx = x0 + i * CELL - c.pos.x, dy = y0 + j * CELL - c.pos.y, a = dx * f.x + dy * f.y, b = Math.abs(dx * r.x + dy * r.y), k = j * nx + i, q = k * KEPT;
       if (at[q + 1] < -0.1) continue;
-      const beyond = Math.max(Math.abs(a) - c.halfL, b - c.halfW), under = beyond < 0, tread = Math.abs(b - lane.y - lane.out) < lane.width / 2 + 0.15;
+      const beyond = Math.max(Math.abs(a) - c.halfL, b - c.halfW), under = beyond < 0, tread = !!lane && Math.abs(b - lane.y - lane.out) < lane.width / 2 + 0.15;
       if (under) {
         const to = clamp((tread ? foot : belly) * dent, -Math.min(MOST, Math.max(0, at[q + 1]) * 0.9), 0);
         if (to < 0) { const was = at[q]; at[q] = Math.min(was, was + (to - was) * Math.min(1, dt * (mud ? 14 : 9))); v[k] *= 0.5; }
-        at[q + 2] = Math.min(1, at[q + 2] + dt * (mud ? 6 : 8 * Math.max(fast, tread ? churn : 0)));
+        at[q + 2] = Math.min(1, at[q + 2] + dt * (mud ? 6 : 8 * Math.max(fast, tread ? churn : air ? 0.35 : 0)));
       } else if (beyond < 1.3) {
         // what was pushed out from under it stands up round the outside, most of all at the front
         const w = (1 - beyond / 1.3) * (a > c.halfL * 0.4 ? 1.5 : 0.8) * Math.min(1, c.speed / 5);
-        if (mud) at[q] = Math.min(0.2, at[q] + w * dt * 1.4); else { v[k] += w * dt * (9 + 16 * fast); at[q + 2] = Math.min(1, at[q + 2] + w * dt * 5 * fast); }
+        if (mud) at[q] = Math.min(0.2, at[q] + w * dt * (air ? 0.2 : 1.4)); else { v[k] += w * dt * (9 + 16 * fast); at[q + 2] = Math.min(1, at[q + 2] + w * dt * 5 * fast); }
       }
     }
   }

@@ -266,7 +266,10 @@ export class Hud {
       const n = d.wheels.length / 2, h = (L + 10) / n;
       for (let k = 0; k < n; k++) { const i = k * 2 + side; ctx.fillStyle = d.wheelOff[i] ? '#ff3b2a' : zoneColor((1 - d.wheels[i]) * 100); ctx.fillRect(x, -L / 2 - 5 + k * h, 12, h - 2); }
     });
-    else wp.forEach(([x, y], i) => {
+    else if (c.model.cushion && !d.wheels.length) {
+      // the skirt, as full as it is
+      ctx.strokeStyle = zoneColor((1 - c.rig.air.full) * 100); ctx.lineWidth = 6; ctx.strokeRect(-Wd / 2 - 6, -L / 2 - 6, Wd + 12, L + 12);
+    } else wp.slice(0, d.wheels.length).forEach(([x, y], i) => {
       if (d.wheelOff[i]) {
         ctx.strokeStyle = '#ff3b2a'; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 8, y + 30); ctx.moveTo(x + 8, y); ctx.lineTo(x, y + 30); ctx.stroke();

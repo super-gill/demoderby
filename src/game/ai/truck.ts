@@ -5,6 +5,7 @@ import { ControlInput, NO_INPUT } from '../../sim/types';
 import { Rng, clamp, wrapAngle } from '../../sim/vec';
 import { World } from '../../sim/world';
 import { Controller } from '../controllers';
+import { drifts, glide } from './driver';
 
 /** the speeds a good driver reaches things at, m/s: a row of cars, small humps, big ones. Any faster and it lands on its side, any slower and it bogs down */
 const PACE = { cars: 11, hump: 13, ramp: 13 }, SMALL = 1;
@@ -83,6 +84,7 @@ export class TruckRacer implements Controller {
     if (x > postX - 9 && !(homeward && x < postX - 1 && Math.abs(err) < 0.5)) want = 6.5 + this.skill * 2;
     else if (toTurn < 60) want = Math.min(want, Math.sqrt((7 + this.skill * 2) ** 2 + 2 * (3.5 + this.skill * 1.5) * Math.max(0, toTurn - 2)));
     if (x < postX - 6) want = Math.min(want, this.ease(w, x, c.pos.y, homeward ? -1 : 1));
+    if (drifts(c) && !this.back) return glide(c, { x: tx, y: ty }, want);
     if (c.air > 0) return { throttle: c.pitch < -0.12 ? 1 : 0, brake: c.pitch > 0.35 ? 1 : 0, steer: 0, handbrake: false };
     // on its front wheels with the back in the air: braking now digs the nose in, or puts it on its roof. The power brings the back down
     const { load } = c.rig.gear;

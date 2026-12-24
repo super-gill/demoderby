@@ -82,7 +82,7 @@ function buildMenu() {
   }));
   $('cars').replaceChildren(...GARAGE.flatMap((g) => [title(g.title), ...g.models.map((m) => {
     const h = modelHandling(m);
-    return line('car-' + m.id, m.name.toUpperCase(), m.cls, `${m.blurb}<br>${h.mass} kg · ${h.enginePower} kW${m.monster?.tracks ? '' : ' · ' + h.drive}`, m === model, () => { model = m; });
+    return line('car-' + m.id, m.name.toUpperCase(), m.cls, `${m.blurb}<br>${h.mass} kg · ${h.enginePower} kW${m.monster?.tracks ? '' : ' · ' + (m.afloat ? 'FAN' : h.drive)}`, m === model, () => { model = m; });
   })]));
   $('maps').replaceChildren(...PLACES.flatMap((g) => [title(g.title), ...g.places.map((p) => line('map-' + p.id, p.title, '', p.blurb, p === at, () => { at = p; }))]));
   $('modes').replaceChildren(...GAMES.filter((g) => !g.home || g.home === at).map((g) => { const no = g.needs?.(at); return line('mode-' + g.id, g.title, no ?? '', g.blurb, g === now.game, no ? null : () => { game = g; }); }));
@@ -169,6 +169,7 @@ const DIFFS: [string, number | null][] = [['OPEN: each wheel turns as it likes',
 let diff = 2;
 function nextDiff(c: Car) {
   if (c.model.monster?.tracks) { hud.push('TRACKS: no diff to change, both always turn together until you steer', '#58d16a'); return; }
+  if (c.model.afloat) { hud.push('NO WHEELS: no diff to change', WHITE); return; }
   diff = (diff + 1) % DIFFS.length;
   const end = c.handling.drive === 'FWD' ? 'diffFront' : 'diffRear';
   c.handling[end] = DIFFS[diff][1] ?? modelHandling(c.model)[end];
@@ -178,7 +179,7 @@ function nextDiff(c: Car) {
 /** C: on something that steers with all four wheels, only the front ones, and back again. It stays that way from one go to the next */
 let frontOnly = false;
 function toggleRearSteer(c: Car) {
-  if (!steersAllRound(c.model)) { hud.push('Only the front wheels steer on this one', WHITE); return; }
+  if (!steersAllRound(c.model)) { hud.push(c.model.afloat ? 'NO WHEELS: the rudders do the steering' : 'Only the front wheels steer on this one', WHITE); return; }
   frontOnly = !frontOnly;
   hud.push(frontOnly ? 'FOUR-WHEEL STEERING OFF: front wheels only' : 'FOUR-WHEEL STEERING ON', GREEN);
 }
@@ -193,7 +194,7 @@ function pressR({ def, w, me }: Run) {
   } else if (!me.truck && me.rig.over && !me.wrecked && def.reset !== 'track' && (free || me.rig.settled)) {
     // over in a derby, it has to stop rolling first; in a race R puts it back on the track, below
     me.rig.right(landOf(w.arena));
-    hud.push('Back on its wheels', GREEN);
+    hud.push(me.model.afloat ? 'Back the right way up' : 'Back on its wheels', GREEN);
   } else if (def.reset === 'start') {
     if (w.finished || me.wrecked || lying || me.speed >= 3) return;
     // stuck on something: back to the gate, damage and clock carry on
@@ -249,7 +250,7 @@ function announce(e: SimEvent, r: Run) {
   } else if (e.t === 'unhitched') hud.flash('CARAVAN LOST', 1.6, RED);
   else if (e.t === 'points') hud.push(`${e.reason} +${e.pts}`);
   else if (e.t === 'over') hud.push('OVER SHE GOES', '#ff6a4a');
-  else if (e.t === 'righted') hud.push('BACK ON ITS WHEELS', GREEN);
+  else if (e.t === 'righted') hud.push(me.model.afloat ? 'BACK THE RIGHT WAY UP' : 'BACK ON ITS WHEELS', GREEN);
   else if (e.t === 'wheeloff') hud.push('LOST A WHEEL', '#ff6a4a');
   else if (e.t === 'panel') hud.push(`LOST THE ${panelName(e.panel, me.model)}`, '#ffb24a');
   else if (e.t === 'fire') hud.push('FUEL FIRE!', '#ff8a1a');
