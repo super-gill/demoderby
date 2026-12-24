@@ -137,7 +137,7 @@ How deep it goes, how much weight matters to that and how hard it drags are one 
 
 On a model, `pairs` is what differs between the front and back wheels (how far out, how big, how fat), and `y: 0` is a single wheel in the middle, which does nothing against leaning. `without` is bodywork it never had, `dome` rounds the roof, `tip` is said when it is first driven. An `OffRoad` spec with `light: true` is anything too light to climb over cars; `layout: 'tail'` on one also gives each back wheel its own arm.
 
-Something with `rearSteer` steers with all four wheels until its driver presses C (`ControlInput.frontOnly`). The back wheels ease across over `ASTERN` in `src/sim/wheels.ts`.
+Something with `rearSteer` steers with all four wheels until its driver presses C (`ControlInput.frontOnly`). The back wheels ease across over `ASTERN` in `src/sim/wheels.ts`. They do all of their steering up to the first speed in `rearFade` and none by the second: a higher first number turns tighter on the power, and spins sooner off it.
 
 ## Big jump and sprint
 
@@ -174,6 +174,7 @@ Nothing in it may depend on the game mode or the venue. Put differences in the v
 
 `npm run check` drives every vehicle through scripted key presses and says if anything drives differently from `checks/recorded`. `npm run check -- --record` keeps a deliberate change. The rest:
 
+- `node checks/go.mjs push [vehicle ids] [how far over the stick is] [grip] [soft]` whether the front runs wide under power: full steer holding a speed and then flat out, on front wheels only and on all four.
 - `node checks/go.mjs balance` grip and balance as a keyboard drives: full lock, pedals all or nothing, on dirt and tarmac. Fails if a car corners, turns or slides differently from `checks/recorded/balance.json`, grips differently beside a wall, or tips itself over. Run it after any change to `wheels.ts` or the handling numbers (`balance longhorn all` lists every test, `balance all --record` keeps a deliberate change).
 - `node checks/go.mjs career` saves every vehicle with damage and reads it back, and goes through the career's rules: money, wrecks, prizes, walking out. `career play 3 1` has a computer drive three weeks of it and says what it earns. `career night 4 1` has it do nothing but banger nights and spend what it earns on parts (slow, minutes). `career parts` measures what each part does.
 - `node checks/go.mjs assist Gnat rallycross` a clumsy keyboard driver with different amounts of counter steer help: laps, spins and how often the wheels go against the key.
