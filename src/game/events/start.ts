@@ -118,7 +118,9 @@ function spread(arena: Arena, n: number, long: number, inwards: boolean): Spawn[
     const at = { p: { x, y }, angle: Math.atan2(mid.y - y, mid.x - x) };
     if (fits(at)) free.push(at);
   }
-  const out: Spawn[] = [inwards || fits(first) ? first : free[0] ?? first], gapTo = free.map(() => Infinity);
+  // (with something behind, a place up against the wall will not do even there)
+  const far = ({ p }: Spawn) => Math.hypot(p.x - first.p.x, p.y - first.p.y), nearest = free.reduce((a, b) => (far(b) < far(a) ? b : a), free[0] ?? first);
+  const out: Spawn[] = [(inwards && long < 8) || fits(first) ? first : nearest], gapTo = free.map(() => Infinity);
   while (out.length < n && free.length) {
     const last = out[out.length - 1];
     let best = 0;

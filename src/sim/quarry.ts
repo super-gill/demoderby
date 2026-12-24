@@ -61,11 +61,11 @@ export function quarryPit(soft = 0): Arena {
     return out < 0 ? high * ease(1 + out / face(a)) : high * ease(wall / 0.36);
   });
   const ramp = (x: number, y: number, a: number): Jump => ({ name: 'ROLL RAMP', p: { x, y }, dir: { x: Math.cos(a), y: Math.sin(a) }, width: 2, up: 6, down: 3, height: 1.4 });
-  const jumps = [ramp(2, -7, 0), ramp(-2, 7, Math.PI)];
+  const jumps = [ramp(2, -5.5, 0), ramp(-2, 5.5, Math.PI)];
   return {
     id: 'quarrypit', name: 'The Quarry Pit', walls: loop(outer, true, 1.1, ['#8d8778', '#7f796c']), tops: [{ poly: outer, height: 1.1, bank: BANK }], posts: [], jumps,
     terrain: softOver(base, jumps, soft, (x, y) => (1 - Math.hypot(x / rx, y / ry)) * ry - 0.2),
-    spawns: Array.from({ length: 8 }, (_, i) => { const t = (i / 8) * Math.PI * 2 + 0.39, p = { x: Math.cos(t) * (rx - 7), y: Math.sin(t) * (ry - 6) }; return { p, angle: Math.atan2(-p.y, -p.x) + 0.35 }; }),
+    spawns: Array.from({ length: 8 }, (_, i) => { /* (the first with room behind for a caravan) */ const t = (i / 8) * Math.PI * 2 + 0.39, off = i ? 0 : 4.5, p = { x: Math.cos(t) * (rx - 7 - off), y: Math.sin(t) * (ry - 6 - off) }; return { p, angle: Math.atan2(-p.y, -p.x) + 0.35 }; }),
     floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.82, floorColor: '#b3925f',
     inside: (p, m) => (p.x / (rx - m)) ** 2 + (p.y / (ry - m)) ** 2 < 1,
   };
