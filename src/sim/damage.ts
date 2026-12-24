@@ -17,7 +17,10 @@ export interface Loadout {
   fuelCell: boolean; // relocated, protected tank
   plating?: 'none' | 'doors' | 'full'; // steel welded to the outside: over the doors, or all the way round
   stripped?: boolean; // interior out: lighter, but less in the doors
+  /** better parts, bought in the career: 0 is what it came with, 3 the best there is. What each does to the driving is in game/career/parts.ts */
+  fitted?: Partial<Record<PartSlot, number>>;
 }
+export type PartSlot = 'power' | 'grip' | 'springs' | 'brakes' | 'strength' | 'cooling' | 'skids';
 export const DEFAULT_LOADOUT: Loadout = {
   bullBar: false, radiator: 'stock', cage: 'none', tyres: 'street', engineTune: 'stock', fuelCell: false, plating: 'none',
 };
@@ -91,6 +94,9 @@ export class Damage {
     const df = this.deform;
     for (let i = 0; i < df.base.length; i++) if (Math.abs(df.base[i].x) / df.hl <= 0.6) df.limit[i] *= side;
   }
+
+  /** what gets through to it of a hard landing: skid plates take the worst of it */
+  get under() { return 1 - 0.1 * (this.loadout.fitted?.skids ?? 0); }
 
   private built?: { for: Loadout; as: Structure };
   /** how strong it is and where. The loadout can be swapped from the tuning panel */
@@ -180,7 +186,7 @@ export class Damage {
 
   coolingCapacity() {
     const base = this.loadout.radiator === 'heavy' ? 1.4 : this.loadout.radiator === 'relocated' ? 1.1 : 1.2;
-    return base * (0.18 + 0.82 * Math.pow(clamp(this.radiator, 0, 1), 0.7) * this.coolant);
+    return base * (1 + 0.1 * (this.loadout.fitted?.cooling ?? 0)) * (0.18 + 0.82 * Math.pow(clamp(this.radiator, 0, 1), 0.7) * this.coolant);
   }
 
   /** Continuous system simulation: heat, coolant loss, fire, misfires. Returns events. */
@@ -190,7 +196,7 @@ export class Damage {
     const heat = 3 + 19 * throttle * heatGen + (1 - this.engine) * 5 + (this.fire > 0 ? 25 : 0);
     const cool = this.coolingCapacity() * (0.3 + 0.012 * speed) * (this.temp - 40);
     this.temp = clamp(this.temp + (heat - cool) * dt, 20, 200);
-    if (this.radiator < 0.75) this.coolant = Math.max(0, this.coolant - (0.75 - this.radiator) * 0.008 * dt);
+    if (this.radiator < 0.75) this.coolant = Math.max(0, this.coolant - (0.75 - this.radiator) * 0.008 * (1 - 0.2 * (this.loadout.fitted?.cooling ?? 0)) * dt);
     if (this.temp > 120) this.engine -= Math.min(this.temp - 120, 40) * 0.00015 * dt;
     if (this.fire > 0) {
       this.fire -= dt;

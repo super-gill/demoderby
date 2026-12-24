@@ -12,6 +12,7 @@ import { assistPanel, helps } from '../assists';
 import type { TunePanel } from '../tune';
 import type { MouseLook } from '../mouse';
 import { Career, Owned, Poster, Report, homeJobs, isBanger } from './career';
+import { FAMILIES, Part, SHOPS, Shop, driven, familyOf, fits, partById } from './parts';
 import { refit } from './save';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -32,7 +33,7 @@ function takings(r: Report): string {
   const line = (text: string, bad = false) => `<tr class="takings${bad ? ' bad' : ''}"><td colspan="6">${text}</td></tr>`;
   return line(`${nth(r.place)} PLACE PAYS £${r.prize}${r.borrowed ? ' (HALF, FOR A BORROWED CAR)' : ''}`)
     + (r.won ? line('AND A BUGGY: THE GNAT IS YOURS') : '') + (r.rank ? line(`YOU ARE NOW A ${r.rank}`) : '')
-    + (r.lost ? line(`${r.lost.name}'s frame has gone, and with it ${r.lost.name}. The scrapyard gave you £${r.lost.back}.`, true) : '')
+    + (r.lost ? line(`${r.lost.name}'s frame has gone, and with it ${r.lost.name}. The scrapyard gave you £${r.lost.back}${r.lost.saved ? `, and the crew got ${r.lost.saved === 1 ? 'one part' : `${r.lost.saved} parts`} off first` : ''}.`, true) : '')
     + (r.folded ? line(`${r.folded} came home folded. It needs rebuilding before it goes anywhere.`, true) : '');
 }
 
@@ -42,7 +43,7 @@ export class Outing implements Series {
   constructor(private mode: Pick<CareerMode, 'career' | 'garage'>, private poster: Poster, private car: Owned | null, private drives: Owned, private tuned: Host['tuned'] = () => undefined) {}
   get laps() { return this.poster.def!.laps; }
   field(run: Omit<Run, 'me'>, driver: (c: Car) => Controller): Car {
-    const { model, paint, loadout, damage } = this.drives, me = field(run, { model, paint, loadout, tuned: this.tuned, driver });
+    const { model, paint, loadout, damage } = this.drives, me = field(run, { model, paint, loadout, tuned: (m) => ({ ...driven(m, loadout), ...this.tuned(m) }), driver });
     // a copy: the one in the garage changes once this is over
     me.damage = refit(damage, loadout);
     me.updateExtents(); me.applyHandling();
@@ -72,6 +73,8 @@ export class CareerMode {
   private panel: Panel | null = null;
   private news = '';
   private choice = new Map<string, number>();
+  /** the website that is open, or the scrapyard's */
+  private site: Shop | null = null;
   private sure = '';
   private note = '';
   private kept = true;
@@ -105,17 +108,16 @@ export class CareerMode {
   private resume() {
     const c = this.career!, n = c.night!, night = this.evening();
     if (n.night.done) { const r = c.finishNight(); this.garage(); this.tell('THE NIGHT IS OVER', `<table>${takings(r)}</table>`); }
-    else if (n.prepped) night.pits(); else night.prep();
+    else if (n.night.idx) night.pits(); else night.go();
   }
   private evening() {
-    const c = this.career!, { night } = c.night!, brought = night.player.damage;
+    const c = this.career!, { night } = c.night!, { model, loadout } = night.player;
     const home: Home = {
-      keep: (live) => { c.night!.live = live; c.night!.prepped = true; c.save(); },
-      fitted: (lo) => refit(brought, lo),
+      keep: (live) => { c.night!.live = live; c.save(); },
       over: () => { const r = c.finishNight(); return { title: r.place === 1 ? 'YOU WON THE NIGHT!' : undefined, rows: takings(r) }; },
       back: () => this.garage(),
     };
-    return new BangerNight(this.at, night, home);
+    return new BangerNight({ ...this.at, tuned: (m) => ({ ...driven(model, loadout), ...this.at.tuned(m) }) }, night, home);
   }
 
   // --- being there ---
@@ -231,7 +233,7 @@ export class CareerMode {
     let best = Infinity;
     this.near = null;
     const see = (label: string, x: number, y: number, far: number, use: () => void) => { const d = Math.hypot(x - me.x, y - me.y), a = facing(x, y); if (d < far && (a < 0.9 || d < 0.6) && d + a < best) { best = d + a; this.near = { label, use }; } };
-    const does: Record<SpotId, [string, () => void]> = { board: ['See what is on', () => this.show('board')], computer: ['Browse the scrapyard', () => this.show('yard')], bench: ['Get to work', () => this.show('work')], papers: ['Look at the paperwork', () => this.show('papers')], door: ['Call it a day: back to the menu', this.at.menu] };
+    const does: Record<SpotId, [string, () => void]> = { board: ['See what is on', () => this.show('board')], computer: ['Go shopping', () => this.show('yard')], bench: ['Get to work', () => this.show('work')], papers: ['Look at the paperwork', () => this.show('papers')], door: ['Call it a day: back to the menu', this.at.menu] };
     if (!c.choosing) for (const s of c.room.spots) see(does[s.id][0], s.at[0], s.at[1], REACH + 0.6, does[s.id][1]);
     this.parked.forEach(({ o }, i) => {
       const v = this.world.cars[i], l = v.toLocal(me), p = v.toWorld(Math.max(-v.halfL, Math.min(v.halfL, l.x)), Math.max(-v.halfW, Math.min(v.halfW, l.y)));
@@ -280,8 +282,8 @@ export class CareerMode {
   private buttons() {
     $('garage').classList.toggle('desked', !!this.panel);
     const c = this.career!, all: [string, string, () => void, boolean][] = c.choosing ? [] : [
-      ['1', "WHAT'S ON", () => this.toggle('board'), this.panel === 'board'], ['2', 'REPAIRS', () => this.toggle('work'), this.panel === 'work'],
-      ['3', 'SCRAPYARD', () => this.toggle('yard'), this.panel === 'yard'], ['4', 'PAPERWORK', () => this.toggle('papers'), this.panel === 'papers'], ['5', 'DRIVING HELP', () => this.toggle('help'), this.panel === 'help']];
+      ['1', "WHAT'S ON", () => this.toggle('board'), this.panel === 'board'], ['2', 'WORKSHOP', () => this.toggle('work'), this.panel === 'work'],
+      ['3', 'SHOPS', () => this.toggle('yard'), this.panel === 'yard'], ['4', 'PAPERWORK', () => this.toggle('papers'), this.panel === 'papers'], ['5', 'DRIVING HELP', () => this.toggle('help'), this.panel === 'help']];
     all.push(['Esc', 'MENU', () => this.at.menu(), false]);
     $('jobs').replaceChildren(...all.map(([key, text, go, on]) => { const b = document.createElement('button'); b.className = on ? 'hot' : ''; b.innerHTML = `<kbd>${key}</kbd>${text}`; b.onclick = () => { b.blur(); go(); }; return b; }));
   }
@@ -307,12 +309,19 @@ export class CareerMode {
     if (what === 'with') this.choice.set(a, +b);
     if (what === 'yard') return this.show('yard');
     if (what === 'enter') return this.enter(c.posters().find((p) => p.id === a)!);
-    if (what === 'pick' && o) { c.pick = +a; return this.show(b === 'help' ? 'help' : 'work'); }
+    if (what === 'pick' && o) { c.pick = +a; if (b === 'yard') return this.draw(); return this.show(b === 'help' ? 'help' : 'work'); }
     if (what === 'job' && o) { const [id, how] = b.split('|'); if (!c.work(o, id, how as 'fix' | 'bodge')) this.note = 'Not enough money for that.'; }
     if (what === 'all' && o && !c.fixAll(o)) this.note = 'Not enough money for that.';
     if (what === 'paint' && o) c.repaint(o, b);
     if (what === 'scrap' && o && sure('scrap' + a)) c.scrap(o);
     if (what === 'buy') { const n = c.buy(+a); if (n) { this.stock(); return this.workOn(n); } }
+    if (what === 'site') { this.site = SHOPS.find((q) => q.id === a) ?? null; $('desk').scrollTop = 0; }
+    if (what === 'new') { const n = c.buyNew(a); if (n) { this.stock(); return this.workOn(n); } }
+    if (what === 'odd') c.buyOdd();
+    // (a part, and what it is for: whatever is being worked on)
+    const part = partById(a), on = c.picked;
+    if (part && on) { if (what === 'part') c.buyPart(part, on); if (what === 'fit') c.fit(part, on); if (what === 'off' && (!part.welded || sure('off' + a))) c.takeOff(on, part); }
+    if (part && what === 'sell') c.sellPart(part);
     if (what === 'copy') { const t = $('saveText') as HTMLTextAreaElement; t.select(); void navigator.clipboard?.writeText(t.value).catch(() => {}); this.note = 'Copied. Paste it somewhere safe.'; }
     if (what === 'file') { const l = document.createElement('a'); l.href = URL.createObjectURL(new Blob([c.text()], { type: 'application/json' })); l.download = `ministry-of-mud-career-week-${c.week}.json`; l.click(); setTimeout(() => URL.revokeObjectURL(l.href), 5000); }
     if (what === 'load') {
@@ -331,7 +340,7 @@ export class CareerMode {
     c.enter(p, car);
     this.leave();
     if (p.def) this.at.launch(p.def, new Outing(this, p, car, drives, this.at.tuned));
-    else this.evening().prep();
+    else this.evening().go();
   }
   /** what is being taken to it: the last one asked for, or the best there is, or else a borrowed one */
   private going(p: Poster) { const fit = this.career!.entries(p), key = this.choice.get(p.id); return { fit, car: key === 0 ? null : fit.find((o) => o.key === key) ?? fit[0] ?? null }; }
@@ -344,20 +353,21 @@ export class CareerMode {
     const c = this.career!;
     return `<h2>WEEK ${c.week}</h2><p>${c.log.length ? 'One event a week, so pick. What you do not go to, you miss.' : 'One short race to start with. No need to win it, but it pays better if you do.'}</p>`
       + c.posters().map((p, i) => {
-        const { fit, car } = this.going(p), pay = [1, 2, 3, 4].map((n) => `£${c.prize(p, n, !car)}`), win = p.id === 'night' && !c.nights;
+        const { fit, car } = this.going(p), pay = [1, 2, 3, 4, 99].map((n) => `£${c.prize(p, n, !car)}`), win = p.id === 'night' && !c.nights;
         const who = [...fit.map((o) => `<button class="${o === car ? 'on' : ''}" data-do="with" data-a="${p.id}" data-b="${o.key}">${o.model.name.toUpperCase()} · FRAME ${pct(o.damage.chassis)}</button>`), `<button class="${car ? '' : 'on'}" data-do="with" data-a="${p.id}" data-b="0">BORROW ${c.loan(p).model.name.toUpperCase()} · HALF PAY</button>`].join('');
-        return `<div class="card${i ? '' : ' top'}"><h3>${p.title}<i>£${p.purse}</i></h3><small>${p.league} · ${p.blurb}<br>Pays ${pay[0]}, ${pay[1]}, ${pay[2]}, and ${pay[3]} for turning up.${win ? ' <b style="color:#ffd23a">Win it and take home a Gnat buggy.</b>' : ''}</small><div class="row">${who}</div><div class="row"><button class="go" data-do="enter" data-a="${p.id}">GO</button></div></div>`;
+        return `<div class="card${i ? '' : ' top'}"><h3>${p.title}<i>£${p.purse}</i></h3><small>${p.league} · ${p.blurb}<br>Pays ${pay[0]}, ${pay[1]}, ${pay[2]}, ${pay[3]}, down to ${pay[4]} for turning up.${win ? ' <b style="color:#ffd23a">Win it and take home a Gnat buggy.</b>' : ''}</small><div class="row">${who}</div><div class="row"><button class="go" data-do="enter" data-a="${p.id}">GO</button></div></div>`;
       }).join('') + '<p><small>A banger with a broken frame is gone for good, for half its price. You always come home with something running, or somebody lends you a car.</small></p>';
   }
   private workHtml() {
     const c = this.career!, o = c.picked;
-    if (!o) return '<h2>REPAIRS</h2><p>Nothing in the garage to repair. There is always something at the scrapyard, or you can borrow a car for half pay.</p><div class="row"><button class="go" data-do="yard">SCRAPYARD</button></div>';
+    if (!o) return '<h2>WORKSHOP</h2><p>Nothing in the garage to work on. There is always something at the scrapyard, or you can borrow a car for half pay.</p><div class="row"><button class="go" data-do="yard">SHOPS</button></div>' + this.shelfHtml();
     const jobs = homeJobs(o), bill = c.billFor(o), folded = o.damage.chassis <= 0, name = o.model.name.toUpperCase();
     const tabs = c.cars.length > 1 ? `<div class="row" style="margin-bottom:10px">${c.cars.map((q) => `<button class="${q === o ? 'on' : ''}" data-do="pick" data-a="${q.key}">${q.model.name.toUpperCase()}</button>`).join('')}</div>` : '';
     const btn = (id: string, how: 'fix' | 'bodge', f?: { label: string; cost: number }) => (f ? `<button data-do="job" data-a="${o.key}" data-b="${id}|${how}" ${f.cost > c.cash ? 'disabled' : ''}>${f.label} · £${f.cost}</button>` : '');
     return `<h2>${name}</h2>${tabs}<p>${folded ? 'Folded. It is not going anywhere like this.' : `The crew has it running and driving straight, for nothing. What is left makes it easier to wreck, never slower.${isBanger(o.model) ? ' Break the frame and it is gone.' : ''}`}</p>`
       + (jobs.length > 1 ? `<div class="row" style="margin-bottom:10px"><button class="go" data-do="all" data-a="${o.key}" ${bill > c.cash ? 'disabled' : ''}>MAKE IT AS NEW · £${bill}</button></div>` : '')
       + (jobs.length ? jobs.map((j) => `<div class="card"><h3>${j.label}<small>${j.state}</small></h3><small>${j.hint}</small><div class="row">${btn(j.id, 'fix', j.fix)}${btn(j.id, 'bodge', j.bodge)}</div></div>`).join('') : '<div class="card"><h3>As good as new</h3></div>')
+      + this.partsHtml(o) + this.shelfHtml(o)
       + `<div class="card"><h3>Paint<small>On the house</small></h3><div class="row">${PAINTS.map((p) => `<button class="swatch ${p === o.paint ? 'on' : ''}" style="background:${p}" aria-label="Paint ${p}" data-do="paint" data-a="${o.key}" data-b="${p}"></button>`).join('')}</div></div>`
       + `<div class="row"><button data-do="scrap" data-a="${o.key}">${this.sure === 'scrap' + o.key ? `SURE? ${name} GOES FOR GOOD` : `SELL FOR SCRAP · £${c.scrapValue(o)}`}</button></div>`;
   }
@@ -367,10 +377,43 @@ export class CareerMode {
     const row = c.cars.filter((q) => helps(q.model)).map((q) => `<button class="${q === o ? 'on' : ''}" data-do="pick" data-a="${q.key}" data-b="help">${q.model.name.toUpperCase()}</button>`).join('');
     return `<h2>DRIVING HELP</h2><div class="row" style="margin-bottom:10px">${row}</div><div id="helps"></div><p>Press T in the middle of an event to change it there.</p>`;
   }
-  private yardHtml() {
+  /** the slots of one vehicle and what is in them */
+  private partsHtml(o: Owned) {
+    const c = this.career!, family = familyOf(o.model);
+    if (!family) return '';
+    const row = (label: string, p: Part | undefined, graded: boolean) => `<div class="slot"><b>${label}</b><span>${graded ? `<i class="pips">${[1, 2, 3].map((n) => (n <= (p?.grade ?? 0) ? '&#9632;' : '&#9633;')).join('')}</i> ` : ''}${p ? p.name : '<em>as standard</em>'}</span>${p ? `<button data-do="off" data-a="${p.id}">${p.welded ? (this.sure === 'off' + p.id ? 'SURE? IT IS SCRAP' : 'CUT IT OUT') : 'TAKE OFF'}</button>` : ''}</div>`;
+    const { slots } = FAMILIES[family], better = slots.filter((s) => s.graded), rest = slots.filter((s) => !s.graded && c.on(o, s.id));
+    return `<div class="card top"><h3>Parts<small>${better.filter((s) => c.on(o, s.id)).length} of ${better.length} upgraded</small></h3>${[...better, ...rest].map((s) => row(s.label, c.on(o, s.id), s.graded)).join('')}<div class="row"><button class="go" data-do="yard">BUY PARTS</button></div></div>`;
+  }
+  /** what is lying about, and whether it would go on this one */
+  private shelfHtml(o?: Owned) {
     const c = this.career!;
-    return `<h2>SCRAPYARD</h2><p>New stock every week. Sold as seen, no refunds, mind the dog.${c.full ? '<br><b style="color:#ff8a6a">Your garage is full. Something has to go before anything comes in.</b>' : ''}</p>`
-      + c.lot().map(({ car: o, sold }, i) => `<div class="card"><h3><span><span style="color:${o.paint}">&#9632;</span> ${o.model.name.toUpperCase()}</span><i>£${o.worth}</i></h3><small>${o.model.blurb}<br>Frame ${pct(o.damage.chassis)} · making it as new would be £${c.billFor(o)} more</small><div class="row"><button class="go" data-do="buy" data-a="${i}" ${sold || c.full || o.worth > c.cash ? 'disabled' : ''}>${sold ? 'SOLD' : 'BUY'}</button></div></div>`).join('');
+    if (!c.shelf.length) return '';
+    return `<div class="card"><h3>On the shelf</h3>${[...new Set(c.shelf)].map((p) => { const n = c.shelf.filter((q) => q === p).length; return `<div class="slot"><b>${p.name}${n > 1 ? ` x${n}` : ''}</b><span>${p.grade ? `Grade ${p.grade}, ` : ''}${FAMILIES[p.family].name}</span>${o && fits(p, o.model) ? `<button data-do="fit" data-a="${p.id}" ${c.on(o, p.slot) === p ? 'disabled' : ''}>FIT</button>` : ''}<button data-do="sell" data-a="${p.id}">SELL · £${Math.round(p.cost / 10) * 5}</button></div>`; }).join('')}</div>`;
+  }
+
+  /** the computer: a row of bookmarks, and whichever site is open */
+  private yardHtml() {
+    const site = this.site, tab = (id: string, name: string) => `<button class="${(site?.id ?? 'yard') === id ? 'on' : ''}" data-do="site" data-a="${id}">${name}</button>`;
+    return `<h2>SHOPS</h2><div class="browser"><div class="marks">${tab('yard', 'Scrapyard')}${SHOPS.map((s) => tab(s.id, s.name)).join('')}</div><div class="address">http://${site?.address ?? 'members.freewebspace.mud/~tranter/index2'}</div><div class="site ${site?.look ?? 'yard'}">${site ? this.shopHtml(site) : this.scrapHtml()}</div></div>`;
+  }
+  private shopHtml(s: Shop) {
+    const c = this.career!, o = c.picked, family = s.parts[0].family, can = o && fits(s.parts[0], o.model);
+    const mine = c.cars.filter((q) => fits(s.parts[0], q.model)), forIt = mine.length ? `<div class="row">${mine.map((q) => `<button class="${q === o ? 'on' : ''}" data-do="pick" data-a="${q.key}" data-b="yard">FOR ${q.model.name.toUpperCase()}</button>`).join('')}</div>` : `<p><b>You have nothing these fit. They are for ${FAMILIES[family].name}.</b></p>`;
+    const item = (p: Part) => {
+      const has = can && c.on(o, p.slot) === p, spare = c.shelf.includes(p), lock = c.locked(p);
+      const b = has ? '<button disabled>FITTED</button>' : !can ? '' : spare ? `<button class="go" data-do="fit" data-a="${p.id}">FIT THE ONE ON THE SHELF</button>` : lock ? '<button disabled>WIN A BANGER NIGHT FIRST</button>' : `<button class="go" data-do="part" data-a="${p.id}" ${p.cost > c.cash ? 'disabled' : ''}>BUY AND FIT</button>`;
+      return `<div class="item"><div><b>${p.name}</b><i>£${p.cost}</i></div><small>${p.grade ? `<span class="pips">${'&#9632;'.repeat(p.grade)}${'&#9633;'.repeat(3 - p.grade)}</span> ` : ''}${p.hint}${p.welded ? ' It stays with the car if you lose it.' : ''}</small>${b}</div>`;
+    };
+    return `<h3>${s.name}</h3><p>${s.line}</p>${forIt}`
+      + FAMILIES[family].slots.filter((q) => s.parts.some((p) => p.slot === q.id)).map((q) => `<h4>${q.label}</h4>${s.parts.filter((p) => p.slot === q.id).map(item).join('')}`).join('')
+      + `<h4>New vehicles</h4>${c.full ? '<p><b>Your garage is full.</b></p>' : ''}${s.sells.map((v) => `<div class="item"><div><b><span style="color:${v.paint}">&#9632;</span> ${v.model.name}</b><i>£${v.price}</i></div><small>${v.model.blurb} Brand new.</small><button class="go" data-do="new" data-a="${v.model.id}" ${c.full || v.price > c.cash ? 'disabled' : ''}>BUY</button></div>`).join('')}`;
+  }
+  private scrapHtml() {
+    const c = this.career!, odd = c.oddPart();
+    return `<h3>Tranter's Scrapyard</h3><p>New stock every week. Sold as seen, no refunds, mind the dog. You are visitor number ${4100 + c.week * 7}.${c.full ? '<br><b>Your garage is full. Something has to go before anything comes in.</b>' : ''}</p>`
+      + c.lot().map(({ car: o, sold }, i) => `<div class="item"><div><b><span style="color:${o.paint}">&#9632;</span> ${o.model.name}</b><i>£${o.worth}</i></div><small>${o.model.blurb}<br>Frame ${pct(o.damage.chassis)} · making it as new would be £${c.billFor(o)} more</small><button class="go" data-do="buy" data-a="${i}" ${sold || c.full || o.worth > c.cash ? 'disabled' : ''}>${sold ? 'SOLD' : 'BUY'}</button></div>`).join('')
+      + `<h4>Off a wreck this week</h4><div class="item"><div><b>${odd.part.name}</b><i>£${odd.cost}</i></div><small><span class="pips">${'&#9632;'.repeat(odd.part.grade!)}${'&#9633;'.repeat(3 - odd.part.grade!)}</span> For ${FAMILIES[odd.part.family].name}. ${odd.part.hint} £${odd.part.cost} new. Do not ask. It goes on your shelf.</small><button class="go" data-do="odd" ${odd.sold || odd.cost > c.cash ? 'disabled' : ''}>${odd.sold ? 'SOLD' : 'BUY'}</button></div>`;
   }
   private papersHtml() {
     const c = this.career!;

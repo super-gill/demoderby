@@ -1,6 +1,6 @@
 import { Car } from '../sim/car';
 import { CarModel, modelHandling } from '../sim/data';
-import { type Damage, DEFAULT_LOADOUT, Loadout } from '../sim/damage';
+import { DEFAULT_LOADOUT, Loadout } from '../sim/damage';
 import type { Handling } from '../sim/types';
 import { Rng } from '../sim/vec';
 import { AIDriver } from './ai/driver';
@@ -13,7 +13,7 @@ import { bring, makeRoom } from './events/start';
 import { Job, NIGHT_EVENTS, Night, NightVenue, PIT_MINUTES, jobsFor, restBetweenEvents } from './night';
 import { PREP_BUDGET, prepCost, prepSlots, prepSummary, setPrep } from './prep';
 
-const VENUES: Record<NightVenue, EventDef> = { oval: OVAL, figure8: FIGURE8, caravans: CARAVAN_OVAL, pit: PIT };
+export const VENUES: Record<NightVenue, EventDef> = { oval: OVAL, figure8: FIGURE8, caravans: CARAVAN_OVAL, pit: PIT };
 const $ = (id: string) => document.getElementById(id)!;
 
 /** What a night needs from the game around it */
@@ -30,8 +30,6 @@ export interface Host {
 export interface Home {
   /** something has changed: out on the track, or back in the pits */
   keep(live: boolean): void;
-  /** the car as they brought it, with this done to it */
-  fitted(lo: Loadout): Damage;
   /** it is all over. More rows for the results */
   over(): { title?: string; rows: string };
   /** and back to the garage */
@@ -47,7 +45,8 @@ export class BangerNight implements Series {
   static fresh(host: Host, model: CarModel, color: string) { return new BangerNight(host, new Night({ model, color, loadout: DEFAULT_LOADOUT }, (Math.random() * 1e9) | 0)); }
   get career() { return !!this.home; }
 
-  private go() { this.home?.keep(true); this.host.launch(VENUES[this.night.event.venue], this); }
+  /** out for the next one. In the career that is all there is to the first: the car comes as it stands in the garage */
+  go() { this.home?.keep(true); this.host.launch(VENUES[this.night.event.venue], this); }
   next() { if (!this.night.done) this.pits(); else if (this.home) this.home.back(); else this.host.another(); }
   get laps() { return this.night.event.laps; }
 
@@ -104,7 +103,7 @@ export class BangerNight implements Series {
     const cur = (k: keyof Loadout) => String(lo[k] ?? false);
     const render = () => {
       const left = PREP_BUDGET - prepCost(lo);
-      $('prepCash').textContent = this.home ? `The club lends every crew £${PREP_BUDGET} of parts for the night: £${left} left. Your own money stays in your pocket` : `£${left} of £${PREP_BUDGET} left`;
+      $('prepCash').textContent = `£${left} of £${PREP_BUDGET} left`;
       $('prepSlots').innerHTML = prepSlots(n.player.model.bus).map((s) => {
         const chosen = s.options.find((o) => o.value === cur(s.key))!;
         const btns = s.options.map((o) => {
@@ -124,7 +123,7 @@ export class BangerNight implements Series {
     render();
     $('prepGo').onclick = () => {
       store.set('demoderby.prep.v1', JSON.stringify(lo));
-      n.setPlayerPrep(lo, this.home?.fitted(lo));
+      n.setPlayerPrep(lo);
       this.go();
     };
     $('prepBack').onclick = this.host.menu;

@@ -9,6 +9,7 @@ import type { EventDef, Store } from '../events/event';
 import { LOOP, RALLY } from '../events/places';
 import { CARAVAN_OVAL, FIGURE8, OVAL, race } from '../events/race';
 import { Entrant, Night, jobsFor, pullOut, restBetweenEvents, zoneOf } from '../night';
+import { FAMILIES, Part, SHOPS, SlotId, familyOf, fits, inSlot, partById, sensible, without, withPart } from './parts';
 import { PackedDamage, packDamage, refit, unpackDamage } from './save';
 
 /** Something of the player's, standing in the garage */
@@ -18,13 +19,13 @@ export interface Owned { key: number; model: CarModel; paint: string; loadout: L
 export interface Poster { id: string; title: string; blurb: string; league: string; wants: 'banger' | 'buggy'; purse: number; def?: EventDef }
 
 /** what an event came to, for the results */
-export interface Report { place: number; prize: number; borrowed: boolean; lost?: { name: string; back: number }; folded?: string; won?: Owned; rank?: string }
+export interface Report { place: number; prize: number; borrowed: boolean; lost?: { name: string; back: number; saved: number }; folded?: string; won?: Owned; rank?: string }
 
 interface SavedCar { key: number; model: string; paint: string; loadout: Loadout; damage: PackedDamage; worth: number }
 interface SavedEntrant { name: string; model: string; color: string; number: number; loadout: Loadout; damage: PackedDamage; pers?: Personality; tag?: string; isPlayer: boolean; points: number; places: string[] }
-interface SavedNight { idx: number; live: boolean; car: number | null; prepped: boolean; entrants: SavedEntrant[] }
+interface SavedNight { idx: number; live: boolean; car: number | null; entrants: SavedEntrant[] }
 interface Saved {
-  v: 1; seed: number; week: number; cash: number; cars: SavedCar[]; pick: number; next: number; sold: number[]; wins: number; nights: number;
+  v: 1; seed: number; week: number; cash: number; cars: SavedCar[]; /** parts lying about, by id. Not in the oldest saves */ shelf?: string[]; pick: number; next: number; sold: number[]; wins: number; nights: number;
   log: { week: number; what: string; place: number; prize: number }[];
   /** entered and not finished */
   out?: { poster: string; car: number | null };
@@ -33,8 +34,8 @@ interface Saved {
 
 export const CAREER_KEY = 'demoderby.career.v1';
 const START_CASH = 400, NIGHT_PURSE = 600, SINGLE_PURSE = 250;
-/** share of the purse for coming in there, and for anybody after that */
-const SHARE = [1, 0.6, 0.4], REST = 0.15;
+/** share of the purse for coming in there, and for anybody after that. Last on a banger night just about covers the car it cost */
+const SHARE = [1, 0.6, 0.4, 0.3, 0.25], REST = 0.2;
 /** £ a minute of the crew's time, at home where it is not free */
 const RATE = 2;
 /** least a frame is left at by the crew, who will not send anybody out in something that folds at a touch */
@@ -45,7 +46,7 @@ const WORTH: Record<string, number> = { pip: 220, jackal: 300, longhorn: 280, mu
 const RUSTY = ['#8d5a44', '#7c7d5e', '#5f7480', '#9a8f78', '#7a5a68', '#85452f', '#4f5d4a', '#a88a4e'];
 const [PIP, LONGHORN, MULE] = ['pip', 'longhorn', 'mule'].map((id) => CAR_MODELS.find((m) => m.id === id)!);
 
-const NIGHT: Poster = { id: 'night', title: 'BANGER NIGHT', league: 'LOCAL CHAMPIONSHIP', wants: 'banger', purse: NIGHT_PURSE, blurb: 'One car, four events, thirty minutes in the pits between them.' };
+const NIGHT: Poster = { id: 'night', title: 'BANGER NIGHT', league: 'LOCAL CHAMPIONSHIP', wants: 'banger', purse: NIGHT_PURSE, blurb: 'One car, four events, thirty minutes in the pits between them. It races as it stands in your garage, and the other crews have all been at theirs with a welder.' };
 const HEAT: Poster = { id: 'heat', title: 'THE SATURDAY HEAT', league: 'LOCAL', wants: 'banger', purse: SINGLE_PURSE, blurb: 'Four laps of the oval. First over the line.', def: { ...OVAL, id: 'career-heat', label: 'THE SATURDAY HEAT', laps: 4 } };
 /** one of these is on each week, in turn */
 const SINGLES: Poster[] = [
@@ -55,7 +56,8 @@ const SINGLES: Poster[] = [
   { id: 'caravans', title: 'BANK HOLIDAY GETAWAY', league: 'LOCAL', wants: 'banger', purse: SINGLE_PURSE, blurb: 'Three laps with a caravan on. Bring it home. The caravan is theirs.', def: { ...CARAVAN_OVAL, id: 'career-caravans', label: 'BANK HOLIDAY GETAWAY', laps: 3 } },
 ];
 /** little buggies race each other. The fast trucks are for another league */
-const buggies = (def: EventDef): EventDef => ({ ...def, rivals: { ...def.rivals!, models: [BUGGY, BAJA_BUG, BEACH_BUGGY] } });
+const BUGGIES = [BUGGY, BAJA_BUG, BEACH_BUGGY];
+const buggies = (def: EventDef): EventDef => ({ ...def, rivals: { ...def.rivals!, models: BUGGIES } });
 const SCRAMBLES: Poster[] = [
   { id: 'dunes', title: 'SAND IN EVERYTHING', league: 'LOCAL OFF-ROAD', wants: 'buggy', purse: SINGLE_PURSE, blurb: 'Two laps of the desert loop, buggies only.', def: buggies({ ...race(LOOP), id: 'career-dunes', label: 'SAND IN EVERYTHING', laps: 2 }) },
   { id: 'rally', title: 'THE BUGGY SCRAMBLE', league: 'LOCAL OFF-ROAD', wants: 'buggy', purse: SINGLE_PURSE, blurb: 'Three laps of the rallycross, buggies only.', def: buggies({ ...race(RALLY), id: 'career-rally', label: 'THE BUGGY SCRAMBLE', laps: 3 }) },
@@ -64,7 +66,9 @@ const POSTERS = [NIGHT, ...SINGLES, ...SCRAMBLES];
 
 export const RANKS = ['SUNDAY DRIVER', 'PUDDLE JUMPER'];
 export const isBanger = (m: CarModel) => kindOf(m) === 'car' && !m.bus;
-const suits = (m: CarModel, p: Poster) => (p.wants === 'banger' ? isBanger(m) : m.cls === 'buggy');
+const suits = (m: CarModel, p: Poster) => (p.wants === 'banger' ? isBanger(m) : BUGGIES.includes(m));
+/** the odd part, among what has been sold this week. The cars are 0 to 2 */
+const ODD = 3;
 const round5 = (n: number) => Math.round(n / 5) * 5;
 
 /** a hard life before the player got it: dents, a tired frame, and the odd bit missing. Nothing that slows it */
@@ -116,11 +120,11 @@ export function crewFix(d: Damage) {
  * anything saves it at once, so there is never anything to lose by closing the tab.
  */
 export class Career {
-  week = 1; cash = START_CASH; cars: Owned[] = []; wins = 0; nights = 0;
+  week = 1; cash = START_CASH; cars: Owned[] = []; shelf: Part[] = []; wins = 0; nights = 0;
   log: Saved['log'] = [];
   /** the one last worked on or driven */
   pick = 0;
-  night?: { night: Night; /** out on the track, not in the pits */ live: boolean; /** null: borrowed */ car: number | null; prepped: boolean };
+  night?: { night: Night; /** out on the track, not in the pits */ live: boolean; /** null: borrowed */ car: number | null };
   /** came back to find it had been left part way through an event */
   missed?: Report & { title: string };
   readonly room = LOCKUP;
@@ -137,16 +141,16 @@ export class Career {
     if (!s || s.v !== 1 || !Array.isArray(s.cars) || !Number.isFinite(s.cash) || !Number.isFinite(s.week)) return null;
     const c = new Career(store, s.seed || 1), find = (id: string) => EVERYTHING.find((m) => m.id === id);
     try {
-      Object.assign(c, { week: s.week, cash: s.cash, wins: s.wins || 0, nights: s.nights || 0, log: s.log ?? [], next: s.next, sold: s.sold ?? [], out: s.out, pick: s.pick });
+      Object.assign(c, { week: s.week, cash: s.cash, wins: s.wins || 0, nights: s.nights || 0, log: s.log ?? [], shelf: (s.shelf ?? []).flatMap((id) => partById(id) ?? []), next: s.next, sold: s.sold ?? [], out: s.out, pick: s.pick });
       for (const o of s.cars) {
-        const model = find(o.model), loadout = { ...DEFAULT_LOADOUT, ...o.loadout };
+        const model = find(o.model), loadout = sensible(o.loadout);
         // a vehicle that is no longer in the game is paid for
         if (model) c.cars.push({ key: o.key, model, paint: o.paint, loadout, damage: unpackDamage(o.damage ?? {}, loadout, model), worth: o.worth });
         else c.cash += o.worth || 0;
       }
       if (s.night) {
         const n = s.night, entrants = n.entrants.map((e): Entrant => { const model = find(e.model) ?? MULE, loadout = { ...DEFAULT_LOADOUT, ...e.loadout }; return { ...e, model, loadout, damage: unpackDamage(e.damage, loadout, model) }; });
-        c.night = { night: Night.resume(entrants, n.idx), live: n.live, car: n.car, prepped: n.prepped };
+        c.night = { night: Night.resume(entrants, n.idx), live: n.live, car: n.car };
       }
       c.catchUp();
     } catch { return null; }
@@ -167,9 +171,9 @@ export class Career {
 
   text(): string {
     const n = this.night, s: Saved = {
-      v: 1, seed: this.seed, week: this.week, cash: this.cash, pick: this.pick, next: this.next, sold: this.sold, wins: this.wins, nights: this.nights, log: this.log.slice(-30), out: this.out,
+      v: 1, seed: this.seed, week: this.week, cash: this.cash, pick: this.pick, next: this.next, sold: this.sold, shelf: this.shelf.map((p) => p.id), wins: this.wins, nights: this.nights, log: this.log.slice(-30), out: this.out,
       cars: this.cars.map((c) => ({ key: c.key, model: c.model.id, paint: c.paint, loadout: c.loadout, damage: packDamage(c.damage), worth: c.worth })),
-      night: n && { idx: n.night.idx, live: n.live, car: n.car, prepped: n.prepped, entrants: n.night.entrants.map((e) => ({ ...e, model: e.model.id, damage: packDamage(e.damage) })) },
+      night: n && { idx: n.night.idx, live: n.live, car: n.car, entrants: n.night.entrants.map((e) => ({ ...e, model: e.model.id, damage: packDamage(e.damage) })) },
     };
     return JSON.stringify(s);
   }
@@ -194,7 +198,7 @@ export class Career {
   /** what is on this week. The very first is one short heat and nothing to think about */
   posters(): Poster[] {
     if (!this.log.length) return [HEAT];
-    return [NIGHT, SINGLES[(this.week - 2) % SINGLES.length], ...(this.cars.some((c) => c.model.cls === 'buggy') ? [SCRAMBLES[this.week % SCRAMBLES.length]] : [])];
+    return [NIGHT, SINGLES[(this.week - 2) % SINGLES.length], ...(this.cars.some((c) => BUGGIES.includes(c.model)) ? [SCRAMBLES[this.week % SCRAMBLES.length]] : [])];
   }
   /** what could be taken to it, best first: the one last used, then the rest. Folded ones stay at home */
   entries(p: Poster) { return this.cars.filter((c) => suits(c.model, p) && c.damage.chassis > 0).sort((a, b) => +(b.key === this.pick) - +(a.key === this.pick)); }
@@ -208,7 +212,7 @@ export class Career {
     if (p.def) this.out = { poster: p.id, car: car?.key ?? null };
     else {
       const c = car ?? this.loan(p);
-      this.night = { night: new Night({ model: c.model, color: c.paint, loadout: c.loadout }, (this.seed + this.week * 977) | 0), live: false, car: car?.key ?? null, prepped: false };
+      this.night = { night: new Night({ model: c.model, color: c.paint, loadout: c.loadout }, (this.seed + this.week * 977) | 0), live: false, car: car?.key ?? null };
       this.night.night.entrants[0].damage = refit(c.damage, c.loadout);
     }
     this.save();
@@ -219,7 +223,7 @@ export class Career {
     if (c && d) {
       c.damage = refit(d, c.loadout);
       if (c.damage.chassis > 0) crewFix(c.damage);
-      else if (isBanger(c.model)) { out.lost = { name: c.model.name, back: round5(c.worth / 2) }; this.cash += out.lost.back; this.cars = this.cars.filter((o) => o !== c); }
+      else if (isBanger(c.model)) { out.lost = { name: c.model.name, back: round5(c.worth / 2), saved: this.salvage(c) }; this.cash += out.lost.back; this.cars = this.cars.filter((o) => o !== c); }
       else out.folded = c.model.name;
     }
     this.cash += out.prize;
@@ -253,6 +257,46 @@ export class Career {
   fixAll(c: Owned) { if (!this.pay(this.billFor(c))) return false; c.damage = new Damage(c.loadout, c.model); this.save(); return true; }
   repaint(c: Owned, paint: string) { if (PAINTS.includes(paint)) { c.paint = paint; this.save(); } }
 
+  // --- parts ---
+  /** what it has in one of its slots */
+  on(c: Owned, slot: SlotId) { return inSlot(c.loadout, slot, familyOf(c.model)); }
+  /** whatever unbolts comes off before it goes, and goes on the shelf. Anything welded in stays in it */
+  private salvage(c: Owned) { const family = familyOf(c.model), off = (family ? FAMILIES[family].slots : []).flatMap((s) => this.on(c, s.id) ?? []).filter((p) => !p.welded); this.shelf.push(...off); return off.length; }
+  private set(c: Owned, lo: Loadout) { c.loadout = lo; c.damage = refit(c.damage, lo); }
+  /** on it goes. What was there goes on the shelf, unless it had to be cut out */
+  private mount(c: Owned, p: Part) { const was = this.on(c, p.slot); if (was && !was.welded) this.shelf.push(was); this.set(c, withPart(c.loadout, p)); }
+  /** in the shops, but not for just anybody */
+  locked(p: Part) { return p.grade === 3 && !this.nights; }
+  /** bought, and straight on to it */
+  buyPart(p: Part, c: Owned) {
+    if (!fits(p, c.model) || this.locked(p) || this.on(c, p.slot) === p || !this.pay(p.cost)) return false;
+    this.mount(c, p); this.save();
+    return true;
+  }
+  fit(p: Part, c: Owned) {
+    const i = this.shelf.indexOf(p);
+    if (i < 0 || !fits(p, c.model) || this.on(c, p.slot) === p) return false;
+    this.shelf.splice(i, 1); this.mount(c, p); this.save();
+    return true;
+  }
+  takeOff(c: Owned, p: Part) { if (this.on(c, p.slot) !== p) return; if (!p.welded) this.shelf.push(p); this.set(c, without(c.loadout, p.slot)); this.save(); }
+  sellPart(p: Part) { const i = this.shelf.indexOf(p); if (i < 0) return; this.shelf.splice(i, 1); this.cash += round5(p.cost / 2); this.save(); }
+  /** something off a wreck at the scrapyard, for half what it costs new and no questions asked: sometimes better than the shops would sell them */
+  oddPart(): { part: Part; cost: number; sold: boolean } {
+    const rng = new Rng(this.seed + this.week * 733), all = SHOPS.flatMap((s) => s.parts).filter((p) => p.grade && p.grade > 1 && this.cars.some((c) => fits(p, c.model))), part = all.length ? rng.pick(all) : partById('banger.power.2')!;
+    return { part, cost: round5(part.cost / 2), sold: this.sold.includes(ODD) };
+  }
+  buyOdd() { const { part, cost, sold } = this.oddPart(); if (sold || !this.pay(cost)) return false; this.shelf.push(part); this.sold.push(ODD); this.save(); return true; }
+
+  /** never hit anything, for what it costs new */
+  buyNew(id: string) {
+    const v = SHOPS.flatMap((s) => s.sells).find((q) => q.model.id === id);
+    if (!v || this.full || !this.pay(v.price)) return null;
+    const o = this.take({ key: 0, model: v.model, paint: v.paint, loadout: DEFAULT_LOADOUT, damage: new Damage(DEFAULT_LOADOUT, v.model), worth: v.price });
+    this.save();
+    return o;
+  }
+
   /** three at the scrapyard, different ones every week */
   lot(): { car: Owned; sold: boolean }[] {
     const rng = new Rng(this.seed + this.week * 1301), models = [...CAR_MODELS];
@@ -268,5 +312,5 @@ export class Career {
   }
   /** what the yard gives for it: half, less if it is folded */
   scrapValue(c: Owned) { return round5(c.worth * (c.damage.chassis > 0 ? 0.5 : 0.2)); }
-  scrap(c: Owned) { this.cash += this.scrapValue(c); this.cars = this.cars.filter((o) => o !== c); this.save(); }
+  scrap(c: Owned) { this.salvage(c); this.cash += this.scrapValue(c); this.cars = this.cars.filter((o) => o !== c); this.save(); }
 }

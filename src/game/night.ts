@@ -49,10 +49,10 @@ export class Night {
   get event() { return NIGHT_EVENTS[this.idx]; }
   get done() { return this.idx >= NIGHT_EVENTS.length; }
   get player() { return this.entrants[0]; }
-  /** the player's prep, chosen before the first event. A car of their own comes with whatever is wrong with it */
-  setPlayerPrep(lo: Loadout, own?: Damage) {
+  /** the player's prep, chosen before the first event */
+  setPlayerPrep(lo: Loadout) {
     const p = this.entrants[0];
-    p.loadout = lo; p.damage = own ?? Damage.forModel(lo, p.model);
+    p.loadout = lo; p.damage = Damage.forModel(lo, p.model);
   }
 
   /** record an event's finishing order (entrant indices), award points, move on */

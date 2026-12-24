@@ -88,6 +88,8 @@ function reinforcement(l: Loadout): Record<Part, number> {
     r.nose *= 1.4; r.tail *= 1.4; r.middle *= 1.5; r.roof *= 1.1;
   }
   if (l.stripped) r.middle *= 0.92;
+  const rails = 1 + 0.1 * (l.fitted?.strength ?? 0);
+  r.nose *= rails; r.middle *= rails; r.tail *= rails; r.roof *= rails;
   return r;
 }
 

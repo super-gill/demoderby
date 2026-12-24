@@ -475,6 +475,8 @@ export class Wheels implements Gear {
       const flank = clamp((0.995 - Math.abs(dot3(nn, across))) / 0.045, 0, 1);
       const hand = ctl.handbrake && (belt ? this.held[i % 2] : ax.hand);
       if (hand) mu *= h.handbrakeGrip;
+      // stock brakes are already as much as the tyres will take, so better ones get more out of the tyres as well
+      if (brake && !hand) mu *= 1 + 0.05 * (d.loadout.fitted?.brakes ?? 0);
       const most = mu * B;
       let hold = 0;
       if (c.wrecked) hold = Math.max(most, ax.load * 0.3) * (c.model.bus ? 0.12 : 0.7);

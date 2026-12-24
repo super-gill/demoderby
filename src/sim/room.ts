@@ -30,7 +30,7 @@ export const LOCKUP: RoomPlan = {
   spare: { p: { x: 9.6, y: 8.6 }, angle: 0, kind: 'floor' },
   spots: [
     { id: 'board', label: 'EVENT BOARD', stand: { x: 2.7, y: 9 }, yaw: Math.PI, at: [0.1, 9, 2.75] },
-    { id: 'computer', label: 'SCRAPYARD', stand: { x: 12.6, y: 8.9 }, yaw: 0, at: [14.4, 8.9, 1.95] },
+    { id: 'computer', label: 'COMPUTER', stand: { x: 12.6, y: 8.9 }, yaw: 0, at: [14.4, 8.9, 1.95] },
     { id: 'bench', label: 'WORKBENCH', stand: { x: 13.75, y: 6.6 }, yaw: -0.75, at: [14.5, 4.4, 2.7] },
     { id: 'papers', label: 'PAPERWORK', stand: { x: 12.6, y: 10.8 }, yaw: 0.45, at: [14.4, 11.5, 1.75] },
     { id: 'door', label: 'WAY OUT', stand: { x: 5, y: 10.8 }, yaw: HALF, at: [5, 11.9, 2.4] },

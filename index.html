@@ -54,6 +54,41 @@
   .card small { font-size: 12.5px; line-height: 1.4; opacity: 0.8; display: block; }
   .card .swatch { width: 22px; height: 22px; padding: 0 !important; border-radius: 50%; border: 3px solid transparent; }
   .card .swatch.on { border-color: #fff; }
+  .slot { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-top: 1px solid rgba(255,255,255,0.1); font-size: 13.5px; }
+  .slot b { flex: 0 0 104px; font-weight: normal; opacity: 0.7; }
+  .slot span { flex: 1; }
+  .slot em { opacity: 0.5; font-style: normal; }
+  .desk .slot button { font-size: 12px; padding: 4px 8px; background: #3b3b44; white-space: nowrap; }
+  .pips { color: #ffd23a; letter-spacing: 1px; font-style: normal; }
+  .browser { background: #c9c7bf; border-radius: 5px; padding: 6px; color: #222; }
+  .marks { display: flex; flex-wrap: wrap; gap: 3px; }
+  .desk .marks button { font: 12px "Trebuchet MS", sans-serif; letter-spacing: 0; padding: 5px 8px; background: #a9a69c; color: #222; border-radius: 4px 4px 0 0; }
+  .desk .marks button.on { background: #fff; }
+  .address { background: #fff; border: 1px solid #888; padding: 3px 8px; font: 12px monospace; margin: 0 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .site { padding: 12px 14px 14px; --link: #b8342a; }
+  .site h3 { font-size: 27px; margin: 0; font-weight: normal; }
+  .site h4 { margin: 14px 0 4px; font-size: 15px; border-bottom: 2px solid currentColor; }
+  .desk .site p { opacity: 1; margin: 2px 0 8px; font-size: 13px; }
+  .item { padding: 7px 0; border-bottom: 1px dashed rgba(128,128,128,0.6); }
+  .item > div { display: flex; justify-content: space-between; font-size: 15px; }
+  .item i { font-style: normal; font-weight: bold; }
+  .item small { display: block; font-size: 12.5px; line-height: 1.4; }
+  .site .pips { color: inherit; }
+  .desk .site button { font-size: 13px; padding: 5px 10px; margin-top: 5px; background: #6b6b70; color: #fff; }
+  .desk .site .row button { background: #6b6b70; margin: 0; }
+  .desk .site .row button.on { background: #2f7d4a; }
+  .desk .site button.go { background: var(--link); }
+  .desk .site button:disabled { background: rgba(128,128,128,0.45); color: inherit; opacity: 0.75; }
+  .site.yard { background: #c0c0c0; color: #000080; font-family: "Times New Roman", serif; --link: #0000c8; }
+  .site.yard h3 { color: #c00000; text-decoration: underline; }
+  .site.flames { background: linear-gradient(#1a0500 0 55%, #5a1500 85%, #b84a00); color: #ffe9a8; font-family: Impact, sans-serif; letter-spacing: 0.4px; --link: #d84a00; }
+  .site.flames h3 { color: #ff8c1a; font-style: italic; text-shadow: 0 0 8px #ff4a00; }
+  .site.trade { background: #f4f1e6; color: #2a2a2a; font-family: "Courier New", monospace; --link: #1f5c3a; }
+  .site.trade h3 { background: #1f5c3a; color: #fff; padding: 4px 8px; font-size: 22px; }
+  .site.brochure { background: #eaf3fa; color: #23405c; font-family: Georgia, serif; --link: #2e6da4; }
+  .site.brochure h3 { font-style: italic; }
+  .site.surf { background: linear-gradient(#ffe7b0, #ffd08a 60%, #7fd4d0); color: #5a2d0c; font-family: "Comic Sans MS", "Trebuchet MS", cursive; --link: #d1477a; }
+  .site.surf h3 { color: #d1477a; transform: rotate(-2deg); }
   .desk textarea { width: 100%; height: 70px; box-sizing: border-box; background: #1b1b1f; color: #e8e2d0; border: 1px solid #555; font: 11px monospace; }
   .takings td { color: #58d16a; font: 20px Impact, sans-serif; letter-spacing: 0.5px; }
   .takings.bad td { color: #ff8a6a; font: 15px "Trebuchet MS", sans-serif; letter-spacing: 0; }
@@ -2511,6 +2546,11 @@
       r.roof *= 1.1;
     }
     if (l.stripped) r.middle *= 0.92;
+    const rails = 1 + 0.1 * (l.fitted?.strength ?? 0);
+    r.nose *= rails;
+    r.middle *= rails;
+    r.tail *= rails;
+    r.roof *= rails;
     return r;
   }
   var Structure = class {
@@ -2621,6 +2661,10 @@
     static forModel(loadout, m) {
       return new _Damage(loadout, m);
     }
+    /** what gets through to it of a hard landing: skid plates take the worst of it */
+    get under() {
+      return 1 - 0.1 * (this.loadout.fitted?.skids ?? 0);
+    }
     /** how strong it is and where. The loadout can be swapped from the tuning panel */
     get structure() {
       if (this.built?.for !== this.loadout) this.built = { for: this.loadout, as: new Structure(this.model, this.loadout) };
@@ -2715,7 +2759,7 @@
     }
     coolingCapacity() {
       const base = this.loadout.radiator === "heavy" ? 1.4 : this.loadout.radiator === "relocated" ? 1.1 : 1.2;
-      return base * (0.18 + 0.82 * Math.pow(clamp(this.radiator, 0, 1), 0.7) * this.coolant);
+      return base * (1 + 0.1 * (this.loadout.fitted?.cooling ?? 0)) * (0.18 + 0.82 * Math.pow(clamp(this.radiator, 0, 1), 0.7) * this.coolant);
     }
     /** Continuous system simulation: heat, coolant loss, fire, misfires. Returns events. */
     update(dt, throttle, speed, rnd) {
@@ -2724,7 +2768,7 @@
       const heat = 3 + 19 * throttle * heatGen + (1 - this.engine) * 5 + (this.fire > 0 ? 25 : 0);
       const cool = this.coolingCapacity() * (0.3 + 0.012 * speed) * (this.temp - 40);
       this.temp = clamp(this.temp + (heat - cool) * dt, 20, 200);
-      if (this.radiator < 0.75) this.coolant = Math.max(0, this.coolant - (0.75 - this.radiator) * 8e-3 * dt);
+      if (this.radiator < 0.75) this.coolant = Math.max(0, this.coolant - (0.75 - this.radiator) * 8e-3 * (1 - 0.2 * (this.loadout.fitted?.cooling ?? 0)) * dt);
       if (this.temp > 120) this.engine -= Math.min(this.temp - 120, 40) * 15e-5 * dt;
       if (this.fire > 0) {
         this.fire -= dt;
@@ -5076,6 +5120,7 @@
         const flank = clamp((0.995 - Math.abs(dot3(nn, across))) / 0.045, 0, 1);
         const hand = ctl.handbrake && (belt ? this.held[i % 2] : ax.hand);
         if (hand) mu *= h.handbrakeGrip;
+        if (brake && !hand) mu *= 1 + 0.05 * (d.loadout.fitted?.brakes ?? 0);
         const most = mu * B;
         let hold = 0;
         if (c2.wrecked) hold = Math.max(most, ax.load * 0.3) * (c2.model.bus ? 0.12 : 0.7);
@@ -5933,8 +5978,8 @@
   var SQUARE = 0.5;
   var HAULED = 0.8;
   var Rig = class {
-    constructor(car) {
-      this.car = car;
+    constructor(car2) {
+      this.car = car2;
       this.body = new Body();
       this.gear = new Wheels();
       this.boxes = [];
@@ -5999,7 +6044,7 @@
       this.near = { blocks: [], bare: true };
       /** how fast it was coming down on the ground beneath it before anything touched, m/s */
       this.fall = 0;
-      if (car.model.monster) this.poise = new Balance(car.model.monster);
+      if (car2.model.monster) this.poise = new Balance(car2.model.monster);
       this.fit();
     }
     /** take up the car's handling, dents and weight; called when any of those has changed */
@@ -7732,9 +7777,9 @@
   var CLEAN = 0.5;
   var OVERTIME = 4;
   var Freestyle = class _Freestyle {
-    constructor(w, car) {
+    constructor(w, car2) {
       this.w = w;
-      this.car = car;
+      this.car = car2;
       this.score = 0;
       this.log = [];
       /** something still going on, with what it is worth so far */
@@ -7963,12 +8008,12 @@
     }
     /** the ball, from the middle of the vehicle in front, and the cup, from the middle of the trailer. World space */
     ball() {
-      const { car, body } = this.front, h = car.model.hitch;
-      return body.out(h ? h.x : -car.model.length / 2 - 0.12, 0, (h ? h.z : this.t.high) - car.handling.cgHeight);
+      const { car: car2, body } = this.front, h = car2.model.hitch;
+      return body.out(h ? h.x : -car2.model.length / 2 - 0.12, 0, (h ? h.z : this.t.high) - car2.handling.cgHeight);
     }
     cup() {
-      const { car, body } = this.back;
-      return body.out(car.model.length / 2 + this.t.bar, 0, this.t.high - car.handling.cgHeight);
+      const { car: car2, body } = this.back;
+      return body.out(car2.model.length / 2 + this.t.bar, 0, this.t.high - car2.handling.cgHeight);
     }
     /** how far apart ball and cup have been pulled, m: next to nothing, if it is doing its job */
     get gap() {
@@ -8111,20 +8156,20 @@
       return this.racers.filter((c2) => !c2.wrecked);
     }
     /** couple a trailer that is in this world to the back of something else in it, straight behind */
-    hook(car, trailer) {
-      const h = new Hitch(car.rig, trailer.rig);
-      trailer.owner = car.owner;
+    hook(car2, trailer) {
+      const h = new Hitch(car2.rig, trailer.rig);
+      trailer.owner = car2.owner;
       this.hitches.push(h);
       return h;
     }
     /** let go of whatever is hitched on behind */
-    unhook(car) {
-      const h = car.rig.tow;
+    unhook(car2) {
+      const h = car2.rig.tow;
       if (!h) return;
       h.part();
-      car.parted = car.laps + 1;
+      car2.parted = car2.laps + 1;
       this.hitches = this.hitches.filter((o) => o !== h);
-      this.events.push({ t: "unhitched", car: car.id, trailer: h.back.car.id });
+      this.events.push({ t: "unhitched", car: car2.id, trailer: h.back.car.id });
     }
     step(dt, inputs) {
       if (this.finished) return;
@@ -8356,7 +8401,7 @@
       }
       if (c2.model.monster?.fragile === "all") for (const s of r.gear.slams) {
         const w = c2.wheelLocal(s.wheel);
-        this.knocked(c2, { speed: s.speed, wheel: s.wheel, x: w.x, y: w.y, n: [0, 0, 1] }, rnd);
+        this.knocked(c2, { speed: s.speed * c2.damage.under, wheel: s.wheel, x: w.x, y: w.y, n: [0, 0, 1] }, rnd);
       }
       for (const p of r.presses) {
         const lost = p.on.squash(p.x, p.y, p.N, dt, p.v);
@@ -8383,7 +8428,7 @@
         const loud2 = t.a.car.rig.thump(t.hit * 0.8);
         if (loud2) this.events.push(rolling2(a) || t.hit > 3 ? { t: "land", car: a.id, x, y, s: t.hit * 0.8, air: a.air, loud: loud2 } : { t: "impact", x, y, s: t.hit * 0.6, a: a.id, b: -1, dmg: 0, loud: loud2 });
         const body = t.a.body, l = body.into([t.p[0] - body.p[0], t.p[1] - body.p[1], t.p[2] - body.p[2]]), n = body.into(t.n);
-        if (a.rig.bruise(t.wheel ?? -1)) this.knocked(a, { speed: t.hit, wheel: t.wheel, x: l[0], y: l[1], n }, rnd);
+        if (a.rig.bruise(t.wheel ?? -1)) this.knocked(a, { speed: t.hit * a.damage.under, wheel: t.wheel, x: l[0], y: l[1], n }, rnd);
         return;
       }
       if (t.hit < 1.8 || t.wall && t.gives && !a.rig.struck()) return;
@@ -8695,15 +8740,15 @@
       const s = (p.x - j.p.x) * j.dir.x + (p.y - j.p.y) * j.dir.y, o = Math.abs((p.y - j.p.y) * j.dir.x - (p.x - j.p.x) * j.dir.y);
       return s > -j.up - 2 && s < (j.flat ?? 0) + j.down + 2 && o < j.width / 2 + (j.side ? j.height / j.side : 0) + 2;
     }) && arena.walls.every((q) => q.outer || distToLine([q.a, q.b], p).d > 3);
-    const fits = ({ p, angle }) => [2.5, 0, -0.5, -1].every((k) => {
+    const fits2 = ({ p, angle }) => [2.5, 0, -0.5, -1].every((k) => {
       const s = k > 0 ? k : k * (long - 2.5);
       return clear({ x: p.x + Math.cos(angle) * s, y: p.y + Math.sin(angle) * s });
     });
     for (let x = minX + 3; x < maxX; x += 2.5) for (let y = minY + 3; y < maxY; y += 2.5) {
       const at2 = { p: { x, y }, angle: Math.atan2(mid.y - y, mid.x - x) };
-      if (fits(at2)) free.push(at2);
+      if (fits2(at2)) free.push(at2);
     }
-    const out = [inwards || fits(first) ? first : free[0] ?? first], gapTo = free.map(() => Infinity);
+    const out = [inwards || fits2(first) ? first : free[0] ?? first], gapTo = free.map(() => Infinity);
     while (out.length < n && free.length) {
       const last2 = out[out.length - 1];
       let best = 0;
@@ -8876,11 +8921,11 @@
     get player() {
       return this.entrants[0];
     }
-    /** the player's prep, chosen before the first event. A car of their own comes with whatever is wrong with it */
-    setPlayerPrep(lo, own) {
+    /** the player's prep, chosen before the first event */
+    setPlayerPrep(lo) {
       const p = this.entrants[0];
       p.loadout = lo;
-      p.damage = own ?? Damage.forModel(lo, p.model);
+      p.damage = Damage.forModel(lo, p.model);
     }
     /** record an event's finishing order (entrant indices), award points, move on */
     record(order, out) {
@@ -9108,6 +9153,7 @@
     get career() {
       return !!this.home;
     }
+    /** out for the next one. In the career that is all there is to the first: the car comes as it stands in the garage */
     go() {
       this.home?.keep(true);
       this.host.launch(VENUES[this.night.event.venue], this);
@@ -9182,7 +9228,7 @@
       const cur = (k) => String(lo[k] ?? false);
       const render = () => {
         const left = PREP_BUDGET - prepCost(lo);
-        $("prepCash").textContent = this.home ? `The club lends every crew \xA3${PREP_BUDGET} of parts for the night: \xA3${left} left. Your own money stays in your pocket` : `\xA3${left} of \xA3${PREP_BUDGET} left`;
+        $("prepCash").textContent = `\xA3${left} of \xA3${PREP_BUDGET} left`;
         $("prepSlots").innerHTML = prepSlots(n.player.model.bus).map((s) => {
           const chosen = s.options.find((o) => o.value === cur(s.key));
           const btns = s.options.map((o) => {
@@ -9202,7 +9248,7 @@
       render();
       $("prepGo").onclick = () => {
         store2.set("demoderby.prep.v1", JSON.stringify(lo));
-        n.setPlayerPrep(lo, this.home?.fitted(lo));
+        n.setPlayerPrep(lo);
         this.go();
       };
       $("prepBack").onclick = this.host.menu;
@@ -9271,7 +9317,7 @@
     spare: { p: { x: 9.6, y: 8.6 }, angle: 0, kind: "floor" },
     spots: [
       { id: "board", label: "EVENT BOARD", stand: { x: 2.7, y: 9 }, yaw: Math.PI, at: [0.1, 9, 2.75] },
-      { id: "computer", label: "SCRAPYARD", stand: { x: 12.6, y: 8.9 }, yaw: 0, at: [14.4, 8.9, 1.95] },
+      { id: "computer", label: "COMPUTER", stand: { x: 12.6, y: 8.9 }, yaw: 0, at: [14.4, 8.9, 1.95] },
       { id: "bench", label: "WORKBENCH", stand: { x: 13.75, y: 6.6 }, yaw: -0.75, at: [14.5, 4.4, 2.7] },
       { id: "papers", label: "PAPERWORK", stand: { x: 12.6, y: 10.8 }, yaw: 0.45, at: [14.4, 11.5, 1.75] },
       { id: "door", label: "WAY OUT", stand: { x: 5, y: 10.8 }, yaw: HALF, at: [5, 11.9, 2.4] }
@@ -9354,6 +9400,91 @@
     };
   }
 
+  // src/game/career/parts.ts
+  var POWER = (g) => `${g * 5}% more power.`;
+  var GRIP = (g) => `${g * 2}% more grip.`;
+  var BRAKES = (g) => `Brakes ${g * 5}% harder.`;
+  var STRONG = (g) => `Every part of the frame takes ${g * 10}% more.`;
+  var RANGES = {
+    banger: [
+      ["power", "Engine", ["New plugs and a prayer", "Ported head", "The big one"], POWER],
+      ["grip", "Rubber", ["Part-worns, with tread", "Soft compound", "Suspiciously sticky"], GRIP],
+      ["springs", "Springs", ["New dampers", "Stiff springs", "Rally struts"], (g) => `Leans ${g * 8}% less in corners and settles sooner.`],
+      ["brakes", "Brakes", ["Pads that are there", "Bigger discs", "Van brakes"], BRAKES],
+      ["strength", "Frame rails", ["Seam sealed", "Boxed rails", "Railway line"], STRONG],
+      ["cooling", "Cooling", ["Bigger fan", "Two fans", "Oil cooler off a bus"], (g) => `Runs ${g * 10}% cooler, and a leak takes longer to matter.`]
+    ],
+    buggy: [
+      ["power", "Engine", ["Loud pipe", "Twin carbs", "Something from a hatchback"], POWER],
+      ["grip", "Tyres", ["Fresh knobblies", "Paddles", "Dune claws"], GRIP],
+      ["springs", "Shocks", ["Fresh oil", "Long travel", "Remote reservoirs"], (g) => `Stops bouncing ${g * 10}% sooner after a landing.`],
+      ["brakes", "Brakes", ["Braided hoses", "Four discs", "Six pots"], BRAKES],
+      ["strength", "Tube frame", ["Gussets", "Double hoops", "Aircraft tube"], STRONG],
+      ["skids", "Skid plates", ["Old road sign", "Alloy tray", "Full belly armour"], (g) => `Hard landings and rolls hurt ${g * 10}% less.`]
+    ]
+  };
+  var PRICES = { banger: [60, 120, 240], buggy: [75, 150, 300] };
+  var better = (family) => RANGES[family].flatMap(([slot, , names, hint]) => names.map((name, i) => ({ id: `${family}.${slot}.${i + 1}`, family, slot, name, cost: PRICES[family][i], grade: i + 1, hint: hint(i + 1) })));
+  var WELDED = ["cage", "plating", "stripped"];
+  var real = (v) => v === "true" ? true : v;
+  var prepped = PREP_SLOTS.flatMap((s) => s.options.slice(1).map((o) => ({ id: `prep.${s.key}.${o.value}`, family: "banger", slot: s.key, name: o.label, cost: o.cost, hint: o.hint, value: real(o.value), welded: WELDED.includes(s.key) })));
+  var PARTS = [...better("banger"), ...better("buggy"), ...prepped];
+  var partById = (id) => PARTS.find((p) => p.id === id);
+  var CALLED = { radiator: "Radiator", tyres: "Wheels", engineTune: "Tune" };
+  var FAMILIES = {
+    banger: { name: "bangers", slots: [...RANGES.banger.map(([id, label]) => ({ id, label, graded: true })), ...PREP_SLOTS.map((s) => ({ id: s.key, label: CALLED[s.key] ?? s.label[0] + s.label.slice(1).toLowerCase(), graded: false }))] },
+    buggy: { name: "buggies", slots: RANGES.buggy.map(([id, label]) => ({ id, label, graded: true })) }
+  };
+  var familyOf = (m) => CAR_MODELS.includes(m) ? "banger" : [BUGGY, BAJA_BUG, BEACH_BUGGY].includes(m) ? "buggy" : null;
+  var fits = (p, m) => p.family === familyOf(m);
+  function inSlot(l, slot, family) {
+    return PARTS.find((p) => p.slot === slot && (p.grade ? p.family === family && l.fitted?.[slot] === p.grade : l[slot] === p.value));
+  }
+  var withPart = (l, p) => p.grade ? { ...l, fitted: { ...l.fitted, [p.slot]: p.grade } } : { ...l, [p.slot]: p.value };
+  function without(l, slot) {
+    if (l.fitted && slot in l.fitted) {
+      const fitted = { ...l.fitted };
+      delete fitted[slot];
+      return { ...l, fitted };
+    }
+    return { ...l, [slot]: DEFAULT_LOADOUT[slot] };
+  }
+  function sensible(l) {
+    let out = { ...DEFAULT_LOADOUT };
+    for (const p of PARTS) if (p.grade ? l?.fitted?.[p.slot] === p.grade : l?.[p.slot] === p.value) out = withPart(out, p);
+    return out;
+  }
+  function driven(m, l) {
+    const h = modelHandling(m), g = (s) => l.fitted?.[s] ?? 0, out = {};
+    if (g("power")) {
+      const k = 1 + 0.05 * g("power");
+      out.enginePower = h.enginePower * k;
+      out.maxDriveForce = h.maxDriveForce * k;
+    }
+    if (g("grip")) {
+      const k = 1 + 0.02 * g("grip");
+      out.gripFront = h.gripFront * k;
+      out.gripRear = h.gripRear * k;
+    }
+    if (g("brakes")) out.brakeForce = h.brakeForce * (1 + 0.05 * g("brakes"));
+    if (g("springs")) {
+      const damp = 1 + 0.1 * g("springs"), lean = 1 - 0.08 * g("springs");
+      out.rollDamping = h.rollDamping * damp;
+      out.pitchDamping = h.pitchDamping * damp;
+      out.rollGain = h.rollGain * lean;
+      out.pitchGain = h.pitchGain * lean;
+    }
+    return out;
+  }
+  var car = (id, price, paint2) => ({ model: CAR_MODELS.find((m) => m.id === id), price, paint: paint2 });
+  var stock = (family, ...slots) => PARTS.filter((p) => p.id.startsWith(family + ".") && slots.includes(p.slot));
+  var SHOPS = [
+    { id: "halfpenny", name: "Halfpenny Speed Shop", address: "halfpenny-speed.mud/GO-FASTER", line: "*** WE PUT THE BANG IN BANGER ***", look: "flames", sells: [car("jackal", 600, "#1d1d22")], parts: [...stock("banger", "power", "cooling"), ...stock("prep", "engineTune", "radiator")] },
+    { id: "grubb", name: "Grubb & Daughters", address: "grubb-and-daughters.mud/trade-counter", line: "Trade counter. Steel by the yard, advice by the hour.", look: "trade", sells: [car("ox", 720, "#e8e2d0"), car("bison", 760, "#3fa34d"), car("hauler", 620, "#e8e2d0")], parts: [...stock("banger", "strength"), ...stock("prep", "plating", "cage", "bullBar", "fuelCell", "stripped")] },
+    { id: "plumley", name: "Plumley Motors", address: "plumleymotors.mud/family", line: "Sensible motoring for sensible people since 1961.", look: "brochure", sells: [car("pip", 450, "#2e6fd8"), car("longhorn", 560, "#e8e2d0"), car("mule", 580, "#1aa3a3")], parts: [...stock("banger", "grip", "springs", "brakes"), ...stock("prep", "tyres")] },
+    { id: "goblin", name: "Dune Goblin", address: "dunegoblin.mud/shed", line: "back in 10 mins (gone surfing)", look: "surf", sells: [{ model: BUGGY, price: 1500, paint: "#e8b21c" }, { model: BAJA_BUG, price: 1500, paint: "#3fa34d" }, { model: BEACH_BUGGY, price: 1500, paint: "#c94f8a" }], parts: stock("buggy", ...RANGES.buggy.map((r) => r[0])) }
+  ];
+
   // src/game/career/save.ts
   var r3 = (v) => Math.round(v * 1e3) / 1e3 || 0;
   var pairs = (ps) => ps.flatMap((p) => [r3(p.x), r3(p.y)]);
@@ -9417,14 +9548,14 @@
   var START_CASH = 400;
   var NIGHT_PURSE = 600;
   var SINGLE_PURSE = 250;
-  var SHARE = [1, 0.6, 0.4];
-  var REST = 0.15;
+  var SHARE = [1, 0.6, 0.4, 0.3, 0.25];
+  var REST = 0.2;
   var RATE = 2;
   var SOUND = 0.3;
   var WORTH = { pip: 220, jackal: 300, longhorn: 280, mule: 290, hauler: 310, ox: 360, bison: 380, gnat: 900 };
   var RUSTY = ["#8d5a44", "#7c7d5e", "#5f7480", "#9a8f78", "#7a5a68", "#85452f", "#4f5d4a", "#a88a4e"];
   var [PIP, LONGHORN, MULE] = ["pip", "longhorn", "mule"].map((id) => CAR_MODELS.find((m) => m.id === id));
-  var NIGHT = { id: "night", title: "BANGER NIGHT", league: "LOCAL CHAMPIONSHIP", wants: "banger", purse: NIGHT_PURSE, blurb: "One car, four events, thirty minutes in the pits between them." };
+  var NIGHT = { id: "night", title: "BANGER NIGHT", league: "LOCAL CHAMPIONSHIP", wants: "banger", purse: NIGHT_PURSE, blurb: "One car, four events, thirty minutes in the pits between them. It races as it stands in your garage, and the other crews have all been at theirs with a welder." };
   var HEAT = { id: "heat", title: "THE SATURDAY HEAT", league: "LOCAL", wants: "banger", purse: SINGLE_PURSE, blurb: "Four laps of the oval. First over the line.", def: { ...OVAL, id: "career-heat", label: "THE SATURDAY HEAT", laps: 4 } };
   var SINGLES = [
     { id: "eight", title: "CROSSED PATHS", league: "LOCAL", wants: "banger", purse: SINGLE_PURSE, blurb: "Four laps of the figure 8. Mind the middle.", def: { ...FIGURE8, id: "career-eight", label: "CROSSED PATHS", laps: 4 } },
@@ -9432,7 +9563,8 @@
     HEAT,
     { id: "caravans", title: "BANK HOLIDAY GETAWAY", league: "LOCAL", wants: "banger", purse: SINGLE_PURSE, blurb: "Three laps with a caravan on. Bring it home. The caravan is theirs.", def: { ...CARAVAN_OVAL, id: "career-caravans", label: "BANK HOLIDAY GETAWAY", laps: 3 } }
   ];
-  var buggies = (def) => ({ ...def, rivals: { ...def.rivals, models: [BUGGY, BAJA_BUG, BEACH_BUGGY] } });
+  var BUGGIES = [BUGGY, BAJA_BUG, BEACH_BUGGY];
+  var buggies = (def) => ({ ...def, rivals: { ...def.rivals, models: BUGGIES } });
   var SCRAMBLES = [
     { id: "dunes", title: "SAND IN EVERYTHING", league: "LOCAL OFF-ROAD", wants: "buggy", purse: SINGLE_PURSE, blurb: "Two laps of the desert loop, buggies only.", def: buggies({ ...race(LOOP2), id: "career-dunes", label: "SAND IN EVERYTHING", laps: 2 }) },
     { id: "rally", title: "THE BUGGY SCRAMBLE", league: "LOCAL OFF-ROAD", wants: "buggy", purse: SINGLE_PURSE, blurb: "Three laps of the rallycross, buggies only.", def: buggies({ ...race(RALLY), id: "career-rally", label: "THE BUGGY SCRAMBLE", laps: 3 }) }
@@ -9440,7 +9572,8 @@
   var POSTERS = [NIGHT, ...SINGLES, ...SCRAMBLES];
   var RANKS = ["SUNDAY DRIVER", "PUDDLE JUMPER"];
   var isBanger = (m) => kindOf(m) === "car" && !m.bus;
-  var suits = (m, p) => p.wants === "banger" ? isBanger(m) : m.cls === "buggy";
+  var suits = (m, p) => p.wants === "banger" ? isBanger(m) : BUGGIES.includes(m);
+  var ODD = 3;
   var round5 = (n) => Math.round(n / 5) * 5;
   function rust(d, rng) {
     const { base, inward } = d.deform, n = rng.int(4, 7);
@@ -9503,6 +9636,7 @@
       this.week = 1;
       this.cash = START_CASH;
       this.cars = [];
+      this.shelf = [];
       this.wins = 0;
       this.nights = 0;
       this.log = [];
@@ -9529,9 +9663,9 @@
       if (!s || s.v !== 1 || !Array.isArray(s.cars) || !Number.isFinite(s.cash) || !Number.isFinite(s.week)) return null;
       const c2 = new _Career(store2, s.seed || 1), find = (id) => EVERYTHING.find((m) => m.id === id);
       try {
-        Object.assign(c2, { week: s.week, cash: s.cash, wins: s.wins || 0, nights: s.nights || 0, log: s.log ?? [], next: s.next, sold: s.sold ?? [], out: s.out, pick: s.pick });
+        Object.assign(c2, { week: s.week, cash: s.cash, wins: s.wins || 0, nights: s.nights || 0, log: s.log ?? [], shelf: (s.shelf ?? []).flatMap((id) => partById(id) ?? []), next: s.next, sold: s.sold ?? [], out: s.out, pick: s.pick });
         for (const o of s.cars) {
-          const model2 = find(o.model), loadout = { ...DEFAULT_LOADOUT, ...o.loadout };
+          const model2 = find(o.model), loadout = sensible(o.loadout);
           if (model2) c2.cars.push({ key: o.key, model: model2, paint: o.paint, loadout, damage: unpackDamage(o.damage ?? {}, loadout, model2), worth: o.worth });
           else c2.cash += o.worth || 0;
         }
@@ -9540,7 +9674,7 @@
             const model2 = find(e.model) ?? MULE, loadout = { ...DEFAULT_LOADOUT, ...e.loadout };
             return { ...e, model: model2, loadout, damage: unpackDamage(e.damage, loadout, model2) };
           });
-          c2.night = { night: Night.resume(entrants, n.idx), live: n.live, car: n.car, prepped: n.prepped };
+          c2.night = { night: Night.resume(entrants, n.idx), live: n.live, car: n.car };
         }
         c2.catchUp();
       } catch {
@@ -9568,12 +9702,13 @@
         pick: this.pick,
         next: this.next,
         sold: this.sold,
+        shelf: this.shelf.map((p) => p.id),
         wins: this.wins,
         nights: this.nights,
         log: this.log.slice(-30),
         out: this.out,
         cars: this.cars.map((c2) => ({ key: c2.key, model: c2.model.id, paint: c2.paint, loadout: c2.loadout, damage: packDamage(c2.damage), worth: c2.worth })),
-        night: n && { idx: n.night.idx, live: n.live, car: n.car, prepped: n.prepped, entrants: n.night.entrants.map((e) => ({ ...e, model: e.model.id, damage: packDamage(e.damage) })) }
+        night: n && { idx: n.night.idx, live: n.live, car: n.car, entrants: n.night.entrants.map((e) => ({ ...e, model: e.model.id, damage: packDamage(e.damage) })) }
       };
       return JSON.stringify(s);
     }
@@ -9617,7 +9752,7 @@
     /** what is on this week. The very first is one short heat and nothing to think about */
     posters() {
       if (!this.log.length) return [HEAT];
-      return [NIGHT, SINGLES[(this.week - 2) % SINGLES.length], ...this.cars.some((c2) => c2.model.cls === "buggy") ? [SCRAMBLES[this.week % SCRAMBLES.length]] : []];
+      return [NIGHT, SINGLES[(this.week - 2) % SINGLES.length], ...this.cars.some((c2) => BUGGIES.includes(c2.model)) ? [SCRAMBLES[this.week % SCRAMBLES.length]] : []];
     }
     /** what could be taken to it, best first: the one last used, then the rest. Folded ones stay at home */
     entries(p) {
@@ -9632,13 +9767,13 @@
       return round5(p.purse * (SHARE[place - 1] ?? REST) * (borrowed ? 0.5 : 1));
     }
     /** off to it, in something of theirs or something borrowed */
-    enter(p, car) {
-      if (car) this.pick = car.key;
+    enter(p, car2) {
+      if (car2) this.pick = car2.key;
       this.missed = void 0;
-      if (p.def) this.out = { poster: p.id, car: car?.key ?? null };
+      if (p.def) this.out = { poster: p.id, car: car2?.key ?? null };
       else {
-        const c2 = car ?? this.loan(p);
-        this.night = { night: new Night({ model: c2.model, color: c2.paint, loadout: c2.loadout }, this.seed + this.week * 977 | 0), live: false, car: car?.key ?? null, prepped: false };
+        const c2 = car2 ?? this.loan(p);
+        this.night = { night: new Night({ model: c2.model, color: c2.paint, loadout: c2.loadout }, this.seed + this.week * 977 | 0), live: false, car: car2?.key ?? null };
         this.night.night.entrants[0].damage = refit(c2.damage, c2.loadout);
       }
       this.save();
@@ -9650,7 +9785,7 @@
         c2.damage = refit(d, c2.loadout);
         if (c2.damage.chassis > 0) crewFix(c2.damage);
         else if (isBanger(c2.model)) {
-          out.lost = { name: c2.model.name, back: round5(c2.worth / 2) };
+          out.lost = { name: c2.model.name, back: round5(c2.worth / 2), saved: this.salvage(c2) };
           this.cash += out.lost.back;
           this.cars = this.cars.filter((o) => o !== c2);
         } else out.folded = c2.model.name;
@@ -9672,8 +9807,8 @@
       return out;
     }
     finishNight() {
-      const { night, car } = this.night;
-      return this.finish(NIGHT, car, night.standings().findIndex((e) => e.isPlayer) + 1, night.player.damage);
+      const { night, car: car2 } = this.night;
+      return this.finish(NIGHT, car2, night.standings().findIndex((e) => e.isPlayer) + 1, night.player.damage);
     }
     /** second hand, but nobody has hit anything with it yet. There is always room made for a prize */
     winBuggy() {
@@ -9708,15 +9843,89 @@
         this.save();
       }
     }
+    // --- parts ---
+    /** what it has in one of its slots */
+    on(c2, slot) {
+      return inSlot(c2.loadout, slot, familyOf(c2.model));
+    }
+    /** whatever unbolts comes off before it goes, and goes on the shelf. Anything welded in stays in it */
+    salvage(c2) {
+      const family = familyOf(c2.model), off = (family ? FAMILIES[family].slots : []).flatMap((s) => this.on(c2, s.id) ?? []).filter((p) => !p.welded);
+      this.shelf.push(...off);
+      return off.length;
+    }
+    set(c2, lo) {
+      c2.loadout = lo;
+      c2.damage = refit(c2.damage, lo);
+    }
+    /** on it goes. What was there goes on the shelf, unless it had to be cut out */
+    mount(c2, p) {
+      const was = this.on(c2, p.slot);
+      if (was && !was.welded) this.shelf.push(was);
+      this.set(c2, withPart(c2.loadout, p));
+    }
+    /** in the shops, but not for just anybody */
+    locked(p) {
+      return p.grade === 3 && !this.nights;
+    }
+    /** bought, and straight on to it */
+    buyPart(p, c2) {
+      if (!fits(p, c2.model) || this.locked(p) || this.on(c2, p.slot) === p || !this.pay(p.cost)) return false;
+      this.mount(c2, p);
+      this.save();
+      return true;
+    }
+    fit(p, c2) {
+      const i = this.shelf.indexOf(p);
+      if (i < 0 || !fits(p, c2.model) || this.on(c2, p.slot) === p) return false;
+      this.shelf.splice(i, 1);
+      this.mount(c2, p);
+      this.save();
+      return true;
+    }
+    takeOff(c2, p) {
+      if (this.on(c2, p.slot) !== p) return;
+      if (!p.welded) this.shelf.push(p);
+      this.set(c2, without(c2.loadout, p.slot));
+      this.save();
+    }
+    sellPart(p) {
+      const i = this.shelf.indexOf(p);
+      if (i < 0) return;
+      this.shelf.splice(i, 1);
+      this.cash += round5(p.cost / 2);
+      this.save();
+    }
+    /** something off a wreck at the scrapyard, for half what it costs new and no questions asked: sometimes better than the shops would sell them */
+    oddPart() {
+      const rng = new Rng(this.seed + this.week * 733), all = SHOPS.flatMap((s) => s.parts).filter((p) => p.grade && p.grade > 1 && this.cars.some((c2) => fits(p, c2.model))), part = all.length ? rng.pick(all) : partById("banger.power.2");
+      return { part, cost: round5(part.cost / 2), sold: this.sold.includes(ODD) };
+    }
+    buyOdd() {
+      const { part, cost, sold } = this.oddPart();
+      if (sold || !this.pay(cost)) return false;
+      this.shelf.push(part);
+      this.sold.push(ODD);
+      this.save();
+      return true;
+    }
+    /** never hit anything, for what it costs new */
+    buyNew(id) {
+      const v = SHOPS.flatMap((s) => s.sells).find((q) => q.model.id === id);
+      if (!v || this.full || !this.pay(v.price)) return null;
+      const o = this.take({ key: 0, model: v.model, paint: v.paint, loadout: DEFAULT_LOADOUT, damage: new Damage(DEFAULT_LOADOUT, v.model), worth: v.price });
+      this.save();
+      return o;
+    }
     /** three at the scrapyard, different ones every week */
     lot() {
       const rng = new Rng(this.seed + this.week * 1301), models = [...CAR_MODELS];
       return [0, 1, 2].map((i) => ({ car: banger(-1 - i, models.splice(rng.int(0, models.length - 1), 1)[0], new Rng(this.seed + this.week * 1301 + i * 17)), sold: this.sold.includes(i) }));
     }
     buy(i) {
-      const { car, sold } = this.lot()[i];
-      if (sold || this.full || !this.pay(car.worth)) return null;
-      const o = this.take(car);
+      const { car: car2, sold } = this.lot()[i];
+      if (sold || this.full || !this.pay(car2.worth)) return null;
+      const o = this.take(car2);
       this.sold.push(i);
       this.save();
       return o;
@@ -9726,6 +9935,7 @@
       return round5(c2.worth * (c2.damage.chassis > 0 ? 0.5 : 0.2));
     }
     scrap(c2) {
+      this.salvage(c2);
       this.cash += this.scrapValue(c2);
       this.cars = this.cars.filter((o) => o !== c2);
       this.save();
@@ -9744,13 +9954,13 @@
   var REACH2 = 2.1;
   function takings(r) {
     const line2 = (text, bad = false) => `<tr class="takings${bad ? " bad" : ""}"><td colspan="6">${text}</td></tr>`;
-    return line2(`${nth(r.place)} PLACE PAYS \xA3${r.prize}${r.borrowed ? " (HALF, FOR A BORROWED CAR)" : ""}`) + (r.won ? line2("AND A BUGGY: THE GNAT IS YOURS") : "") + (r.rank ? line2(`YOU ARE NOW A ${r.rank}`) : "") + (r.lost ? line2(`${r.lost.name}'s frame has gone, and with it ${r.lost.name}. The scrapyard gave you \xA3${r.lost.back}.`, true) : "") + (r.folded ? line2(`${r.folded} came home folded. It needs rebuilding before it goes anywhere.`, true) : "");
+    return line2(`${nth(r.place)} PLACE PAYS \xA3${r.prize}${r.borrowed ? " (HALF, FOR A BORROWED CAR)" : ""}`) + (r.won ? line2("AND A BUGGY: THE GNAT IS YOURS") : "") + (r.rank ? line2(`YOU ARE NOW A ${r.rank}`) : "") + (r.lost ? line2(`${r.lost.name}'s frame has gone, and with it ${r.lost.name}. The scrapyard gave you \xA3${r.lost.back}${r.lost.saved ? `, and the crew got ${r.lost.saved === 1 ? "one part" : `${r.lost.saved} parts`} off first` : ""}.`, true) : "") + (r.folded ? line2(`${r.folded} came home folded. It needs rebuilding before it goes anywhere.`, true) : "");
   }
   var Outing = class {
-    constructor(mode, poster, car, drives, tuned = () => void 0) {
+    constructor(mode, poster, car2, drives, tuned = () => void 0) {
       this.mode = mode;
       this.poster = poster;
-      this.car = car;
+      this.car = car2;
       this.drives = drives;
       this.tuned = tuned;
       this.career = true;
@@ -9759,7 +9969,7 @@
       return this.poster.def.laps;
     }
     field(run3, driver2) {
-      const { model: model2, paint: paint2, loadout, damage } = this.drives, me = field(run3, { model: model2, paint: paint2, loadout, tuned: this.tuned, driver: driver2 });
+      const { model: model2, paint: paint2, loadout, damage } = this.drives, me = field(run3, { model: model2, paint: paint2, loadout, tuned: (m) => ({ ...driven(m, loadout), ...this.tuned(m) }), driver: driver2 });
       me.damage = refit(damage, loadout);
       me.updateExtents();
       me.applyHandling();
@@ -9789,6 +9999,8 @@
       this.panel = null;
       this.news = "";
       this.choice = /* @__PURE__ */ new Map();
+      /** the website that is open, or the scrapyard's */
+      this.site = null;
       this.sure = "";
       this.note = "";
       this.kept = true;
@@ -9834,25 +10046,23 @@
         const r = c2.finishNight();
         this.garage();
         this.tell("THE NIGHT IS OVER", `<table>${takings(r)}</table>`);
-      } else if (n.prepped) night.pits();
-      else night.prep();
+      } else if (n.night.idx) night.pits();
+      else night.go();
     }
     evening() {
-      const c2 = this.career, { night } = c2.night, brought = night.player.damage;
+      const c2 = this.career, { night } = c2.night, { model: model2, loadout } = night.player;
       const home = {
         keep: (live) => {
           c2.night.live = live;
-          c2.night.prepped = true;
           c2.save();
         },
-        fitted: (lo) => refit(brought, lo),
         over: () => {
           const r = c2.finishNight();
           return { title: r.place === 1 ? "YOU WON THE NIGHT!" : void 0, rows: takings(r) };
         },
         back: () => this.garage()
       };
-      return new BangerNight(this.at, night, home);
+      return new BangerNight({ ...this.at, tuned: (m) => ({ ...driven(model2, loadout), ...this.at.tuned(m) }) }, night, home);
     }
     // --- being there ---
     garage() {
@@ -9995,7 +10205,7 @@
           this.near = { label, use };
         }
       };
-      const does = { board: ["See what is on", () => this.show("board")], computer: ["Browse the scrapyard", () => this.show("yard")], bench: ["Get to work", () => this.show("work")], papers: ["Look at the paperwork", () => this.show("papers")], door: ["Call it a day: back to the menu", this.at.menu] };
+      const does = { board: ["See what is on", () => this.show("board")], computer: ["Go shopping", () => this.show("yard")], bench: ["Get to work", () => this.show("work")], papers: ["Look at the paperwork", () => this.show("papers")], door: ["Call it a day: back to the menu", this.at.menu] };
       if (!c2.choosing) for (const s of c2.room.spots) see(does[s.id][0], s.at[0], s.at[1], REACH2 + 0.6, does[s.id][1]);
       this.parked.forEach(({ o }, i) => {
         const v = this.world.cars[i], l = v.toLocal(me), p = v.toWorld(Math.max(-v.halfL, Math.min(v.halfL, l.x)), Math.max(-v.halfW, Math.min(v.halfW, l.y)));
@@ -10069,8 +10279,8 @@
       $2("garage").classList.toggle("desked", !!this.panel);
       const c2 = this.career, all = c2.choosing ? [] : [
         ["1", "WHAT'S ON", () => this.toggle("board"), this.panel === "board"],
-        ["2", "REPAIRS", () => this.toggle("work"), this.panel === "work"],
-        ["3", "SCRAPYARD", () => this.toggle("yard"), this.panel === "yard"],
+        ["2", "WORKSHOP", () => this.toggle("work"), this.panel === "work"],
+        ["3", "SHOPS", () => this.toggle("yard"), this.panel === "yard"],
         ["4", "PAPERWORK", () => this.toggle("papers"), this.panel === "papers"],
         ["5", "DRIVING HELP", () => this.toggle("help"), this.panel === "help"]
       ];
@@ -10120,6 +10330,7 @@
       if (what === "enter") return this.enter(c2.posters().find((p) => p.id === a));
       if (what === "pick" && o) {
         c2.pick = +a;
+        if (b === "yard") return this.draw();
         return this.show(b === "help" ? "help" : "work");
       }
       if (what === "job" && o) {
@@ -10136,6 +10347,25 @@
           return this.workOn(n);
         }
       }
+      if (what === "site") {
+        this.site = SHOPS.find((q) => q.id === a) ?? null;
+        $2("desk").scrollTop = 0;
+      }
+      if (what === "new") {
+        const n = c2.buyNew(a);
+        if (n) {
+          this.stock();
+          return this.workOn(n);
+        }
+      }
+      if (what === "odd") c2.buyOdd();
+      const part = partById(a), on2 = c2.picked;
+      if (part && on2) {
+        if (what === "part") c2.buyPart(part, on2);
+        if (what === "fit") c2.fit(part, on2);
+        if (what === "off" && (!part.welded || sure("off" + a))) c2.takeOff(on2, part);
+      }
+      if (part && what === "sell") c2.sellPart(part);
       if (what === "copy") {
         const t = $2("saveText");
         t.select();
@@ -10175,11 +10405,11 @@
       this.draw();
     }
     enter(p) {
-      const c2 = this.career, { car } = this.going(p), drives = car ?? c2.loan(p);
-      c2.enter(p, car);
+      const c2 = this.career, { car: car2 } = this.going(p), drives = car2 ?? c2.loan(p);
+      c2.enter(p, car2);
       this.leave();
-      if (p.def) this.at.launch(p.def, new Outing(this, p, car, drives, this.at.tuned));
-      else this.evening().prep();
+      if (p.def) this.at.launch(p.def, new Outing(this, p, car2, drives, this.at.tuned));
+      else this.evening().go();
     }
     /** what is being taken to it: the last one asked for, or the best there is, or else a borrowed one */
     going(p) {
@@ -10192,18 +10422,18 @@
     boardHtml() {
       const c2 = this.career;
       return `<h2>WEEK ${c2.week}</h2><p>${c2.log.length ? "One event a week, so pick. What you do not go to, you miss." : "One short race to start with. No need to win it, but it pays better if you do."}</p>` + c2.posters().map((p, i) => {
-        const { fit, car } = this.going(p), pay = [1, 2, 3, 4].map((n) => `\xA3${c2.prize(p, n, !car)}`), win = p.id === "night" && !c2.nights;
-        const who = [...fit.map((o) => `<button class="${o === car ? "on" : ""}" data-do="with" data-a="${p.id}" data-b="${o.key}">${o.model.name.toUpperCase()} \xB7 FRAME ${pct3(o.damage.chassis)}</button>`), `<button class="${car ? "" : "on"}" data-do="with" data-a="${p.id}" data-b="0">BORROW ${c2.loan(p).model.name.toUpperCase()} \xB7 HALF PAY</button>`].join("");
-        return `<div class="card${i ? "" : " top"}"><h3>${p.title}<i>\xA3${p.purse}</i></h3><small>${p.league} \xB7 ${p.blurb}<br>Pays ${pay[0]}, ${pay[1]}, ${pay[2]}, and ${pay[3]} for turning up.${win ? ' <b style="color:#ffd23a">Win it and take home a Gnat buggy.</b>' : ""}</small><div class="row">${who}</div><div class="row"><button class="go" data-do="enter" data-a="${p.id}">GO</button></div></div>`;
+        const { fit, car: car2 } = this.going(p), pay = [1, 2, 3, 4, 99].map((n) => `\xA3${c2.prize(p, n, !car2)}`), win = p.id === "night" && !c2.nights;
+        const who = [...fit.map((o) => `<button class="${o === car2 ? "on" : ""}" data-do="with" data-a="${p.id}" data-b="${o.key}">${o.model.name.toUpperCase()} \xB7 FRAME ${pct3(o.damage.chassis)}</button>`), `<button class="${car2 ? "" : "on"}" data-do="with" data-a="${p.id}" data-b="0">BORROW ${c2.loan(p).model.name.toUpperCase()} \xB7 HALF PAY</button>`].join("");
+        return `<div class="card${i ? "" : " top"}"><h3>${p.title}<i>\xA3${p.purse}</i></h3><small>${p.league} \xB7 ${p.blurb}<br>Pays ${pay[0]}, ${pay[1]}, ${pay[2]}, ${pay[3]}, down to ${pay[4]} for turning up.${win ? ' <b style="color:#ffd23a">Win it and take home a Gnat buggy.</b>' : ""}</small><div class="row">${who}</div><div class="row"><button class="go" data-do="enter" data-a="${p.id}">GO</button></div></div>`;
       }).join("") + "<p><small>A banger with a broken frame is gone for good, for half its price. You always come home with something running, or somebody lends you a car.</small></p>";
     }
     workHtml() {
       const c2 = this.career, o = c2.picked;
-      if (!o) return '<h2>REPAIRS</h2><p>Nothing in the garage to repair. There is always something at the scrapyard, or you can borrow a car for half pay.</p><div class="row"><button class="go" data-do="yard">SCRAPYARD</button></div>';
+      if (!o) return '<h2>WORKSHOP</h2><p>Nothing in the garage to work on. There is always something at the scrapyard, or you can borrow a car for half pay.</p><div class="row"><button class="go" data-do="yard">SHOPS</button></div>' + this.shelfHtml();
       const jobs = homeJobs(o), bill = c2.billFor(o), folded2 = o.damage.chassis <= 0, name = o.model.name.toUpperCase();
       const tabs = c2.cars.length > 1 ? `<div class="row" style="margin-bottom:10px">${c2.cars.map((q) => `<button class="${q === o ? "on" : ""}" data-do="pick" data-a="${q.key}">${q.model.name.toUpperCase()}</button>`).join("")}</div>` : "";
       const btn = (id, how, f) => f ? `<button data-do="job" data-a="${o.key}" data-b="${id}|${how}" ${f.cost > c2.cash ? "disabled" : ""}>${f.label} \xB7 \xA3${f.cost}</button>` : "";
-      return `<h2>${name}</h2>${tabs}<p>${folded2 ? "Folded. It is not going anywhere like this." : `The crew has it running and driving straight, for nothing. What is left makes it easier to wreck, never slower.${isBanger(o.model) ? " Break the frame and it is gone." : ""}`}</p>` + (jobs.length > 1 ? `<div class="row" style="margin-bottom:10px"><button class="go" data-do="all" data-a="${o.key}" ${bill > c2.cash ? "disabled" : ""}>MAKE IT AS NEW \xB7 \xA3${bill}</button></div>` : "") + (jobs.length ? jobs.map((j) => `<div class="card"><h3>${j.label}<small>${j.state}</small></h3><small>${j.hint}</small><div class="row">${btn(j.id, "fix", j.fix)}${btn(j.id, "bodge", j.bodge)}</div></div>`).join("") : '<div class="card"><h3>As good as new</h3></div>') + `<div class="card"><h3>Paint<small>On the house</small></h3><div class="row">${PAINTS.map((p) => `<button class="swatch ${p === o.paint ? "on" : ""}" style="background:${p}" aria-label="Paint ${p}" data-do="paint" data-a="${o.key}" data-b="${p}"></button>`).join("")}</div></div><div class="row"><button data-do="scrap" data-a="${o.key}">${this.sure === "scrap" + o.key ? `SURE? ${name} GOES FOR GOOD` : `SELL FOR SCRAP \xB7 \xA3${c2.scrapValue(o)}`}</button></div>`;
+      return `<h2>${name}</h2>${tabs}<p>${folded2 ? "Folded. It is not going anywhere like this." : `The crew has it running and driving straight, for nothing. What is left makes it easier to wreck, never slower.${isBanger(o.model) ? " Break the frame and it is gone." : ""}`}</p>` + (jobs.length > 1 ? `<div class="row" style="margin-bottom:10px"><button class="go" data-do="all" data-a="${o.key}" ${bill > c2.cash ? "disabled" : ""}>MAKE IT AS NEW \xB7 \xA3${bill}</button></div>` : "") + (jobs.length ? jobs.map((j) => `<div class="card"><h3>${j.label}<small>${j.state}</small></h3><small>${j.hint}</small><div class="row">${btn(j.id, "fix", j.fix)}${btn(j.id, "bodge", j.bodge)}</div></div>`).join("") : '<div class="card"><h3>As good as new</h3></div>') + this.partsHtml(o) + this.shelfHtml(o) + `<div class="card"><h3>Paint<small>On the house</small></h3><div class="row">${PAINTS.map((p) => `<button class="swatch ${p === o.paint ? "on" : ""}" style="background:${p}" aria-label="Paint ${p}" data-do="paint" data-a="${o.key}" data-b="${p}"></button>`).join("")}</div></div><div class="row"><button data-do="scrap" data-a="${o.key}">${this.sure === "scrap" + o.key ? `SURE? ${name} GOES FOR GOOD` : `SELL FOR SCRAP \xB7 \xA3${c2.scrapValue(o)}`}</button></div>`;
     }
     helpHtml() {
       const c2 = this.career, o = c2.picked;
@@ -10211,9 +10441,41 @@
       const row3 = c2.cars.filter((q) => helps(q.model)).map((q) => `<button class="${q === o ? "on" : ""}" data-do="pick" data-a="${q.key}" data-b="help">${q.model.name.toUpperCase()}</button>`).join("");
       return `<h2>DRIVING HELP</h2><div class="row" style="margin-bottom:10px">${row3}</div><div id="helps"></div><p>Press T in the middle of an event to change it there.</p>`;
     }
-    yardHtml() {
+    /** the slots of one vehicle and what is in them */
+    partsHtml(o) {
+      const c2 = this.career, family = familyOf(o.model);
+      if (!family) return "";
+      const row3 = (label, p, graded) => `<div class="slot"><b>${label}</b><span>${graded ? `<i class="pips">${[1, 2, 3].map((n) => n <= (p?.grade ?? 0) ? "&#9632;" : "&#9633;").join("")}</i> ` : ""}${p ? p.name : "<em>as standard</em>"}</span>${p ? `<button data-do="off" data-a="${p.id}">${p.welded ? this.sure === "off" + p.id ? "SURE? IT IS SCRAP" : "CUT IT OUT" : "TAKE OFF"}</button>` : ""}</div>`;
+      const { slots } = FAMILIES[family], better2 = slots.filter((s) => s.graded), rest = slots.filter((s) => !s.graded && c2.on(o, s.id));
+      return `<div class="card top"><h3>Parts<small>${better2.filter((s) => c2.on(o, s.id)).length} of ${better2.length} upgraded</small></h3>${[...better2, ...rest].map((s) => row3(s.label, c2.on(o, s.id), s.graded)).join("")}<div class="row"><button class="go" data-do="yard">BUY PARTS</button></div></div>`;
+    }
+    /** what is lying about, and whether it would go on this one */
+    shelfHtml(o) {
       const c2 = this.career;
-      return `<h2>SCRAPYARD</h2><p>New stock every week. Sold as seen, no refunds, mind the dog.${c2.full ? '<br><b style="color:#ff8a6a">Your garage is full. Something has to go before anything comes in.</b>' : ""}</p>` + c2.lot().map(({ car: o, sold }, i) => `<div class="card"><h3><span><span style="color:${o.paint}">&#9632;</span> ${o.model.name.toUpperCase()}</span><i>\xA3${o.worth}</i></h3><small>${o.model.blurb}<br>Frame ${pct3(o.damage.chassis)} \xB7 making it as new would be \xA3${c2.billFor(o)} more</small><div class="row"><button class="go" data-do="buy" data-a="${i}" ${sold || c2.full || o.worth > c2.cash ? "disabled" : ""}>${sold ? "SOLD" : "BUY"}</button></div></div>`).join("");
+      if (!c2.shelf.length) return "";
+      return `<div class="card"><h3>On the shelf</h3>${[...new Set(c2.shelf)].map((p) => {
+        const n = c2.shelf.filter((q) => q === p).length;
+        return `<div class="slot"><b>${p.name}${n > 1 ? ` x${n}` : ""}</b><span>${p.grade ? `Grade ${p.grade}, ` : ""}${FAMILIES[p.family].name}</span>${o && fits(p, o.model) ? `<button data-do="fit" data-a="${p.id}" ${c2.on(o, p.slot) === p ? "disabled" : ""}>FIT</button>` : ""}<button data-do="sell" data-a="${p.id}">SELL \xB7 \xA3${Math.round(p.cost / 10) * 5}</button></div>`;
+      }).join("")}</div>`;
+    }
+    /** the computer: a row of bookmarks, and whichever site is open */
+    yardHtml() {
+      const site = this.site, tab = (id, name) => `<button class="${(site?.id ?? "yard") === id ? "on" : ""}" data-do="site" data-a="${id}">${name}</button>`;
+      return `<h2>SHOPS</h2><div class="browser"><div class="marks">${tab("yard", "Scrapyard")}${SHOPS.map((s) => tab(s.id, s.name)).join("")}</div><div class="address">http://${site?.address ?? "members.freewebspace.mud/~tranter/index2"}</div><div class="site ${site?.look ?? "yard"}">${site ? this.shopHtml(site) : this.scrapHtml()}</div></div>`;
+    }
+    shopHtml(s) {
+      const c2 = this.career, o = c2.picked, family = s.parts[0].family, can = o && fits(s.parts[0], o.model);
+      const mine = c2.cars.filter((q) => fits(s.parts[0], q.model)), forIt = mine.length ? `<div class="row">${mine.map((q) => `<button class="${q === o ? "on" : ""}" data-do="pick" data-a="${q.key}" data-b="yard">FOR ${q.model.name.toUpperCase()}</button>`).join("")}</div>` : `<p><b>You have nothing these fit. They are for ${FAMILIES[family].name}.</b></p>`;
+      const item = (p) => {
+        const has = can && c2.on(o, p.slot) === p, spare = c2.shelf.includes(p), lock = c2.locked(p);
+        const b = has ? "<button disabled>FITTED</button>" : !can ? "" : spare ? `<button class="go" data-do="fit" data-a="${p.id}">FIT THE ONE ON THE SHELF</button>` : lock ? "<button disabled>WIN A BANGER NIGHT FIRST</button>" : `<button class="go" data-do="part" data-a="${p.id}" ${p.cost > c2.cash ? "disabled" : ""}>BUY AND FIT</button>`;
+        return `<div class="item"><div><b>${p.name}</b><i>\xA3${p.cost}</i></div><small>${p.grade ? `<span class="pips">${"&#9632;".repeat(p.grade)}${"&#9633;".repeat(3 - p.grade)}</span> ` : ""}${p.hint}${p.welded ? " It stays with the car if you lose it." : ""}</small>${b}</div>`;
+      };
+      return `<h3>${s.name}</h3><p>${s.line}</p>${forIt}` + FAMILIES[family].slots.filter((q) => s.parts.some((p) => p.slot === q.id)).map((q) => `<h4>${q.label}</h4>${s.parts.filter((p) => p.slot === q.id).map(item).join("")}`).join("") + `<h4>New vehicles</h4>${c2.full ? "<p><b>Your garage is full.</b></p>" : ""}${s.sells.map((v) => `<div class="item"><div><b><span style="color:${v.paint}">&#9632;</span> ${v.model.name}</b><i>\xA3${v.price}</i></div><small>${v.model.blurb} Brand new.</small><button class="go" data-do="new" data-a="${v.model.id}" ${c2.full || v.price > c2.cash ? "disabled" : ""}>BUY</button></div>`).join("")}`;
+    }
+    scrapHtml() {
+      const c2 = this.career, odd = c2.oddPart();
+      return `<h3>Tranter's Scrapyard</h3><p>New stock every week. Sold as seen, no refunds, mind the dog. You are visitor number ${4100 + c2.week * 7}.${c2.full ? "<br><b>Your garage is full. Something has to go before anything comes in.</b>" : ""}</p>` + c2.lot().map(({ car: o, sold }, i) => `<div class="item"><div><b><span style="color:${o.paint}">&#9632;</span> ${o.model.name}</b><i>\xA3${o.worth}</i></div><small>${o.model.blurb}<br>Frame ${pct3(o.damage.chassis)} \xB7 making it as new would be \xA3${c2.billFor(o)} more</small><button class="go" data-do="buy" data-a="${i}" ${sold || c2.full || o.worth > c2.cash ? "disabled" : ""}>${sold ? "SOLD" : "BUY"}</button></div>`).join("") + `<h4>Off a wreck this week</h4><div class="item"><div><b>${odd.part.name}</b><i>\xA3${odd.cost}</i></div><small><span class="pips">${"&#9632;".repeat(odd.part.grade)}${"&#9633;".repeat(3 - odd.part.grade)}</span> For ${FAMILIES[odd.part.family].name}. ${odd.part.hint} \xA3${odd.part.cost} new. Do not ask. It goes on your shelf.</small><button class="go" data-do="odd" ${odd.sold || odd.cost > c2.cash ? "disabled" : ""}>${odd.sold ? "SOLD" : "BUY"}</button></div>`;
     }
     papersHtml() {
       const c2 = this.career;
@@ -10278,9 +10540,9 @@
   // src/sim/events.ts
   var JumpTry = class {
     /** `lip` and `safe` are where the ramp ends and where the landing starts, `zone` how much of it counts */
-    constructor(w, car, cars, lip, safe, zone) {
+    constructor(w, car2, cars, lip, safe, zone) {
       this.w = w;
-      this.car = car;
+      this.car = car2;
       this.cars = cars;
       this.lip = lip;
       this.safe = safe;
@@ -10730,8 +10992,8 @@
     keepAll(k, v) {
       this.write(EVERYTHING.filter(helps).map((m) => [m, { ...this.saved(m), [k]: v }]));
     }
-    attach(car, others) {
-      this.car = car;
+    attach(car2, others) {
+      this.car = car2;
       this.others = others;
       if (this.visible) this.build();
     }

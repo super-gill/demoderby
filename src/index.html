@@ -54,6 +54,41 @@
   .card small { font-size: 12.5px; line-height: 1.4; opacity: 0.8; display: block; }
   .card .swatch { width: 22px; height: 22px; padding: 0 !important; border-radius: 50%; border: 3px solid transparent; }
   .card .swatch.on { border-color: #fff; }
+  .slot { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-top: 1px solid rgba(255,255,255,0.1); font-size: 13.5px; }
+  .slot b { flex: 0 0 104px; font-weight: normal; opacity: 0.7; }
+  .slot span { flex: 1; }
+  .slot em { opacity: 0.5; font-style: normal; }
+  .desk .slot button { font-size: 12px; padding: 4px 8px; background: #3b3b44; white-space: nowrap; }
+  .pips { color: #ffd23a; letter-spacing: 1px; font-style: normal; }
+  .browser { background: #c9c7bf; border-radius: 5px; padding: 6px; color: #222; }
+  .marks { display: flex; flex-wrap: wrap; gap: 3px; }
+  .desk .marks button { font: 12px "Trebuchet MS", sans-serif; letter-spacing: 0; padding: 5px 8px; background: #a9a69c; color: #222; border-radius: 4px 4px 0 0; }
+  .desk .marks button.on { background: #fff; }
+  .address { background: #fff; border: 1px solid #888; padding: 3px 8px; font: 12px monospace; margin: 0 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .site { padding: 12px 14px 14px; --link: #b8342a; }
+  .site h3 { font-size: 27px; margin: 0; font-weight: normal; }
+  .site h4 { margin: 14px 0 4px; font-size: 15px; border-bottom: 2px solid currentColor; }
+  .desk .site p { opacity: 1; margin: 2px 0 8px; font-size: 13px; }
+  .item { padding: 7px 0; border-bottom: 1px dashed rgba(128,128,128,0.6); }
+  .item > div { display: flex; justify-content: space-between; font-size: 15px; }
+  .item i { font-style: normal; font-weight: bold; }
+  .item small { display: block; font-size: 12.5px; line-height: 1.4; }
+  .site .pips { color: inherit; }
+  .desk .site button { font-size: 13px; padding: 5px 10px; margin-top: 5px; background: #6b6b70; color: #fff; }
+  .desk .site .row button { background: #6b6b70; margin: 0; }
+  .desk .site .row button.on { background: #2f7d4a; }
+  .desk .site button.go { background: var(--link); }
+  .desk .site button:disabled { background: rgba(128,128,128,0.45); color: inherit; opacity: 0.75; }
+  .site.yard { background: #c0c0c0; color: #000080; font-family: "Times New Roman", serif; --link: #0000c8; }
+  .site.yard h3 { color: #c00000; text-decoration: underline; }
+  .site.flames { background: linear-gradient(#1a0500 0 55%, #5a1500 85%, #b84a00); color: #ffe9a8; font-family: Impact, sans-serif; letter-spacing: 0.4px; --link: #d84a00; }
+  .site.flames h3 { color: #ff8c1a; font-style: italic; text-shadow: 0 0 8px #ff4a00; }
+  .site.trade { background: #f4f1e6; color: #2a2a2a; font-family: "Courier New", monospace; --link: #1f5c3a; }
+  .site.trade h3 { background: #1f5c3a; color: #fff; padding: 4px 8px; font-size: 22px; }
+  .site.brochure { background: #eaf3fa; color: #23405c; font-family: Georgia, serif; --link: #2e6da4; }
+  .site.brochure h3 { font-style: italic; }
+  .site.surf { background: linear-gradient(#ffe7b0, #ffd08a 60%, #7fd4d0); color: #5a2d0c; font-family: "Comic Sans MS", "Trebuchet MS", cursive; --link: #d1477a; }
+  .site.surf h3 { color: #d1477a; transform: rotate(-2deg); }
   .desk textarea { width: 100%; height: 70px; box-sizing: border-box; background: #1b1b1f; color: #e8e2d0; border: 1px solid #555; font: 11px monospace; }
   .takings td { color: #58d16a; font: 20px Impact, sans-serif; letter-spacing: 0.5px; }
   .takings.bad td { color: #ff8a6a; font: 15px "Trebuchet MS", sans-serif; letter-spacing: 0; }

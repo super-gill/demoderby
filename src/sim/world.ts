@@ -334,7 +334,7 @@ export class World {
       this.events.push({ t: 'land', car: c.id, x: c.pos.x, y: c.pos.y, s: r.landed.hit, air: r.landed.air, loud: r.thump(r.landed.hit) || 0.4 });
       r.landed = null;
     }
-    if (c.model.monster?.fragile === 'all') for (const s of r.gear.slams) { const w = c.wheelLocal(s.wheel); this.knocked(c, { speed: s.speed, wheel: s.wheel, x: w.x, y: w.y, n: [0, 0, 1] }, rnd); }
+    if (c.model.monster?.fragile === 'all') for (const s of r.gear.slams) { const w = c.wheelLocal(s.wheel); this.knocked(c, { speed: s.speed * c.damage.under, wheel: s.wheel, x: w.x, y: w.y, n: [0, 0, 1] }, rnd); }
     for (const p of r.presses) {
       const lost = p.on.squash(p.x, p.y, p.N, dt, p.v);
       if (lost) p.on.dent();
@@ -358,7 +358,7 @@ export class World {
       const loud = t.a.car.rig.thump(t.hit * 0.8);
       if (loud) this.events.push(rolling(a) || t.hit > 3 ? { t: 'land', car: a.id, x, y, s: t.hit * 0.8, air: a.air, loud } : { t: 'impact', x, y, s: t.hit * 0.6, a: a.id, b: -1, dmg: 0, loud });
       const body = t.a.body, l = body.into([t.p[0] - body.p[0], t.p[1] - body.p[1], t.p[2] - body.p[2]]), n = body.into(t.n);
-      if (a.rig.bruise(t.wheel ?? -1)) this.knocked(a, { speed: t.hit, wheel: t.wheel, x: l[0], y: l[1], n }, rnd);
+      if (a.rig.bruise(t.wheel ?? -1)) this.knocked(a, { speed: t.hit * a.damage.under, wheel: t.wheel, x: l[0], y: l[1], n }, rnd);
       return;
     }
     if (t.hit < 1.8 || (t.wall && t.gives && !a.rig.struck())) return;

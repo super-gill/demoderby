@@ -3,8 +3,15 @@ import { rollPersonality } from '../src/game/ai/personality';
 import { CAREER_KEY, Career, crewFix, homeJobs, isBanger } from '../src/game/career/career';
 import { Outing } from '../src/game/career/mode';
 import { packDamage } from '../src/game/career/save';
+import { PARTS, driven, familyOf, inSlot, sensible } from '../src/game/career/parts';
+import { BangerNight, VENUES } from '../src/game/banger';
+import { PIT_MINUTES, jobsFor } from '../src/game/night';
 import { startEvent } from '../src/game/events/start';
 import { DEFAULT_LOADOUT, Damage } from '../src/sim/damage';
+import { modelHandling } from '../src/sim/data';
+import { testYard } from '../src/sim/arena';
+import { Car } from '../src/sim/car';
+import { World } from '../src/sim/world';
 import { EVERYTHING } from '../src/sim/garage';
 import { Rng } from '../src/sim/vec';
 
@@ -13,6 +20,8 @@ import { Rng } from '../src/sim/vec';
  * events be played? With `play`, whole weeks with a rival's brain in the player's seat: what they earn and what is left of the car.
  *   node checks/go.mjs career            the rules, a few seconds
  *   node checks/go.mjs career play 3 1   three weeks, seed 1
+ *   node checks/go.mjs career night 3 1  three weeks of nothing but banger nights, spending what it earns on parts
+ *   node checks/go.mjs career parts      what each better part does to a Longhorn and a Gnat on the flat
  */
 const [, , how = 'rules', weeks = '3', seed = '1'] = process.argv;
 let bad = 0;
@@ -34,7 +43,61 @@ function drive(c: Career, which: number, quit = false, secs = 400) {
   return { p, l, name: drives.model.name, frame: me.damage.chassis, field: w.racers.length };
 }
 
-if (how === 'play') {
+/** a whole banger night, with thirty minutes of pit work between events, worst first */
+function wholeNight(c: Career) {
+  const p = c.posters()[0], car = c.entries(p)[0] ?? null, pers = rollPersonality(new Rng(+seed), { skill: 0.75 });
+  c.enter(p, car);
+  const { night } = c.night!, { model, loadout } = night.player, say = { push: () => {}, flash: () => {} };
+  const b = new BangerNight({ store: shelf(), launch: () => {}, menu: () => {}, another: () => {}, tuned: (m) => driven(m, loadout) }, night, { keep: () => {}, over: () => ({ rows: '' }), back: () => {} });
+  while (!night.done) {
+    if (night.idx) {
+      let left = PIT_MINUTES;
+      for (const j of jobsFor(night.player.damage).sort((x, y) => y.urgency - x.urgency)) { const f = [j.fix, j.bodge].find((q) => q && q.mins <= left); if (f) { f.apply(night.player.damage); left -= f.mins; } }
+      night.pitRivals(new Rng(+seed + night.idx));
+    }
+    const def = VENUES[night.event.venue], run = startEvent(def, { model, paint: '#fff', loadout, tuned: () => undefined, driver: (v) => new AIDriver(v.id, 5, pers, def.ai) }, { seed: +seed * 31 + c.week * 7 + night.idx, show: { secs: 120, size: 1 }, store: shelf(), say, series: b });
+    const { w } = run;
+    while (!w.finished && w.time < 300) { w.step(1 / 60, new Map(run.controllers.map((q) => [q.carId, q.update(w, 1 / 60)]))); w.events = []; def.tick?.(run); }
+    b.results(run);
+  }
+  return { places: night.player.places.join(', '), report: c.finishNight(), frame: night.player.damage.chassis, name: model.name };
+}
+
+if (how === 'parts') {
+  // from a standstill to 80 km/h, on to 115, and back to nothing; then hard round to the left
+  for (const id of ['longhorn', 'gnat']) {
+    const m = EVERYTHING.find((q) => q.id === id)!;
+    const go = (lo = DEFAULT_LOADOUT) => {
+      const out: number[] = [];
+      for (const turn of [0, 1, 2]) {
+        const w = new World({ ...testYard(), walls: [], posts: [], parked: undefined, jumps: [] }, 'sandbox', 1), c = new Car(m, 'x', '#fff', 1, { x: 30, y: 60 }, 0, lo, { ...modelHandling(m), ...driven(m, lo) });
+        w.cars.push(c); w.stand(); w.countdown = 0;
+        const run = (ctl: Partial<Car['controls']>, until: () => boolean) => { const t = w.time; while (!until() && w.time - t < 15) w.step(1 / 60, new Map([[c.id, { throttle: 0, brake: 0, steer: 0, handbrake: false, ...ctl }]])); return w.time - t; };
+        if (!turn) { out.push(run({ throttle: 1 }, () => c.vel.x > 22), run({ throttle: 1 }, () => c.vel.x > 32)); const x = c.pos.x; run({ brake: 1 }, () => c.vel.x < 0.5); out.push(c.pos.x - x); }
+        else if (turn === 2) { run({ throttle: 1 }, () => c.vel.x > 22); const y = c.pos.y; run({ brake: 1, steer: -1 }, () => Math.hypot(c.vel.x, c.vel.y) < 1); out.push(Math.abs(c.pos.y - y)); }
+        else { run({ throttle: 1 }, () => c.vel.x > 13); const t = w.time; let g = 0, n = 0, lean = 0; run({ throttle: 0.6, steer: -0.5 }, () => { if (w.time - t > 1) { g += Math.abs(c.angVel) * Math.hypot(c.vel.x, c.vel.y) / 9.81; lean = Math.max(lean, Math.acos(Math.min(1, c.rig.body.Z[2])) * 57.3); n++; } return w.time - t > 3; }); out.push(g / n, lean); }
+      }
+      return `0 to 80 km/h ${out[0].toFixed(2)} s, on to 115 in ${out[1].toFixed(2)} more, stops in ${out[2].toFixed(1)} m, corners at ${out[3].toFixed(2)} g leaning ${out[4].toFixed(1)}, braking and steering from 80 gets it ${out[5].toFixed(1)} m across`;
+    };
+    console.log(`${m.name} as standard: ${go()}`);
+    for (const p of PARTS.filter((q) => q.grade === 3 && q.family === familyOf(m))) console.log(`  ${p.slot}: ${go(sensible({ fitted: { [p.slot]: 3 } }))}`);
+  }
+} else if (how === 'night') {
+  const c = Career.begin(shelf(), +seed);
+  c.choose(+seed % 3); drive(c, 0); c.fixAll(c.cars[0]);
+  console.log(`£${c.cash} after the heat`);
+  for (let i = 0; i < +weeks; i++) {
+    if (!c.cars.some((o) => isBanger(o.model))) { const l = c.lot().findIndex((q) => q.car.worth <= c.cash); if (l >= 0) c.buy(l); }
+    const o = c.cars.find((q) => isBanger(q.model));
+    if (o) {
+      if (c.billFor(o) < c.cash) c.fixAll(o);
+      for (const p of [...c.shelf]) if (!c.on(o, p.slot)) c.fit(p, o);
+      for (const id of ['prep.cage.half', 'prep.bullBar.true', 'banger.strength.1', 'prep.radiator.heavy', 'banger.power.1', 'banger.strength.2', 'banger.power.2', 'prep.plating.full']) { const p = PARTS.find((q) => q.id === id)!; if ((c.on(o, p.slot)?.cost ?? 0) < p.cost && c.cash - p.cost > 150) c.buyPart(p, o); }
+    }
+    const had = c.cash, r = wholeNight(c);
+    console.log(`night ${i + 1} in ${r.name}${o ? ` (${PARTS.filter((p) => inSlot(o.loadout, p.slot, 'banger') === p).map((p) => p.id.replace(/^(prep|banger)./, '')).join(' ') || 'bare'})` : ', borrowed'}: ${r.places}. P${r.report.place}, £${r.report.prize}${r.report.lost ? `, lost it for £${r.report.lost.back}, ${r.report.lost.saved} parts saved` : ''}, £${had} before, £${c.cash} after`);
+  }
+} else if (how === 'play') {
   const c = Career.begin(shelf(), +seed), out: string[] = [];
   c.choose(+seed % 3);
   for (let i = 0; i < +weeks; i++) {
@@ -70,13 +133,13 @@ if (how === 'play') {
   c.choose(0);
   ok('one car, £400, one heat on the board', c.cars.length === 1 && c.cash === 400 && c.posters().length === 1);
   const q = drive(c, 0, true);
-  ok('walking out is last', q.l.place === q.field && q.l.prize === 40, q.l);
+  ok('walking out is last', q.l.place === q.field && q.l.prize === 50, q.l);
   c.enter(c.posters()[1], c.cars[0]);
   const late = Career.load(store)!;
-  ok('closing the page on one is last too', late.week === 3 && late.missed?.place === late.log[1].place && late.log[1].prize === 40, late.log);
+  ok('closing the page on one is last too', late.week === 3 && late.missed?.place === late.log[1].place && late.log[1].prize === 50, late.log);
   // banger night: put down half way, and won
   late.enter(late.posters()[0], late.cars[0]);
-  const n = late.night!; n.live = true; n.prepped = true; n.night.record([0, 1, 2, 3, 4, 5, 6, 7], new Set()); late.save();
+  const n = late.night!; n.live = true; n.night.record([0, 1, 2, 3, 4, 5, 6, 7], new Set()); late.save();
   const again = Career.load(store)!, m = again.night!;
   ok('a night picked up where it was, last in the one left', m.night.idx === 2 && !m.live && m.night.entrants[0].points === 10 + 1 && m.night.entrants[3].damage.chassis === 1, m.night.entrants[0]);
   while (!m.night.done) m.night.record([0, 1, 2, 3, 4, 5, 6, 7], new Set());
@@ -88,6 +151,31 @@ if (how === 'play') {
   ok('a folded buggy stays, cannot be entered, and can be rebuilt', !!f.folded && again.cars[0] === gnat && !again.entries(off).length && homeJobs(gnat)[0].fix.cost === 450 && again.work(gnat, 'rebuild', 'fix') && again.entries(off).length === 1);
   const l = again.finish(off, null, 1, null);
   ok('borrowed pays half', l.prize === 125 && l.borrowed);
+  // parts: bought, kept, saved, taken off, and what a lost car leaves behind
+  const pc = Career.begin(shelf(), 5), part = (id: string) => PARTS.find((q) => q.id === id)!;
+  pc.choose(1); pc.cash = 2000;
+  const mine = pc.cars[0], dents = JSON.stringify(packDamage(mine.damage).dents);
+  ok('parts are paid for and fitted', ['banger.power.1', 'prep.bullBar.true', 'prep.cage.half', 'banger.strength.2'].every((id) => pc.buyPart(part(id), mine)) && pc.cash === 2000 - 60 - 140 - 110 - 120 && mine.loadout.bullBar === true && mine.loadout.fitted?.power === 1, mine.loadout);
+  ok('and leave its dents alone', JSON.stringify(packDamage(mine.damage).dents) === dents);
+  ok('the best are not for beginners, and nor are buggy parts for bangers', !pc.buyPart(part('banger.power.3'), mine) && !pc.buyPart(part('buggy.power.1'), mine));
+  ok('swapping one leaves the old one on the shelf', pc.buyPart(part('banger.power.2'), mine) && pc.shelf.length === 1 && pc.shelf[0].id === 'banger.power.1');
+  pc.takeOff(mine, part('prep.bullBar.true'));
+  const pl = Career.load(shelf(), pc.text())!;
+  ok('all of it is saved', pl.shelf.length === 2 && JSON.stringify(pl.cars[0].loadout) === JSON.stringify(sensible(mine.loadout)) && pl.cars[0].loadout.cage === 'half' && pl.cars[0].loadout.fitted?.power === 2, pl.cars[0].loadout);
+  ok('and off the shelf again', pl.fit(part('prep.bullBar.true'), pl.cars[0]) && pl.shelf.length === 1);
+  const lostOne = pl.finish(pl.posters()[0], pl.cars[0].key, 8, Object.assign(new Damage(pl.cars[0].loadout, pl.cars[0].model), { chassis: -0.1 }));
+  ok('a lost car leaves what unbolts, and keeps its cage', lostOne.lost?.saved === 3 && pl.shelf.length === 4 && !pl.shelf.some((q) => q.slot === 'cage'), pl.shelf.map((q) => q.id));
+  const before = pl.cash; pl.sellPart(pl.shelf[0]);
+  ok('sold for half', pl.cash - before === 30 && pl.shelf.length === 3);
+  pl.cash = 3000;
+  const bug = pl.buyNew('shandy')!;
+  ok('a new buggy, with something to go to and parts of its own', !!bug && pl.cash === 1500 && pl.posters().some((q) => q.wants === 'buggy' && pl.entries(q).includes(bug)) && pl.buyPart(part('buggy.skids.1'), bug) && pl.on(bug, 'skids')?.id === 'buggy.skids.1');
+  ok('an odd part a week', pl.buyOdd() && !pl.buyOdd() && Career.load(shelf(), pl.text())!.oddPart().sold);
+  pl.nights = 1;
+  ok('winners get the best', pl.buyPart(part('buggy.power.3'), bug));
+  const nt = pl.posters()[0]; pl.enter(nt, null);
+  ok('nobody is lent parts for the night', JSON.stringify(pl.night!.night.player.loadout) === JSON.stringify(DEFAULT_LOADOUT));
+
   // every event there is, for a couple of seconds
   again.cash = 5000; again.buy(0);
   const seen = new Set<string>();
