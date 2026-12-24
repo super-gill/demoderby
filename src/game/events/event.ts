@@ -106,6 +106,8 @@ export interface EventDef {
   tick?(run: Run): void;
   /** the moment it is over, a couple of seconds before the results */
   ended?(run: Run): void;
+  /** for something done alone: 1 gold, 2 silver, 3 bronze, 4 none */
+  medal?(run: Run): number;
   /** the results, or `again` to go straight into another go. Left out, whoever is still running by points, then the wrecked */
   results?(run: Run): Results | 'again';
 }

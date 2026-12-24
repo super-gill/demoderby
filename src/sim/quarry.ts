@@ -1,7 +1,8 @@
-import { Arena, BANK, Post, boundsOf, distToLine, loop, postTop, roundedRect, softSand } from './arena';
+import { Arena, BANK, Jump, Post, boundsOf, distToLine, ellipse, loop, postTop, roundedRect, softOver, softSand } from './arena';
 import { Corner, layCourse, row, table } from './course';
 import { ease, hills, kicker, swell } from './desert';
-import { Rng } from './vec';
+import { Terrain } from './terrain';
+import { Rng, clamp } from './vec';
 
 const HALF_X = 96, HALF_Y = 72, CORNER = 40, WIDTH = 13, START = -34;
 /** how high the shelf is that the far side of the track runs along, and where the two drops off it are */
@@ -44,5 +45,28 @@ export function sandQuarry(soft = 0): Arena {
     spawns: [{ p: { x: START - 6, y: COURSE[0][1] }, angle: 0 }],
     floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.82, floorColor: '#cda766',
     inside: (p, m) => depth(p.x, p.y) > m,
+  };
+}
+
+/** the derby bowl: how big, and the edge that the ground round the outside climbs to before it drops to the floor in the middle */
+const PIT = { rx: 40, ry: 30, ex: 23, ey: 15.5, high: 1.15 };
+/** how long the drop is at each point round it: a face you fall off, but for a broad way up at each end */
+const face = (a: number) => 2.3 + 6 * ease((Math.cos(2 * a) - 0.7) / 0.25);
+
+/** The Quarry Pit: a ledge all round the middle to be shoved off, and ramps for one side of the car only. Made to turn things over, and nowhere in it that a car cannot get out of. */
+export function quarryPit(soft = 0): Arena {
+  const { rx, ry, ex, ey, high } = PIT, outer = ellipse(0, 0, rx, ry, 60), cell = 0.5;
+  const base = new Terrain(-rx, -ry, Math.ceil((rx * 2) / cell) + 1, Math.ceil((ry * 2) / cell) + 1, cell, (x, y) => {
+    const a = Math.atan2(y / ey, x / ex), in1 = Math.hypot(x / ex, y / ey), out = (in1 - 1) * Math.hypot(Math.cos(a) * ex, Math.sin(a) * ey), wall = 1 - Math.hypot(x / rx, y / ry);
+    return out < 0 ? high * ease(1 + out / face(a)) : high * ease(wall / 0.36);
+  });
+  const ramp = (x: number, y: number, a: number): Jump => ({ name: 'ROLL RAMP', p: { x, y }, dir: { x: Math.cos(a), y: Math.sin(a) }, width: 2, up: 6, down: 3, height: 1.4 });
+  const jumps = [ramp(2, -7, 0), ramp(-2, 7, Math.PI)];
+  return {
+    id: 'quarrypit', name: 'The Quarry Pit', walls: loop(outer, true, 1.1, ['#8d8778', '#7f796c']), tops: [{ poly: outer, height: 1.1, bank: BANK }], posts: [], jumps,
+    terrain: softOver(base, jumps, soft, (x, y) => (1 - Math.hypot(x / rx, y / ry)) * ry - 0.2),
+    spawns: Array.from({ length: 8 }, (_, i) => { const t = (i / 8) * Math.PI * 2 + 0.39, p = { x: Math.cos(t) * (rx - 7), y: Math.sin(t) * (ry - 6) }; return { p, angle: Math.atan2(-p.y, -p.x) + 0.35 }; }),
+    floor: outer, bounds: boundsOf(outer), surfaceGrip: 0.82, floorColor: '#b3925f',
+    inside: (p, m) => (p.x / (rx - m)) ** 2 + (p.y / (ry - m)) ** 2 < 1,
   };
 }

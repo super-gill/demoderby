@@ -1,8 +1,9 @@
 import { Arena, bigJump, bowl, cloverleaf, crushYard, figureEight, oval, rallycross, sprintTrack, stadium, testCircuit, testYard } from '../../sim/arena';
 import { desertLoop } from '../../sim/desert';
 import { provingGround } from '../../sim/proving';
-import { sandQuarry } from '../../sim/quarry';
+import { quarryPit, sandQuarry } from '../../sim/quarry';
 import { rattlesnakeRun } from '../../sim/rattlesnake';
+import { shortCourse } from '../../sim/shortcourse';
 import type { ShowSettings } from './event';
 
 /** Somewhere to drive. Any vehicle can go to any of them, and any game that has what it needs there can be played on it */
@@ -24,6 +25,7 @@ export interface Place {
 
 export const YARD: Place = { id: 'yard', title: 'TEST YARD', blurb: 'Open dirt, a slalom, a ramp that rolls you and five cars to wake up', arena: () => testYard(1), tip: 'The ramp by the top fence rolls it' };
 export const PIT_BOWL: Place = { id: 'pit', title: 'THE PIT', blurb: 'A walled bowl. Nowhere to hide', arena: () => bowl(1), tip: 'Walls all round and nowhere to go' };
+export const QUARRY_PIT: Place = { id: 'quarrypit', title: 'QUARRY PIT', blurb: 'A ledge to be shoved off, and ramps that roll you over', arena: () => quarryPit(1), tip: 'Catch them sideways on the ledge and they go over' };
 export const CRUSH: Place = { id: 'crush', title: 'CRUSH YARD', blurb: 'Two ramps and rows of scrap to drive over', arena: () => crushYard(1), tip: 'Drive over things' };
 export const DOME: Place = { id: 'dome', title: 'DIRT DOME', blurb: 'The stadium: flip ramp, big table, coaches to jump', arena: ({ size }) => stadium(size, 1), tip: 'Off the flip ramp: hold accelerate to backflip, brake to front flip, let go to land' };
 export const JUMP: Place = { id: 'jump', title: 'BIG JUMP', blurb: 'One long run-up, one big ramp, a row of cars', arena: ({ size }) => bigJump(6, size, 1), tip: 'Pick your speed, land on the far ramp' };
@@ -33,6 +35,7 @@ export const EIGHT: Place = { id: 'figure8', title: 'FIGURE 8', blurb: 'A track 
 export const CLOVER: Place = { id: 'cloverleaf', title: 'CLOVERLEAF', blurb: 'Crosses itself three times, so six goes at each other a lap', arena: () => cloverleaf(1), laps: 4, towLaps: 3, crosses: true, tip: 'Three middles to mind, and they all come up fast' };
 export const CIRCUIT: Place = { id: 'circuit', title: 'TEST CIRCUIT', blurb: 'A sweeper, a hairpin and an esse, on dirt', arena: () => testCircuit(1), laps: 6, tip: 'The clock starts at the line' };
 export const RALLY: Place = { id: 'rallycross', title: 'RALLYCROSS', blurb: 'Tarmac and dirt, with a crest to jump', arena: () => rallycross(1), laps: 4, tip: 'The clock starts at the line' };
+export const SHORT: Place = { id: 'shortcourse', title: 'STADIUM SHORT COURSE', blurb: 'Jumps and tight turns inside the Dirt Dome', arena: () => shortCourse(1), laps: 5, chase: true, tip: 'Slow in, straight over the jumps, and the crowd will do the rest' };
 export const LOOP: Place = { id: 'desert', title: 'DESERT LOOP', blurb: 'Whoops, jumps and a banked turn, under a minute round', arena: () => desertLoop(1), laps: 3, chase: true, tip: 'Find the speed that floats the whoops, and lift where a jump would throw you too far' };
 export const QUARRY: Place = { id: 'quarry', title: 'SAND QUARRY', blurb: 'Short and never flat: whoops, a table, and two ledges to drop off', arena: () => sandQuarry(1), laps: 4, chase: true, tip: 'Land straight off the ledges. The turn after them comes up quickly' };
 export const RATTLESNAKE: Place = { id: 'rattlesnake', title: 'RATTLESNAKE RUN', blurb: '2.4 km of desert in six timed sections', arena: () => rattlesnakeRun(1), laps: 2, chase: true, tip: 'The clock starts at the line. Six sections, each with its own rhythm to find' };
@@ -40,8 +43,8 @@ export const PROVING: Place = { id: 'proving', title: 'PROVING GROUND', blurb: '
 
 /** Every place, as the menu shows them */
 export const PLACES: { title: string; places: Place[] }[] = [
-  { title: 'YARDS AND ARENAS', places: [YARD, PIT_BOWL, CRUSH, DOME, JUMP, SPRINT_LANES] },
-  { title: 'TRACKS', places: [OVAL_TRACK, EIGHT, CLOVER, CIRCUIT, RALLY] },
+  { title: 'YARDS AND ARENAS', places: [YARD, PIT_BOWL, QUARRY_PIT, CRUSH, DOME, JUMP, SPRINT_LANES] },
+  { title: 'TRACKS', places: [OVAL_TRACK, EIGHT, CLOVER, CIRCUIT, RALLY, SHORT] },
   { title: 'WIDE OPEN', places: [LOOP, QUARRY, RATTLESNAKE, PROVING] },
 ];
 export const ALL_PLACES: Place[] = PLACES.flatMap((g) => g.places);

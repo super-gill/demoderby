@@ -43,7 +43,9 @@ export const DerbyProfile: AIProfile = {
       return escapeDrive(me, m.escAng, !!m.escFwd);
     }
     const boxed = w.cars.some(o => o !== me && o !== me.towing && gap(o, me) < 7 + me.extra) || !w.arena.inside(me.pos, 3.5);
-    m.pinned = speed < 2.2 && boxed ? (m.pinned ?? 0) + dt : Math.max(0, (m.pinned ?? 0) - dt * 2);
+    // (or hung up on a ramp, where there are any: that takes longer to be sure of)
+    const hung = !boxed && !!w.arena.jumps?.length;
+    m.pinned = speed < 2.2 && (boxed || hung) ? (m.pinned ?? 0) + dt * (hung ? 0.4 : 1) : Math.max(0, (m.pinned ?? 0) - dt * 2);
     if (m.pinned > 0.6 + p.caution * 0.4 - p.aggression * 0.2) {
       m.pinned = 0;
       m.escAng = freeAngle(w, me, NaN);
