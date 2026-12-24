@@ -112,7 +112,7 @@ How deep it goes, how much weight matters to that and how hard it drags are one 
 
 On a model, `pairs` is what differs between the front and back wheels (how far out, how big, how fat), and `y: 0` is a single wheel in the middle, which does nothing against leaning. `without` is bodywork it never had, `dome` rounds the roof, `tip` is said when it is first driven. An `OffRoad` spec with `light: true` is anything too light to climb over cars; `layout: 'tail'` on one also gives each back wheel its own arm.
 
-Something with `rearSteer` steers with all four wheels until its driver presses C (`ControlInput.frontOnly`). The back wheels ease across over `ASTERN` in `src/sim/wheels.ts`.
+Something with `rearSteer` steers with all four wheels until its driver presses C (`ControlInput.frontOnly`). The back wheels ease across over `ASTERN` in `src/sim/wheels.ts`. They do all of their steering up to the first speed in `rearFade` and none by the second: a higher first number turns tighter on the power, and spins sooner off it.
 
 ## Big jump and sprint
 
@@ -147,6 +147,7 @@ Nothing in it may depend on the game mode or the venue. Put differences in the v
 
 `npm run check` drives every vehicle through scripted key presses and says if anything drives differently from `checks/recorded`. `npm run check -- --record` keeps a deliberate change. The rest:
 
+- `node checks/go.mjs push [vehicle ids] [how far over the stick is] [grip] [soft]` whether the front runs wide under power: full steer holding a speed and then flat out, on front wheels only and on all four.
 - `node checks/go.mjs balance` grip and balance as a keyboard drives: full lock, pedals all or nothing, on dirt and tarmac. Fails if a car corners, turns or slides differently from `checks/recorded/balance.json`, grips differently beside a wall, or tips itself over. Run it after any change to `wheels.ts` or the handling numbers (`balance longhorn all` lists every test, `balance all --record` keeps a deliberate change).
 - `node checks/go.mjs modes` everything the menu can come to: every vehicle, on every map, doing everything there is to do there, with and without caravans. Does it start with room for everybody, run, and give results? Slow; name a map, a vehicle or a game to run just those, such as `modes oval Pip race`. Run it after adding to any of the menu's lists.
 - `node checks/go.mjs climb` cars driven into and leant on each other: none may ride up. A car dropped on a roof must stay there, and a tall enough wheel must still climb over one.

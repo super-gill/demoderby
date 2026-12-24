@@ -19,6 +19,8 @@ export interface OffRoad {
   spread?: [number, number];
   /** share of the front wheels' steering the rear wheels do the other way */
   rearSteer?: number;
+  /** m/s up to which they do all of that, and by which it has faded to nothing, so that it does not swap ends at speed */
+  rearFade?: [number, number];
   /** kg. Given, a wheel takes time to drop: at speed it skims from crest to crest and cannot reach the bottom of every hole */
   unsprung?: number;
   /** m/s of wheel movement the dampers start giving way at, so sharp bumps are not passed on. Left out, they never do */
@@ -64,7 +66,7 @@ export interface Tracks {
   /** how much better than a big lugged tyre its cleats bite into the edge of something that folds, so how tall a thing it climbs */
   bite: number;
 }
-export const OFF_ROAD = { droop: 0.38, travel: 0.62, spread: [2.9, 1.25] as [number, number], rearSteer: 0.55, bar: 0, squat: 1, flywheel: 0.038, edge: 1.35, stunts: true, dig: 0, fragile: 'body' as 'body' | 'all', light: false };
+export const OFF_ROAD = { droop: 0.38, travel: 0.62, spread: [2.9, 1.25] as [number, number], rearSteer: 0.55, rearFade: [8, 22] as [number, number], bar: 0, squat: 1, flywheel: 0.038, edge: 1.35, stunts: true, dig: 0, fragile: 'body' as 'body' | 'all', light: false };
 
 /** do its back wheels steer as well? Then its driver can switch that off (`ControlInput.frontOnly`) */
 export const steersAllRound = (m: CarModel) => !!m.monster && !m.monster.tracks && (m.monster.rearSteer ?? OFF_ROAD.rearSteer) > 0;
