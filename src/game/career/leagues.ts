@@ -46,8 +46,10 @@ export const SUITS: Record<Wants, { models: CarModel[]; /** won, not bought, and
 };
 
 const called = (def: EventDef, id: string, label: string, laps?: number): EventDef => ({ ...def, id: 'career-' + id, label, ...(laps ? { laps } : {}) });
+/** all of them turn up to everything, so nobody misses out on points for want of room */
+const REGULARS = 7;
 type Row = [id: string, title: string, blurb: string, def: EventDef, laps?: number];
-const singles = (disc: Discipline, tier: number, wants: Wants, purse: number, rows: Row[]): Poster[] => rows.map(([id, title, blurb, def, laps]) => ({ id, title, blurb, wants, purse, disc, tier, def: called(def, id, title, laps) }));
+const singles = (disc: Discipline, tier: number, wants: Wants, purse: number, rows: Row[]): Poster[] => rows.map(([id, title, blurb, def, laps]) => ({ id, title, blurb, wants, purse, disc, tier, def: { ...called(def, id, title, laps), rivals: { ...def.rivals, count: REGULARS } } }));
 
 const QUARRY_DERBY: EventDef = { ...DERBY, id: 'quarrypit', label: 'QUARRY PIT', arena: QUARRY_PIT.arena };
 const SANDPIT: Program = { name: 'SANDPIT SERIES', minutes: 30, events: [
