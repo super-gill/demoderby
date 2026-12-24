@@ -35,7 +35,7 @@ interface Saved {
 export const CAREER_KEY = 'demoderby.career.v1';
 const START_CASH = 400, NIGHT_PURSE = 600, SINGLE_PURSE = 250;
 /** share of the purse for coming in there, and for anybody after that. Last on a banger night just about covers the car it cost */
-const SHARE = [1, 0.6, 0.4, 0.3, 0.25], REST = 0.2;
+const SHARE = [1, 0.65, 0.5, 0.42, 0.36], REST = 0.3;
 /** £ a minute of the crew's time, at home where it is not free */
 const RATE = 2;
 /** least a frame is left at by the crew, who will not send anybody out in something that folds at a touch */
