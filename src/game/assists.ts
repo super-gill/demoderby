@@ -1,6 +1,7 @@
 import type { CarModel } from '../sim/data';
 import { modelHandling } from '../sim/data';
 import type { Handling } from '../sim/types';
+import type { Pad } from './pad';
 import type { TunePanel } from './tune';
 
 /** What helps the driver, rather than changing the vehicle. The career lets these be set and nothing else: the rest is bought */
@@ -8,7 +9,7 @@ export interface Assist { key: 'counterSteer' | 'steerSpeed' | 'steerHighSpeed';
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 export const ASSISTS: Assist[] = [
   { key: 'counterSteer', label: 'Counter steer', hint: 'Turns the wheels into a slide for you. Less, and the tail is yours to catch. More, and it fights you when you want it sideways.', lo: 0, hi: 1, step: 0.05, say: (v) => (v ? pct(v) : 'Off') },
-  { key: 'steerSpeed', label: 'Steering quickness', hint: 'How fast the wheels turn when you press a key. Lower is calmer, higher is sharper.', lo: 0.8, hi: 8, step: 0.1, say: (v) => v.toFixed(1) },
+  { key: 'steerSpeed', label: 'Steering quickness', hint: 'How fast the wheels turn when you steer. Lower is calmer, higher is sharper.', lo: 0.8, hi: 8, step: 0.1, say: (v) => v.toFixed(1) },
   { key: 'steerHighSpeed', label: 'Steering at speed', hint: 'How much of the steering is left flat out. Lower is steadier on the straights, higher turns in harder and spins sooner.', lo: 0.15, hi: 1, step: 0.05, say: pct },
 ];
 /** the ones that do something in it: tracks steer in their own way */
@@ -32,4 +33,18 @@ export function assistPanel(el: HTMLElement, tune: TunePanel, m: CarModel, chang
   const all = el.querySelector<HTMLButtonElement>('[data-as-all]')!;
   all.onclick = () => { all.blur(); tune.keepAll('counterSteer', { ...own, ...tune.saved(m) }.counterSteer); all.textContent = 'DONE'; };
   el.querySelector<HTMLButtonElement>('[data-as-own]')!.onclick = () => { for (const a of ASSISTS) set(a, own[a.key]); assistPanel(el, tune, m, changed); };
+}
+
+/** What is set for a controller, under whatever else is on the panel. Nothing if there has not been one */
+export function padPanel(el: HTMLElement, pad: Pad, first = false) {
+  if (!pad.inUse) return;
+  const box = document.createElement('div');
+  box.className = 'card';
+  box.innerHTML = `<h3>On the controller<i id="padHelpV"></i></h3><small>How much of a vehicle's counter steer you get with a stick, on every vehicle. Less, and catching a slide is up to your thumb.</small><input type="range" id="padHelp" aria-label="Counter steer on the controller" min="0" max="1" step="0.1" value="${pad.set.help}">${pad.canRumble ? '<div class="row"><button id="padBuzz"></button></div>' : ''}`;
+  if (first) el.prepend(box); else el.append(box);
+  const buzz = box.querySelector<HTMLButtonElement>('#padBuzz');
+  const say = () => { box.querySelector('#padHelpV')!.textContent = pad.set.help ? pct(pad.set.help) : 'Off'; if (buzz) buzz.textContent = pad.set.rumble ? 'RUMBLE ON' : 'RUMBLE OFF'; };
+  box.querySelector<HTMLInputElement>('#padHelp')!.oninput = (e) => { pad.set.help = +(e.target as HTMLInputElement).value; pad.keep(); say(); };
+  if (buzz) buzz.onclick = () => { pad.set.rumble = !pad.set.rumble; pad.keep(); say(); if (pad.set.rumble) pad.buzz(0.6, 0.6, 250); };
+  say();
 }

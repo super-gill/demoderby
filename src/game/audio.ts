@@ -37,6 +37,9 @@ export class Audio {
     this.crowd = { g: cg };
   }
 
+  /** started without a key or a click, which some browsers want before they let anything be heard: keep asking */
+  wake() { if (this.ctx?.state === 'suspended') void this.ctx.resume().catch(() => {}); }
+
   /** nothing running and nobody watching */
   hush() {
     if (!this.ctx) return;

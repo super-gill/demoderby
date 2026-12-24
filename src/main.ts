@@ -10,6 +10,8 @@ import { ControlInput } from './sim/types';
 import { SimEvent, World } from './sim/world';
 import { Keyboard, PlayerController } from './game/controllers';
 import { MouseLook } from './game/mouse';
+import { Pad } from './game/pad';
+import { PadNav } from './game/padnav';
 import { AIDriver } from './game/ai/driver';
 import { Audio } from './game/audio';
 import { BangerNight, Host } from './game/banger';
@@ -21,16 +23,19 @@ import { ALL_PLACES, PLACES, Place, YARD } from './game/events/places';
 import { freshCars, startEvent } from './game/events/start';
 import { store } from './game/store';
 import { TunePanel } from './game/tune';
-import { assistPanel, assistsOnly } from './game/assists';
+import { assistPanel, assistsOnly, padPanel } from './game/assists';
 import { Renderer } from './render/renderer';
 import { Hud } from './render/hud';
 
 const canvas = document.getElementById('c') as HTMLCanvasElement;
 const renderer = new Renderer(canvas, document.getElementById('gl') as HTMLCanvasElement);
-const hud = new Hud();
+const hud = new Hud((s) => pad.say(s));
 const kb = new Keyboard();
+const pad = new Pad();
+const padNav = new PadNav(pad);
 const audio = new Audio();
 const tune = new TunePanel();
+tune.extra = (el) => padPanel(el, pad, true);
 const mouse = new MouseLook(canvas, () => career.here || (!paused && !tune.visible && renderer.chase));
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -40,7 +45,7 @@ let paint = store.get('demoderby.paint') ?? PAINTS[0];
 const loadLoadout = (): Loadout => { try { return { ...DEFAULT_LOADOUT, ...JSON.parse(store.get('demoderby.loadout.v1') || '{}') }; } catch { return DEFAULT_LOADOUT; } };
 
 const host: Host = { store, launch: (def, series) => launch(def, series), menu: () => toMenu(), another: () => startNight(), tuned: (m) => tune.saved(m) };
-const career: CareerMode = new CareerMode({ ...host, tuned: (m) => assistsOnly(tune.saved(m)), tune, renderer, kb, mouse, hide: () => { paused = true; run = null; mouse.release(); audio.hush(); hideScreens(); } });
+const career: CareerMode = new CareerMode({ ...host, tuned: (m) => assistsOnly(tune.saved(m)), tune, renderer, kb, pad, mouse, hide: () => { paused = true; run = null; mouse.release(); audio.hush(); hideScreens(); } });
 /** the event being driven, if there is one */
 let run: Run | null = null;
 let paused = true;
@@ -103,13 +108,13 @@ $('go').onclick = go;
 // whatever was clicked last, Enter goes
 document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !$('menu').classList.contains('hidden') && !(document.activeElement?.closest('#games'))) { e.preventDefault(); go(); } });
 
-const SCREENS = ['menu', 'results', 'pits', 'prep', 'garage', 'desk'];
+const SCREENS = ['menu', 'results', 'pits', 'prep', 'garage', 'desk', 'pause'];
 const hideScreens = () => SCREENS.forEach((s) => $(s).classList.add('hidden'));
 
 /** into an event, on its own or as part of a series */
 function launch(def: EventDef, series: Series | null = null) {
   audio.init();
-  const r = run = startEvent(def, { model, paint, loadout: loadLoadout(), tuned: series?.career ? (m) => assistsOnly(tune.saved(m)) : host.tuned, driver: (c) => new PlayerController(c.id, kb) },
+  const r = run = startEvent(def, { model, paint, loadout: loadLoadout(), tuned: series?.career ? (m) => assistsOnly(tune.saved(m)) : host.tuned, driver: (c) => new PlayerController(c.id, kb, pad) },
     { seed: (Math.random() * 1e9) | 0, show: tune.show, dirt: tune.dirt, store, say: hud, series });
   const { w, me } = r, { arena } = w;
   timer = arena.sections ? new LapTimer(w, me, store) : null;
@@ -140,11 +145,62 @@ function showHelp(on: boolean) {
   mouse.release();
   const { me } = run;
   assistPanel($('helpBody'), tune, me.model, (k, v) => { me.handling[k] = v; });
+  padPanel($('helpBody'), pad);
 }
 $('helpDone').onclick = () => showHelp(false);
 
+/** walking out of something that counts is coming last in it, unless it is already over for them */
+function pullOutNow({ w, me }: Run) { me.left = !me.wrecked && !me.finished; w.finished = true; ended = 2.5; }
+
+/** A stop in the middle, for the controller: it has not the buttons for everything there is a key for, so the rest is on here */
+let resting = false;
+function pause(on: boolean) {
+  resting = paused = on;
+  $('pause').classList.toggle('hidden', !on);
+  if (!on || !run) return;
+  mouse.release();
+  audio.hush();
+  $('pauseNote').textContent = '';
+  const r = run, counts = !!r.series?.career, item = (id: string, text: string, cls: string, go: (b: HTMLElement) => void) => { const b = el('button', cls, text); b.id = id; b.onclick = () => go(b); return b; };
+  const sound = () => (audio.muted ? 'SOUND: OFF' : 'SOUND: ON');
+  $('pauseList').replaceChildren(
+    item('goOn', 'CARRY ON', '', () => pause(false)),
+    ...(r.series ? [] : [item('pauseAgain', 'START AGAIN', 'alt', () => { r.def.fresh?.(); launch(r.def); })]),
+    item('pauseHelp', counts ? 'DRIVING HELP' : 'TUNING', 'alt', () => { pause(false); if (counts) showHelp(true); else if (!tune.visible) tune.toggle(); }),
+    item('pauseSound', sound(), 'alt', (b) => { audio.toggleMute(); b.textContent = sound(); }),
+    item('pauseOut', counts ? 'PULL OUT' : 'MENU', 'alt', (b) => {
+      if (!counts) return toMenu();
+      if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'SURE? IT COUNTS AS LAST'; return; }
+      pause(false); pullOutNow(r);
+    }),
+  );
+  $('pauseKeys').innerHTML = padKeys(!counts);
+}
+/** what the buttons do, for the menu and the pause */
+function padKeys(free = true) {
+  const k = (...b: string[]) => b.map((x) => `<kbd>${x}</kbd>`).join(' '), L = pad.label.bind(pad);
+  return [[k(L('r2')), 'accelerate'], [k(L('l2')), 'brake, then reverse'], [k('Left stick'), 'steer'], [k(L('cross'), L('r1')), 'handbrake'], [k('Right stick'), `look around, ${k(L('r3'))} straightens it`], [k(L('triangle')), 'reset, or back on its wheels'],
+    [k(L('square')), 'camera'], [k(L('circle')), 'four-wheel steering on and off'], [k('D-pad up', 'down'), 'zoom'], ...(free ? [[k('D-pad right'), 'wake or park the others, or fresh scrap'], [k('D-pad left'), 'diff']] : []), [k(L('create')), free ? 'handling tuning panel' : 'driving help'], [k(L('options')), 'pause']].map(([a, b]) => `<div>${a} ${b}</div>`).join('');
+}
+/** the keys everything is called by, for the buttons that do the same */
+const PAD_KEYS = { triangle: 'KeyR', square: 'KeyV', circle: 'KeyC', up: 'KeyZ', down: 'KeyX', right: 'Digit1', left: 'KeyL', create: 'KeyT' } as const;
+function padToKeys(r: Run) {
+  const open = tune.visible;
+  for (const [b, key] of Object.entries(PAD_KEYS) as [keyof typeof PAD_KEYS, string][]) {
+    // (the panel has the D-pad while it is open, and circle shuts it)
+    if (!pad.hit(b) || (open && ['up', 'down', 'left', 'right'].includes(b))) continue;
+    kb.pressed.add(open && b === 'circle' ? 'KeyT' : key);
+  }
+  if (pad.hit('r3')) renderer.resetView();
+  if (pad.hit('options')) { if (r.series?.career && (r.me.wrecked || r.me.finished)) kb.pressed.add('Escape'); else pause(true); }
+}
+/** the controller has taken over from the keys, or gone back: everything that names a button says the other one */
+pad.onSwap = () => { $('padKeys').innerHTML = padKeys(); $('padHow').innerHTML = `<kbd>${pad.label('l1')}</kbd> <kbd>${pad.label('r1')}</kbd> next list · <kbd>${pad.label('cross')}</kbd> pick · <kbd>${pad.label('options')}</kbd> go`; career.swapped(); };
+pad.onLost = () => { if (run && !paused) { pause(true); $('pauseNote').textContent = 'The controller has gone. Plug it back in, or carry on with the keyboard.'; } };
+
 function toMenu() {
   if (helping) showHelp(false);
+  resting = false;
   career.leave();
   audio.hush();
   mouse.release();
@@ -290,20 +346,27 @@ let acc = 0;
 let last = performance.now();
 let time = 0;
 let ended = 0;
+let oddPad = '';
 function frame(now: number) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
+  pad.poll();
+  padNav.frame(dt);
+  if (pad.inUse) audio.wake();
+  if (pad.strange !== oddPad) { oddPad = pad.strange; $('padOdd').classList.toggle('hidden', !oddPad); }
   if (career.here) { time += dt; if (kb.hit('KeyM')) audio.toggleMute(); career.frame(dt, time); kb.endFrame(); return; }
   if (!run) return;
   const r = run, { def, w, me } = r;
 
   const counts = !!r.series?.career;
+  if (!paused) padToKeys(r);
+  if (resting && kb.hit('Escape')) pause(false);
   if (helping && (kb.hit('Escape') || kb.hit('KeyT') || kb.hit('Enter'))) { showHelp(false); kb.endFrame(); }
   if (kb.hit('Escape')) {
     if (!counts || paused) { toMenu(); kb.endFrame(); return; }
     // out of it already, or home: nothing left to wait for. Otherwise walking away is coming last
-    if (me.wrecked || me.finished || (pullOut && time - pullOut < 4)) { me.left = !me.wrecked && !me.finished; w.finished = true; ended = 2.5; }
+    if (me.wrecked || me.finished || (pullOut && time - pullOut < 4)) pullOutNow(r);
     else { pullOut = time; hud.flash('ESC AGAIN TO PULL OUT', 2, RED); hud.push('Pulling out counts as last', WHITE); }
   }
   if (kb.hit('KeyT')) { if (!counts) tune.toggle(); else if (!paused) showHelp(true); }
@@ -311,8 +374,8 @@ function frame(now: number) {
   if (kb.hit('KeyZ')) renderer.zoomView(1 / 1.2);
   if (kb.hit('KeyX')) renderer.zoomView(1.2);
   if (kb.hit('KeyV')) { lentChase = false; renderer.chase = !renderer.chase; renderer.resetView(); hud.push(renderer.chase ? 'CHASE CAMERA: move the mouse to look around, wheel to zoom' : 'FIXED CAMERA', '#58d16a'); }
-  const m = mouse.take();
-  renderer.steerView(((kb.has('KeyE') ? 1 : 0) - (kb.has('KeyQ') ? 1 : 0)) * dt * 1.5 + m.x * 0.0045, m.y * 0.0035);
+  const m = mouse.take(), look = pad.right;
+  renderer.steerView(((kb.has('KeyE') ? 1 : 0) - (kb.has('KeyQ') ? 1 : 0)) * dt * 1.5 + m.x * 0.0045 + (paused ? 0 : look.x * dt * 2.6), m.y * 0.0035 + (paused ? 0 : look.y * dt * 1.3));
   if (m.wheel) renderer.zoomView(Math.pow(1.12, m.wheel));
   if (paused || tune.visible || !renderer.chase) mouse.release();
   if (kb.hit('KeyR')) pressR(r);
@@ -344,6 +407,7 @@ function frame(now: number) {
   w.events = [];
   renderer.handleEvents(w, events, me.id);
   audio.events(events, w.car(renderer.followId) ?? me);
+  pad.feel(events, me);
   for (const e of events) announce(e, r);
   // spectate when wrecked
   if (def.spectate && me.wrecked) {
@@ -351,10 +415,10 @@ function frame(now: number) {
     if (!f || f.wrecked) { const next = w.alive[0]; if (next) renderer.followId = next.id; }
   }
   renderer.render(w, paused ? 0 : dt, time);
-  audio.update(w.car(renderer.followId), renderer.excitement);
+  if (!resting) audio.update(w.car(renderer.followId), renderer.excitement);
   const hint = typeof def.hint === 'string' ? def.hint : def.hint(me);
   const views = 'V camera' + (renderer.chase ? ' · Mouse look, click to hold it' : ' · Q/E turn view') + ' · ';
-  hud.draw(renderer.ctx, renderer.W, renderer.H, w, me, paused ? 0 : dt, time, views + (steersAllRound(me.model) ? 'C four-wheel steering · ' : '') + (counts ? hint.replace(' · T tune', '').replace('Esc', 'T driving help · Esc').replace('Esc menu', me.wrecked || me.finished ? 'Esc skip to the results' : 'Esc pull out').replace('Esc for menu', 'Esc skip to the results') : hint), tune.visible ? 300 : 0, timer);
+  hud.draw(renderer.ctx, renderer.W, renderer.H, w, me, paused ? 0 : dt, time, pad.say(views + (steersAllRound(me.model) ? 'C four-wheel steering · ' : '') + (counts ? hint.replace(' · T tune', '').replace('Esc', 'T driving help · Esc').replace('Esc menu', me.wrecked || me.finished ? 'Esc skip to the results' : 'Esc pull out').replace('Esc for menu', 'Esc skip to the results') : hint)), tune.visible ? 300 : 0, timer);
   tune.telemetry(me);
 
   def.tick?.(r);
@@ -369,4 +433,4 @@ if (renderer.works) requestAnimationFrame(frame);
 else $('menu').innerHTML = '<div class="menu"><h1>MINISTRY OF MUD</h1><div class="sub">This browser can\'t draw 3D graphics (WebGL 2). Try an up to date Chrome, Edge or Firefox, with hardware acceleration switched on.</div></div>';
 
 // expose for debugging and automated tests
-(window as unknown as Record<string, unknown>).__derby = { get world() { return run?.w; }, get player() { return run?.me; }, launch, renderer, models: EVERYTHING, places: ALL_PLACES, career };
+(window as unknown as Record<string, unknown>).__derby = { get world() { return run?.w; }, get player() { return run?.me; }, launch, renderer, pad, models: EVERYTHING, places: ALL_PLACES, career };

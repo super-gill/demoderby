@@ -1,6 +1,7 @@
 import { ControlInput } from '../sim/types';
 import { World } from '../sim/world';
 import { clamp } from '../sim/vec';
+import type { Pad } from './pad';
 
 export interface Controller {
   carId: number;
@@ -25,25 +26,30 @@ export class Keyboard {
   endFrame() { this.pressed.clear(); }
 }
 
+/** The keys and the controller together: whichever is being used drives, and there is nothing to switch over */
 export class PlayerController implements Controller {
   private steer = 0;
   /** the back wheels are to stay straight, on something that steers with those too */
   frontOnly = false;
-  constructor(public carId: number, private kb: Keyboard) {}
+  constructor(public carId: number, private kb: Keyboard, private pad?: Pick<Pad, 'drive'>) {}
   update(_w: World, dt: number): ControlInput {
-    const k = this.kb;
+    const k = this.kb, p = this.pad?.drive();
     const left = k.has('ArrowLeft', 'KeyA'), right = k.has('ArrowRight', 'KeyD');
     // keyboard steering ramps in rather than snapping, which is what makes a keyboard feel analogue
     const target = (right ? 1 : 0) - (left ? 1 : 0);
     const rate = target === 0 ? 7 : Math.sign(target) !== Math.sign(this.steer) && this.steer !== 0 ? 9 : 4.5;
     this.steer += clamp(target - this.steer, -rate * dt, rate * dt);
-    return {
+    const keys: ControlInput = {
       throttle: k.has('ArrowUp', 'KeyW') ? 1 : 0,
       brake: k.has('ArrowDown', 'KeyS') ? 1 : 0,
       steer: this.steer,
       handbrake: k.has('Space'),
       frontOnly: this.frontOnly,
     };
+    if (!p) return keys;
+    // a stick is already as gradual as the thumb on it. A steering key held down still wins
+    const stick = !left && !right;
+    if (stick) this.steer = p.steer;
+    return { throttle: Math.max(keys.throttle, p.throttle), brake: Math.max(keys.brake, p.brake), steer: this.steer, handbrake: keys.handbrake || p.handbrake, frontOnly: this.frontOnly, ...(stick ? { help: p.help } : {}) };
   }
 }
-
