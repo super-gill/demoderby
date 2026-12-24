@@ -1,4 +1,4 @@
-import { Ground, Jump, WallTop, BANK, humpAt, overTop, postTop, profileOf } from './ground';
+import { Ground, Jump, WallTop, BANK, humpAt, outlineOf, postTop, profileOf, wayOut } from './ground';
 import { V3, UP, unit3 } from './body';
 import { Vec } from './vec';
 
@@ -74,15 +74,15 @@ function wall(t: WallTop): Block {
   const n = t.poly.length, xs = t.poly.map((q) => q.x), ys = t.poly.map((q) => q.y);
   const area = t.poly.reduce((a, q, i) => { const r = t.poly[(i + 1) % n]; return a + q.x * r.y - r.x * q.y; }, 0), turn = Math.sign(area);
   const sides = t.poly.map((a, i) => { const b = t.poly[(i + 1) % n], l = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { a, b, n: { x: ((b.y - a.y) / l) * turn, y: (-(b.x - a.x) / l) * turn } }; });
+  const line = outlineOf(t.poly), bank = !!t.bank;
   const convex = !t.bank && sides.every((e) => t.poly.every((q) => (q.x - e.a.x) * e.n.x + (q.y - e.a.y) * e.n.y < 1e-6));
   return {
     box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
-    top: (x, y) => (overTop(t, { x, y }) ? t.height : 0),
+    top: (x, y) => (line.has(x, y) === bank ? 0 : t.height),
     up: () => UP,
     out(x, y) {
       if (convex) return sides.map((e) => ({ d: (e.a.x - x) * e.n.x + (e.a.y - y) * e.n.y, n: e.n }));
-      const o = overTop(t, { x, y });
-      return o ? [o] : [];
+      return line.has(x, y) === bank ? [] : [wayOut(t, { x, y })];
     },
     faces: convex, tall: !!t.sheer, fence: t.bank,
     rim: sides.map((e) => ({ a: [e.a.x, e.a.y, t.height], b: [e.b.x, e.b.y, t.height], n: t.bank ? { x: -e.n.x, y: -e.n.y } : e.n })),
@@ -118,10 +118,12 @@ export class Land {
   }
 
   patch(x: number, y: number, r: number): Patch {
+    // (plainly out of reach of an edge, without having to measure)
+    const far = r + 0.001, x0 = x - far, x1 = x + far, y0 = y - far, y1 = y + far;
     const blocks = this.blocks.filter((b) => {
       if (b.fence === undefined) return x > b.box[0] - r && y > b.box[1] - r && x < b.box[2] + r && y < b.box[3] + r;
       // a fence is solid outside its line: near it is anywhere not well inside
-      return b.top(x, y) > 0 || b.rim.some(({ a: p, b: q }) => { const ex = q[0] - p[0], ey = q[1] - p[1], u = Math.max(0, Math.min(1, ((x - p[0]) * ex + (y - p[1]) * ey) / (ex * ex + ey * ey || 1))); return Math.hypot(p[0] + ex * u - x, p[1] + ey * u - y) < r; });
+      return b.top(x, y) > 0 || b.rim.some(({ a: p, b: q }) => { if ((p[0] < x0 && q[0] < x0) || (p[0] > x1 && q[0] > x1) || (p[1] < y0 && q[1] < y0) || (p[1] > y1 && q[1] > y1)) return false; const ex = q[0] - p[0], ey = q[1] - p[1], u = Math.max(0, Math.min(1, ((x - p[0]) * ex + (y - p[1]) * ey) / (ex * ex + ey * ey || 1))); return Math.hypot(p[0] + ex * u - x, p[1] + ey * u - y) < r; });
     });
     return { blocks, bare: !blocks.length && (!this.arena.terrain || this.arena.terrain.level(x, y, r)) };
   }
@@ -147,7 +149,17 @@ export class Land {
     }
     return { h, b };
   }
-  height(x: number, y: number, z: number, near: Patch, up?: Set<Block>) { return near.bare ? 0 : this.under(x, y, z, near, up).h; }
+  /** only how high that is, which is asked for far more often */
+  height(x: number, y: number, z: number, near: Patch, up?: Set<Block>) {
+    if (near.bare) return 0;
+    let h = this.floor(x, y);
+    for (const q of near.blocks) {
+      if (q.tall) continue;
+      const t = q.top(x, y);
+      if (t && t > h && !(t > z && !up?.has(q) && q.out(x, y, z).some((o) => o.d < t - z))) h = t;
+    }
+    return h;
+  }
 
   /** straight out of the ground there */
   slope(x: number, y: number, z: number, near: Patch, up?: Set<Block>): V3 {

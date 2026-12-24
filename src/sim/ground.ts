@@ -88,14 +88,58 @@ export const WALL_STEP = 0.3;
 /** depth of the bank behind an arena wall, m */
 export const BANK = 5;
 
+/** m along the side of the squares an outline is sorted into, and how far clear of a square its edges have to be not to count as in it */
+const SQUARE = 1, CLEAR = 0.01;
+const IN = 1, OUT = 2, EDGE = 3;
+/**
+ * `pointInPoly` for an outline that is asked about thousands of times a step, with exactly the same answers. A square with no edge
+ * through it is all inside or all outside, which is worked out once, the first time anything goes there.
+ */
+class Outline {
+  private x0 = Infinity; private y0 = Infinity; private x1 = -Infinity; private y1 = -Infinity;
+  private nx: number; private ny: number;
+  private squares: Uint8Array;
+  constructor(private poly: Vec[]) {
+    for (const p of poly) { this.x0 = Math.min(this.x0, p.x); this.y0 = Math.min(this.y0, p.y); this.x1 = Math.max(this.x1, p.x); this.y1 = Math.max(this.y1, p.y); }
+    this.x0 -= SQUARE; this.y0 -= SQUARE; this.x1 += SQUARE; this.y1 += SQUARE;
+    this.nx = Math.ceil((this.x1 - this.x0) / SQUARE); this.ny = Math.ceil((this.y1 - this.y0) / SQUARE);
+    this.squares = new Uint8Array(this.nx * this.ny);
+    poly.forEach((a, k) => {
+      // every square that the box round a short piece of the edge touches
+      const b = poly[(k + 1) % poly.length], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / SQUARE));
+      for (let q = 0; q < n; q++) {
+        const px = a.x + ((b.x - a.x) * q) / n, py = a.y + ((b.y - a.y) * q) / n, qx = a.x + ((b.x - a.x) * (q + 1)) / n, qy = a.y + ((b.y - a.y) * (q + 1)) / n;
+        const i1 = Math.floor((Math.max(px, qx) + CLEAR - this.x0) / SQUARE), j1 = Math.floor((Math.max(py, qy) + CLEAR - this.y0) / SQUARE);
+        for (let j = Math.floor((Math.min(py, qy) - CLEAR - this.y0) / SQUARE); j <= j1; j++) for (let i = Math.floor((Math.min(px, qx) - CLEAR - this.x0) / SQUARE); i <= i1; i++) this.squares[j * this.nx + i] = EDGE;
+      }
+    });
+  }
+  has(x: number, y: number) {
+    if (!(x > this.x0 && y > this.y0 && x < this.x1 && y < this.y1)) return false;
+    const i = Math.floor((x - this.x0) / SQUARE), j = Math.floor((y - this.y0) / SQUARE), at = j * this.nx + i;
+    let q = this.squares[at];
+    if (!q) q = this.squares[at] = pointInPoly({ x: this.x0 + (i + 0.5) * SQUARE, y: this.y0 + (j + 0.5) * SQUARE }, this.poly) ? IN : OUT;
+    return q === EDGE ? pointInPoly({ x, y }, this.poly) : q === IN;
+  }
+}
+const outlines = new WeakMap<Vec[], Outline>();
+/** is a point over a wall? For anything that asks often, `outlineOf` its corners once and keep that */
+export const outlineOf = (poly: Vec[]) => { let o = outlines.get(poly); if (!o) outlines.set(poly, o = new Outline(poly)); return o; };
+
 /** where a point is over a wall: how far in from its face, and the way back out. Null if it is not over it */
 export function overTop(w: WallTop, p: Vec): { d: number; n: Vec } | null {
-  if (pointInPoly(p, w.poly) === !!w.bank) return null;
-  let best = Infinity, n: Vec = { x: 1, y: 0 };
+  return outlineOf(w.poly).has(p.x, p.y) === !!w.bank ? null : wayOut(w, p);
+}
+/** the same for a point that is known to be over it */
+export function wayOut(w: WallTop, p: Vec): { d: number; n: Vec } {
+  let best = Infinity, near = Infinity, n: Vec = { x: 1, y: 0 };
   for (let i = 0; i < w.poly.length; i++) {
     const a = w.poly[i], b = w.poly[(i + 1) % w.poly.length], ex = b.x - a.x, ey = b.y - a.y;
-    const u = clamp01(((p.x - a.x) * ex + (p.y - a.y) * ey) / (ex * ex + ey * ey || 1)), dx = a.x + ex * u - p.x, dy = a.y + ey * u - p.y, d = Math.hypot(dx, dy);
-    if (d < best) { best = d; if (d > 1e-6) n = { x: dx / d, y: dy / d }; }
+    const u = clamp01(((p.x - a.x) * ex + (p.y - a.y) * ey) / (ex * ex + ey * ey || 1)), dx = a.x + ex * u - p.x, dy = a.y + ey * u - p.y;
+    // (plainly further than the nearest so far)
+    if (dx * dx + dy * dy > near) continue;
+    const d = Math.hypot(dx, dy);
+    if (d < best) { best = d; near = d * d * (1 + 1e-9); if (d > 1e-6) n = { x: dx / d, y: dy / d }; }
   }
   return { d: best, n };
 }

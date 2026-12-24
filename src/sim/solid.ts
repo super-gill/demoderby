@@ -311,8 +311,11 @@ export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], ou
         }
       }
     };
-    for (const v of b.posts) if (lowest < v.h && Math.hypot(v.p.x - mid[0], v.p.y - mid[1]) < s.reach) poke([v.p.x, v.p.y, clamp((Math.min(v.h, highest) + Math.max(0, lowest)) / 2, lowest, highest)], v.n, null);
+    // no edge or corner of it that is all further off than this on either axis can matter
+    const far = s.reach * 1.5, x0 = mid[0] - far, x1 = mid[0] + far, y0 = mid[1] - far, y1 = mid[1] + far;
+    for (const v of b.posts) if (lowest < v.h && v.p.x > x0 && v.p.x < x1 && v.p.y > y0 && v.p.y < y1 && Math.hypot(v.p.x - mid[0], v.p.y - mid[1]) < s.reach) poke([v.p.x, v.p.y, clamp((Math.min(v.h, highest) + Math.max(0, lowest)) / 2, lowest, highest)], v.n, null);
     if (!b.tall) for (const { a: p, b: q, n } of b.rim) {
+      if ((p[0] < x0 && q[0] < x0) || (p[0] > x1 && q[0] > x1) || (p[1] < y0 && q[1] < y0) || (p[1] > y1 && q[1] > y1)) continue;
       const e: V3 = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], l2 = dot3(e, e), l = Math.sqrt(l2);
       if (!l) continue;
       const u = dot3([mid[0] - p[0], mid[1] - p[1], mid[2] - p[2]], e) / l, off = Math.hypot(p[0] + (e[0] * u) / l - mid[0], p[1] + (e[1] * u) / l - mid[1], p[2] + (e[2] * u) / l - mid[2]);
@@ -369,16 +372,18 @@ function tyreWalls(s: Solid, near: Patch, side: (p: V3, n: Vec, deep: number, gi
   if (!near.blocks.length || body.Z[2] < 0.35) return;
   for (let i = 0; i < axles.length * 2; i++) {
     const ax = axles[i >> 1], w = i % 2 ? 1 : -1, R = ax.radius, st = gear.steered[i] ?? 0, cs = Math.cos(st), sn = Math.sin(st), comp = gear.comp[i];
-    const at = (x: number, y: number, z: number) => { const r = body.out(ax.x + x * cs - y * sn, w * ax.y + x * sn + y * cs, R + (ax.up ?? 0) - c.handling.cgHeight + comp + z); return [body.p[0] + r[0], body.p[1] + r[1], body.p[2] + r[2]] as V3; };
     // (inside a track, it is the track that would touch it: along the bottom, and all of the nose)
     const round = ax.skin ? [...ax.skin.map(([f, d]) => [f, -d]), ...(ax.up === undefined ? [] : [[Math.sign(ax.x) * R, 0]])] : [[0, -1], [-0.7, -0.7], [0.7, -0.7], [-1, 0], [1, 0]].map(([x, z]) => [x * R, z * R]);
+    // where each of those is, on the inside edge of the tyre and then the outside one. The same for everything it might be up against
+    const spots: V3[] = [];
+    for (const y of [-ax.width / 2, ax.width / 2]) for (const [x, z] of round) { const r = body.out(ax.x + x * cs - y * sn, w * ax.y + x * sn + y * cs, R + (ax.up ?? 0) - c.handling.cgHeight + comp + z); r[0] += body.p[0]; r[1] += body.p[1]; r[2] += body.p[2]; spots.push(r); }
     // the same reach that decides what it can roll up
     const reach = Math.min(bump, Math.max(0, comp) + STEP_UP) - comp, up = rig.follows(i);
     for (const b of near.blocks) {
       if (up.has(b)) continue;
       let deep = 0, n: Vec | null = null, where: V3 | null = null;
-      for (const y of [-ax.width / 2, ax.width / 2]) for (const [x, z] of round) {
-        const p = at(x, y, z), h = b.top(p[0], p[1]);
+      for (const p of spots) {
+        const h = b.top(p[0], p[1]);
         if (!h || h <= p[2]) continue;
         const out = b.out(p[0], p[1], p[2]).filter((o) => o.d > 0), gap = h - p[2] - reach;
         if (!out.length || (!b.tall && (gap <= 0 || !out.some((o) => o.d < gap)))) continue;

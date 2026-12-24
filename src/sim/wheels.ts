@@ -88,6 +88,8 @@ const LEANT = 0.14;
 const SKIMS = 0.35;
 /** and by which it stands on the round of its shoulder */
 const ROUNDED = 0.6;
+/** the points round one tyre that were felt this time: where each is from the middle of the vehicle, and how far down in something it is. One lot for all, being asked for so often */
+const FELT = { x: [] as number[], y: [] as number[], up: [] as number[] };
 const edged = (lean: number) => clamp((lean - SKIMS) / (ROUNDED - SKIMS), 0, 1);
 /**
  * Which part of a tyre is touching, from the way straight out of whatever it touches and the way its axle lies. All of
@@ -348,39 +350,38 @@ export class Wheels implements Gear {
       const hub = body.out(ax.x + shove.x, s * (ax.y + wider) + shove.y, ax.radius + (ax.up ?? 0) - H - droop);
       // the way down, in the plane of the wheel
       const low = unit3([Lw[0] * Lw[2], Lw[1] * Lw[2], Lw[2] * Lw[2] - 1]), fore = cross3(low, Lw);
-      const all: { r: V3; up: number }[] = [];
-      let most = 0, pen = 0, soft: V3 | null = null, best: V3 | null = null, bn: V3 = [0, 0, 1], bo: Solid | null = null;
+      let felt = 0, most = 0, pen = 0, soft: V3 | null = null, best: V3 | null = null, bn: V3 = [0, 0, 1], bo: Solid | null = null;
       // the tyre stands a little outside the line its weight is carried on
       const out = s * (ax.out - wider), reach = droop + Math.min(bump, Math.max(0, was[i]) + STEP_UP);
       if (!flat) { const up = droop + was[i]; under.tyre(i, [body.p[0] + hub[0] + low[0] * R + Lw[0] * out + Z[0] * up, body.p[1] + hub[1] + low[1] * R + Lw[1] * out + Z[1] * up, body.p[2] + hub[2] + low[2] * R + Z[2] * up], Fw, Lw, R, W); }
       // up on its edge it stands on the round of its shoulder, which rolls out onto the sidewall as it goes further over.
       // Less far over than that, the weight on it squashes the shoulder flat
       const bend = round * edged(Math.abs(Lw[2]));
+      // an edge is no lower than the middle until it leans more than a corner makes it: near a wall it must grip as it does anywhere
+      const over = Math.sign(Lw[2]) * Math.max(0, Math.abs(Lw[2]) - LEANT);
       const feel = (k: number, f: number, y: number) => {
-        // an edge is no lower than the middle until it leans more than a corner makes it: near a wall it must grip as it does anywhere
-        const over = Math.sign(Lw[2]) * Math.max(0, Math.abs(Lw[2]) - LEANT);
-        const r: V3 = [hub[0] + low[0] * k + fore[0] * f + Lw[0] * y, hub[1] + low[1] * k + fore[1] * f + Lw[1] * y, hub[2] + low[2] * k + fore[2] * f + over * y];
+        let r0 = hub[0] + low[0] * k + fore[0] * f + Lw[0] * y, r1 = hub[1] + low[1] * k + fore[1] * f + Lw[1] * y, r2 = hub[2] + low[2] * k + fore[2] * f + over * y;
         if (bend && y) {
           // in to the middle of that round, and straight down from there
           const l = Math.sign(y) * bend, q = bend / R;
-          r[0] -= (low[0] * k + fore[0] * f) * q + Lw[0] * l; r[1] -= (low[1] * k + fore[1] * f) * q + Lw[1] * l; r[2] -= (low[2] * k + fore[2] * f) * q + over * l + bend;
+          r0 -= (low[0] * k + fore[0] * f) * q + Lw[0] * l; r1 -= (low[1] * k + fore[1] * f) * q + Lw[1] * l; r2 -= (low[2] * k + fore[2] * f) * q + over * l + bend;
         }
-        const z = body.p[2] + r[2];
-        const up = under.height(body.p[0] + r[0] + Lw[0] * out, body.p[1] + r[1] + Lw[1] * out, z + reach) - z;
-        if (under.gives) all.push({ r, up });
-        if (up > most + (y ? 0.002 : 0)) { most = up; best = r; bo = under.on; }
+        const z = body.p[2] + r2;
+        const up = under.height(body.p[0] + r0 + Lw[0] * out, body.p[1] + r1 + Lw[1] * out, z + reach) - z;
+        FELT.x[felt] = r0; FELT.y[felt] = r1; FELT.up[felt++] = up;
+        if (up > most + (y ? 0.002 : 0)) { most = up; best = [r0, r1, r2]; bo = under.on; }
       };
       // on the level the lowest point of the tyre is the only one that matters, and its edge once it leans
       if (flat) { feel(R, 0, 0); if (Math.abs(Lw[2]) > LEANT) feel(R, 0, (Lw[2] > 0 ? -W : W) / 2); }
       // (a track goes with the hull, however that is pitched: `low` and `fore` do not)
-      else if (ax.skin) { const p = dot3(F, fore), q = dot3(F, low); for (const [f, k] of ax.skin) for (const y of [0, -W * 0.5, W * 0.5]) feel(k * p + f * q, f * p - k * q, y); }
+      else if (ax.skin) { const p = dot3(F, fore), q = dot3(F, low); for (const s of ax.skin) { const a = s[1] * p + s[0] * q, b = s[0] * p - s[1] * q; feel(a, b, 0); feel(a, b, -W * 0.5); feel(a, b, W * 0.5); } }
       else for (const a of [0, -0.35, 0.35, -0.75, 0.75, -1.15, 1.15]) for (const y of [0, -W * 0.5, W * 0.5]) feel(Math.cos(a) * R, Math.sin(a) * R, y);
       const firm = best && !bo && under.gives?.((best as V3)[0] + body.p[0] + Lw[0] * out, (best as V3)[1] + body.p[1] + Lw[1] * out, (best as V3)[2] + body.p[2] + reach);
       if (firm) {
         // It beds into soft ground: its weight is spread over every part of it that is about as deep in as the deepest,
         // and does not jump from one edge of the tyre to the other as the lie of the ground changes by a hair
         let sum = 0, x = 0, y = 0;
-        for (const q of all) { const w = Math.max(0, q.up - most + BED); sum += w; x += q.r[0] * w; y += q.r[1] * w; }
+        for (let q = 0; q < felt; q++) { const w = Math.max(0, FELT.up[q] - most + BED); sum += w; x += FELT.x[q] * w; y += FELT.y[q] * w; }
         soft = firm;
         if (sum) best = [x / sum, y / sum, (best as unknown as V3)[2]];
       }
@@ -566,7 +567,7 @@ export class Wheels implements Gear {
         got = Fx;
         // the ground holds the whole tyre, not its tread, so none of that turns the wheel
         if (sat) Fx -= Math.sign(vl) * Math.min(sat, Math.max(0, slow - Math.abs(Fx)));
-        const j: V3 = [0, 1, 2].map((k) => (nn[k] * N + D[k] * Fx + S[k] * Fy) * dt) as V3;
+        const j: V3 = [(nn[0] * N + D[0] * Fx + S[0] * Fy) * dt, (nn[1] * N + D[1] * Fx + S[1] * Fy) * dt, (nn[2] * N + D[2] * Fx + S[2] * Fy) * dt];
         body.push(j, r);
         // what a slope pushes back with, along the truck
         this.shove -= (nn[0] * F[0] + nn[1] * F[1]) * N;

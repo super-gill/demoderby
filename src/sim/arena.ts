@@ -265,13 +265,16 @@ export function offsetLine(line: Vec[], d: number): Vec[] {
 }
 
 export function distToLine(line: Vec[], p: Vec) {
-  let best = Infinity, idx = 0;
+  let best = Infinity, near = Infinity, idx = 0;
   for (let i = 0; i < line.length; i++) {
     const a = line[i], b = line[(i + 1) % line.length];
     const ex = b.x - a.x, ey = b.y - a.y;
     const t = clamp01(((p.x - a.x) * ex + (p.y - a.y) * ey) / (ex * ex + ey * ey || 1));
-    const d = Math.hypot(a.x + ex * t - p.x, a.y + ey * t - p.y);
-    if (d < best) { best = d; idx = i; }
+    const dx = a.x + ex * t - p.x, dy = a.y + ey * t - p.y;
+    // (plainly further than the nearest so far)
+    if (dx * dx + dy * dy > near) continue;
+    const d = Math.hypot(dx, dy);
+    if (d < best) { best = d; near = d * d * (1 + 1e-9); idx = i; }
   }
   return { d: best, idx };
 }

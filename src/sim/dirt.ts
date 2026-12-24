@@ -69,6 +69,8 @@ export const PLOT = 16;
 /** and of the ones it tells the renderer about */
 const TILE = 64;
 const LEVEL: Vec = { x: 0, y: 0 };
+/** where a tyre is heaping dirt up this time and how much of it goes there. One lot for all of them, instead of a new one for every tyre in every step */
+const HEAPED: number[] = [], SHARE: number[] = [];
 
 /**
  * Soft ground: a terrain that tyres press ruts into, throwing up loose edges either side. It is only heights, so wheels,
@@ -226,14 +228,15 @@ export class SoftGround extends Terrain {
     // and the dirt just ahead gives way before the tyre is on it
     const lead = Math.sign(t.rolled) * Math.min(LEAD, Math.abs(t.rolled) + cell);
     let pressed = 0, dug = 0;
-    const heaps: number[] = [];
-    let sum = 0;
+    let heaps = 0, sum = 0;
     // spun dirt flies out behind the tread, and a tyre going sideways pushes it up ahead of itself
     const back = -t.spin / (Math.abs(t.spin) + 3), ahead = t.slide / (Math.abs(t.slide) + 2);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const at = j * nx + i, g = give[at];
       if (!g) continue;
       const X = this.x0 + i * cell - t.x, Y = this.y0 + j * cell - t.y, a = X * t.dx + Y * t.dy, b = Y * t.dx - X * t.dy, u = Math.abs(a) - long, v = Math.abs(b) - half;
+      // clear of it altogether
+      if (u >= BANKS || v >= BANKS) continue;
       const under = clamp(0.5 - v / cell, 0, 1);
       if (u < 0 && under > 0) {
         const was = h[at], to = -sink * g * under + Math.max(0, a * a - (a * lead > 0 ? lead * lead * 2 : 0)) / (2 * t.radius);
@@ -247,15 +250,17 @@ export class SoftGround extends Terrain {
       const side = u < 0 && v > 0 && v < BANKS ? (1 - v / BANKS) * Math.max(0, 1 + 1.6 * ahead * Math.sign(b)) : 0;
       const tail = u >= 0 && u < BANKS && v < BANKS ? (1 - u / BANKS) * Math.max(0, back * Math.sign(a)) * 2 * (v > 0 ? 1 - v / BANKS : 1) : 0;
       const w = (side + tail) * g * Math.max(0, 1 - h[at] / HEAP);
-      if (w > 0) { heaps.push(at, w); sum += w; }
+      if (w > 0) { HEAPED[heaps] = at; SHARE[heaps++] = w; sum += w; }
     }
     const moved = pressed + dug;
     if (moved < 1e-7) return 0;
-    if (sum > 0) for (let q = 0; q < heaps.length; q += 2) h[heaps[q]] = Math.min(HEAP, h[heaps[q]] + (moved * KEPT * heaps[q + 1]) / sum);
+    if (sum > 0) for (let q = 0; q < heaps; q++) h[HEAPED[q]] = Math.min(HEAP, h[HEAPED[q]] + (moved * KEPT * SHARE[q]) / sum);
     // whatever is left standing too steep slides down
     const steep = REPOSE * cell;
-    const slump = (a: number, b: number) => { const d = h[a] - h[b], over = Math.abs(d) - steep; if (over > 0 && give[a] && give[b]) { const m = Math.sign(d) * over * 0.25; h[a] -= m; h[b] += m; } };
-    for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) { const a = j * nx + i; slump(a, a + 1); slump(a, a + nx); }
+    for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) for (let a = j * nx + i, b = a + 1, q = 0; q < 2; q++, b = a + nx) {
+      const d = h[a] - h[b], over = Math.abs(d) - steep;
+      if (over > 0 && give[a] && give[b]) { const m = Math.sign(d) * over * 0.25; h[a] -= m; h[b] += m; }
+    }
     this.squares(i0, i1, j0, j1, (at) => { this.worked[at] = 1; });
     this.mark(i0, i1, j0, j1);
     return t.moved > 1e-4 ? (FIRM * drag * pressed * cell * cell) / Math.max(t.moved, 0.01) : 0;

@@ -78,7 +78,7 @@ export class Rig implements Solid {
   presses: { on: Rig; x: number; y: number; N: number; v?: number }[] = [];
   /** counts down to the next crunch of folding metal */
   private crunchT = 0;
-  private tuned = '';
+  private tuned: unknown[] = [];
   /** the loudest thump lately, fading, and how long since one was heard */
   private din = 0;
   private quiet = 9;
@@ -186,12 +186,20 @@ export class Rig implements Solid {
     return true;
   }
 
+  /** has any of its handling numbers, or its weight, changed since this was last asked? */
+  private retuned(mass: number, h: Car['handling']) {
+    let n = 1, changed = this.tuned[0] !== mass;
+    this.tuned[0] = mass;
+    for (const k in h) { const x = h[k as keyof typeof h]; if (this.tuned[n] !== x) { this.tuned[n] = x; changed = true; } n++; }
+    if (this.tuned.length !== n) { this.tuned.length = n; changed = true; }
+    return changed;
+  }
+
   /** engine, tyres, springs and gravity for one substep */
   drive(dt: number, land: Land, others: Rig[], surface: number) {
     const c = this.car, b = this.body, h = c.handling;
     // the tuning panel and prep change these live
-    const key = `${c.mass}|${Object.values(h).join()}`;
-    if (key !== this.tuned) { this.tuned = key; this.fit(); }
+    if (this.retuned(c.mass, h)) this.fit();
     const p = b.p, was: V3 = [b.v[0], b.v[1], b.v[2]];
     const near = (this.near = land.patch(p[0], p[1], this.reach + 0.6));
     const below = others.filter((o) => o !== this && Math.hypot(o.body.p[0] - p[0], o.body.p[1] - p[1]) < o.reach + this.reach);
