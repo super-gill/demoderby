@@ -313,7 +313,7 @@ export class Wheels implements Gear {
     // --- steering, as it has always been: less lock at speed, and some help catching a slide ---
     const lock = h.steerMax * lerp(1, h.steerHighSpeed, clamp(speed / 30, 0, 1)) * d.steerLockFactor();
     let target = ctl.steer * lock;
-    if (vF > 3 && h.counterSteer > 0 && Z[2] > 0.5) target += clamp(Math.atan2(vR, vF) * h.counterSteer * 1.6, -lock, lock);
+    if (vF > 3 && h.counterSteer > 0 && Z[2] > 0.5) target += clamp(Math.atan2(vR, vF) * h.counterSteer * (c.controls.help ?? 1) * 1.6, -lock, lock);
     target = clamp(target, -h.steerMax, h.steerMax) + (1 - d.steering) * d.steerPull * 0.07;
     c.steerAngle += clamp(target - c.steerAngle, -h.steerSpeed * dt, h.steerSpeed * dt);
     // switched on or off in a corner, the back wheels swing across steadily

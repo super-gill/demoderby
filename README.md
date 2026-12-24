@@ -1,6 +1,6 @@
 # Ministry of Mud
 
-An original demolition derby game in the spirit of 1990s console derby games. Crash physics, per-system damage, keyboard controls.
+An original demolition derby game in the spirit of 1990s console derby games. Crash physics, per-system damage, keyboard or controller.
 
 ## Run it
 
@@ -35,6 +35,15 @@ Anybody put back on a course (`World.putBack`) at a spot that has already beaten
 If it needs rules of its own, give it `mode: 'event'` and set `w.event` in `setup` to something with `step`, `done` and `board` (`EventRules` in `src/sim/events.ts`): the world steps it and the scoreboard draws `board`. `fresh` is for forgetting rounds or misses when it is started from the menu, and `results` can return `'again'` to go straight into another go.
 
 A `Series` strings events together and carries something between them. It puts its own field on the grid, borrows the events' definitions as they are, and has its own results. `BangerNight` (`src/game/banger.ts`) is the only one so far; its rules are in `src/game/night.ts`: heat, figure 8, caravan race, final. Everybody gets a fresh caravan for the caravan race and nobody keeps it; only the car's damage carries on.
+
+## Controller
+
+`src/game/pad.ts` reads a pad once a frame (PS5, or anything a browser calls a standard gamepad). Keys and pad both work all the time: whichever was touched last (`inUse`) is what the prompts name, and `PlayerController` mixes the two. Steering, throttle and brake are analogue; every other button in an event is turned into the key that does the same (`PAD_KEYS` in `main.ts`), so a new key only needs a button there. There are fewer buttons than keys, so OPTIONS opens a pause with the rest.
+
+- Every line that names a key goes through `Pad.say`, which puts the pad's name for it instead. Write hints for the keyboard, and add any new key to its list.
+- `src/game/padnav.ts` works every menu by moving the page's focus to the nearest button, slider or list in that direction. A new screen made of ordinary buttons needs a line in `LAYERS` and nothing else.
+- `ControlInput.help` is how much of a vehicle's counter steer is wanted, for a stick that can catch a slide itself. It is all of it unless turned down: `node checks/go.mjs stick Gnat rallycross` tries the choices with a computer driver, and less was no better.
+- Rumble (`Pad.feel`) goes by the same events as the sound, where the browser offers it for that pad.
 
 ## Career
 

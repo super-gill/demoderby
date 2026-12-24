@@ -8,7 +8,8 @@ import type { Controller, Keyboard } from '../controllers';
 import type { Results, Run, Series } from '../events/event';
 import { lastStandingResults, rankLcs } from '../events/results';
 import { field } from '../events/start';
-import { assistPanel, helps } from '../assists';
+import { assistPanel, helps, padPanel } from '../assists';
+import type { Pad } from '../pad';
 import type { TunePanel } from '../tune';
 import type { MouseLook } from '../mouse';
 import { Career, Owned, Poster, Report, homeJobs, isBanger } from './career';
@@ -24,8 +25,10 @@ const WALK = 3.1, RUN = 5.4, EYES = 1.68, WIDE = 0.32;
 /** how near something has to be to be used, m */
 const REACH = 2.1;
 
-export interface Around extends Host { tune: TunePanel; renderer: Renderer; kb: Keyboard; mouse: MouseLook; hide(): void }
+export interface Around extends Host { tune: TunePanel; renderer: Renderer; kb: Keyboard; pad: Pad; mouse: MouseLook; hide(): void }
 type Panel = 'choose' | 'board' | 'work' | 'yard' | 'papers' | 'help' | 'news';
+/** in the order of the row of buttons, and of the number keys */
+const JOBS: Panel[] = ['board', 'work', 'yard', 'papers', 'help'];
 interface Pose { x: number; y: number; yaw: number; pitch: number }
 
 /** rows on top of the results: what it paid, and what became of the car */
@@ -187,16 +190,16 @@ export class CareerMode {
 
   /** once a frame, whenever they are in the garage */
   frame(dt: number, time: number) {
-    const { kb, mouse, renderer } = this.at, { me } = this, typing = document.activeElement?.tagName === 'TEXTAREA';
-    const m = mouse.take(), key = (...k: string[]) => !typing && kb.has(...k), fresh = this.career!.choosing;
+    const { kb, pad, mouse, renderer } = this.at, { me } = this, stick = pad.walk, typing = document.activeElement?.tagName === 'TEXTAREA';
+    const hand = mouse.take(), eyes = this.panel && !this.career!.choosing ? { x: 0, y: 0 } : pad.right, m = { x: hand.x + eyes.x * dt * 1000, y: hand.y + eyes.y * dt * 750 }, key = (...k: string[]) => !typing && kb.has(...k), fresh = this.career!.choosing;
     if (this.panel) mouse.release();
-    const fwd = +key('KeyW', 'ArrowUp') - +key('KeyS', 'ArrowDown'), side = +key('KeyD') - +key('KeyA'), turn = +key('ArrowRight') - +key('ArrowLeft');
+    const fwd = +key('KeyW', 'ArrowUp') - +key('KeyS', 'ArrowDown') - stick.y, side = +key('KeyD') - +key('KeyA') + stick.x, turn = +key('ArrowRight') - +key('ArrowLeft');
     // setting off puts away whatever was being looked at
     if ((fwd || side || turn) && this.panel && !fresh) this.shut();
     if (fwd || side || turn || ((m.x || m.y) && !this.panel)) this.to = null;
     if (!this.panel || fresh) { me.yaw += m.x * 0.0028; me.pitch = Math.max(-1.2, Math.min(1.1, me.pitch - m.y * 0.0024)); }
     me.yaw += turn * dt * 2.1;
-    const go = (key('ShiftLeft', 'ShiftRight') ? RUN : WALK) * dt / (Math.hypot(fwd, side) || 1), c = Math.cos(me.yaw), s = Math.sin(me.yaw);
+    const go = (key('ShiftLeft', 'ShiftRight') || pad.held('r2') ? RUN : WALK) * dt / Math.max(1, Math.hypot(fwd, side)), c = Math.cos(me.yaw), s = Math.sin(me.yaw);
     const dx = (c * fwd - s * side) * go, dy = (s * fwd + c * side) * go;
     if (dx || dy) {
       // along whatever is in the way. Anybody who is somehow inside something can walk out of it
@@ -220,7 +223,14 @@ export class CareerMode {
       if (kb.hit('KeyE') && !this.panel) this.near?.use();
       if (kb.hit('Enter') && document.activeElement?.tagName !== 'BUTTON') { if (this.panel) $('desk').querySelector<HTMLButtonElement>('button.go:not(:disabled)')?.click(); else this.near?.use(); }
       if (kb.hit('KeyT') && !fresh) this.toggle('help');
-      ['board', 'work', 'yard', 'papers', 'help'].forEach((p, i) => { if (kb.hit('Digit' + (i + 1)) && !fresh) this.toggle(p as Panel); });
+      if ((!this.panel || fresh) && pad.hit('cross')) { pad.spend('cross'); this.near?.use(); }
+      if (!this.here) return;
+      if (pad.hit('options')) return this.at.menu();
+      // from one job to the next, and out of the last one
+      const by = +pad.hit('r1') - +pad.hit('l1');
+      if (by && !fresh) { const at = JOBS.indexOf(this.panel as Panel); this.show(JOBS[at < 0 ? (by > 0 ? 0 : JOBS.length - 1) : (at + by + JOBS.length) % JOBS.length]); }
+      if (pad.hit('create') && !fresh) this.toggle('help');
+      JOBS.forEach((p, i) => { if (kb.hit('Digit' + (i + 1)) && !fresh) this.toggle(p); });
     }
     if (!this.here) return;
     renderer.render(this.world, dt, time);
@@ -241,7 +251,7 @@ export class CareerMode {
     });
     const b = $('use'), n = this.near as { label: string } | null;
     b.classList.toggle('hidden', !n || (!!this.panel && !c.choosing));
-    const text = n ? `E · ${n.label}` : '';
+    const text = n ? `${this.at.pad.inUse ? this.at.pad.label('cross') : 'E'} · ${n.label}` : '';
     if (n && b.textContent !== text) b.textContent = text;
   }
 
@@ -279,13 +289,17 @@ export class CareerMode {
   private tell(title: string, html: string) { this.news = `<h2>${title}</h2>${html}<div class="row"><button class="go" data-do="shut">RIGHT THEN</button></div>`; this.show('news'); }
   private workOn(o: Owned) { this.career!.pick = o.key; this.show('work'); }
 
+  /** from the keys to the controller, or back */
+  swapped() { if (this.here) { if (this.panel) this.draw(); else this.buttons(); } }
+
   private buttons() {
     $('garage').classList.toggle('desked', !!this.panel);
     const c = this.career!, all: [string, string, () => void, boolean][] = c.choosing ? [] : [
       ['1', "WHAT'S ON", () => this.toggle('board'), this.panel === 'board'], ['2', 'WORKSHOP', () => this.toggle('work'), this.panel === 'work'],
       ['3', 'SHOPS', () => this.toggle('yard'), this.panel === 'yard'], ['4', 'PAPERWORK', () => this.toggle('papers'), this.panel === 'papers'], ['5', 'DRIVING HELP', () => this.toggle('help'), this.panel === 'help']];
-    all.push(['Esc', 'MENU', () => this.at.menu(), false]);
-    $('jobs').replaceChildren(...all.map(([key, text, go, on]) => { const b = document.createElement('button'); b.className = on ? 'hot' : ''; b.innerHTML = `<kbd>${key}</kbd>${text}`; b.onclick = () => { b.blur(); go(); }; return b; }));
+    all.push([this.at.pad.inUse ? this.at.pad.label('options') : 'Esc', 'MENU', () => this.at.menu(), false]);
+    $('jobs').replaceChildren(...all.map(([key, text, go, on]) => { const b = document.createElement('button'); b.className = on ? 'hot' : ''; b.innerHTML = `${this.at.pad.inUse && text !== 'MENU' ? '' : `<kbd>${key}</kbd>`}${text}`; b.onclick = () => { b.blur(); go(); }; return b; }));
+    if (this.at.pad.inUse && all.length > 1) for (const [side, name] of [['prepend', 'l1'], ['append', 'r1']] as const) { const k = document.createElement('kbd'); k.textContent = this.at.pad.label(name); $('jobs')[side](k); }
   }
 
   private draw() {
@@ -294,7 +308,7 @@ export class CareerMode {
     d.innerHTML = (this.career!.choosing ? '' : '<button class="shut" data-do="shut" aria-label="Close">X</button>') + html + (this.note ? `<p style="color:#ff8a6a">${this.note}</p>` : '');
     d.classList.remove('hidden');
     const m = this.career!.picked?.model;
-    if (this.panel === 'help' && m) assistPanel($('helps'), this.at.tune, m, () => {});
+    if (this.panel === 'help' && m) { assistPanel($('helps'), this.at.tune, m, () => {}); padPanel($('helps'), this.at.pad); }
     d.scrollTop = was;
     this.buttons();
   }
@@ -346,7 +360,7 @@ export class CareerMode {
   private going(p: Poster) { const fit = this.career!.entries(p), key = this.choice.get(p.id); return { fit, car: key === 0 ? null : fit.find((o) => o.key === key) ?? fit[0] ?? null }; }
 
   private chooseHtml() {
-    return `<h2>THREE IN THE YARD</h2><p>Your uncle has left you the keys to a lock-up, £${this.career!.cash} in a biscuit tin and three old bangers. One of them is yours. The scrapyard wants the other two.</p><p>Walk round them if you like: W A S D and the mouse, or the arrow keys. What you see is what you get, dents and all.</p>`
+    return `<h2>THREE IN THE YARD</h2><p>Your uncle has left you the keys to a lock-up, £${this.career!.cash} in a biscuit tin and three old bangers. One of them is yours. The scrapyard wants the other two.</p><p>Walk round them if you like: ${this.at.pad.inUse ? 'left stick to walk, right stick to look, D-pad for this list' : 'W A S D and the mouse, or the arrow keys'}. What you see is what you get, dents and all.</p>`
       + this.career!.first().map((o, i) => `<div class="card top"><h3>${o.model.name.toUpperCase()}</h3><small>${o.model.blurb}<br>Frame ${pct(o.damage.chassis)}</small><div class="row"><button class="go" data-do="choose" data-a="${i}">TAKE ${o.model.name.toUpperCase()}</button></div></div>`).join('');
   }
   private boardHtml() {
@@ -371,11 +385,12 @@ export class CareerMode {
       + `<div class="card"><h3>Paint<small>On the house</small></h3><div class="row">${PAINTS.map((p) => `<button class="swatch ${p === o.paint ? 'on' : ''}" style="background:${p}" aria-label="Paint ${p}" data-do="paint" data-a="${o.key}" data-b="${p}"></button>`).join('')}</div></div>`
       + `<div class="row"><button data-do="scrap" data-a="${o.key}">${this.sure === 'scrap' + o.key ? `SURE? ${name} GOES FOR GOOD` : `SELL FOR SCRAP · £${c.scrapValue(o)}`}</button></div>`;
   }
+  private helpKey() { return this.at.pad.inUse ? this.at.pad.label('create') : 'T'; }
   private helpHtml() {
     const c = this.career!, o = c.picked;
-    if (!o) return '<h2>DRIVING HELP</h2><p>Nothing in the garage to set up. In an event, press T.</p>';
+    if (!o) return '<h2>DRIVING HELP</h2><p>Nothing in the garage to set up. In an event, press ' + this.helpKey() + '.</p>';
     const row = c.cars.filter((q) => helps(q.model)).map((q) => `<button class="${q === o ? 'on' : ''}" data-do="pick" data-a="${q.key}" data-b="help">${q.model.name.toUpperCase()}</button>`).join('');
-    return `<h2>DRIVING HELP</h2><div class="row" style="margin-bottom:10px">${row}</div><div id="helps"></div><p>Press T in the middle of an event to change it there.</p>`;
+    return `<h2>DRIVING HELP</h2><div class="row" style="margin-bottom:10px">${row}</div><div id="helps"></div><p>Press ${this.helpKey()} in the middle of an event to change it there.</p>`;
   }
   /** the slots of one vehicle and what is in them */
   private partsHtml(o: Owned) {

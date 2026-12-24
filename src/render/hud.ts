@@ -27,9 +27,11 @@ export class Hud {
   big = '';
   bigT = 0;
   bigColor = '#ffd23a';
+  /** `say` puts a line that names keys the right way for whatever is being used */
+  constructor(private say = (text: string) => text) {}
 
   push(text: string, color = '#ffd23a') {
-    this.feed.unshift({ text, t: 4, color });
+    this.feed.unshift({ text: this.say(text), t: 4, color });
     if (this.feed.length > 6) this.feed.pop();
   }
   flash(text: string, secs = 1.5, color = '#ffd23a') { this.big = text; this.bigT = secs; this.bigColor = color; }

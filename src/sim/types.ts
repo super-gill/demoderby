@@ -6,6 +6,8 @@ export interface ControlInput {
   handbrake: boolean;
   /** back wheels held straight, on something that steers with those too. Left out, they steer */
   frontOnly?: boolean;
+  /** 0..1, how much of the counter steer help is wanted: a stick can do some of the catching itself. Left out, all of it */
+  help?: number;
 }
 export const NO_INPUT: ControlInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 

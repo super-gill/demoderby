@@ -86,6 +86,8 @@ export class TunePanel {
   car?: Car;
   applyAll = false;
   others: Car[] = [];
+  /** anything else there is to set, on top of the rest */
+  extra: (el: HTMLElement) => void = () => {};
   invincible = false;
 
   /** freestyle set-up: how long a run is and how big the ramps are */
@@ -171,6 +173,7 @@ export class TunePanel {
     html += `<button id="tReset">Model default</button><button id="tCopy">Copy JSON</button>`;
     html += `<div id="telemetry"></div>`;
     this.el.innerHTML = html;
+    this.extra(this.el);
 
     this.el.querySelectorAll<HTMLInputElement>('input[data-show]').forEach((inp) => {
       inp.oninput = () => {
