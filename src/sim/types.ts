@@ -36,6 +36,7 @@ export interface Handling {
   steerSpeed: number; // rad/s the wheel turns
   steerHighSpeed: number; // fraction of lock left at 30 m/s
   counterSteer: number; // 0..1 auto counter-steer assist
+  steady: number; // 0..1 how much the driver balances it by themselves once it is up on two side wheels, with the power on
   restitution: number; // bounciness of crashes
   // suspension: the body is a damped spring in roll and pitch, and load moves with the body, so weight transfer lags
   rollGain: number; // deg of body roll per g of cornering
@@ -77,6 +78,7 @@ export const DEFAULT_HANDLING: Handling = {
   steerSpeed: 2.6,
   steerHighSpeed: 0.6,
   counterSteer: 0.3,
+  steady: 0,
   restitution: 0.22,
   rollGain: 4.5,
   rollFreq: 1.5,

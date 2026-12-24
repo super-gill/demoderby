@@ -64,11 +64,11 @@ export const MONSTER_TRUCK: CarModel = {
   cabinFront: 1.0, cabinRear: -0.6, cabinInset: 0.1, cabinHeight: 0.62, rakeFront: 0.5, rakeRear: 0.08, tumble: 0.1, wheelRadius: 0.88,
   doorFrom: 0.12, grille: 0.8, bumper: 'bar',
   build: 'monster', layout: 'middle',
-  monster: { wheelY: 1.2, tyreWidth: 0.86, halfL: 2.75, halfW: 1.63 },
+  monster: { wheelY: 1.2, tyreWidth: 0.86, halfL: 2.75, halfW: 1.63, round: 0.3 },
   handling: {
     mass: 4600, wheelbase: 3.6, enginePower: 730, maxDriveForce: 46000, drag: 20, rolling: 700, brakeForce: 46000, reverseForce: 24000, drive: 'AWD',
     cgFront: 0.52, cgHeight: 1.15, gripFront: 1.31, gripRear: 1.29, peakSlip: 0.24, slideGrip: 0.86, inertiaScale: 1.0, steerMax: 0.55, steerSpeed: 2.4, steerHighSpeed: 0.6,
-    pitchFreq: 1.15, pitchDamping: 0.24, relaxLength: 1.4, restitution: 0.15,
+    pitchFreq: 1.15, pitchDamping: 0.24, relaxLength: 1.4, restitution: 0.15, steady: 1,
   },
 };
 

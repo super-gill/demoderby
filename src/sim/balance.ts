@@ -1,7 +1,7 @@
 import { dot3 } from './body';
 import { OFF_ROAD, OffRoad } from './model';
 import type { Rig } from './rig';
-import { clamp } from './vec';
+import { clamp, lerp } from './vec';
 import type { Pedals } from './wheels';
 
 /** up on one axle with a pedal down: how fast the driver lets the light end climb, and how fast to bring it back once off the pedal, rad/s */
@@ -10,11 +10,27 @@ const RISE = 0.5, DROP = 0.7;
 const ON_END = 1.4;
 /** how fast the driver can turn it over off a steep ramp, rad/s */
 const FLIP_RATE = 2.9;
+/** up on two side wheels: how far over it has to be before the driver works at keeping it there, rad, and how fast it can be rolling and still be caught, rad/s */
+const EDGED = 0.55, CAUGHT = 2.5;
+/** how hard the driver pulls it back to where it balances, per rad and per rad/s of roll, and laid right over on its sidewalls. The hardest sideways that takes. All as m/s2 */
+const PULL = 7, STILL = 9, PULL_LAID = 10, STILL_LAID = 11.5, HARD = 60;
+/** how tight the driver turns up there with the wheel hard over, m/s2: away from the side it is up on, towards it, and laid over */
+const ROUND_OUT = 2.4, ROUND_IN = 1.8, ROUND_LAID = 4;
+/** off the pedal, how far short of balancing it is leaned to bring it down, rad */
+const LET = 0.9;
+/** the speeds the pedals are eased to: straight on, with the wheel hard over, and laid over. Over what range, and how much of a dab of brake if that is not enough, m/s */
+const FAST = 10, SPIN = 4, LAID = 2.2, EASE = 1.5, DAB = 0.15;
+/** slow enough to be laid over straight from a fall, m/s, and how long it has to have been balanced otherwise, s */
+const SLOW = 5, HELD = 0.4;
+/** slowest it counts on for its steering, m/s. Least of its lock used in catching a fall, however far over */
+const CRAWL = 3, LEAST = 0.25;
+/** wheel held this far towards the side it is falling to is a driver who wants it back on four wheels */
+const DOWN = 0.75;
 
 /**
  * What the driver of a truck does with its pedals beyond on and off: easing the power to keep a wheelie or a nose stand
- * balanced, and feeding it in gently when up on two side wheels. It is only ever pedals. Grip, power, brakes and
- * weight do the lifting. The one exception is flips off a steep ramp in a show, which get a push (`act`).
+ * balanced, and feeding it in gently when up on two side wheels, where
+ * the driver's hands help as well (`steady`). It is only ever the pedals and the wheel. Grip, power, brakes and weight do the lifting. The one exception is flips off a steep ramp in a show, which get a push (`act`).
  */
 export class Balance {
   readonly how: OffRoad & typeof OFF_ROAD;
@@ -33,7 +49,7 @@ export class Balance {
 
   constructor(spec: OffRoad) { this.how = { ...OFF_ROAD, ...spec }; }
 
-  reset() { this.stand = this.standT = this.slip = this.from = 0; this.resting = false; this.flipT = -1; }
+  reset() { this.stand = this.standT = this.slip = this.from = this.sure = this.held = 0; this.laid = false; this.resting = false; this.flipT = -1; }
 
   /** how it is standing, from what touched last step: before the wheels turn. Returns what is to be done with the pedals, if anything */
   look(r: Rig, dt: number): Pedals | undefined {
@@ -57,7 +73,13 @@ export class Balance {
     this.stand = up ? way * clamp((high - 0.32) / 0.15, 0.01, 1) : 0;
     this.resting = up && (scraping || high > ON_END);
     this.standT = up ? this.standT + dt : Math.max(0, this.standT - dt * 3);
-    if (!up) return this.how.stunts && Math.abs(Y[2]) > 0.4 && loaded && !dead ? { throttle: 1, brake: 1, along: dot3(b.v, F), feather: 0.6 } : undefined;
+    if (!up) {
+      if (!this.how.stunts || !loaded || dead || Math.abs(Y[2]) <= 0.4) { this.sure = this.held = 0; this.laid = false; return undefined; }
+      const out: Pedals = { throttle: 1, brake: 1, along: dot3(b.v, F), feather: 0.6 };
+      this.edge(r, down, out, dt);
+      return out;
+    }
+    this.sure = this.held = 0; this.laid = false;
 
     const along = c.vel.x * Math.cos(c.angle) + c.vel.y * Math.sin(c.angle), out: Pedals = { throttle: 1, brake: 1, along };
     const hold = way > 0 ? c.controls.throttle : c.controls.brake, other = way > 0 ? c.controls.brake : c.controls.throttle;
@@ -77,6 +99,46 @@ export class Balance {
     }
     return out;
   }
+
+  /**
+   * Up on the two wheels of one side with the power on: the small corrections at the wheel that keep it there. To hold it, the tyres have
+   * to be driven under its weight the way it is falling. To turn as well it leans a little less, or a little more, as anything on two
+   * wheels does. Off the power it is steered back down onto its wheels
+   */
+  private edge(r: Rig, down: boolean[], out: Pedals, dt: number) {
+    const c = r.car, b = r.body, { gear } = r, h = c.handling, ctl = c.controls, { axles } = gear.spec;
+    const over = Math.atan2(b.Y[2], b.Z[2]) - r.slope.roll, s = Math.sign(over), lean = Math.abs(over), rate = s * dot3(b.w, b.F);
+    const low = s > 0 ? 0 : 1, side = down.every((q, i) => (i % 2 === low ? q : !q)), stick = ctl.steer * s;
+    // Once it is balanced, or when it is slow, the wheel put hard over the way it is leaning lays it down further and it goes round on its sidewalls, held up by that alone.
+    // Falling at speed, the same thing throws it back onto its wheels, and that is left alone
+    const laid = (this.laid = ctl.throttle > 0 && stick < (this.laid ? -0.4 : -0.6) && (this.laid || this.held > HELD || (lean > 0.95 && out.along < SLOW)));
+    const save = ctl.throttle > 0 && stick < -DOWN && !laid;
+    const on = h.steady > 0 && !gear.spec.belt && side && !r.scraping && lean > EDGED && (ctl.throttle > 0 || this.sure > 0) && !save && !ctl.brake && !ctl.handbrake && out.along > 0.3;
+    // it is taken in hand once it is up there, and not while it is being thrown over
+    if (!on) this.sure = Math.max(0, this.sure - dt * 6);
+    else if (this.sure || Math.abs(rate) < CAUGHT) this.sure = Math.min(1, this.sure + dt * 15);
+    // falling, and steering after it: as much lock as the tyres can use at that angle, and no more, or they only skid
+    if (save && h.steady && side && lean > EDGED) { const q = Math.atan(Math.tan(h.steerMax) * Math.max(b.Z[2] ** 2, LEAST)) * -s; out.hands = [q, -q * -axles[axles.length - 1].steer * gear.astern, h.steady]; }
+    this.held = !on ? 0 : Math.abs(rate) > 0.7 ? this.held : this.held + dt;
+    if (!on || !this.sure) { if (!on) this.laid = false; return; }
+    // where it balances: its weight right over the edge of the tyres it is on
+    const foot = [0, 1, 2].map((k) => axles.reduce((q, _, i) => q + r.stand(i * 2 + low)[k], 0) / axles.length), across = [b.Y[0], b.Y[1]], flat = Math.hypot(across[0], across[1]) || 1;
+    const aside = (s * (-foot[0] * across[0] - foot[1] * across[1])) / flat, off = -Math.atan2(aside, -foot[2]);
+    const v = Math.max(CRAWL, out.along), turn = stick > 0 ? stick * ROUND_OUT : laid ? stick * ROUND_LAID : stick * ROUND_IN, want = ctl.throttle ? -Math.atan(turn / 9.81) : -LET;
+    const pull = clamp(-9.81 * Math.tan(clamp(off, -1, 1)) - (laid ? PULL_LAID : PULL) * (off - want) - (laid ? STILL_LAID : STILL) * rate, -HARD, HARD);
+    // how far the wheels go round for that. Leaning over, every bit of lock turns it more
+    const rear = -axles[axles.length - 1].steer * gear.astern, lock = h.steerMax, q = h.steady * this.sure;
+    const hand = clamp(Math.atan((pull * h.wheelbase * Math.max(0.3, b.Z[2])) / (v * v * (1 + rear))), -lock, lock);
+    out.hands = [hand * s, -hand * rear * s, q];
+    // no faster than it can be steered: the tighter the turn, the slower, with a dab of brake if easing the power is not enough
+    const fast = out.along - (laid ? LAID : lerp(FAST, SPIN, Math.min(1, Math.abs(stick))));
+    out.throttle = 1 - q * clamp(fast / EASE, 0, 1);
+    out.dab = q * clamp((fast - EASE) / 4, 0, 1) * DAB;
+  }
+  /** how firmly the driver has it in hand up on two side wheels, 0 to 1, for how long it has been balanced there, s, and whether it is laid right over */
+  private sure = 0;
+  private held = 0;
+  private laid = false;
 
   /** the one push that is not a real one: turning it over in the air off a steep ramp. Throttle takes the nose up and over, brake brings it back down */
   act(r: Rig, dt: number) {

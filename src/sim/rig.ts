@@ -153,6 +153,8 @@ export class Rig implements Solid {
     this.tow?.follow(land);
   }
 
+  /** where a wheel is touching, from the middle of its weight */
+  stand(i: number): V3 { const { p } = this.body, w = this.car.wheels[i]; return [w.x - p[0], w.y - p[1], this.gear.foot[i] - p[2]]; }
   get over() { return this.body.Z[2] < OVER && !this.poise?.stand; }
   /** 1 on its wheels, 0 on its side, -1 on its roof */
   get upright() { return this.body.Z[2]; }

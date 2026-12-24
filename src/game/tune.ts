@@ -48,6 +48,7 @@ const GROUPS: [string, Range[]][] = [
     ['steerSpeed', 'Steer speed', 0.8, 8, 0.1, 'rad/s'],
     ['steerHighSpeed', 'Lock at speed', 0.15, 1, 0.01, 'Fraction of lock left at 108 km/h'],
     ['counterSteer', 'Countersteer assist', 0, 1, 0.01, 'Catches slides for you'],
+    ['steady', 'Two-wheel balance', 0, 1, 0.05, 'Up on two side wheels with the pedal down, how much the driver balances it for you. 1 holds it there, 0 leaves it all to you'],
   ]],
   ['Diffs', [
     ['diffFront', 'Front diff', 0, 1, 0.05, '0 open: each wheel turns as it likes. 1 locked: both turn together, better drive but it pushes wide'],
