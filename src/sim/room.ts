@@ -38,6 +38,18 @@ export const LOCKUP: RoomPlan = {
   start: { x: 7.5, y: 11 }, yaw: -HALF,
 };
 
+/** The same place with the end wall knocked through, `more` bays further along */
+function longer(from: RoomPlan, more: number, id: string, name: string): RoomPlan {
+  const by = more * 4.5, last = from.bays[from.bays.length - 1].p.x, along = <T extends { x: number }>(v: T): T => ({ ...v, x: v.x + by });
+  return {
+    ...from, id, name, w: from.w + by, bays: [...from.bays, ...Array.from({ length: more }, (_, i) => bay(last + (i + 1) * 4.5, i === 1 ? 'lift' : 'floor', i === 1 ? 0.5 : undefined))],
+    // whatever is against the far wall goes with it
+    spots: from.spots.map((s) => (s.stand.x < from.w / 2 ? s : { ...s, stand: along(s.stand), at: [s.at[0] + by, s.at[1], s.at[2]] })),
+  };
+}
+/** Six bays and two lifts */
+export const UNIT = longer(LOCKUP, 3, 'unit', 'THE UNIT');
+
 /** the pit in the floor of a bay: half its width, and how far it runs each way from where the vehicle stands, m */
 export const PIT_HOLE = { half: 0.46, back: 2.3, front: 3.1, deep: 1.5 };
 

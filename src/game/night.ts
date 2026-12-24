@@ -10,7 +10,7 @@ import { Personality, rollPersonality, describe } from './ai/personality';
  * Between events there is only so much time in the pits, so every problem is a choice:
  * fix it properly, bodge it, or leave it and drive round it.
  */
-export type NightVenue = 'oval' | 'figure8' | 'caravans' | 'pit' | 'rallycross' | 'circuit' | 'desert' | 'cloverleaf' | 'quarry' | 'shortcourse' | 'quarrypit';
+export type NightVenue = 'oval' | 'figure8' | 'caravans' | 'pit' | 'rallycross' | 'circuit' | 'desert' | 'cloverleaf' | 'quarry' | 'shortcourse' | 'quarrypit' | 'rattlesnake' | 'proving';
 export interface NightEvent { venue: NightVenue; title: string; /** what the results call it */ name: string; laps: number; mul: number }
 export const NIGHT_EVENTS: NightEvent[] = [
   { venue: 'oval', title: 'HEAT: SPEEDWAY OVAL', name: 'Heat', laps: 4, mul: 1 },
@@ -21,7 +21,7 @@ export const NIGHT_EVENTS: NightEvent[] = [
 ];
 export const PIT_MINUTES = 30;
 /** several events in one vehicle, and how long there is in the pits between them */
-export interface Program { name: string; events: NightEvent[]; minutes: number }
+export interface Program { name: string; events: NightEvent[]; minutes: number; /** which events the pits come before, counted from 0. Left out, all of them but the first */ stops?: number[]; /** over as soon as somebody has won this many */ first?: number }
 export const BANGER_NIGHT: Program = { name: 'BANGER NIGHT', events: NIGHT_EVENTS, minutes: PIT_MINUTES };
 export const POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
 
@@ -58,7 +58,9 @@ export class Night {
   /** one that was put down part way through */
   static resume(entrants: Entrant[], idx: number, program: Program): Night { return Object.assign(Object.create(Night.prototype) as Night, { entrants, idx, program, rivalNotes: [] }); }
   get event() { return this.program.events[this.idx]; }
-  get done() { return this.idx >= this.program.events.length; }
+  get done() { const { events, first } = this.program; return this.idx >= events.length || (!!first && this.entrants.some((e) => e.places.filter((p) => /^P1\b/.test(p)).length >= first)); }
+  /** is there a visit to the pits before the next one? */
+  get pitting() { const { stops } = this.program; return this.idx > 0 && (!stops || stops.includes(this.idx)); }
   get player() { return this.entrants[0]; }
   /** the player's prep, chosen before the first event */
   setPlayerPrep(lo: Loadout) {

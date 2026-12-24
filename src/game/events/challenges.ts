@@ -1,4 +1,5 @@
 import type { Car } from '../../sim/car';
+import { TANK } from '../../sim/data';
 import type { EventRules } from '../../sim/events';
 import type { World } from '../../sim/world';
 import { DERBY } from './derby';
@@ -32,9 +33,11 @@ abstract class Challenge implements EventRules {
 /** still running after so many seconds, with everybody else trying to stop it */
 class Survive extends Challenge {
   private marks: Marks;
-  constructor(w: World, me: Car, marks: Marks) { super(w, me); this.marks = marks; }
+  /** `hunted`: by something slow, where staying out of its way is the whole idea */
+  constructor(w: World, me: Car, marks: Marks, private hunted = false) { super(w, me); this.marks = marks; }
   step() {
     const { w, me, marks } = this;
+    if (this.hunted) for (const c of w.cars) c.sinceCarHit = 0;
     // nobody left to be afraid of
     if (!me.wrecked) this.won(w.alive.length < 2 ? 1 : NONE - marks.filter((m) => w.time >= m).length);
     this.done = me.wrecked || this.medal === 1;
@@ -120,10 +123,17 @@ export const EGG_TIMER = challenge(alone(LOOP, 2), 'eggtimer', 'EGG TIMER', 'TWO
 /** Any one section of Rattlesnake Run */
 export const SECTION_HUNTER = challenge(alone(RATTLESNAKE, 1), 'sectionhunter', 'SECTION HUNTER', 'ONE LAP, SIX SECTIONS. YOUR BEST ONE IS THE ONE THAT COUNTS', (w, me) => new Hunt(w, me, [19.8, 16.4, 24, 20.4, 20.8, 25.8], [1.05, 1.15]));
 
+/** The Pit, with tanks in it */
+export const BERYLS_COMING = challenge({ ...DERBY, arena: PIT_BOWL.arena, id: '', label: '', rivals: { count: 2, models: [TANK], driver: () => ({ skill: 0.9, aggression: 1 }), level: 1 } }, 'berylscoming', "BERYL'S COMING", 'THERE ARE TWO OF HER. KEEP MOVING', (w, me) => new Survive(w, me, [75, 50, 25], true));
+/** Rattlesnake Run, once round */
+export const RATTLE_TRIAL = challenge(alone(RATTLESNAKE, 1), 'rattletrial', 'SNAKE CHARMER', 'ONE LAP OF RATTLESNAKE RUN AGAINST THE CLOCK', (w, me) => new Beat(w, me, [130, 138, 155]));
+
 /** and where each is held */
 export const CHALLENGES: { def: EventDef; at: Place; blurb: string }[] = [
   { def: TWO_MINUTES, at: PIT_BOWL, blurb: 'Stay running that long with everybody after you' },
   { def: GET_ME_HOME, at: EIGHT, blurb: 'Two laps against the clock with a front wheel missing' },
   { def: EGG_TIMER, at: LOOP, blurb: 'Two laps against the clock, on your own' },
   { def: SECTION_HUNTER, at: RATTLESNAKE, blurb: 'One lap, and only your best section counts' },
+  { def: BERYLS_COMING, at: PIT_BOWL, blurb: 'Two tanks want a word. Stay running' },
+  { def: RATTLE_TRIAL, at: RATTLESNAKE, blurb: 'One lap against the clock, on your own' },
 ];

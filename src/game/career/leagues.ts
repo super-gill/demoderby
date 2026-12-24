@@ -1,14 +1,14 @@
-import { BEACH_BUGGY, BUGGIES, CAR_MODELS, CarModel, PAINTS, TRUGGIES, TRUGGY } from '../../sim/data';
+import { BEACH_BUGGY, BUGGIES, CAR_MODELS, CarModel, HEARSE, LIGHT_TROPHY, PAINTS, RAID_TRUCK, TROPHIES, TRUGGIES, TRUGGY } from '../../sim/data';
 import { DEFAULT_LOADOUT, Loadout, PartSlot } from '../../sim/damage';
 import { Rng } from '../../sim/vec';
 import { rollPersonality } from '../ai/personality';
 import type { Regular } from '../events/event';
-import { EGG_TIMER, GET_ME_HOME, SECTION_HUNTER, TWO_MINUTES } from '../events/challenges';
+import { BERYLS_COMING, EGG_TIMER, GET_ME_HOME, RATTLE_TRIAL, SECTION_HUNTER, TWO_MINUTES } from '../events/challenges';
 import { DERBY, PIT } from '../events/derby';
-import { CIRCUIT, CLOVER, LOOP, OVAL_TRACK, QUARRY, QUARRY_PIT, RALLY, SHORT } from '../events/places';
+import { CIRCUIT, CLOVER, LOOP, OVAL_TRACK, PROVING, QUARRY, QUARRY_PIT, RALLY, RATTLESNAKE, SHORT } from '../events/places';
 import { CARAVAN_OVAL, FIGURE8, OVAL, race } from '../events/race';
 import type { EventDef } from '../events/event';
-import { BANGER_NIGHT, POINTS, Program } from '../night';
+import { BANGER_NIGHT, NightEvent, POINTS, Program } from '../night';
 import { rivalPrep } from '../prep';
 
 /**
@@ -19,7 +19,7 @@ export type Discipline = 'bangers' | 'offroad';
 export const DISCIPLINES: Discipline[] = ['bangers', 'offroad'];
 export const NAMES: Record<Discipline, string> = { bangers: 'BANGERS', offroad: 'OFF-ROAD' };
 /** as many as there are so far */
-export const TIERS = ['LOCAL', 'REGIONAL'];
+export const TIERS = ['LOCAL', 'REGIONAL', 'NATIONAL', 'MINISTRY'];
 export const ROUNDS = 6, GOING_UP = 3;
 export const YOU = 'You';
 
@@ -31,27 +31,42 @@ export interface Poster {
   disc?: Discipline; tier: number;
   /** done alone, for medals rather than places. It scores nothing in any league */
   medals?: boolean;
+  /** one against one, for what they are driving */
+  against?: Regular;
   /** the first win brings a buggy home */
   buggy?: boolean;
 }
-export type Wants = 'banger' | 'buggy' | 'truggy';
+export type Wants = 'banger' | 'buggy' | 'truggy' | 'trophy';
 /** what may be taken to it */
-export const SUITS: Record<Wants, { models: CarModel[]; name: string; /** what is lent to anybody without one */ loan: CarModel }> = {
-  banger: { models: CAR_MODELS, name: 'bangers', loan: CAR_MODELS.find((m) => m.id === 'mule')! },
+export const SUITS: Record<Wants, { models: CarModel[]; /** won, not bought, and allowed in all the same */ also?: CarModel[]; name: string; /** what is lent to anybody without one */ loan: CarModel }> = {
+  banger: { models: CAR_MODELS, also: [HEARSE], name: 'bangers', loan: CAR_MODELS.find((m) => m.id === 'mule')! },
   buggy: { models: BUGGIES, name: 'buggies', loan: BEACH_BUGGY },
   truggy: { models: TRUGGIES, name: 'truggies and stadium trucks', loan: TRUGGY },
+  trophy: { models: TROPHIES, also: [RAID_TRUCK], name: 'trophy trucks', loan: LIGHT_TROPHY },
 };
 
 const called = (def: EventDef, id: string, label: string, laps?: number): EventDef => ({ ...def, id: 'career-' + id, label, ...(laps ? { laps } : {}) });
 type Row = [id: string, title: string, blurb: string, def: EventDef, laps?: number];
 const singles = (disc: Discipline, tier: number, wants: Wants, purse: number, rows: Row[]): Poster[] => rows.map(([id, title, blurb, def, laps]) => ({ id, title, blurb, wants, purse, disc, tier, def: called(def, id, title, laps) }));
 
+const QUARRY_DERBY: EventDef = { ...DERBY, id: 'quarrypit', label: 'QUARRY PIT', arena: QUARRY_PIT.arena };
 const SANDPIT: Program = { name: 'SANDPIT SERIES', minutes: 30, events: [
   { venue: 'rallycross', title: 'RALLYCROSS', name: 'Rallycross', laps: 2, mul: 1 }, { venue: 'circuit', title: 'TEST CIRCUIT', name: 'Circuit', laps: 3, mul: 1 }, { venue: 'desert', title: 'FINAL: DESERT LOOP', name: 'Desert', laps: 2, mul: 1 }] };
 const RUST_BUCKET: Program = { name: 'RUST BUCKET SERIES', minutes: 15, events: [
   { venue: 'oval', title: 'SPEEDWAY OVAL', name: 'Oval', laps: 4, mul: 1 }, { venue: 'rallycross', title: 'RALLYCROSS', name: 'Rallycross', laps: 2, mul: 1 }, { venue: 'cloverleaf', title: 'CLOVERLEAF', name: 'Cloverleaf', laps: 3, mul: 1 }, { venue: 'quarrypit', title: 'FINAL: THE QUARRY PIT', name: 'Final', laps: 0, mul: 2 }] };
 const DUST_UP: Program = { name: 'DUST-UP TROPHY', minutes: 20, events: [
   { venue: 'quarry', title: 'SAND QUARRY', name: 'Quarry', laps: 3, mul: 1 }, { venue: 'desert', title: 'DESERT LOOP', name: 'Desert', laps: 2, mul: 1 }, { venue: 'shortcourse', title: 'FINAL: STADIUM SHORT COURSE', name: 'Stadium', laps: 5, mul: 2 }] };
+const SCRAPHEAP: Program = { name: 'SCRAPHEAP OPEN', minutes: 20, events: [
+  { venue: 'oval', title: 'SPEEDWAY OVAL', name: 'Oval', laps: 4, mul: 1 }, { venue: 'cloverleaf', title: 'CLOVERLEAF', name: 'Cloverleaf', laps: 3, mul: 1 }, { venue: 'pit', title: 'FIRST NIGHT: THE PIT', name: 'The Pit', laps: 0, mul: 2 },
+  { venue: 'figure8', title: 'FIGURE 8', name: 'Figure 8', laps: 4, mul: 1 }, { venue: 'caravans', title: 'CARAVAN RACE: BRING IT HOME', name: 'Caravans', laps: 3, mul: 1 }, { venue: 'quarrypit', title: 'SECOND NIGHT: THE QUARRY PIT', name: 'Quarry Pit', laps: 0, mul: 2 }] };
+const BIG_SHUNT: Program = { name: 'THE BIG SHUNT', minutes: 30, stops: [3], events: [
+  { venue: 'circuit', title: 'TEST CIRCUIT', name: 'Circuit', laps: 4, mul: 1 }, { venue: 'figure8', title: 'FIGURE 8', name: 'Figure 8', laps: 4, mul: 1 }, { venue: 'rallycross', title: 'RALLYCROSS', name: 'Rallycross', laps: 3, mul: 1 },
+  { venue: 'cloverleaf', title: 'CLOVERLEAF', name: 'Cloverleaf', laps: 4, mul: 1 }, { venue: 'quarrypit', title: 'FINAL: THE QUARRY PIT', name: 'Quarry Pit', laps: 0, mul: 2 }] };
+const CLASSIC: Program = { name: 'RATTLESNAKE CLASSIC', minutes: 15, events: [
+  { venue: 'rattlesnake', title: 'FIRST HALF', name: 'First half', laps: 2, mul: 1 }, { venue: 'rattlesnake', title: 'SECOND HALF', name: 'Second half', laps: 2, mul: 2 }] };
+const LONG_WAY: Program = { name: 'THE LONG WAY ROUND', minutes: 0, stops: [], events: [
+  { venue: 'desert', title: 'DESERT LOOP', name: 'Desert', laps: 2, mul: 1 }, { venue: 'rattlesnake', title: 'RATTLESNAKE RUN', name: 'Rattlesnake', laps: 1, mul: 1 }, { venue: 'proving', title: 'PROVING GROUND', name: 'Proving Ground', laps: 2, mul: 2 }] };
+const LAST_RIDE: Program = { name: 'THE LAST RIDE', minutes: 15, first: 2, events: ['ROUND ONE', 'ROUND TWO', 'DECIDER'].map((title): NightEvent => ({ venue: 'pit', title, name: title[0] + title.slice(1).toLowerCase(), laps: 0, mul: 1 })) };
 
 export interface League {
   /** in turn over the season, then the championship */
@@ -79,10 +94,30 @@ export const LEAGUES: Record<Discipline, League[]> = {
       ['reg-smash', 'CLOSING TIME', 'The Pit again, with people who know what they are doing.', PIT],
       ['reg-circuit', 'THE COUNTY CIRCUIT', 'Five laps of the test circuit.', race(CIRCUIT), 5],
       ['clover', 'CROSS WORDS', 'Four laps of the cloverleaf, which crosses itself three times. So will you.', race(CLOVER), 4],
-      ['reg-quarry', 'ROCK BOTTOM', 'A derby in the Quarry Pit. The ledge is for shoving people off.', { ...DERBY, id: 'quarrypit', label: 'QUARRY PIT', arena: QUARRY_PIT.arena }],
+      ['reg-quarry', 'ROCK BOTTOM', 'A derby in the Quarry Pit. The ledge is for shoving people off.', QUARRY_DERBY],
     ]),
     final: { id: 'rust', title: 'RUST BUCKET SERIES', blurb: 'Three races and the Quarry Pit in one car, with only fifteen minutes in the pits each time.', wants: 'banger', purse: 1500, program: RUST_BUCKET, disc: 'bangers', tier: 1 },
     names: ['Sal Brannigan', 'Knuckles Moran', 'Pearl Hemsley', 'Terry Rust', 'Brenda Crank', 'Stan Girdle', 'Ozzie Fenn'], models: CAR_MODELS, skill: [0.68, 0.95], level: 0.9, grade: 1,
+  }, {
+    rounds: singles('bangers', 2, 'banger', 1500, [
+      ['nat-circuit', 'GRAND DESIGNS', 'Six laps of the test circuit, against people who have won things.', race(CIRCUIT), 6],
+      ['nat-smash', 'NO SURVIVORS', 'The Quarry Pit. Somebody will go home upside down.', QUARRY_DERBY],
+      ['nat-clover', 'THREE LEAF CURSE', 'Six laps of the cloverleaf.', race(CLOVER), 6],
+      ['nat-rally', 'THE BIG DIPPER', 'Five laps of the rallycross.', race(RALLY), 5],
+      ['nat-eight', 'CROSS PURPOSES', 'Seven laps of the figure 8.', FIGURE8, 7],
+    ]),
+    final: { id: 'scrapheap', title: 'SCRAPHEAP OPEN', blurb: 'Two nights back to back in the same car: four races, The Pit and the Quarry Pit, with twenty minutes in the pits each time.', wants: 'banger', purse: 4000, program: SCRAPHEAP, disc: 'bangers', tier: 2 },
+    names: ['Sal Brannigan', 'Duke Hobnail', 'Winnie Ratchet', 'Colin Gasket', 'Bev Sprocket', 'Mick Tappet', 'Ozzie Fenn'], models: CAR_MODELS, skill: [0.78, 0.97], level: 0.95, grade: 2,
+  }, {
+    rounds: singles('bangers', 3, 'banger', 4000, [
+      ['min-clover', 'THE FOUR HUNDRED', 'Seven laps of the cloverleaf, with champions coming the other way.', race(CLOVER), 7],
+      ['min-smash', 'QUESTIONS IN THE HOUSE', 'The Pit, and everybody in it has won it before.', PIT],
+      ['min-circuit', 'DUE PROCESS', 'Eight laps of the test circuit.', race(CIRCUIT), 8],
+      ['min-quarry', 'THE SELECT COMMITTEE', 'The Quarry Pit, ledge, ramps and all.', QUARRY_DERBY],
+      ['min-oval', 'ORDER, ORDER', 'Ten laps of the oval.', OVAL, 10],
+    ]),
+    final: { id: 'bigshunt', title: 'THE BIG SHUNT', blurb: 'Five events in one car and one visit to the pits, after the third. What you break, you drive.', wants: 'banger', purse: 10000, program: BIG_SHUNT, disc: 'bangers', tier: 3 },
+    names: ['Big Lenny', 'Sal Brannigan', 'Vera Clutch', 'Barney Flange', 'Nettie Cog', 'Reg Slipstream', 'Ozzie Fenn'], models: CAR_MODELS, skill: [0.86, 1], level: 1, grade: 3,
   }],
   offroad: [{
     rounds: singles('offroad', 0, 'buggy', 250, [
@@ -106,6 +141,27 @@ export const LEAGUES: Record<Discipline, League[]> = {
     ]),
     final: { id: 'dustup', title: 'DUST-UP TROPHY', blurb: 'Two races and a final for double points, in one truck, with twenty minutes in the pits between them.', wants: 'truggy', purse: 1500, program: DUST_UP, disc: 'offroad', tier: 1 },
     names: ['Sal Brannigan', 'Gail Force', 'Heath Barrow', 'Misty Moor', 'Brook Waters', 'Pete Bogg', 'Ozzie Fenn'], models: SUITS.truggy.models, skill: [0.68, 0.95], level: 0.9, grade: 1,
+  }, {
+    rounds: singles('offroad', 2, 'trophy', 1500, [
+      ['nat-dunes', 'DUNE ROAMING', 'Four laps of the desert loop, trophy trucks only.', race(LOOP), 4],
+      ['nat-rattle', 'SNAKES ALIVE', 'Two laps of Rattlesnake Run, all 2.4 km of it.', race(RATTLESNAKE), 2],
+      ['nat-short', 'TOO BIG FOR INDOORS', 'Six laps of the short course, in something that barely fits.', race(SHORT), 6],
+      ['nat-proving', 'MOOR THE MERRIER', 'Two laps of the Proving Ground: deep water, thick mud, three big jumps.', race(PROVING), 2],
+      ['nat-quarry', 'HARDCORE', 'Five laps of the sand quarry.', race(QUARRY), 5],
+    ]),
+    final: { id: 'classic', title: 'RATTLESNAKE CLASSIC', blurb: 'Four laps of Rattlesnake Run with one stop, half way, for fifteen minutes of repairs. The second half is for double points.', wants: 'trophy', purse: 4000, program: CLASSIC, disc: 'offroad', tier: 2 },
+    names: ['Sal Brannigan', 'Sierra Stone', 'Buck Wheeler', 'Wanda Ridge', 'Glen Ravine', 'Marsha Dune', 'Ozzie Fenn'], models: TROPHIES, skill: [0.78, 0.97], level: 0.95, grade: 2,
+  }, {
+    // any of them, so it is as well to have kept the old ones
+    rounds: [
+      ...singles('offroad', 3, 'trophy', 4000, [['min-rattle', 'VENOM', 'Two laps of Rattlesnake Run in trophy trucks.', race(RATTLESNAKE), 2]]),
+      ...singles('offroad', 3, 'truggy', 4000, [['min-short', 'THE COMMAND PERFORMANCE', 'Eight laps of the short course, truggies and stadium trucks.', race(SHORT), 8]]),
+      ...singles('offroad', 3, 'buggy', 4000, [['min-quarry-bug', 'MINISTRY OF SILLY ROCKS', 'Five laps of the sand quarry, back in a buggy.', race(QUARRY), 5]]),
+      ...singles('offroad', 3, 'trophy', 4000, [['min-proving', 'THE MUDDY MILE', 'Three laps of the Proving Ground in trophy trucks.', race(PROVING), 3]]),
+      ...singles('offroad', 3, 'truggy', 4000, [['min-dunes', 'WHITE PAPER, RED SAND', 'Four laps of the desert loop, truggies and stadium trucks.', race(LOOP), 4]]),
+    ],
+    final: { id: 'longway', title: 'THE LONG WAY ROUND', blurb: 'The Desert Loop, Rattlesnake Run and the Proving Ground, one after another in one truck. There are no pits.', wants: 'trophy', purse: 10000, program: LONG_WAY, disc: 'offroad', tier: 3 },
+    names: ['Dusty Rhoads', 'Sal Brannigan', 'Clay Banks', 'Heather Moorland', 'Flint Harrow', 'Savanna Trail', 'Ozzie Fenn'], models: TROPHIES, skill: [0.86, 1], level: 1, grade: 3,
   }],
 };
 /** Against the clock, for medals: one for each league. They pay like its events do, and score nothing */
@@ -114,12 +170,22 @@ export const CHALLENGES: Record<Discipline, Poster[]> = {
   bangers: [
     alone(0, 'banger', 250, TWO_MINUTES, 'The Pit, and seven people after you. Bronze for 40 seconds, silver for 75, gold for two minutes. Hiding does not work.'),
     alone(1, 'banger', 600, GET_ME_HOME, 'Two laps of the figure 8 with a front wheel missing. Bronze under 1:20, silver under 1:07, gold under a minute. They give you the wheel back.'),
+    alone(2, 'banger', 1500, BERYLS_COMING, 'The Pit, and two tanks. Bronze for 25 seconds, silver for 50, gold for 75.'),
   ],
   offroad: [
     alone(0, 'buggy', 250, EGG_TIMER, 'Two laps of the desert loop on your own. Bronze under 2:00, silver under 1:47, gold under 1:38.'),
     alone(1, 'truggy', 600, SECTION_HUNTER, 'One lap of Rattlesnake Run in six timed sections. Only your best one counts.'),
+    alone(2, 'trophy', 1500, RATTLE_TRIAL, 'One lap of Rattlesnake Run on your own. Bronze under 2:35, silver under 2:18, gold under 2:10.'),
   ],
 };
+const champion = (name: string, model: CarModel, color: string, number: number, loadout: Partial<Loadout> = {}): Regular => ({ name, model, color, number, loadout: { ...DEFAULT_LOADOUT, ...loadout }, pers: rollPersonality(new Rng(number), { skill: 0.97, aggression: 0.85, consistency: 0.95 }) });
+const LENNY = champion('Big Lenny', HEARSE, '#17171b', 13, { fitted: { power: 1 } }), DUSTY = champion('Dusty Rhoads', RAID_TRUCK, '#d9a066', 99, { fitted: { power: 1, brakes: 2 } });
+/** For whoever has won the Ministry league: one against one with the champion, for what the champion drives. Won once, and never lost again */
+export const DUELS: Record<Discipline, Poster> = {
+  bangers: { id: 'lastride', title: 'THE LAST RIDE', blurb: 'Big Lenny wants a word. One against one in The Pit, first to win two, with fifteen minutes in the pits between.', wants: 'banger', purse: 5000, tier: 3, program: LAST_RIDE, against: LENNY },
+  offroad: { id: 'camelduel', title: "THE CAMEL'S BACK", blurb: 'Dusty Rhoads in eight tonnes of Dromedary, one lap of Rattlesnake Run, first one home.', wants: 'trophy', purse: 5000, tier: 3, def: { ...called(race(RATTLESNAKE), 'camelduel', "THE CAMEL'S BACK", 1), rivals: { count: 1, drivers: [DUSTY], level: 1, playerSlot: 0 } }, against: DUSTY },
+};
+export const LEGENDS = DISCIPLINES.map((d) => DUELS[d].against!.model);
 export const LEAGUE_POSTERS = DISCIPLINES.flatMap((d) => LEAGUES[d].flatMap((l) => [...l.rounds, l.final]));
 
 /** The seven regulars of a league: the same drivers in the same vehicles all season, and as good as they were last time */

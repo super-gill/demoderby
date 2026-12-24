@@ -274,7 +274,28 @@ export const STIFF_STADIUM: CarModel = {
   monster: { ...STADIUM_TRUCK.monster!, wheelY: 0.92, halfL: 2.13, halfW: 1.09, unsprung: 65, travel: 0.6, spread: [1.52, 0.54], bar: 0.12, bounce: 0.3 },
   handling: { ...STADIUM_TRUCK.handling, mass: 1480, wheelbase: 2.9, enginePower: 420, maxDriveForce: 12400, drag: 3.1, rolling: 190, brakeForce: 16500, reverseForce: 5400, cgHeight: 0.63, gripFront: 1.18, gripRear: 1.1, pitchFreq: 1.3, pitchDamping: 0.48 },
 };
+export const LONG_TROPHY: CarModel = {
+  ...TROPHY_TRUCK, id: 'dustcart', name: 'Dust Cart', blurb: 'Trophy truck with a longer body and the front drive taken out. Collects bins, and most other things beside the road.',
+  length: 5.5, width: 1.62, bodyHeight: 0.56, shoulder: 0.07, noseDrop: 0.14, cabinFront: 1.15, cabinRear: -0.4, cabinHeight: 0.62, rakeFront: 0.5,
+  tip: 'It goes round corners tail first. Let it, and keep your foot in',
+  monster: { ...TROPHY_TRUCK.monster!, halfL: 2.7, travel: 1, spread: [2.4, 0.76], squat: 2 },
+  handling: { ...TROPHY_TRUCK.handling, mass: 2350, wheelbase: 3.55, enginePower: 540, maxDriveForce: 17000, drag: 3.7, brakeForce: 29000, reverseForce: 8500, drive: 'RWD', cgFront: 0.48, gripFront: 1.22, gripRear: 1.07, slideGrip: 0.86, inertiaScale: 1.08, counterSteer: 0.75, pitchFreq: 1 },
+};
+export const HEAVY_TROPHY: CarModel = {
+  ...LIGHT_TROPHY, id: 'dustsheet', name: 'Dust Sheet', blurb: 'Trophy truck with a sheet over the back. All four wheels driven and a little more weight than a Dust Bunny, so it goes where it is pointed.',
+  length: 4.8, width: 1.6, bodyHeight: 0.52, shoulder: 0.09, noseDrop: 0.18, bed: true, cabinFront: 0.8, cabinRear: -0.7, cabinHeight: 0.6, rakeFront: 0.6, rakeRear: 0.12, pillars: undefined, glassFrom: undefined, doorFrom: 0.1, gauge: 1,
+  tip: 'All four pull, so power straightens it out. Get back on it early',
+  monster: { ...LIGHT_TROPHY.monster!, halfL: 2.4, unsprung: 115, spread: [2.05, 0.7], bar: 0.17, bounce: 0.17 },
+  handling: { ...LIGHT_TROPHY.handling, mass: 2050, wheelbase: 3.15, enginePower: 455, maxDriveForce: 14500, drag: 3.3, rolling: 300, brakeForce: 24500, reverseForce: 7500, drive: 'AWD', cgHeight: 0.71, gripFront: 1.19, gripRear: 1.05, steerSpeed: 3.1, pitchFreq: 1, pitchDamping: 0.74 },
+};
+/** Nobody can buy this one: it has to be won. An estate car's bigger, blacker brother */
+export const HEARSE: CarModel = {
+  ...CAR_MODELS.find((m) => m.id === 'mule')!, id: 'undertaker', name: 'The Undertaker', blurb: 'A hearse. Two and a bit tonnes of coachwork with somebody else\'s frame under it. It is never in a hurry and it always gets there.',
+  length: 5.6, width: 2.02, bodyHeight: 0.6, cabinFront: 1.15, cabinRear: -2.62, cabinHeight: 0.66, rakeRear: 0.14, pillars: [0.72, 0.4], doorFrom: 0.44, roofRails: false, gauge: 1.25, tip: 'Nothing in a derby hits harder backwards',
+  handling: { mass: 2150, wheelbase: 3.3, enginePower: 235, gripFront: 1.02, gripRear: 1.05, inertiaScale: 1.2, slideGrip: 0.86, rollGain: 5.5, rollFreq: 1.4, rollBalance: 0.64, diffRear: 0.1 },
+};
 /** what races against what */
+export const TROPHIES: CarModel[] = [TROPHY_TRUCK, LONG_TROPHY, LIGHT_TROPHY, HEAVY_TROPHY];
 export const BUGGIES: CarModel[] = [BUGGY, LIGHT_BUGGY, BAJA_BUG, LONG_BUG, BEACH_BUGGY];
 export const TRUGGIES: CarModel[] = [TRUGGY, SHORT_TRUGGY, STADIUM_TRUCK, STIFF_STADIUM];
 

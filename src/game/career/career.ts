@@ -1,14 +1,14 @@
 import { BUGGY, CAR_MODELS, CarModel, PAINTS } from '../../sim/data';
 import { DEFAULT_LOADOUT, Damage, Loadout, PANELS } from '../../sim/damage';
 import { EVERYTHING, kindOf } from '../../sim/garage';
-import { LOCKUP } from '../../sim/room';
+import { LOCKUP, RoomPlan, UNIT } from '../../sim/room';
 import { Rng } from '../../sim/vec';
 import type { Personality } from '../ai/personality';
 import type { EventDef, Store } from '../events/event';
 import { OVAL } from '../events/race';
 import { BANGER_NIGHT, Entrant, Night, jobsFor, pullOut, restBetweenEvents, zoneOf } from '../night';
 import { NONE } from '../events/challenges';
-import { CHALLENGES, DISCIPLINES, Discipline, GOING_UP, LEAGUES, LEAGUE_POSTERS, Poster, ROUNDS, SUITS, SeasonEnd, TIERS, Table, YOU, placeIn, regulars, score, standings, unseen } from './leagues';
+import { CHALLENGES, DISCIPLINES, DUELS, Discipline, GOING_UP, LEAGUES, LEAGUE_POSTERS, LEGENDS, Poster, ROUNDS, SUITS, SeasonEnd, TIERS, Table, YOU, placeIn, regulars, score, standings, unseen } from './leagues';
 import { FAMILIES, Part, SHOPS, SlotId, familyOf, fits, inSlot, partById, sensible, without, withPart } from './parts';
 import { PackedDamage, packDamage, refit, unpackDamage } from './save';
 
@@ -26,6 +26,8 @@ interface Saved {
   log: Went[];
   /** the best medal from each challenge. Not in older saves */
   medals?: Record<string, number>;
+  /** the leagues won outright, and which garage it is. Not in older saves */
+  crowns?: Discipline[]; home?: number;
   /** entered and not finished */
   out?: { poster: string; car: number | null };
   night?: SavedNight;
@@ -38,6 +40,10 @@ export interface Went { week: number; what: string; place: number; prize: number
 
 export const CAREER_KEY = 'demoderby.career.v1';
 const START_CASH = 400, NIGHT_PURSE = 600, FIRST_PURSE = 250;
+/** where they could live, and what moving there costs, £ */
+export const GARAGES: { plan: RoomPlan; cost: number }[] = [{ plan: LOCKUP, cost: 0 }, { plan: UNIT, cost: 2000 }];
+/** for a duel there is not much for coming second */
+const DUEL_LOST = 0.1;
 /** share of the purse for coming in there, and for anybody after that */
 const SHARE = [1, 0.6, 0.4, 0.3, 0.25], REST = 0.2;
 /** what a medal pays, and petrol money for going home without one */
@@ -57,12 +63,12 @@ const [PIP, LONGHORN, OLD_MULE] = ['pip', 'longhorn', 'mule'].map((id) => CAR_MO
 /** on every week but the last of a season, for the money. It is the championship then */
 const NIGHT: Poster = { id: 'night', title: 'BANGER NIGHT', wants: 'banger', purse: NIGHT_PURSE, tier: 0, program: BANGER_NIGHT, buggy: true, blurb: 'One car, four events, thirty minutes in the pits between them. It races as it stands in your garage, and the other crews have all been at theirs with a welder.' };
 const FIRST: Poster = { id: 'first', title: 'THE SATURDAY HEAT', wants: 'banger', purse: FIRST_PURSE, tier: 0, blurb: 'Four laps of the oval. First over the line.', def: { ...OVAL, id: 'career-first', label: 'THE SATURDAY HEAT', laps: 4 } };
-const POSTERS = [NIGHT, FIRST, ...LEAGUE_POSTERS, ...DISCIPLINES.flatMap((d) => CHALLENGES[d])];
-const OFFROAD = [...SUITS.buggy.models, ...SUITS.truggy.models];
+const POSTERS = [NIGHT, FIRST, ...LEAGUE_POSTERS, ...DISCIPLINES.flatMap((d) => [...CHALLENGES[d], DUELS[d]])];
+const OFFROAD = [...SUITS.buggy.models, ...SUITS.truggy.models, ...SUITS.trophy.models];
 
-export const RANKS = ['SUNDAY DRIVER', 'PUDDLE JUMPER', 'LOCAL NUISANCE'];
+export const RANKS = ['SUNDAY DRIVER', 'PUDDLE JUMPER', 'LOCAL NUISANCE', 'REGIONAL MENACE', 'NATIONAL DISGRACE', 'MINISTRY APPROVED'];
 export const isBanger = (m: CarModel) => kindOf(m) === 'car' && !m.bus;
-const suits = (m: CarModel, p: Poster) => SUITS[p.wants].models.includes(m);
+const suits = (m: CarModel, p: Poster) => SUITS[p.wants].models.includes(m) || !!SUITS[p.wants].also?.includes(m);
 /** the odd part, among what has been sold this week. The cars are 0 to 2 */
 const ODD = 3;
 const round5 = (n: number) => Math.round(n / 5) * 5;
@@ -128,7 +134,14 @@ export class Career {
   tables: Partial<Record<Discipline, Table>> = { bangers: { tier: 0, points: {} } };
   /** how the last one came out, until it has been read */
   ended?: SeasonEnd[];
-  readonly room = LOCKUP;
+  /** disciplines whose Ministry league they have won: there is nobody left above them */
+  crowns: Discipline[] = [];
+  /** which of the garages it all happens in */
+  home = 0;
+  get room() { return GARAGES[this.home].plan; }
+  /** the next one up, if there is one */
+  get bigger() { return GARAGES[this.home + 1]; }
+  move() { const g = this.bigger; if (!g || !this.pay(g.cost)) return false; this.home++; this.save(); return true; }
   /** the best medal from each challenge, by its poster */
   medals: Record<string, number> = {};
   /** how the last event went */
@@ -146,7 +159,7 @@ export class Career {
     if (!s || s.v !== 1 || !Array.isArray(s.cars) || !Number.isFinite(s.cash) || !Number.isFinite(s.week)) return null;
     const c = new Career(store, s.seed || 1), find = (id: string) => EVERYTHING.find((m) => m.id === id);
     try {
-      Object.assign(c, { week: s.week, cash: s.cash, wins: s.wins || 0, nights: s.nights || 0, log: s.log ?? [], shelf: (s.shelf ?? []).flatMap((id) => partById(id) ?? []), next: s.next, sold: s.sold ?? [], out: s.out, pick: s.pick, start: s.start ?? Math.max(2, s.week), season: s.season ?? 1, ended: s.ended, medals: { ...s.medals } });
+      Object.assign(c, { week: s.week, cash: s.cash, wins: s.wins || 0, nights: s.nights || 0, log: s.log ?? [], shelf: (s.shelf ?? []).flatMap((id) => partById(id) ?? []), next: s.next, sold: s.sold ?? [], out: s.out, pick: s.pick, start: s.start ?? Math.max(2, s.week), season: s.season ?? 1, ended: s.ended, medals: { ...s.medals }, crowns: DISCIPLINES.filter((d) => s.crowns?.includes(d)), home: GARAGES[s.home ?? 0] ? s.home ?? 0 : 0 });
       for (const d of DISCIPLINES) { const t = s.tables?.[d]; if (t && LEAGUES[d][t.tier]) c.tables[d] = { tier: t.tier, points: { ...t.points } }; }
       for (const o of s.cars) {
         const model = find(o.model), loadout = sensible(o.loadout);
@@ -182,7 +195,7 @@ export class Career {
     const n = this.night, s: Saved = {
       v: 1, seed: this.seed, week: this.week, cash: this.cash, pick: this.pick, next: this.next, sold: this.sold, shelf: this.shelf.map((p) => p.id), wins: this.wins, nights: this.nights, log: this.log.slice(-30), out: this.out,
       cars: this.cars.map((c) => ({ key: c.key, model: c.model.id, paint: c.paint, loadout: c.loadout, damage: packDamage(c.damage), worth: c.worth })),
-      start: this.start, season: this.season, tables: this.tables, ended: this.ended, medals: this.medals,
+      start: this.start, season: this.season, tables: this.tables, ended: this.ended, medals: this.medals, crowns: this.crowns, home: this.home,
       night: n && { poster: n.poster.id, idx: n.night.idx, live: n.live, car: n.car, entrants: n.night.entrants.map((e) => ({ ...e, model: e.model.id, damage: packDamage(e.damage) })) },
     };
     return JSON.stringify(s);
@@ -190,7 +203,7 @@ export class Career {
   /** false if the browser is not keeping it */
   save() { const t = this.text(); this.store.set(CAREER_KEY, t); return this.store.get(CAREER_KEY) === t; }
 
-  get rank() { return RANKS[this.best ? 2 : this.nights ? 1 : 0]; }
+  get rank() { return RANKS[DISCIPLINES.every((d) => this.crowns.includes(d)) ? 5 : this.best ? this.best + 1 : this.nights ? 1 : 0]; }
   /** the highest league reached in anything */
   private get best() { return Math.max(...DISCIPLINES.map((d) => this.tables[d]?.tier ?? 0)); }
   car(key: number | null | undefined) { return this.cars.find((c) => c.key === key); }
@@ -215,7 +228,12 @@ export class Career {
   private openUp() { if (!this.tables.offroad && this.cars.some((c) => OFFROAD.includes(c.model))) this.tables.offroad = { tier: 0, points: {} }; }
   private levelOf(p: Poster) { return p.disc && LEAGUES[p.disc][p.tier].level; }
   /** who turns up for one of them. There is not always room for all seven, and they take it in turns */
-  crew(p: Poster) { const all = regulars(this.seed, p.disc!, p.tier), n = p.def?.rivals?.count ?? all.length, k = n < all.length ? this.week % all.length : 0; return [...all.slice(k), ...all.slice(0, k)].slice(0, n); }
+  crew(p: Poster) {
+    if (p.against) return [p.against];
+    // (in the league that goes to everything, they have one of each)
+    const { models } = SUITS[p.wants], { names } = LEAGUES[p.disc!][p.tier], all = regulars(this.seed, p.disc!, p.tier).map((r) => (models.includes(r.model) ? r : { ...r, model: models[names.indexOf(r.name) % models.length] })), n = p.def?.rivals?.count ?? all.length, k = n < all.length ? this.week % all.length : 0; 
+    return [...all.slice(k), ...all.slice(0, k)].slice(0, n);
+  }
   /** the event itself, with the right people in it. On a track whoever leads the league starts at the back. With no points yet the player is in the middle */
   eventOf(p: Poster): EventDef {
     if (!p.disc) return p.def!;
@@ -229,11 +247,11 @@ export class Career {
     return [...DISCIPLINES.flatMap((d) => this.leagueEvent(d) ?? []), ...(this.round < ROUNDS - 1 ? [NIGHT, this.challenge()] : [])];
   }
   /** something to do alone, from one discipline and then the other, for whichever league the player is in */
-  private challenge(): Poster { const open = DISCIPLINES.filter((d) => this.tables[d]), d = open[this.week % open.length]; return CHALLENGES[d][this.tables[d]!.tier]; }
+  private challenge(): Poster { const open = DISCIPLINES.filter((d) => this.tables[d]), d = open[this.week % open.length]; const { tier } = this.tables[d]!, duel = DUELS[d]; return this.crowns.includes(d) && !this.medals[duel.id] ? duel : CHALLENGES[d][Math.min(tier, CHALLENGES[d].length - 1)]; }
   /** what could be taken to it, best first: the one last used, then the rest. Folded ones stay at home */
   entries(p: Poster) { return this.cars.filter((c) => suits(c.model, p) && c.damage.chassis > 0).sort((a, b) => +(b.key === this.pick) - +(a.key === this.pick)); }
   loan(p: Poster): Owned { const o = banger(0, SUITS[p.wants].loan, new Rng(this.seed + this.week)); o.paint = '#e8e2d0'; return o; }
-  prize(p: Poster, place: number, borrowed: boolean) { const share = p.medals ? MEDAL_SHARE[place - 1] ?? NO_MEDAL : p.program && p.wants === 'banger' ? NIGHT_SHARE[place - 1] ?? NIGHT_REST : SHARE[place - 1] ?? REST; return round5(p.purse * share * (borrowed ? 0.5 : 1)); }
+  prize(p: Poster, place: number, borrowed: boolean) { const share = p.against ? (place === 1 ? 1 : DUEL_LOST) : p.medals ? MEDAL_SHARE[place - 1] ?? NO_MEDAL : p.program && p.wants === 'banger' ? NIGHT_SHARE[place - 1] ?? NIGHT_REST : SHARE[place - 1] ?? REST; return round5(p.purse * share * (borrowed ? 0.5 : 1)); }
 
   /** off to it, in something of theirs or something borrowed */
   enter(p: Poster, car: Owned | null) {
@@ -242,7 +260,7 @@ export class Career {
     if (p.def) this.out = { poster: p.id, car: car?.key ?? null };
     else {
       const c = car ?? this.loan(p);
-      this.night = { poster: p, night: new Night({ model: c.model, color: c.paint, loadout: c.loadout }, (this.seed + this.week * 977) | 0, p.program, p.disc && this.crew(p)), live: false, car: car?.key ?? null };
+      this.night = { poster: p, night: new Night({ model: c.model, color: c.paint, loadout: c.loadout }, (this.seed + this.week * 977) | 0, p.program, p.disc || p.against ? this.crew(p) : undefined), live: false, car: car?.key ?? null };
       this.night.night.level = this.levelOf(p);
       this.night.night.entrants[0].damage = refit(c.damage, c.loadout);
     }
@@ -261,6 +279,7 @@ export class Career {
     if (place === 1) this.wins++;
     if (p.medals && place < NONE) this.medals[p.id] = Math.min(place, this.medals[p.id] ?? NONE);
     if (p.buggy && place === 1 && !this.nights++) { out.won = this.winBuggy(); if (!this.best) out.rank = this.rank; }
+    if (p.against && place === 1) { const { model, color } = p.against; this.medals[p.id] = 1; out.won = this.take({ key: 0, model, paint: color, loadout: DEFAULT_LOADOUT, damage: new Damage(DEFAULT_LOADOUT, model), worth: 6000 }); }
     if (p.program) this.night = undefined;
     this.log.push({ week: this.week, what: p.title, place, prize: out.prize, ...(p.medals && { medal: true }) });
     if (this.log.length > 1) this.scoreWeek(p, place, order, out);
@@ -295,6 +314,7 @@ export class Career {
       const t = this.tables[disc];
       if (!t) return [];
       const rows = standings(t, disc), place = placeIn(t, disc), up = place <= GOING_UP && !!t.points[YOU] && t.tier + 1 < TIERS.length;
+      if (place === 1 && t.points[YOU] && t.tier === TIERS.length - 1 && !this.crowns.includes(disc)) this.crowns.push(disc);
       this.tables[disc] = { tier: t.tier + (up ? 1 : 0), points: {} };
       return [{ disc, tier: t.tier, rows, place, up }];
     });
@@ -375,5 +395,7 @@ export class Career {
   }
   /** what the yard gives for it: half, less if it is folded */
   scrapValue(c: Owned) { return round5(c.worth * (c.damage.chassis > 0 ? 0.5 : 0.2)); }
-  scrap(c: Owned) { this.salvage(c); this.cash += this.scrapValue(c); this.cars = this.cars.filter((o) => o !== c); this.save(); }
+  /** won, and not for parting with */
+  keeps(c: Owned) { return LEGENDS.includes(c.model); }
+  scrap(c: Owned) { if (this.keeps(c)) return; this.salvage(c); this.cash += this.scrapValue(c); this.cars = this.cars.filter((o) => o !== c); this.save(); }
 }
