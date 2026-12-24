@@ -8,7 +8,7 @@ import { PIT_HOLE } from '../sim/room';
 import { Rng, Vec } from '../sim/vec';
 import type { CarModel } from '../sim/data';
 import { World } from '../sim/world';
-import { buildBackdrop, settingOf } from './backdrop';
+import { DESERT_SKY, MOOR_SKY, buildBackdrop, settingOf } from './backdrop';
 import { DIGITS, SHEET, freshStickers, paintStickers } from './livery';
 import { bodyLook, buildBigTyre, buildBody, buildWheel } from './carmesh';
 import { mix, rgb, RGB } from './color';
@@ -26,7 +26,7 @@ const DIRT = -4, FLOOR = -5;
 /** towards the sun; nearly overhead, so a truck's shadow sits just about under it and shows where it will land */
 const SUN: P3 = [0.26, -0.2, 0.945];
 const SHADOW_RES = 2048;
-const SKY: RGB = [28, 32, 26], DESERT_SKY: RGB = [196, 205, 208], MOOR_SKY: RGB = [164, 172, 176];
+const SKY: RGB = [28, 32, 26];
 /** the seat, m up a vehicle: mud flung at it thins out above that */
 const CLEAN = 1.6;
 
@@ -203,9 +203,9 @@ export class Renderer extends Scene {
   private world3!: Mesh;
   private groundMesh!: Mesh;
   private seats!: Mesh;
-  /** what lies beyond the stands, and where in it the part starts that moves with the camera */
+  /** what lies beyond the stands, and where in it the part starts that moves with the camera, and the clear sky */
   private beyond!: Mesh;
-  private skyFrom = 0;
+  private skyFrom = [0, 0];
   private seatRuns: { from: number; n: number; a: Vec; dir: Vec }[] = [];
   private models = new Map<number, Models>();
   private tyres = new Map<string, Mesh>();
@@ -944,11 +944,15 @@ export class Renderer extends Scene {
     if (soft) this.drawDirt(soft, set);
     if (open) {
       // last of what is solid, so only what shows past everything else is painted
-      const u = this.backdrop.use(), far = this.skyFrom;
+      const u = this.backdrop.use(), [far, clear] = this.skyFrom;
       gl.uniformMatrix4fv(u.uVP, false, this.view); gl.uniform2f(u.uAt, 0, 0);
       this.beyond.draw(0, far);
       gl.uniform2f(u.uAt, eye.p[0], eye.p[1]);
-      this.beyond.draw(far, this.beyond.n - far);
+      this.beyond.draw(far, clear - far);
+      // open country can be further off than the sky is drawn, and still has to be in front of it
+      gl.depthRange(1, 1); gl.depthFunc(gl.LEQUAL);
+      this.beyond.draw(clear, this.beyond.n - clear);
+      gl.depthRange(0, 1); gl.depthFunc(gl.LESS);
     }
     this.pools.draw(sky, set);
     this.drawPuffs(eye);

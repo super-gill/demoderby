@@ -57,7 +57,7 @@ A trial, in the Longhorn only (`Renderer.hasSeat`). It is a camera and nothing e
 
 ## Beyond the stands
 
-`src/render/backdrop.ts`. Places with stands have a sky, hills and something in between, seen from the chase camera and the driver's seat (from above there is only the dark round the edge, as before). `SETTINGS` says which: fields and a village (`country`, and any new place until it is put in there), an industrial estate (`works`), the rest of the quarry, or a town in the evening under floodlights. The desert places and the moor have their own cliffs and sky and are left alone, and the garage is indoors. It is built once when a place is loaded, in colours that are already right, and drawn in two goes with a shader that does no lighting, after everything else, so only what shows is painted. Hills, clouds and sky move along with the camera; everything nearer stays put. Nothing in it is solid.
+`src/render/backdrop.ts`. Places with stands have a sky, hills and something in between, seen from the chase camera and the driver's seat (from above there is only the dark round the edge, as before). `SETTINGS` says which: fields and a village (`country`, and any new place until it is put in there), an industrial estate (`works`), the rest of the quarry, or a town in the evening under floodlights. The desert places and the moor have land of their own, so they only get the sky and clouds (`OPEN`, `MOOR`), and the garage is indoors. It is built once when a place is loaded, in colours that are already right, and drawn in two goes with a shader that does no lighting, after everything else, so only what shows is painted. Hills, clouds and sky move along with the camera; everything nearer stays put. Nothing in it is solid.
 
 ## Controller
 

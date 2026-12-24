@@ -5,8 +5,11 @@ import { GLOW, P3, Tris } from './gl';
 
 const pack = Tris.pack;
 
+/** open country fades into these with distance, so they are its sky at the horizon as well */
+export const DESERT_SKY: RGB = [196, 205, 208], MOOR_SKY: RGB = [164, 172, 176];
+
 /** what lies beyond the stands. `low` is the sky at the horizon, which everything fades into with distance; `glow` is added round a sun that is nearly down */
-interface Setting { low: RGB; mid: RGB; high: RGB; glow?: RGB; lit: RGB; under: RGB; clouds: number; grass: RGB; hills: RGB[]; tall: number; near(b: Builder): void }
+interface Setting { low: RGB; mid: RGB; high: RGB; glow?: RGB; lit: RGB; under: RGB; clouds: number; grass: RGB; hills: RGB[]; tall: number; /** what stands on the ground out there. Without it there is only sky */ near?(b: Builder): void }
 
 /** low over one side, as ruts and dunes are shaded, so that things have a light side and a dark one */
 const LOW: P3 = [0.52, -0.44, 0.73];
@@ -203,25 +206,31 @@ const SETTINGS: Record<string, Setting> = {
   quarrypit: { ...DAY, low: [222, 218, 202], mid: [176, 198, 206], high: [104, 152, 190], clouds: 7, grass: [190, 160, 108], hills: [[176, 164, 118], [184, 180, 146], [198, 198, 178]], near: quarry },
   stadium: { low: [244, 170, 122], mid: [150, 112, 142], high: [44, 50, 92], glow: [70, 40, -18], lit: [255, 196, 158], under: [176, 116, 134], clouds: 13, grass: [66, 60, 66], hills: [[96, 78, 102], [130, 96, 114], [168, 118, 118]], tall: 0.8, near: evening },
 };
+/** the same dry sky over all the sand, and a low, heavy one over the moor. The land is their own */
+const OPEN: Setting = { ...DAY, low: DESERT_SKY, mid: [150, 184, 206], high: [82, 134, 184], clouds: 9, hills: [], near: undefined };
+const MOOR: Setting = { ...OPEN, low: MOOR_SKY, mid: [146, 156, 164], high: [112, 124, 136], lit: [204, 208, 210], under: [138, 146, 154], clouds: 26 };
 SETTINGS.crush = SETTINGS.yard;
 SETTINGS.bowl = SETTINGS.jump = SETTINGS.sprint = SETTINGS.shortcourse = SETTINGS.stadium;
 
-/** the sky at the horizon somewhere with a backdrop, or nothing if it is indoors or has open country of its own. A new place gets fields and hills until it is put in `SETTINGS` */
-export const settingOf = (a: Arena): { low: RGB } | null => (a.room || a.desert ? null : SETTINGS[a.id] ?? DAY);
+/** the sky at the horizon somewhere with a backdrop, or nothing if it is indoors. Open country has a sky and nothing else. A new place gets fields and hills until it is put in `SETTINGS` */
+export const settingOf = (a: Arena): { low: RGB } | null => (a.room ? null : a.moor ? MOOR : a.desert ? OPEN : SETTINGS[a.id] ?? DAY);
 
 /**
  * Everything beyond the stands. It is in two parts: the ground, trees and buildings round the arena, and after them the hills, clouds and
- * sky, which are to be drawn moved along with the camera, as if too far away to get any nearer. Returns where the second part starts.
+ * sky, which are to be drawn moved along with the camera, as if too far away to get any nearer. Returns where the second part starts, and
+ * where in it the clear sky does, which is behind everything however far off.
  * `area` is the painted floor: corner, width and depth.
  */
-export function buildBackdrop(t: Tris, a: Arena, area: number[]): number {
+export function buildBackdrop(t: Tris, a: Arena, area: number[]): [number, number] {
   const s = settingOf(a) as Setting, b = new Builder(t, s, { x0: area[0], y0: area[1], x1: area[0] + area[2], y1: area[1] + area[3] }), rng = new Rng(17);
-  const rings = [0, 12, 40, 80, 130, 200, GROUND_ENDS].map((d) => ({ d, o: b.outline(d) }));
-  for (let k = 1; k < rings.length; k++) {
-    const A = rings[k - 1], B = rings[k];
-    A.o.forEach((p, i) => { const j = (i + 1) % A.o.length, f = 0.9 + rng.next() * 0.2, c = b.far([s.grass[0] * f, s.grass[1] * f, s.grass[2] * f], k === rings.length - 1 ? 1e4 : A.d); t.quad(p, A.o[j], B.o[j], B.o[i], pack(c), GLOW); });
+  if (s.near) {
+    const rings = [0, 12, 40, 80, 130, 200, GROUND_ENDS].map((d) => ({ d, o: b.outline(d) }));
+    for (let k = 1; k < rings.length; k++) {
+      const A = rings[k - 1], B = rings[k];
+      A.o.forEach((p, i) => { const j = (i + 1) % A.o.length, f = 0.9 + rng.next() * 0.2, c = b.far([s.grass[0] * f, s.grass[1] * f, s.grass[2] * f], k === rings.length - 1 ? 1e4 : A.d); t.quad(p, A.o[j], B.o[j], B.o[i], pack(c), GLOW); });
+    }
+    s.near(b);
   }
-  s.near(b);
 
   const from = t.n, round = (u: number, r: number, z: number): P3 => [Math.cos(u) * r, Math.sin(u) * r, z];
   // hills, one behind another, each paler. Whole waves only, so that the ends meet
@@ -242,6 +251,7 @@ export function buildBackdrop(t: Tris, a: Arena, area: number[]): number {
       b.ball(round(w, Math.cos(e) * 395 + rng.next() * 10, z), size * (s.glow ? 1.5 : 1.15), size * 0.55 * thin, (up) => (up < 0 ? under : mix(under, lit, s.glow ? 1 - up * 0.6 : 0.6 + up * 0.4)), 8, true);
     }
   }
+  const clear = t.n;
   // the sky itself, clear of the horizon first and then deeper
   const at = [-0.5, 0, 0.07, 0.16, 0.28, 0.45, 0.7, 1.05, Math.PI / 2], n = 40;
   const colour = (e: number, u: number): number => {
@@ -253,5 +263,5 @@ export function buildBackdrop(t: Tris, a: Arena, area: number[]): number {
     const c = [[at[k - 1], u], [at[k - 1], w], [at[k], w], [at[k], u]];
     for (const q of [0, 1, 2, 0, 2, 3]) t.vert(P(c[q][0], c[q][1]), colour(c[q][0], c[q][1]), GLOW);
   }
-  return from;
+  return [from, clear];
 }
