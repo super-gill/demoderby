@@ -14,7 +14,7 @@ import type { Pad } from '../pad';
 import type { TunePanel } from '../tune';
 import type { MouseLook } from '../mouse';
 import { Career, Owned, Report, homeJobs, isBanger } from './career';
-import { DISCIPLINES, LEAGUES, NAMES, Poster, ROUNDS, SUITS, SeasonEnd, TIERS, YOU, standings } from './leagues';
+import { DISCIPLINES, DUELS, LEAGUES, NAMES, Poster, ROUNDS, SUITS, SeasonEnd, TIERS, YOU, standings } from './leagues';
 import { FAMILIES, Part, SHOPS, Shop, driven, familyOf, fits, partById } from './parts';
 import { refit } from './save';
 
@@ -39,7 +39,7 @@ function takings(r: Report): string {
   const line = (text: string, bad = false) => `<tr class="takings${bad ? ' bad' : ''}"><td colspan="6">${text}</td></tr>`;
   return line(`${r.medal ? medalOf(r.place).toUpperCase() : `${nth(r.place)} PLACE`} PAYS £${r.prize}${r.borrowed ? ' (HALF, FOR A BORROWED CAR)' : ''}`)
     + (r.points !== undefined ? line(`${r.points} LEAGUE POINTS: ${nth(r.standing!).toUpperCase()} IN THE TABLE`) : '')
-    + (r.won ? line('AND A BUGGY: THE GNAT IS YOURS') : '') + (r.rank ? line(`YOU ARE NOW A ${r.rank}`) : '')
+    + (r.won ? line(`AND ${r.won.model.name.toUpperCase()}, WHICH IS YOURS NOW`) : '') + (r.rank ? line(`YOU ARE NOW A ${r.rank}`) : '')
     + (r.lost ? line(`${r.lost.name}'s frame has gone, and with it ${r.lost.name}. The scrapyard gave you £${r.lost.back}${r.lost.saved ? `, and the crew got ${r.lost.saved === 1 ? 'one part' : `${r.lost.saved} parts`} off first` : ''}.`, true) : '')
     + (r.folded ? line(`${r.folded} came home folded. It needs rebuilding before it goes anywhere.`, true) : '');
 }
@@ -115,13 +115,13 @@ export class CareerMode {
   private resume() {
     const c = this.career!, n = c.night!, night = this.evening();
     if (n.night.done) { const r = c.finishNight(); this.garage(); this.tell('THE NIGHT IS OVER', `<table>${takings(r)}</table>`); }
-    else if (n.night.idx) night.pits(); else night.go();
+    else if (n.night.idx) night.next(); else night.go();
   }
   private evening() {
     const c = this.career!, { night } = c.night!, { model, loadout } = night.player;
     const home: Home = {
       keep: (live) => { c.night!.live = live; c.save(); },
-      over: () => { const r = c.finishNight(); return { title: r.place === 1 ? 'YOU WON THE NIGHT!' : undefined, rows: takings(r) }; },
+      over: () => { const { name } = night.program, r = c.finishNight(); return { title: r.place === 1 ? (name === 'BANGER NIGHT' ? 'YOU WON THE NIGHT!' : `YOU WON ${name.startsWith('THE ') ? '' : 'THE '}${name}!`) : undefined, rows: takings(r) }; },
       back: () => this.garage(),
     };
     return new BangerNight({ ...this.at, tuned: (m) => ({ ...driven(model, loadout), ...this.at.tuned(m) }) }, night, home);
@@ -145,6 +145,10 @@ export class CareerMode {
     else if (won && c.log[c.log.length - 1]?.what === 'BANGER NIGHT' && c.nights === 1 && c.log[c.log.length - 1].place === 1) {
       this.tell('SHE\'S ALL YOURS', '<p>The Gnat: a seat, an engine and some scaffolding. The off-road league is open to you from now on, with something for buggies every week.</p><p>She is no banger, so if you fold her she comes home and can be rebuilt.</p>');
       this.goTo(this.beside(won));
+    } else if (c.last?.won && c.keeps(c.last.won)) {
+      const { won: mine } = c.last; c.last = undefined;
+      this.tell('IT IS YOURS', `<p>${mine.model.name}. There is only one, nobody can buy it, and nobody can take it off you: if you fold it, it comes home and waits to be rebuilt.</p>`);
+      this.goTo(this.beside(mine));
     } else if (c.ended) this.season();
     else this.shut();
   }
@@ -296,7 +300,7 @@ export class CareerMode {
   private season() {
     const c = this.career!, ends = c.ended!;
     c.ended = undefined; c.save();
-    const said = (e: SeasonEnd) => (e.up ? `<b style="color:#ffd23a">${nth(e.place)}, so you go up. It is the ${TIERS[e.tier + 1]} league from now on: better drivers, better parts, and more money.</b>` : e.place <= 3 && e.rows.some(([n, pts]) => n === YOU && pts) ? `${nth(e.place)}. There is nothing above the ${TIERS[e.tier]} league yet, so enjoy it.` : `${nth(e.place)}. The top three go up, and there is always next season.`);
+    const said = (e: SeasonEnd) => (e.up ? `<b style="color:#ffd23a">${nth(e.place)}, so you go up. It is the ${TIERS[e.tier + 1]} league from now on: better drivers, better parts, and more money.</b>` : e.place <= 3 && e.rows.some(([n, pts]) => n === YOU && pts) ? `${nth(e.place)}. There is nothing above the ${TIERS[e.tier]} league. ${e.place === 1 && !c.medals[DUELS[e.disc].id] ? `You are the champion, and ${DUELS[e.disc].against!.name} wants a word: look for ${DUELS[e.disc].title} on the board.` : 'Win it, and the champion will want a word.'}` : `${nth(e.place)}. The top three go up, and there is always next season.`);
     this.tell('THE SEASON IS OVER', ends.map((e) => `<h3>${TIERS[e.tier]} ${NAMES[e.disc]}</h3><p>${said(e)}</p>${this.tableOf(e.rows)}`).join(''));
   }
   private tableOf(rows: [string, number][]) { return `<table>${rows.map(([n, pts], i) => `<tr class="${n === YOU ? 'mine' : ''}"><td>${i + 1}</td><td>${n}</td><td>${pts}</td></tr>`).join('')}</table>`; }
@@ -306,7 +310,7 @@ export class CareerMode {
       + DISCIPLINES.map((d) => {
         const t = c.tables[d];
         if (!t) return `<div class="card"><h3>${NAMES[d]}</h3><small>Get hold of a buggy and you are in. There is one for your first win at a banger night.</small></div>`;
-        return `<div class="card top"><h3>${TIERS[t.tier]} ${NAMES[d]}<small>For ${SUITS[LEAGUES[d][t.tier].final.wants].name}</small></h3>${this.tableOf(standings(t, d))}</div>`;
+        return `<div class="card top"><h3>${TIERS[t.tier]} ${NAMES[d]}${c.crowns.includes(d) ? ' &#9733;' : ''}<small>For ${SUITS[LEAGUES[d][t.tier].final.wants].name}</small></h3>${this.tableOf(standings(t, d))}</div>`;
       }).join('');
   }
   private workOn(o: Owned) { this.career!.pick = o.key; this.show('work'); }
@@ -366,6 +370,7 @@ export class CareerMode {
       else if (sure('load')) { this.career = got; got.save(); return got.night ? (this.leave(), this.at.hide(), this.resume()) : this.garage(); }
       else { this.note = 'Press it again to swap this career for that one.'; $('desk').querySelector('p:last-child')?.remove(); const p = document.createElement('p'); p.style.color = '#ff8a6a'; p.textContent = this.note; $('desk').append(p); return; }
     }
+    if (what === 'move' && c.move()) { this.garage(); return this.tell(c.room.name, `<p>${c.room.bays.length} bays. Have a walk round.</p>`); }
     if (what === 'again' && sure('again')) { this.wipe(); return this.garage(); }
     this.stock();
     this.draw();
@@ -390,9 +395,9 @@ export class CareerMode {
     return `<h2>WEEK ${c.week}</h2><p>${c.log.length ? `${c.round === ROUNDS - 1 ? 'Championship week, for double points.' : `Week ${c.round + 1} of ${ROUNDS} in the season.`} One event a week, so pick. What you do not go to, you miss.` : 'One short race to start with. No need to win it, but it pays better if you do.'}</p>`
       + c.posters().map((p, i) => {
         const { fit, car } = this.going(p), pay = [1, 2, 3, 4, 99].map((n) => `£${c.prize(p, n, !car)}`), win = p.buggy && !c.nights, t = p.disc && c.tables[p.disc], me = t && standings(t, p.disc!).findIndex(([n]) => n === YOU) + 1, scored = t && t.points[YOU];
-        const league = !p.disc ? (p.medals ? 'CHALLENGE FOR A MEDAL, NO LEAGUE POINTS' : c.log.length ? 'OPEN EVENT, NO LEAGUE POINTS' : 'LOCAL') : `${TIERS[p.tier]} ${NAMES[p.disc]}${p.program ? ' CHAMPIONSHIP, DOUBLE POINTS' : ''}${scored ? `, YOU ARE ${nth(me as number).toUpperCase()}` : ''}`;
+        const league = !p.disc ? (p.against ? 'A DUEL, NO LEAGUE POINTS' : p.medals ? 'CHALLENGE FOR A MEDAL, NO LEAGUE POINTS' : c.log.length ? 'OPEN EVENT, NO LEAGUE POINTS' : 'LOCAL') : `${TIERS[p.tier]} ${NAMES[p.disc]}${p.program ? ' CHAMPIONSHIP, DOUBLE POINTS' : ''}${scored ? `, YOU ARE ${nth(me as number).toUpperCase()}` : ''}`;
         const who = [...fit.map((o) => `<button class="${o === car ? 'on' : ''}" data-do="with" data-a="${p.id}" data-b="${o.key}">${o.model.name.toUpperCase()} · FRAME ${pct(o.damage.chassis)}</button>`), `<button class="${car ? '' : 'on'}" data-do="with" data-a="${p.id}" data-b="0">BORROW ${c.loan(p).model.name.toUpperCase()} · HALF PAY</button>`].join('');
-        return `<div class="card${i ? '' : ' top'}"><h3>${p.title}<i>£${p.purse}</i></h3><small>${league} · ${p.blurb}<br>${p.medals ? `Gold pays ${pay[0]}, silver ${pay[1]}, bronze ${pay[2]}, and ${pay[4]} for turning up.${c.medals[p.id] ? ` Your best is ${medalOf(c.medals[p.id]).toLowerCase()}.` : ''}` : `Pays ${pay[0]}, ${pay[1]}, ${pay[2]}, ${pay[3]}, down to ${pay[4]} for turning up.`}${win ? ' <b style="color:#ffd23a">Win it and take home a Gnat buggy.</b>' : ''}</small><div class="row">${who}</div><div class="row"><button class="go" data-do="enter" data-a="${p.id}">GO</button></div></div>`;
+        return `<div class="card${i ? '' : ' top'}"><h3>${p.title}<i>£${p.purse}</i></h3><small>${league} · ${p.blurb}<br>${p.against ? `Win, and it is yours to keep, with ${pay[0]}. Lose, and it is ${pay[4]} for turning up.` : p.medals ? `Gold pays ${pay[0]}, silver ${pay[1]}, bronze ${pay[2]}, and ${pay[4]} for turning up.${c.medals[p.id] ? ` Your best is ${medalOf(c.medals[p.id]).toLowerCase()}.` : ''}` : `Pays ${pay[0]}, ${pay[1]}, ${pay[2]}, ${pay[3]}, down to ${pay[4]} for turning up.`}${win ? ' <b style="color:#ffd23a">Win it and take home a Gnat buggy.</b>' : ''}</small><div class="row">${who}</div><div class="row"><button class="go" data-do="enter" data-a="${p.id}">GO</button></div></div>`;
       }).join('') + '<p><small>A banger with a broken frame is gone for good, for half its price. You always come home with something running, or somebody lends you a car.</small></p>';
   }
   private workHtml() {
@@ -406,7 +411,7 @@ export class CareerMode {
       + (jobs.length ? jobs.map((j) => `<div class="card"><h3>${j.label}<small>${j.state}</small></h3><small>${j.hint}</small><div class="row">${btn(j.id, 'fix', j.fix)}${btn(j.id, 'bodge', j.bodge)}</div></div>`).join('') : '<div class="card"><h3>As good as new</h3></div>')
       + this.partsHtml(o) + this.shelfHtml(o)
       + `<div class="card"><h3>Paint<small>On the house</small></h3><div class="row">${PAINTS.map((p) => `<button class="swatch ${p === o.paint ? 'on' : ''}" style="background:${p}" aria-label="Paint ${p}" data-do="paint" data-a="${o.key}" data-b="${p}"></button>`).join('')}</div></div>`
-      + `<div class="row"><button data-do="scrap" data-a="${o.key}">${this.sure === 'scrap' + o.key ? `SURE? ${name} GOES FOR GOOD` : `SELL FOR SCRAP · £${c.scrapValue(o)}`}</button></div>`;
+      + (c.keeps(o) ? '' : `<div class="row"><button data-do="scrap" data-a="${o.key}">${this.sure === 'scrap' + o.key ? `SURE? ${name} GOES FOR GOOD` : `SELL FOR SCRAP · £${c.scrapValue(o)}`}</button></div>`);
   }
   private helpKey() { return this.at.pad.inUse ? this.at.pad.label('create') : 'T'; }
   private helpHtml() {
@@ -457,6 +462,7 @@ export class CareerMode {
     const c = this.career!;
     return `<h2>${c.rank}</h2><p>${c.nights ? 'Winner of a banger night.' : 'Win a banger night to be taken seriously.'} ${c.wins} ${c.wins === 1 ? 'win' : 'wins'} from ${c.log.length} ${c.log.length === 1 ? 'event' : 'events'}.</p>`
       + (c.log.length ? `<table>${[...c.log].reverse().slice(0, 8).map((l) => `<tr><td>Week ${l.week}</td><td>${l.what}</td><td>${l.medal ? medalOf(l.place) : nth(l.place)}</td><td>£${l.prize}</td></tr>`).join('')}</table>` : '')
+      + (c.bigger ? `<div class="card"><h3>A bigger place<small>£${c.bigger.cost}</small></h3><small>${c.room.bays.length} bays now, ${c.bigger.plan.bays.length} there. Everything comes with you.</small><div class="row"><button data-do="move" ${c.bigger.cost > c.cash ? 'disabled' : ''}>MOVE IN</button></div></div>` : '')
       + `<div class="card"><h3>Your save</h3><small>${this.kept ? 'It saves itself after everything you do, in this browser. For safe keeping, or to move it to another one, copy this text. To bring one back, paste it in here and press LOAD.' : '<b style="color:#ff8a6a">This browser is not keeping saves, so copy this before you close the page.</b>'}</small><textarea id="saveText" spellcheck="false" aria-label="Save">${c.text().replace(/&/g, '&amp;')}</textarea><div class="row"><button data-do="copy">COPY</button>${window.top === window ? '<button data-do="file">KEEP A FILE</button>' : ''}<button data-do="load">LOAD</button></div></div>`
       + `<div class="card"><h3>Reset career</h3><small>Back to week 1 with three bangers to choose from. Your driving help stays as you set it.</small><div class="row"><button class="${this.sure === 'again' ? 'go' : ''}" data-do="again">${this.sure === 'again' ? 'SURE? IT ALL GOES' : 'RESET CAREER'}</button></div></div>`;
   }

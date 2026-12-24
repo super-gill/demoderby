@@ -1,7 +1,7 @@
 import { Arena, bigJump, crushYard, stadium } from '../src/sim/arena';
 import { desertLoop } from '../src/sim/desert';
 import { Car } from '../src/sim/car';
-import { BUGGIES, CAR_MODELS, CarModel, DRIVEN_COACH, HEAVY_MONSTER, HOT_ROD, LIGHT_MONSTER, LIGHT_TROPHY, MONSTER_TRUCK, OLD_MONSTER, RACING_TANKS, RAID_TRUCK, TANKS, THREE_WHEELER, TROPHY_TRUCK, TRUGGIES } from '../src/sim/data';
+import { BUGGIES, CAR_MODELS, CarModel, DRIVEN_COACH, HEARSE, HEAVY_MONSTER, HEAVY_TROPHY, HOT_ROD, LIGHT_MONSTER, LIGHT_TROPHY, LONG_TROPHY, MONSTER_TRUCK, OLD_MONSTER, RACING_TANKS, RAID_TRUCK, TANKS, THREE_WHEELER, TROPHY_TRUCK, TRUGGIES } from '../src/sim/data';
 import { ControlInput } from '../src/sim/types';
 import { World } from '../src/sim/world';
 
@@ -75,6 +75,7 @@ export const VEHICLES: { model: CarModel; drives: Drive[] }[] = [
   ...[LIGHT_MONSTER, HEAVY_MONSTER, OLD_MONSTER].map((model) => ({ model, drives: [...DRIVES, ...TRUCK_DRIVES, ...DOME] })),
   { model: TROPHY_TRUCK, drives: [...DRIVES, ...SAND] },
   ...[...TANKS, ...RACING_TANKS].map((model) => ({ model, drives: DRIVES })),
+  ...[HEARSE, LONG_TROPHY, HEAVY_TROPHY].map((model) => ({ model, drives: model === HEARSE ? DRIVES : [...DRIVES, ...SAND] })),
   { model: THREE_WHEELER, drives: DRIVES },
   ...[...BUGGIES, ...TRUGGIES, LIGHT_TROPHY, RAID_TRUCK, HOT_ROD].map((model) => ({ model, drives: [...DRIVES, ...SAND] })),
 ];

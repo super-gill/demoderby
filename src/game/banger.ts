@@ -7,14 +7,14 @@ import { AIDriver, LEVEL } from './ai/driver';
 import type { Controller } from './controllers';
 import { DERBY, PIT } from './events/derby';
 import { EventDef, Results, Run, Series, Store, YELLOW } from './events/event';
-import { CIRCUIT, CLOVER, LOOP, QUARRY, QUARRY_PIT, RALLY, SHORT } from './events/places';
+import { CIRCUIT, CLOVER, LOOP, PROVING, QUARRY, QUARRY_PIT, RALLY, RATTLESNAKE, SHORT } from './events/places';
 import { CARAVAN_OVAL, FIGURE8, OVAL, race } from './events/race';
 import { MINE, OUT, caravanOf, driver, head, rankLcs, row } from './events/results';
 import { bring, handlingOf, lineUp, makeRoom } from './events/start';
 import { Job, Night, NightVenue, jobsFor, restBetweenEvents } from './night';
 import { PREP_BUDGET, prepCost, prepSlots, prepSummary, setPrep } from './prep';
 
-export const VENUES: Record<NightVenue, EventDef> = { oval: OVAL, figure8: FIGURE8, caravans: CARAVAN_OVAL, pit: PIT, rallycross: race(RALLY), circuit: race(CIRCUIT), desert: race(LOOP), cloverleaf: race(CLOVER), quarry: race(QUARRY), shortcourse: race(SHORT), quarrypit: { ...DERBY, id: 'quarrypit', label: 'QUARRY PIT: LAST CAR STANDING', arena: QUARRY_PIT.arena } };
+export const VENUES: Record<NightVenue, EventDef> = { oval: OVAL, figure8: FIGURE8, caravans: CARAVAN_OVAL, pit: PIT, rallycross: race(RALLY), circuit: race(CIRCUIT), desert: race(LOOP), cloverleaf: race(CLOVER), quarry: race(QUARRY), shortcourse: race(SHORT), rattlesnake: race(RATTLESNAKE), proving: race(PROVING), quarrypit: { ...DERBY, id: 'quarrypit', label: 'QUARRY PIT: LAST CAR STANDING', arena: QUARRY_PIT.arena } };
 const $ = (id: string) => document.getElementById(id)!;
 
 /** What a night needs from the game around it */
@@ -48,7 +48,7 @@ export class BangerNight implements Series {
 
   /** out for the next one. In the career that is all there is to the first: the car comes as it stands in the garage */
   go() { this.home?.keep(true); this.host.launch(VENUES[this.night.event.venue], this); }
-  next() { if (!this.night.done) this.pits(); else if (this.home) this.home.back(); else this.host.another(); }
+  next() { if (!this.night.done) { if (this.night.pitting) this.pits(); else this.go(); } else if (this.home) this.home.back(); else this.host.another(); }
   get laps() { return this.night.event.laps; }
 
   /** same cars, same dents: rebuild each entrant's car around the damage it brought from the last event */
@@ -60,8 +60,10 @@ export class BangerNight implements Series {
     if (night.entrants.some((e) => !e.model.bus && !CAR_MODELS.includes(e.model))) lineUp(arena, order.map((ei) => night.entrants[ei].model), def);
     else if (long >= 0 || def.tow) makeRoom(arena, long >= 0 ? long : undefined, !!def.tow);
     let player: Car | undefined;
+    // two or three of them in a bowl start as far apart as it goes
+    const step = arena.centerline ? 1 : Math.max(1, Math.floor(arena.spawns.length / order.length));
     order.forEach((ei, slot) => {
-      const e = night.entrants[ei], sp = arena.spawns[slot % arena.spawns.length], sv = e.isPlayer ? host.tuned(e.model) : null;
+      const e = night.entrants[ei], sp = arena.spawns[(slot * step) % arena.spawns.length], sv = e.isPlayer ? host.tuned(e.model) : null;
       const c = new Car(e.model, e.name, e.color, e.number, sp.p, sp.angle, e.loadout, sv ? { ...modelHandling(e.model), ...sv } : handlingOf(e.model, e.loadout));
       restBetweenEvents(e.damage);
       c.damage = e.damage;
@@ -93,7 +95,7 @@ export class BangerNight implements Series {
       table: (end?.rows ?? '') + head('#', 'Driver', 'Car', n.program.events.map((e) => e.name).join(' · '), '', 'Points') + n.standings().map((e, i) => row(e.isPlayer ? MINE : '', i + 1, e.name, e.model.name, e.places.join(' · '), '', e.points)).join(''),
     };
     return {
-      title: `${ev.title.split(':')[0]}: P${order.indexOf(me) + 1}`, again: 'TO THE PITS', menu: this.home ? 'MENU: IT WILL KEEP' : 'QUIT NIGHT',
+      title: `${ev.title.split(':')[0]}: P${order.indexOf(me) + 1}`, again: n.pitting ? 'TO THE PITS' : 'NO PITS: ON TO THE NEXT', menu: this.home ? 'MENU: IT WILL KEEP' : 'QUIT NIGHT',
       table: head('Pos', 'Driver', 'Car', w.mustTow ? 'Caravan' : 'Status', 'Pts', 'Total') + order.map((c, i) => {
         const e = n.entrants[who(c)];
         return row(c.isPlayer ? MINE : c.wrecked ? OUT : '', i + 1, driver(c), c.model.name, c.left ? 'Pulled out' : c.wrecked ? 'Wrecked' : w.mustTow ? caravanOf(w, c) : c.finished || !w.raceLaps ? 'Finished' : 'Running', `+${e.points - before.get(e)!}`, e.points);

@@ -5,11 +5,11 @@ import { Outing } from '../src/game/career/mode';
 import { packDamage } from '../src/game/career/save';
 import { PARTS, driven, familyOf, inSlot, sensible } from '../src/game/career/parts';
 import { BangerNight, VENUES } from '../src/game/banger';
-import { CHALLENGES, DISCIPLINES, Discipline, LEAGUES, ROUNDS, SUITS, TIERS, standings } from '../src/game/career/leagues';
-import { jobsFor } from '../src/game/night';
+import { CHALLENGES, DISCIPLINES, DUELS, Discipline, LEAGUES, ROUNDS, SUITS, TIERS, standings } from '../src/game/career/leagues';
+import { Night, jobsFor } from '../src/game/night';
 import { startEvent } from '../src/game/events/start';
 import { DEFAULT_LOADOUT, Damage } from '../src/sim/damage';
-import { modelHandling } from '../src/sim/data';
+import { CAR_MODELS, modelHandling } from '../src/sim/data';
 import { testYard } from '../src/sim/arena';
 import { Car } from '../src/sim/car';
 import { World } from '../src/sim/world';
@@ -27,6 +27,7 @@ import { Rng } from '../src/sim/vec';
  */
 const [, , how = 'rules', weeks = '3', seed = '1', at = 'bangers', from = '0'] = process.argv;
 let bad = 0;
+const NATIONAL = LEAGUES.bangers[2].rounds[0];
 const nth = (n: number) => ['1st', '2nd', '3rd'][n - 1] ?? `${n}th`;
 const ok = (what: string, good: boolean, more: unknown = '') => { if (!good) { bad++; console.log('BAD ', what, more); } };
 const shelf = () => { const kept = new Map<string, string>(); return { get: (k: string) => kept.get(k) ?? null, set: (k: string, v: string) => { kept.set(k, v); } }; };
@@ -56,7 +57,7 @@ function wholeNight(c: Career, entry = nightOf(c)) {
   const { night } = c.night!, { model, loadout } = night.player, say = { push: () => {}, flash: () => {} };
   const b = new BangerNight({ store: shelf(), launch: () => {}, menu: () => {}, another: () => {}, tuned: (m) => driven(m, loadout) }, night, { keep: () => {}, over: () => ({ rows: '' }), back: () => {} });
   while (!night.done) {
-    if (night.idx) {
+    if (night.pitting) {
       let left = night.program.minutes;
       for (const j of jobsFor(night.player.damage).sort((x, y) => y.urgency - x.urgency)) { const f = [j.fix, j.bodge].find((q) => q && q.mins <= left); if (f) { f.apply(night.player.damage); left -= f.mins; } }
       night.pitRivals(new Rng(+seed + night.idx));
@@ -108,7 +109,7 @@ if (how === 'parts') {
   c.choose(1); drive(c, 0);
   // (as if they had got this far: a car to suit and the money to keep it going)
   if (+from) c.tables.bangers!.tier = +from;
-  if (d === 'offroad') { c.cash += 5000; c.scrap(c.cars[0]); c.buyNew(+from ? 'magpie' : 'gnat'); c.tables.offroad!.tier = +from; }
+  if (d === 'offroad') { c.cash += 5000; c.scrap(c.cars[0]); c.buyNew(+from > 1 ? 'dustdevil' : +from ? 'magpie' : 'gnat'); c.tables.offroad!.tier = +from; }
   c.cash = 600 * (1 + +from);
   for (let i = 0; i < +weeks * ROUNDS; i++) {
     const p = c.leagueEvent(d)!, cars = c.cars.filter((o) => SUITS[p.wants].models.includes(o.model));
@@ -226,7 +227,26 @@ if (how === 'parts') {
   mc.enter(ch, mc.cars[0]);
   const ml = Career.load(shelf(), mc.text())!;
   ok('the best medal is kept, and closing the page on one is no medal', ml.medals[ch.id] === 2 && ml.missed?.place === 4 && !!ml.missed.medal && !!ml.log[ml.log.length - 1].medal, ml.missed);
-  for (const d of DISCIPLINES) for (const tier of [0, 1]) { const x = Career.begin(shelf(), 4); x.choose(1); x.finish(x.posters()[0], null, 1, null); x.tables.offroad = { tier: 0, points: {} }; x.tables[d] = { tier, points: {} }; if (DISCIPLINES[x.week % 2] !== d) x.week++; ok(`${d} ${tier} has its challenge`, x.posters().some((p) => p === CHALLENGES[d][tier])); }
+  for (const d of DISCIPLINES) for (const tier of [0, 1, 2]) { const x = Career.begin(shelf(), 4); x.choose(1); x.finish(x.posters()[0], null, 1, null); x.tables.offroad = { tier: 0, points: {} }; x.tables[d] = { tier, points: {} }; if (DISCIPLINES[x.week % 2] !== d) x.week++; ok(`${d} ${tier} has its challenge`, x.posters().some((p) => p === CHALLENGES[d][tier])); }
+
+  // the top: winning a Ministry league brings the champion out, and beating them brings home what they drive, for good
+  for (const [i, d] of DISCIPLINES.entries()) {
+    const x = Career.begin(shelf(), 4); x.choose(1); x.finish(x.posters()[0], null, 1, null); x.tables.offroad = { tier: 0, points: {} }; x.tables[d] = { tier: 3, points: {} };
+    for (let k = 0; k < ROUNDS; k++) { const p = x.leagueEvent(d)!, who = x.crew(p); ok(`${p.id}: everybody has something to drive`, who.every((r) => SUITS[p.wants].models.includes(r.model))); x.finish(p, null, 1, null, ['You', ...who.map((r) => r.name)]); }
+    ok(`${d}: champion of the Ministry league`, x.crowns.includes(d) && x.tables[d]!.tier === 3 && x.rank === 'NATIONAL DISGRACE', [x.crowns, x.rank]);
+    if (x.week % 2 !== i) x.week++;
+    const p = DUELS[d];
+    ok(`${d}: the duel is on the board`, x.posters().includes(p));
+    x.enter(p, null);
+    if (p.program) { const n = x.night!.night; n.record([0, 1], new Set()); ok('first to two', !n.done && n.pitting && n.entrants.length === 2); n.record([1, 0], new Set()); n.record([0, 1], new Set()); ok('and that is that', n.done); }
+    const y = Career.load(shelf(), x.text())!, won = p.program ? y.finishNight() : x.finish(p, null, 1, null), z = p.program ? y : x;
+    ok(`${d}: won for good`, won.won?.model === p.against!.model && z.cars.some((c) => c.model === p.against!.model) && !z.posters().includes(p) && (z.scrap(z.cars.find((c) => z.keeps(c))!), z.cars.some((c) => z.keeps(c))), won);
+    ok(`${d}: and it can be raced`, z.entries(d === 'bangers' ? NATIONAL : LEAGUES.offroad[2].rounds[0]).some((c) => z.keeps(c)));
+    z.cash = 5000; ok('a bigger place', z.move() && z.room.bays.length === 6 && !z.move() && Career.load(shelf(), z.text())!.room.bays.length === 6 && z.crowns.length === 1);
+  }
+  const shunt = new Night({ model: CAR_MODELS[0], color: '#fff', loadout: DEFAULT_LOADOUT }, 1, LEAGUES.bangers[3].final.program), stops: number[] = [];
+  while (!shunt.done) { if (shunt.pitting) stops.push(shunt.idx); shunt.record([0, 1, 2, 3, 4, 5, 6, 7], new Set()); }
+  ok('one visit to the pits in the Big Shunt', stops.join() === '3', stops);
 
   // everybody in every league, and room for them
   for (const d of DISCIPLINES) for (const [tier, l] of LEAGUES[d].entries()) for (const p of [...l.rounds, l.final]) { const c2 = Career.begin(shelf(), 4); c2.choose(1); c2.week = 2; c2.tables[d] = { tier, points: {} }; const n = c2.crew(p); ok(`${p.id} has a crew`, n.length >= 5 && new Set(n.map((q) => q.name)).size === n.length && n.every((q) => SUITS[p.wants].models.includes(q.model))); }
@@ -234,8 +254,8 @@ if (how === 'parts') {
   // every event there is, for a couple of seconds
   again.cash = 5000; again.buy(0);
   const seen = new Set<string>();
-  for (const tier of [0, 1]) for (let i = 0; i < 40; i++) { for (const d of DISCIPLINES) again.tables[d]!.tier = tier; const k = again.posters().findIndex((p) => p.def && !seen.has(p.id)); if (k < 0) { again.week++; if (again.round === 5) { again.start = again.week; again.season++; } continue; } seen.add(again.posters()[k].id); drive(again, k, false, 2); }
-  ok('all of them seen', seen.size >= 27, [...seen]);
+  for (const tier of [0, 1, 2, 3]) for (let i = 0; i < 40; i++) { for (const d of DISCIPLINES) again.tables[d]!.tier = tier; const k = again.posters().findIndex((p) => p.def && !seen.has(p.id)); if (k < 0) { again.week++; if (again.round === 5) { again.start = again.week; again.season++; } continue; } seen.add(again.posters()[k].id); drive(again, k, false, 2); }
+  ok('all of them seen', seen.size >= 49, [...seen]);
   ok('saved under its own name', !!store.get(CAREER_KEY));
   console.log(bad ? `${bad} things wrong` : `career: all fine (${store.get(CAREER_KEY)!.length} characters saved)`);
 }

@@ -83,12 +83,12 @@ function tailEngine({ T, W, c, hl, zs, zt, wreck }: Kit) {
   T.rod(W(x - 0.42, 0, zs + 0.06), W(x - 0.62, 0, zt + 0.12), 0.12, pipe);
 }
 
+/** what they all have: the wings, the skid plate and the lamps */
+function trophyShell(k: Kit, lamps: number) { arches(k, 0.36, [0.62, 0.72]); skidPlate(k, 0.5); lightBar(k, lamps); }
 /** what makes a pickup a trophy truck: high wide wings standing clear of the wheels, skid plate, light bar, and a cage at the back full of spare tyres */
 function trophyTrim(k: Kit) {
   const { T, c, m, W, wreck, hl, hw, zs, zt, zr, R, white, tube, alloy, black } = k;
-  arches(k, 0.36, [0.62, 0.72]);
-  skidPlate(k, 0.5);
-  lightBar(k, 6);
+  trophyShell(k, 6);
   // bed cage and two spares lying in it
   const xa = m.cabinRear - 0.05, xb = -hl + 0.2, zc = zr - 0.06;
   for (const y of [-0.6, 0.6]) {
@@ -371,8 +371,49 @@ function bodgerTrim(k: Kit) {
   if (d.attached('bonnet')) { lamp(k, hl - 0.02, 0.5, zs + 0.36, 0.1); T.box(W, hl - 0.34, hl + 0.02, -0.62, -0.38, zs + 0.27, zs + 0.45, black); T.quad(W(hl - 0.45, -0.09, zt + 0.012), W(hl - 0.45, 0.09, zt + 0.012), W(cf + 0.12, 0.09, zt + 0.02), W(cf + 0.12, -0.09, zt + 0.02), white); }
 }
 
+/** three dustbins in the back behind a hoop, tied on, and a chevron board across the tail */
+function dustcartTrim(k: Kit) {
+  const { T, c, m, W, wreck, hl, hw, zs, zt, zr, tube, alloy, black, white } = k, xa = m.cabinRear - 0.08, xb = -hl + 0.14, amber = pack(wreck ? [80, 60, 30] : [255, 170, 30]);
+  trophyShell(k, 4);
+  for (const y of [-0.58, 0.58]) { T.rod(W(xa, y, zt - 0.1), W(xa, y, zr + 0.04), 0.09, tube); T.rod(W(xa, y, zr + 0.04), W(xa - 0.9, y, zt + 0.04), 0.08, tube); T.rod(W(xa - 0.9, y, zt + 0.16), W(xb, y, zt + 0.16), 0.07, tube); T.rod(W(xb, y, zs + 0.2), W(xb, y, zt + 0.16), 0.07, tube); }
+  T.rod(W(xa, -0.58, zr + 0.04), W(xa, 0.58, zr + 0.04), 0.09, tube); T.rod(W(xb, -0.58, zt + 0.16), W(xb, 0.58, zt + 0.16), 0.07, tube);
+  for (const [x, y, lean] of [[xb + 0.4, -0.27, 0.03], [xb + 0.42, 0.28, -0.05], [xb + 0.98, 0.02, 0.06]]) {
+    drum(T, W(x, y, zt + 0.22), [1, 0, 0], [0, 1, 0], [lean, -lean, 1], 0.24, 0.3, alloy, pack([120, 122, 128]), alloy, 12);
+    drum(T, W(x + lean * 0.32, y - lean * 0.32, zt + 0.55), [1, 0, 0], [0, 1, 0], [lean, -lean, 1], 0.27, 0.035, black, pack([150, 152, 158]), alloy, 12);
+  }
+  if (c.damage.attached('boot')) for (let q = 0; q < 6; q++) { const y = -0.6 + q * 0.2; T.quad(W(xb - 0.09, y, zs + 0.22), W(xb - 0.09, y + 0.2, zs + 0.22), W(xb - 0.09, y + 0.2, zt - 0.02), W(xb - 0.09, y, zt - 0.02), q % 2 ? amber : black); }
+  if (!wreck) lamp(k, xa - 0.05, 0, zr + 0.16, 0.09);
+  for (const s of [-1, 1]) if (door(c, s)) T.quad(W(m.cabinFront - 0.1, s * (hw + 0.015), zs + 0.2), W(xa + 0.2, s * (hw + 0.015), zs + 0.2), W(xa + 0.2, s * (hw + 0.015), zs + 0.3), W(m.cabinFront - 0.1, s * (hw + 0.015), zs + 0.3), white);
+}
+/** a paint-spattered sheet over whatever is in the back, roped down at the corners */
+function dustsheetTrim(k: Kit) {
+  const { T, m, W, wreck, hl, hw, zs, zt, zr, tube, black } = k, xa = m.cabinRear - 0.06, xb = -hl + 0.16, cloth = pack(wreck ? [84, 80, 72] : [228, 220, 200]), fold = pack(wreck ? [66, 62, 56] : [204, 195, 172]);
+  trophyShell(k, 5);
+  const n = 6, at = (q: number) => { const t = q / n, x = xa + (xb - xa) * t; return [[-0.66, zt - 0.06], [-0.5, zt + 0.12 + (1 - t) * 0.2], [-0.14, zr - 0.04 - t * 0.32 + (q % 2) * 0.05], [0.2, zr - 0.08 - t * 0.3 - (q % 2) * 0.04], [0.5, zt + 0.14 + (1 - t) * 0.16], [0.66, zt - 0.06]].map(([y, z]) => W(x, y, z)); };
+  for (let q = 0; q < n; q++) T.loft(at(q), at(q + 1), (i) => ((i + q) % 2 ? cloth : fold), false);
+  for (const [q, i] of [[0, 0], [n, 1]]) { const p = at(q); for (let j = 1; j < 5; j++) T.tri(p[0], p[j], p[j + 1], i ? fold : cloth); }
+  for (const t of [0.25, 0.7]) { const x = xa + (xb - xa) * t; for (const s of [-1, 1]) T.rod(W(x, s * 0.67, zt - 0.05), W(x + 0.08, s * (hw + 0.02), zs + 0.2), 0.03, black); }
+  // somebody has been painting under it
+  if (!wreck) for (const [x, z, q] of [[0.5, 0.14, 0], [0.24, 0.27, 1], [0.0, 0.12, 2], [-0.22, 0.26, 0], [0.38, 0.33, 2]] as const) for (const s of [-1, 1]) if (door(k.c, s)) T.box(W, x - 0.05, x + 0.05, s * (hw + 0.012) - 0.004, s * (hw + 0.012) + 0.004, zs + z - 0.05, zs + z + 0.05, pack(([[240, 90, 60], [70, 150, 220], [250, 210, 60]] as RGB[])[q]));
+  T.rod(W(xa, -0.56, zr), W(xa, 0.56, zr), 0.08, tube); for (const y of [-0.56, 0.56]) T.rod(W(xa, y, zt - 0.1), W(xa, y, zr), 0.08, tube);
+}
+/** the coffin rides on the roof, because the back is full of engine parts, with a wreath on it and two silver urns */
+function hearseTrim(k: Kit) {
+  const { T, m, W, wreck, c, hl, hw, zt, zr, alloy } = k, cf = m.cabinFront - m.rakeFront - 0.45, cr = m.cabinRear + 0.55, wood = pack(wreck ? [44, 34, 28] : [112, 62, 34]), lid = pack(wreck ? [54, 42, 34] : [138, 80, 44]);
+  for (const s of [-1, 1]) if (door(c, s)) T.quad(W(m.cabinFront + 0.3, s * (hw + 0.014), zt - 0.1), W(-hl + 0.5, s * (hw + 0.014), zt - 0.1), W(-hl + 0.5, s * (hw + 0.014), zt - 0.07), W(m.cabinFront + 0.3, s * (hw + 0.014), zt - 0.07), alloy);
+  if (!c.damage.attached('roof') || (c.damage.squash && c.damage.squash.cabinAt((cf + cr) / 2, 0) < 0.9)) return;
+  for (const s of [-1, 1]) { T.rod(W(cf + 0.2, s * 0.62, zr + 0.08), W(cr - 0.3, s * 0.62, zr + 0.08), 0.05, alloy); drum(T, W(cf + 0.28, s * 0.62, zr + 0.17), [1, 0, 0], [0, 1, 0], [0, 0, 1], 0.07, 0.09, alloy, alloy, alloy, 8); }
+  // feet first, widest at the shoulders
+  const x = [cr, cr + 0.02, cf - (cf - cr) * 0.28, cf], y = [0.2, 0.2, 0.34, 0.24], ring = (z: number, g: number) => [...[1, 2, 3].map((i) => W(x[i], -(y[i] - g), z)), ...[3, 2, 1].map((i) => W(x[i], y[i] - g, z))];
+  const low = ring(zr + 0.1, 0), high = ring(zr + 0.42, 0), top = ring(zr + 0.48, 0.05);
+  T.loft(low, high, () => wood); T.loft(high, top, () => lid);
+  for (let i = 1; i < 5; i++) T.tri(top[0], top[i], top[i + 1], lid);
+  const mid = cf - (cf - cr) * 0.3;
+  if (!wreck) for (let q = 0; q < 10; q++) { const a = q * 0.628; T.box(W, mid + Math.cos(a) * 0.17 - 0.05, mid + Math.cos(a) * 0.17 + 0.05, Math.sin(a) * 0.17 - 0.05, Math.sin(a) * 0.17 + 0.05, zr + 0.48, zr + 0.56, pack(q % 2 ? [240, 236, 226] : [70, 130, 64])); }
+}
+
 /** by its own name if it has something of its own, otherwise by what sort of thing it is */
-const TRIMS: Record<string, (k: Kit) => void> = { midge: midgeTrim, earwig: earwigTrim, jackdaw: jackdawTrim, bodger: bodgerTrim, nora: noraTrim, barry: barryTrim, grandad: grandadTrim, raid: raidTrim, trike: trikeTrim, hotrod: hotrodTrim, trophy: trophyTrim, buggy: buggyTrim, truggy: truggyTrim, bug: bugTrim, beach: beachTrim, stadium: stadiumTrim };
+const TRIMS: Record<string, (k: Kit) => void> = { midge: midgeTrim, earwig: earwigTrim, jackdaw: jackdawTrim, bodger: bodgerTrim, dustcart: dustcartTrim, dustsheet: dustsheetTrim, undertaker: hearseTrim, nora: noraTrim, barry: barryTrim, grandad: grandadTrim, raid: raidTrim, trike: trikeTrim, hotrod: hotrodTrim, trophy: trophyTrim, buggy: buggyTrim, truggy: truggyTrim, bug: bugTrim, beach: beachTrim, stadium: stadiumTrim };
 
 /** whatever is bolted on over the plain body of this kind of vehicle. False if there is nothing here for it */
 export function buildTrim(T: Tris, c: Car, V: Put, zr: number) {

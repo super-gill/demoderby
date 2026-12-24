@@ -80,7 +80,11 @@ export class World extends Engine<Arena, GameEvent> {
         if (c.rig.overFor > OVER_LIMIT) { this.wreck(c, 'over'); continue; }
         c.sinceCarHit += dt;
         // derby rule: make contact with another car every so often or you're out. stops two lame cars hiding forever
-        if (c.sinceCarHit > NO_HIT_LIMIT && this.alive.length > 1) { this.wreck(c, 'nohit'); continue; }
+        if (c.sinceCarHit > NO_HIT_LIMIT && this.alive.length > 1) {
+          // with two left neither has hit the other, so it is the one in the worse state that goes
+          const { alive } = this, other = alive.length === 2 ? alive[alive[0] === c ? 1 : 0] : null;
+          if (!other || other.sinceCarHit < NO_HIT_LIMIT - 1 || c.damage.condition <= other.damage.condition) { this.wreck(c, 'nohit'); continue; }
+        }
       }
       this.wear(c, dt, rnd);
     }
