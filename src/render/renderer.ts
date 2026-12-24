@@ -6,6 +6,7 @@ import { PLOT, SoftGround } from '../sim/dirt';
 import { rolling } from '../sim/pose';
 import { PIT_HOLE } from '../sim/room';
 import { Rng, Vec } from '../sim/vec';
+import type { CarModel } from '../sim/data';
 import { World } from '../sim/world';
 import { bodyLook, buildBigTyre, buildBody, buildWheel } from './carmesh';
 import { mix, rgb, RGB } from './color';
@@ -14,6 +15,7 @@ import { CROWD, Eye, GLOW, IDENTITY, Mat, Mesh, P3, Program, Tris, eyeAt, frame,
 import { Pools } from './pools';
 import { PICTURE, buildFittings, buildShell } from './room';
 import { Scene } from './scene';
+import { drawSpokes, eyesOf } from './seat';
 import { drawTracks } from './tank';
 
 const pack = Tris.pack;
@@ -127,7 +129,8 @@ void main() {
 /** how many of its cells go into one of the hill it lies on */
 const ratio = (g: SoftGround) => Math.round(g.base!.cell / g.cell);
 
-type Models = { body: Mesh; look: number };
+/** `eyes`: where its driver looks out from, if anybody is looking */
+type Models = { body: Mesh; look: number; eyes?: P3 | null };
 
 /**
  * Draws the scene in 3D with WebGL2. The simulation knows nothing about it. Its canvas sits under a clear one that
@@ -136,6 +139,22 @@ type Models = { body: Mesh; look: number };
 export class Renderer extends Scene {
   /** ride along behind the truck instead of looking down from the corner */
   chase = false;
+  /** with the chase camera on, look out from the driver's seat instead, in a vehicle that has the view */
+  seated = false;
+  /** a trial, on one car for now: what is needed of any other is a cab that looks right from inside */
+  static hasSeat = (m: CarModel) => m.id === 'longhorn';
+  /** seen from its driver's seat this frame. Not from a cab with no room left in it: that is the chase camera until it is repaired */
+  private inSeat(c: Car) { return this.seated && this.chase && c.isPlayer && Renderer.hasSeat(c.model) && !!this.eyes(c); }
+  /** they asked for the seat and there is no longer room to sit in it */
+  noRoom(c: Car) { return this.works && this.seated && Renderer.hasSeat(c.model) && !this.eyes(c); }
+  /** the driver's head: which way it holds up, how far it has been thrown from its place and how fast, and the speed it was last going */
+  private head: { at: P3; up: P3; off: P3; rate: P3; vel: P3 } | null = null;
+  /** where the driver's eyes are in the world, while the view is from the seat */
+  private face: P3 = [0, 0, 0];
+  /** how wide the view from the seat is, as a multiple of the usual */
+  private lens = 1;
+  /** where each car is drawn this frame */
+  private placed = new Map<number, Mat>();
   /** somebody on foot, looking out of their own eyes, instead of either camera */
   walker: { x: number; y: number; z: number; yaw: number; pitch: number } | null = null;
   /** seen from down among it all, not from above */
@@ -519,6 +538,11 @@ export class Renderer extends Scene {
 
   /** where the car's own axes point: x forward, y right, z up from the ground it stands on */
   private place(c: Car): Mat {
+    let at = this.placed.get(c.id);
+    if (!at) this.placed.set(c.id, at = this.stand(c));
+    return at;
+  }
+  private stand(c: Car): Mat {
     const { F, Y, Z, p } = c.rig.body, H = c.handling.cgHeight;
     if (c.truck) return frame(F, Y, Z, p.map((q, k) => q - Z[k] * H));
     // a trailer is drawn just as it is, or its coupling would not meet the ball
@@ -536,8 +560,15 @@ export class Renderer extends Scene {
     let m = this.models.get(c.id);
     if (!m) this.models.set(c.id, m = { body: new Mesh(this.gl), look: NaN });
     const look = bodyLook(c), t = this.tris;
-    if (look !== m.look) { m.look = look; t.reset(); buildBody(t, c); m.body.set(t); }
+    if (look !== m.look) { m.look = look; t.reset(); buildBody(t, c); m.body.set(t); m.eyes = undefined; }
     return m;
+  }
+
+  /** where its driver looks out from, found again whenever its shape has changed */
+  private eyes(c: Car): P3 | null {
+    const m = this.modelOf(c), t = this.tris;
+    if (m.eyes === undefined) { t.reset(); buildBody(t, c); m.eyes = eyesOf(c, t); }
+    return m.eyes;
   }
 
   private tyre(c: Car, smear: number, axle: number) {
@@ -565,6 +596,7 @@ export class Renderer extends Scene {
       out.push({ m: m.body, at, muck });
       if (!c.truck) {
         const { body, gear } = c.rig, { F, Y, Z } = body;
+        if (this.inSeat(c)) drawSpokes(bits, c, (x, y, z) => [0, 1, 2].map((k) => at[k] * x + at[4 + k] * y + at[8 + k] * z + at[12 + k]));
         gear.spec.axles.forEach((ax, k) => [0, 1].forEach((side) => {
           const i = k * 2 + side, s = side ? 1 : -1, sh = c.damage.wheelShift[i];
           if (c.damage.wheelOff[i]) return;
@@ -604,12 +636,15 @@ export class Renderer extends Scene {
       bits.box((x, y, z) => { const a = x * fc - z * fl; return [p.x + a * c - y * s, p.y + a * s + y * c, g + x * fl + z * fc]; }, -p.l / 2, p.l / 2, -p.w / 2, p.w / 2, 0, p.h ?? 0.05, pack(p.col));
       if (p.band) bits.box((x, y, z) => { const a = x * fc - z * fl; return [p.x + a * c - y * s, p.y + a * s + y * c, g + x * fl + z * fc]; }, -p.l * 0.3, -p.l * 0.2, -p.w / 2, p.w / 2, -0.01, 0.06, pack(p.band));
     }
+    // chips and clods, but not the ones that would fill the driver's whole view
+    const inFace = (x: number, y: number, z: number) => !!this.head && Math.hypot(x - this.face[0], y - this.face[1], z - this.face[2]) < 0.7;
     for (const p of this.parts) if (p.k === 'debris' || p.k === 'glass') {
       const s = p.size / 2, z = p.z + 0.015 + lift(p), a = p.vx * 7 + p.vy * 3, q = p.z > 0.02 ? Math.sin(a + p.z * 6) * s : 0;
+      if (inFace(p.x, p.y, z)) continue;
       bits.quad([p.x - s, p.y - s * 0.7, z + s + q], [p.x + s, p.y - s * 0.7, z + s - q], [p.x + s, p.y + s * 0.7, z + s - q], [p.x - s, p.y + s * 0.7, z + s + q], pack(p.c));
       if (p.z <= 0.02) for (let k = 1; k <= 6; k++) bits.f[(bits.n - k) * 7 + 2] = z;
     }
-    for (const p of this.parts) if (p.k === 'clod') {
+    for (const p of this.parts) if (p.k === 'clod' && !inFace(p.x, p.y, p.z)) {
       const s = p.size / 2, a = p.life * 9 + p.size * 40, c = Math.cos(a) * s, d = Math.sin(a) * s, col = pack(p.c), low = pack(p.c, 0.6), P = (x: number, y: number, z: number) => [p.x + x, p.y + y, p.z + z];
       const top = P(d * 0.5, 0, s * 1.2), end = P(-d * 0.5, 0, -s * 1.2), ring = [P(c, d, 0), P(-d, c, d * 0.4), P(-c, -d, 0), P(d, -c, -d * 0.4)];
       for (let i = 0; i < 4; i++) { bits.tri(top, ring[i], ring[(i + 1) % 4], col); bits.tri(end, ring[i], ring[(i + 1) % 4], low); }
@@ -642,7 +677,9 @@ export class Renderer extends Scene {
         for (const i of [0, 1, 2, 0, 2, 3]) t.vert(at.map((q, j) => q + e[j] * c[i][0] + d[j] * c[i][1]), col, c[i][0], c[i][1], p.k === 'drop' ? -99 : g);
         continue;
       }
-      const alpha = p.k === 'steam' ? 0.45 * k : p.k === 'dust' ? 0.3 * k : p.k === 'fire' ? 0.85 * k : 0.55 * k;
+      // nothing thick right in front of the driver's eyes
+      const near = this.head ? Math.max(0, Math.min(1, (Math.hypot(at[0] - eye.p[0], at[1] - eye.p[1], at[2] - eye.p[2]) - 1) / 2.5)) : 1;
+      const alpha = near * (p.k === 'steam' ? 0.45 * k : p.k === 'dust' ? 0.3 * k : p.k === 'fire' ? 0.85 * k : 0.55 * k);
       const col = pack(p.k === 'fire' ? [255, 120 + 120 * k, 30] : p.c, 1, alpha), r = p.size * 0.55;
       const c = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
       for (const i of [0, 1, 2, 0, 2, 3]) t.vert(at.map((q, a) => q + (R[a] * c[i][0] + U[a] * c[i][1]) * r), col, c[i][0], c[i][1], g);
@@ -660,6 +697,7 @@ export class Renderer extends Scene {
 
   resetView() {
     this.pivot = null;
+    this.head = null;
     this.train = 0;
     this.turn = this.tilt = 0;
     this.swing = [0, 0];
@@ -671,13 +709,48 @@ export class Renderer extends Scene {
     if (!round && !up) return;
     this.turn += round;
     // from skimming the dirt to nearly overhead
-    if (this.chase) this.tilt = Math.max(-0.28, Math.min(0.95, this.tilt + up));
+    if (this.chase) this.tilt = Math.max(this.head ? -0.6 : -0.28, Math.min(this.head ? 0.6 : 0.95, this.tilt + up));
+    // a neck only goes so far
+    if (this.head) this.turn = Math.max(-2.7, Math.min(2.7, this.turn));
     this.leftAlone = 0;
   }
   /** more than 1 is further away */
   zoomView(k: number) {
-    if (this.chase) this.far = Math.max(0.65, Math.min(2.6, this.far * k));
+    if (this.head) this.lens = Math.max(0.7, Math.min(1.3, this.lens * k));
+    else if (this.chase) this.far = Math.max(0.65, Math.min(2.6, this.far * k));
     else this.zoomMul = Math.max(0.45, Math.min(2.2, this.zoomMul / k));
+  }
+
+  /** out from the driver's seat: fixed to the car as it is drawn, with a neck in between that takes the edge off */
+  private fromSeat(c: Car, dt: number): Eye {
+    const at = this.place(c), F = [at[0], at[1], at[2]], Z = [at[8], at[9], at[10]], dot = (a: P3, b: P3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const unit = (v: P3) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return v.map((q) => q / l); }, vel = [c.vel.x, c.vel.y, c.vz], seat = this.eyes(c)!;
+    const h = (this.head ??= { at: seat, up: Z, off: [0, 0, 0], rate: [0, 0, 0], vel });
+    const e = h.at = h.at.map((q, i) => q + (seat[i] - q) * (1 - Math.exp(-dt * 25)));
+    // people hold their head a bit nearer level than the car, as long as it is the right way up, and it follows a moment late. Never far off, or the cab would swing about
+    const level = 0.3 * Math.max(0, Z[2]), want = unit([Z[0], Z[1], Z[2] + level]), k = 1 - Math.exp(-dt * 12);
+    let up = unit(h.up.map((q, i) => q + (want[i] - q) * k));
+    const off = Math.acos(Math.max(-1, Math.min(1, dot(up, Z)))), most = 0.12;
+    if (off > most) { const s = Math.sin(off), a = Math.sin(off - most) / s, b = Math.sin(most) / s; up = s > 0.05 ? unit([0, 1, 2].map((i) => Z[i] * a + up[i] * b)) : Z; }
+    h.up = up;
+    // a hit throws it the other way, and the neck brings it back
+    if (dt > 0) {
+      const n = Math.ceil(dt * 120), s = dt / n;
+      const kick = vel.map((q, i) => (h.vel[i] - q) * 0.16);
+      if (Math.hypot(...kick) < 5) h.rate = h.rate.map((q, i) => q + kick[i]);
+      h.vel = vel;
+      for (let i = 0; i < n; i++) { h.rate = h.rate.map((q, j) => (q - h.off[j] * 190 * s) * Math.exp(-17 * s)); h.off = h.off.map((q, j) => q + h.rate[j] * s); }
+      const far = Math.hypot(...h.off), reach = 0.05;
+      if (far > reach) h.off = h.off.map((q) => (q * reach) / far);
+    }
+    // (y is to the right on this floor, so this cross product is the other way about from the usual)
+    const fwd = unit(F.map((q, i) => q - up[i] * dot(F, up))), side = [up[1] * fwd[2] - up[2] * fwd[1], up[2] * fwd[0] - up[0] * fwd[2], up[0] * fwd[1] - up[1] * fwd[0]];
+    const ca = Math.cos(this.swing[0]), sa = Math.sin(this.swing[0]), ct = Math.cos(this.swing[1]), st = Math.sin(this.swing[1]);
+    const flat = fwd.map((q, i) => q * ca + side[i] * sa), p = [0, 1, 2].map((i) => at[i] * e[0] + at[4 + i] * e[1] + at[8 + i] * e[2] + at[12 + i] + h.off[i]);
+    // on its roof with the cab folded, it is still above ground
+    p[2] = Math.max(p[2], groundAt(this.arena, { x: p[0], y: p[1] }) + 0.1);
+    this.face = p;
+    return { p, right: side.map((q, i) => q * ca - fwd[i] * sa), up: up.map((q, i) => q * ct + flat[i] * st), fwd: flat.map((q, i) => q * ct - up[i] * st) };
   }
 
   /** put the camera in place; returns it, and the patch of ground it is mostly looking at */
@@ -716,6 +789,14 @@ export class Renderer extends Scene {
     }
     const glide = 1 - Math.exp(-dt * 20);
     this.swing[0] += near(this.turn - this.swing[0]) * glide; this.swing[1] += (this.tilt - this.swing[1]) * glide;
+    if (this.inSeat(c)) {
+      // (the chase camera is ready behind it, for when this one is left)
+      this.pivot = [c.pos.x, c.pos.y, c.z]; this.heading = c.angle;
+      const eye = this.fromSeat(c, dt), tan = 0.62 * this.lens, a = c.angle + this.swing[0];
+      this.view = perspective(eye, (tan * W) / H, tan, 0.05, 500);
+      return { eye, mid: [c.pos.x + Math.cos(a) * 22, c.pos.y + Math.sin(a) * 22, this.arena.terrain ? c.z : 0], reach: 42 };
+    }
+    this.head = null;
     [c.pos.x, c.pos.y, c.z].forEach((q, k) => { this.pivot![k] += (q - this.pivot![k]) * (1 - Math.exp(-dt * (k < 2 ? 9 : 5))); });
     // stand further off a truck on its roof, which fills more of the view with its wheels in the air
     this.train += ((c.towing ? 3.2 : 0) - this.train) * (1 - Math.exp(-dt * 1.5));
@@ -743,6 +824,7 @@ export class Renderer extends Scene {
   render(world: World, dt: number, time: number) {
     if (!this.gl) return;
     const gl = this.gl, follow = world.car(this.followId) ?? world.cars[0];
+    this.placed.clear();
     this.advance(world, dt);
     const { eye, mid, reach } = this.look(follow, world.cars, dt);
     const things = this.collect(world, dt);

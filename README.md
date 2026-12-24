@@ -36,6 +36,10 @@ If it needs rules of its own, give it `mode: 'event'` and set `w.event` in `setu
 
 A `Series` strings events together and carries something between them. It puts its own field on the grid, borrows the events' definitions as they are, and has its own results. `BangerNight` (`src/game/banger.ts`) is the only one so far; its rules are in `src/game/night.ts`: heat, figure 8, caravan race, final. Everybody gets a fresh caravan for the caravan race and nobody keeps it; only the car's damage carries on.
 
+## Driver's seat
+
+A trial, in the Longhorn only (`Renderer.hasSeat`). It is a camera and nothing else: `fromSeat` in `renderer.ts` rides on the car as it is drawn, held a little nearer level than the car and a moment behind it, and thrown about slightly by hits. `eyesOf` in `src/render/seat.ts` finds where the eyes go from the bodywork as it is, dents and all: the driver ducks and leans clear of anything pushed in at them, and once nobody could see out over the dash it is the chase camera until the car is repaired. To give another car the view, add it to `hasSeat`, then run the `seat` check on it and look round inside.
+
 ## Controller
 
 `src/game/pad.ts` reads a pad once a frame (PS5, or anything a browser calls a standard gamepad). Keys and pad both work all the time: whichever was touched last (`inUse`) is what the prompts name, and `PlayerController` mixes the two. Steering, throttle and brake are analogue; every other button in an event is turned into the key that does the same (`PAD_KEYS` in `main.ts`), so a new key only needs a button there. There are fewer buttons than keys, so OPTIONS opens a pause with the rest.
@@ -201,11 +205,12 @@ Nothing in it may depend on the game mode or the venue. Put differences in the v
 - `node checks/go.mjs worn figure8 duchess 4` what the ground alone does to a vehicle driving round by itself, minute by minute, soft next to hard: damage, knocks and jolts.
 - `node checks/go.mjs wrecks figure8 5 1` what wears cars out in whole races (cars, walls, the ground, heat or fire) and what finished off every wreck, on soft ground or hard.
 - `node checks/go.mjs ramps Longhorn` round every ramp of the dome as the ground there gets churned: nothing may knock it back that does not on a hard floor.
+- `node checks/go.mjs seat longhorn 1 3` the view from the driver's seat through a whole derby (rounds, then which to start at; odd ones have Big Doris in): how near any metal comes to the driver's eyes, and how often the cab is too flat to see out of.
 - `node checks/go.mjs long 1 1` five minutes on one dome floor as the ruts build up (soft or hard, then a seed).
 - `node checks/go.mjs night 3` whole banger nights with the damage and pit work carried through (`night 3 duchess` with the coach in them; a fourth number picks the first night, so several can run side by side: `night 1 x 1 2`). About two minutes a night.
 
 ## Controls
 
-Arrows or WASD to drive, Space handbrake, T tuning panel, R repair (test modes), 1 wake/park the other cars, Z/X zoom, C four-wheel steering on and off (monster trucks), M mute, Esc menu. In the test yard L changes the diff. R also flips a vehicle back over once it has stopped.
+Arrows or WASD to drive, Space handbrake, T tuning panel, R repair (test modes), 1 wake/park the other cars, Z/X zoom, V camera (from above, chase, and the driver's seat in the Longhorn), C four-wheel steering on and off (monster trucks), M mute, Esc menu. In the test yard L changes the diff. R also flips a vehicle back over once it has stopped.
 
 Commit `bba2a0f` is the last version with the old flat renderer, `da8560e` the last with the old car and truck physics.

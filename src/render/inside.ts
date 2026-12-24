@@ -1,5 +1,6 @@
 import type { Car } from '../sim/car';
 import { folded } from '../sim/squash';
+import type { CarModel } from '../sim/data';
 import { clamp } from '../sim/vec';
 import { mix, RGB } from './color';
 import { P3, Tris } from './gl';
@@ -33,6 +34,14 @@ function tube(T: Tris, c: Car, W: Put, a: P3, b: P3, width: number, col: number,
   } else T.rod(A, B, width, col);
 }
 
+/** where the driver sits: behind the wheel, or in the middle of a monster truck */
+export function seatOf(m: CarModel) {
+  const cf = m.cabinFront, cr = m.cabinRear, w = m.width / 2 - m.shoulder - m.cabinInset - 0.12;
+  return { x: m.bus ? cf - 0.95 : clamp((cf - m.rakeFront * 0.5 + cr) / 2 + 0.05, cr + 0.5, cf - 0.9), y: m.monster && !m.monster.light ? 0 : -w * 0.5 };
+}
+/** and the middle of the steering wheel */
+export const wheelOf = (m: CarModel): P3 => { const s = seatOf(m); return [Math.min(s.x + 0.52, m.cabinFront - 0.5), s.y, m.rideHeight + m.bodyHeight - 0.02]; };
+
 /**
  * What you see through the windows and wherever a panel has come off: seats, wheel, dash, the cage, and on vehicles built that way
  * the frame of tubes with its machinery in it. `W` puts a point where the dents and the flattening have left it, so it all folds
@@ -50,13 +59,14 @@ export function buildInside(T: Tris, c: Car, W: Put, roof: number) {
     box(x - 0.36, x - 0.22, y - half, y + half, h - 0.04, back, col);
     if (head) box(x - 0.36, x - 0.25, y - 0.13, y + 0.13, back, back + 0.17, col);
   };
-  const middle = !!m.monster && !m.monster.light, sy = middle ? 0 : -w * 0.5, sx = m.bus ? cf - 0.95 : clamp((cf - m.rakeFront * 0.5 + cr) / 2 + 0.05, cr + 0.5, cf - 0.9);
+  const middle = !!m.monster && !m.monster.light, { x: sx, y: sy } = seatOf(m);
   const stripped = !!L.stripped;
 
   // --- dash and wheel ---
   box(cf - 0.4, cf - 0.14, -w + 0.02, w - 0.02, zt - 0.24, zt - 0.05, dash);
-  const hub: P3 = [Math.min(sx + 0.52, cf - 0.5), sy, zt - 0.02], rim = Array.from({ length: 10 }, (_, k) => { const t = k * 0.6283; return [hub[0] + Math.sin(t) * 0.07, sy + Math.cos(t) * 0.18, hub[2] + Math.sin(t) * 0.16]; });
-  rim.forEach((p, k) => T.rod(W(p[0], p[1], p[2]), W(rim[(k + 1) % 10][0], rim[(k + 1) % 10][1], rim[(k + 1) % 10][2]), 0.035, dark));
+  const hub = wheelOf(m), rim = Array.from({ length: 18 }, (_, k) => { const t = (k / 18) * Math.PI * 2; return [hub[0] + Math.sin(t) * 0.07, sy + Math.cos(t) * 0.18, hub[2] + Math.sin(t) * 0.16]; });
+  // (each a touch longer than it need be, so no light shows through the joints)
+  rim.forEach((p, k) => { const q = rim[(k + 1) % 18], on = (t: number) => W(p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t); T.rod(on(-0.06), on(1.06), 0.035, dark); });
   T.rod(W(hub[0], sy, hub[2]), W(cf - 0.25, sy, zt - 0.14), 0.05, dark);
 
   // --- seats ---
