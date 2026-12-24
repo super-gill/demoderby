@@ -1,3 +1,4 @@
+import type { Livery } from './livery';
 import { CarModel, axlesAt, modelHandling, pairAt, wheelCount } from './model';
 import { Damage, Loadout, DEFAULT_LOADOUT, WALLS, loadoutMass } from './damage';
 import { Rig } from './rig';
@@ -26,6 +27,8 @@ export class Car {
   tag = '';
   color: string;
   number: number;
+  /** what is painted on it, if anything is. Give it a new one to change it */
+  livery?: Livery;
   model: CarModel;
   handling: Handling;
   /** which way its turret points, from straight ahead, rad. Nothing turns it yet */

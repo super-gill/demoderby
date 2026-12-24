@@ -23,6 +23,9 @@ import { Career, Owned, Report, crewFix, homeJobs, isBanger } from './career';
 import { DISCIPLINES, Discipline, LEAGUES, NAMES, Poster, ROUNDS, SUITS, SeasonEnd, TIERS, YOU, standings } from './leagues';
 import { FAMILIES, Part, SHOPS, Shop, driven, familyOf, fits, partById } from './parts';
 import { refit } from './save';
+import { LONGEST, PATTERNS, Paid, SPOTS, SULK, TERM, TRIMS, amount, ownSticker, sponsorOf, targetOf, teamName } from './sponsors';
+import { Spot, Sticker, showing } from '../../sim/livery';
+import { paintSticker } from '../../render/livery';
 
 const $ = (id: string) => document.getElementById(id)!;
 const NTH = ['1st', '2nd', '3rd'], nth = (n: number) => NTH[n - 1] ?? `${n}th`;
@@ -38,16 +41,31 @@ const REACH = 2.1;
 const liftOf = ({ o, bay }: { o: Owned; bay: Bay }) => (kindOf(o.model) === 'monster' ? 0 : bay.up ?? 0);
 
 export interface Around extends Host { tune: TunePanel; renderer: Renderer; kb: Keyboard; pad: Pad; mouse: MouseLook; hide(): void }
-type Panel = 'choose' | 'board' | 'work' | 'yard' | 'papers' | 'help' | 'leagues' | 'news';
+type Panel = 'choose' | 'board' | 'work' | 'yard' | 'papers' | 'help' | 'leagues' | 'team' | 'news';
 /** in the order of the row of buttons, and of the number keys */
-const JOBS: Panel[] = ['board', 'work', 'yard', 'papers', 'help', 'leagues'];
+const JOBS: Panel[] = ['board', 'work', 'yard', 'papers', 'help', 'leagues', 'team'];
 interface Pose { x: number; y: number; yaw: number; pitch: number }
+
+/** what one of them made of it, in a line */
+function paidLine(p: Paid): string {
+  const s = sponsorOf(p.id)!, name = s.sticker.name;
+  const what = p.off === 1 ? 'the sticker fell off, so nothing' : `${p.n ? amount(s, p.n) : `no ${s.many}`}${p.paid ? `, £${p.paid}` : ''}${p.off ? ' (half the sticker is missing)' : ''}`;
+  return `${name}: ${what}.${p.ended === 'happy' ? ` <b>Target met, £${p.bonus} on top. They are staying, for more money.</b>` : p.ended === 'gone' ? ' That is not what they paid for, and they have gone.' : ''}`;
+}
+/** a sticker, as it looks on the side of something */
+const pictures = new Map<string, string>();
+function picture(s: Sticker) {
+  const key = JSON.stringify(s);
+  if (!pictures.has(key)) { const c = document.createElement('canvas'); c.width = 512; c.height = 160; paintSticker(c.getContext('2d')!, s); pictures.set(key, c.toDataURL()); }
+  return `<img class="sticker" src="${pictures.get(key)}" alt="${s.name}">`;
+}
 
 /** rows on top of the results: what it paid, and what became of the car */
 function takings(r: Report): string {
   const line = (text: string, bad = false) => `<tr class="takings${bad ? ' bad' : ''}"><td colspan="6">${text}</td></tr>`;
   return line(`${r.medal ? medalOf(r.place).toUpperCase() : `${nth(r.place)} PLACE`} PAYS £${r.prize}${r.borrowed ? ' (HALF, FOR A BORROWED CAR)' : ''}`)
     + (r.points !== undefined ? line(`${r.points} LEAGUE POINTS: ${nth(r.standing!).toUpperCase()} IN THE TABLE`) : '')
+    + (r.sponsors ?? []).map((p) => `<tr class="takings sponsor${p.ended === 'gone' || p.off === 1 ? ' bad' : ''}"><td colspan="6">${paidLine(p)}</td></tr>`).join('')
     + (r.won ? line(`AND ${r.won.model.name.toUpperCase()}, WHICH IS YOURS NOW`) : '') + (r.rank ? line(`YOU ARE NOW A ${r.rank}`) : '')
     + (r.lost ? line(`${r.lost.name}'s frame has gone, and with it ${r.lost.name}. The scrapyard gave you £${r.lost.back}${r.lost.saved ? `, and the crew got ${r.lost.saved === 1 ? 'one part' : `${r.lost.saved} parts`} off first` : ''}.`, true) : '')
     + (r.folded ? line(`${r.folded} came home folded. It needs rebuilding before it goes anywhere.`, true) : '');
@@ -66,10 +84,14 @@ export class Outing implements Series {
     // a copy: the one in the garage changes once this is over
     me.damage = refit(damage, loadout);
     me.updateExtents(); me.applyHandling();
+    this.mode.career!.dress(me, this.car);
     const { career } = this.mode, j = run.def.judged;
     if (j && !this.others.length) this.others = othersAt(j, career!.crew(this.poster), career!.levelOf(this.poster) ?? 1, run.rng);
     return me;
   }
+  watch({ w, me }: Run, events: Run['w']['events']) { this.mode.career!.watch(w, me, events); }
+  /** it is over, for whoever pays by what happens */
+  protected seen(me: Car, place: number) { this.mode.career!.saw(me, place, this.poster); }
   intro({ say, def }: Run) {
     say.push(`${this.poster.title}: £${this.poster.purse} TO WIN`, '#ffd23a');
     if (def.judged && this.others[0]) say.push(`BEST SO FAR: ${this.others[0].name}, ${def.judged.say(this.others[0].score)}`);
@@ -80,10 +102,13 @@ export class Outing implements Series {
     if (res === 'again') { this.wear(me); return res; }
     if (j) {
       const marks = ranked(j, run, this.others), place = marks.findIndex((m) => m.mine) + 1;
+      this.seen(me, place);
       return { title: me.left ? 'PULLED OUT' : place === 1 ? 'NOBODY DID BETTER!' : `${nth(place).toUpperCase()} PLACE`, table: takings(this.over(place, me.damage, marks.map((m) => m.name))) + judgedTable(j, marks), again: 'TO THE GARAGE' };
     }
     const order = w.raceLaps ? w.standings() : rankLcs(w);
-    const r = this.over(run.def.medal?.(run) ?? order.indexOf(me) + 1, me.damage, order.map((c) => c.name));
+    const place = run.def.medal?.(run) ?? order.indexOf(me) + 1;
+    this.seen(me, place);
+    const r = this.over(place, me.damage, order.map((c) => c.name));
     return { title: me.left ? 'PULLED OUT' : res.title, table: takings(r) + res.table, again: 'TO THE GARAGE' };
   }
   /** what it goes out in next time: the crew has a minute with it, and no more */
@@ -127,6 +152,8 @@ export class Knockout extends Outing {
     const time = (c: Car) => (race.times.has(c.id) ? `${race.times.get(c.id)!.toFixed(2)}s` : 'Did not finish');
     const heat = head('Driver', 'Truck', 'Time') + [me, them].sort((a, b) => (race.times.get(a.id) ?? 999) - (race.times.get(b.id) ?? 999)).map((c) => row(c === me ? MINE : '', c.name, c.model.name, time(c))).join('');
     this.settle(won);
+    // (out in the semi final is third)
+    this.seen(me, this.left.length === 1 || (!won && this.left.length < 4) ? 1 : 99);
     if (won) this.wear(me);
     if (won && this.left.length > 1) {
       const next = STAGES[this.stage];
@@ -170,6 +197,7 @@ export class CareerMode {
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-do]');
       if (b && !b.disabled) { b.blur(); this.act(b.dataset.do!, b.dataset.a ?? '', b.dataset.b ?? ''); }
     });
+    $('desk').addEventListener('keydown', (e) => { if ((e.target as HTMLElement).id === 'teamName') { if (e.key === 'Enter') this.act('name'); else if (e.key === 'Escape') (e.target as HTMLElement).blur(); } });
     $('use').onclick = () => { ($('use') as HTMLButtonElement).blur(); this.near?.use(); };
   }
 
@@ -200,6 +228,9 @@ export class CareerMode {
     const home: Home = {
       keep: (live) => { c.night!.live = live; c.save(); },
       over: () => { const { name } = night.program, r = c.finishNight(); return { title: r.place === 1 ? (poster.against ? `YOU BEAT ${poster.against.name.toUpperCase()}!` : name === 'BANGER NIGHT' ? 'YOU WON THE NIGHT!' : `YOU WON ${name.startsWith('THE ') ? '' : 'THE '}${name}!`) : undefined, rows: takings(r) }; },
+      dress: (v) => c.dress(v, c.car(c.night!.car)),
+      watch: ({ w, me }, events) => c.watch(w, me, events),
+      saw: (me, place) => c.saw(me, place, poster),
       back: () => this.garage(),
     };
     return new BangerNight({ ...this.at, tuned: (m) => ({ ...driven(model, loadout), ...this.at.tuned(m) }) }, night, home);
@@ -251,6 +282,7 @@ export class CareerMode {
       v.damage = o.damage;
       v.updateExtents(); v.applyHandling();
       v.controls.handbrake = true;
+      if (!this.career!.choosing) this.career!.dress(v, o);
       w.cars.push(v);
     }
     w.stand();
@@ -272,12 +304,17 @@ export class CareerMode {
     // (the list covers the right of the page, so look a little to the right of it)
     return { x: Math.min(x, this.career!.room.w - 0.5), y, yaw: Math.atan2(bay.p.y + f.y * 0.6 - y, bay.p.x + f.x * 0.6 - x) + (innerWidth > 900 ? 0.3 : 0), pitch: -0.2 };
   }
+  /** off to one side, where what is on its bonnet and its doors can be read */
+  private corner(o: Owned): Pose {
+    const p = this.beside(o), { bay } = this.parked.find((q) => q.o === o) ?? this.parked[0], big = kindOf(o.model) === 'monster' || o.model.length > 6 ? 1.35 : 1, x = Math.min(bay.p.x + 2.9 * big, this.career!.room.w - 0.4), y = bay.p.y + 3.3 * big;
+    return bay.angle ? { x, y, yaw: Math.atan2(bay.p.y - y, bay.p.x - x) + (innerWidth > 900 ? 0.3 : 0), pitch: -0.2 } : p;
+  }
   private spotAt(id: SpotId): Pose { const s = this.career!.room.spots.find((q) => q.id === id)!; return { ...s.stand, yaw: s.yaw + (innerWidth > 900 ? 0.25 : 0), pitch: id === 'computer' ? -0.25 : id === 'bench' ? -0.1 : 0 }; }
   private goTo(p: Pose) { this.to = p; }
 
   /** once a frame, whenever they are in the garage */
   frame(dt: number, time: number) {
-    const { kb, pad, mouse, renderer } = this.at, { me } = this, stick = pad.walk, typing = document.activeElement?.tagName === 'TEXTAREA';
+    const { kb, pad, mouse, renderer } = this.at, { me } = this, stick = pad.walk, at = document.activeElement, typing = at?.tagName === 'TEXTAREA' || (at instanceof HTMLInputElement && at.type === 'text');
     const hand = mouse.take(), eyes = this.panel && !this.career!.choosing ? { x: 0, y: 0 } : pad.right, m = { x: hand.x + eyes.x * dt * 1000, y: hand.y + eyes.y * dt * 750 }, key = (...k: string[]) => !typing && kb.has(...k), fresh = this.career!.choosing;
     if (this.panel) mouse.release();
     const fwd = +key('KeyW', 'ArrowUp') - +key('KeyS', 'ArrowDown') - stick.y, side = +key('KeyD') - +key('KeyA') + stick.x, turn = +key('ArrowRight') - +key('ArrowLeft');
@@ -369,6 +406,7 @@ export class CareerMode {
     else if (p === 'yard') this.goTo(this.spotAt('computer'));
     else if (p === 'papers') this.goTo(this.spotAt('papers'));
     else if ((p === 'work' || p === 'help') && c.picked) this.goTo(this.beside(c.picked));
+    else if (p === 'team' && c.picked) this.goTo(this.corner(c.picked));
     this.draw();
   }
   private toggle(p: Panel) { if (this.panel === p) this.shut(); else this.show(p); }
@@ -407,14 +445,14 @@ export class CareerMode {
     $('garage').classList.toggle('desked', !!this.panel);
     const c = this.career!, all: [string, string, () => void, boolean][] = c.choosing ? [] : [
       ['1', "WHAT'S ON", () => this.toggle('board'), this.panel === 'board'], ['2', 'WORKSHOP', () => this.toggle('work'), this.panel === 'work'],
-      ['3', 'SHOPS', () => this.toggle('yard'), this.panel === 'yard'], ['4', 'PAPERWORK', () => this.toggle('papers'), this.panel === 'papers'], ['5', 'DRIVING HELP', () => this.toggle('help'), this.panel === 'help'], ['6', 'LEAGUES', () => this.toggle('leagues'), this.panel === 'leagues']];
+      ['3', 'SHOPS', () => this.toggle('yard'), this.panel === 'yard'], ['4', 'PAPERWORK', () => this.toggle('papers'), this.panel === 'papers'], ['5', 'DRIVING HELP', () => this.toggle('help'), this.panel === 'help'], ['6', 'LEAGUES', () => this.toggle('leagues'), this.panel === 'leagues'], ['7', 'TEAM', () => this.toggle('team'), this.panel === 'team']];
     all.push([this.at.pad.inUse ? this.at.pad.label('options') : 'Esc', 'MENU', () => this.at.menu(), false]);
     $('jobs').replaceChildren(...all.map(([key, text, go, on]) => { const b = document.createElement('button'); b.className = on ? 'hot' : ''; b.innerHTML = `${this.at.pad.inUse && text !== 'MENU' ? '' : `<kbd>${key}</kbd>`}${text}`; b.onclick = () => { b.blur(); go(); }; return b; }));
     if (this.at.pad.inUse && all.length > 1) for (const [side, name] of [['prepend', 'l1'], ['append', 'r1']] as const) { const k = document.createElement('kbd'); k.textContent = this.at.pad.label(name); $('jobs')[side](k); }
   }
 
   private draw() {
-    const html = { choose: () => this.chooseHtml(), board: () => this.boardHtml(), work: () => this.workHtml(), yard: () => this.yardHtml(), papers: () => this.papersHtml(), help: () => this.helpHtml(), leagues: () => this.leaguesHtml(), news: () => this.news }[this.panel!]();
+    const html = { choose: () => this.chooseHtml(), board: () => this.boardHtml(), work: () => this.workHtml(), yard: () => this.yardHtml(), papers: () => this.papersHtml(), help: () => this.helpHtml(), leagues: () => this.leaguesHtml(), team: () => this.teamHtml(), news: () => this.news }[this.panel!]();
     const d = $('desk'), was = d.scrollTop;
     d.innerHTML = (this.career!.choosing ? '' : '<button class="shut" data-do="shut" aria-label="Close">X</button>') + html + (this.note ? `<p style="color:#ff8a6a">${this.note}</p>` : '');
     d.classList.remove('hidden');
@@ -429,15 +467,24 @@ export class CareerMode {
     // anything that cannot be undone is asked for twice
     const sure = (id: string) => { if (this.sure === id) { this.sure = ''; return true; } this.sure = id; return false; };
     this.note = '';
+    // whatever has been typed for a name counts, whichever button was pressed after it
+    const typed = this.panel === 'team' && (document.getElementById('teamName') as HTMLInputElement | null);
+    if (typed && teamName(typed.value).trim() !== c.team.name) c.brand({ name: typed.value });
     if (what === 'shut') return this.shut();
     if (what === 'choose') { c.choose(+a); this.stock(); this.show('board'); return; }
     if (what === 'with') this.choice.set(a, +b);
-    if (what === 'yard') return this.show('yard');
+    if (what === 'yard' || what === 'team') return this.show(what);
     if (what === 'enter') return this.enter(c.posters().find((p) => p.id === a)!);
     if (what === 'pick' && o) { c.pick = +a; if (b === 'yard') return this.draw(); return this.show(b === 'help' ? 'help' : 'work'); }
     if (what === 'job' && o) { const [id, how] = b.split('|'); if (!c.work(o, id, how as 'fix' | 'bodge')) this.note = 'Not enough money for that.'; }
     if (what === 'all' && o && !c.fixAll(o)) this.note = 'Not enough money for that.';
     if (what === 'paint' && o) c.repaint(o, b);
+    if (what === 'sign') { if (c.sign(a, b as Spot)) this.note = ''; }
+    if (what === 'drop' && sure('drop' + a)) c.drop(a);
+    if (what === 'trim') c.brand({ trim: a });
+    if (what === 'pattern') c.brand({ pattern: a as typeof c.team.pattern });
+    if (what === 'number') c.brand({ number: ((c.team.number + +a + 98) % 99) + 1 });
+    if (what === 'plain' && o) { o.plain = !c.isPlain(o); c.save(); }
     if (what === 'scrap' && o && sure('scrap' + a)) c.scrap(o);
     if (what === 'buy') { const n = c.buy(+a); if (n) { this.stock(); return this.workOn(n); } }
     if (what === 'site') { this.site = SHOPS.find((q) => q.id === a) ?? null; $('desk').scrollTop = 0; }
@@ -496,8 +543,29 @@ export class CareerMode {
       + (jobs.length > 1 ? `<div class="row" style="margin-bottom:10px"><button class="go" data-do="all" data-a="${o.key}" ${bill > c.cash ? 'disabled' : ''}>MAKE IT AS NEW · £${bill}</button></div>` : '')
       + (jobs.length ? jobs.map((j) => `<div class="card"><h3>${j.label}<small>${j.state}</small></h3><small>${j.hint}</small><div class="row">${btn(j.id, 'fix', j.fix)}${btn(j.id, 'bodge', j.bodge)}</div></div>`).join('') : '<div class="card"><h3>As good as new</h3></div>')
       + this.partsHtml(o) + this.shelfHtml(o)
-      + `<div class="card"><h3>Paint<small>On the house</small></h3><div class="row">${PAINTS.map((p) => `<button class="swatch ${p === o.paint ? 'on' : ''}" style="background:${p}" aria-label="Paint ${p}" data-do="paint" data-a="${o.key}" data-b="${p}"></button>`).join('')}</div></div>`
+      + `<div class="card"><h3>Paint<small>On the house</small></h3><div class="row">${PAINTS.map((p) => `<button class="swatch ${p === o.paint ? 'on' : ''}" style="background:${p}" aria-label="Paint ${p}" data-do="paint" data-a="${o.key}" data-b="${p}"></button>`).join('')}</div><div class="row"><button data-do="plain" data-a="${o.key}">${c.isPlain(o) ? 'PUT IT IN TEAM COLOURS' : 'LEAVE IT PLAIN'}</button><button data-do="team">TEAM AND SPONSORS</button></div></div>`
       + (c.keeps(o) ? '' : `<div class="row"><button data-do="scrap" data-a="${o.key}">${this.sure === 'scrap' + o.key ? `SURE? ${name} GOES FOR GOOD` : `SELL FOR SCRAP · £${c.scrapValue(o)}`}</button></div>`);
+  }
+  /** who is paying to be on it, who would like to, and how it is all done up */
+  private teamHtml() {
+    const c = this.career!, o = c.picked, { team } = c, free = c.places - c.deals.length;
+    const signed = SPOTS.map((p) => {
+      const d = c.dealOn(p.id);
+      if (!d) return '';
+      const s = sponsorOf(d.id)!, target = targetOf(s, d.keen), { bonus } = c.offer(s), off = o && !showing(o.model, o.damage, p.id);
+      return `<div class="card top">${picture(s.sticker)}<h3>On the ${p.name.toLowerCase()}<i>£${bonus * p.pays}</i></h3><small>${amount(s, d.got)} so far. They want ${target}, and you have ${d.left} ${d.left === 1 ? 'event' : 'events'} left. The £${bonus * p.pays} is for getting there.${off ? `<br><b style="color:#ff8a6a">It has come off ${o.model.name}, so nobody can read it. Put the panel back in the workshop.</b>` : ''}</small><div class="meter"><i style="width:${Math.min(100, (d.got / target) * 100)}%"></i></div><div class="row"><button data-do="drop" data-a="${s.id}">${this.sure === 'drop' + s.id ? `SURE? THEY WILL SULK FOR ${SULK} WEEKS` : 'PEEL IT OFF'}</button></div></div>`;
+    }).join('');
+    const offers = c.callers.filter((s) => !c.deals.some((d) => d.id === s.id)).map((s) => {
+      const f = c.offer(s), buttons = f.weeks ? `<button disabled>NOT TALKING TO YOU FOR ${f.weeks} ${f.weeks === 1 ? 'WEEK' : 'WEEKS'}</button>` : SPOTS.map((p) => `<button data-do="sign" data-a="${s.id}" data-b="${p.id}" ${free > 0 && !c.dealOn(p.id) ? '' : 'disabled'}>${p.name}</button>`).join('');
+      return `<div class="card">${picture(s.sticker)}<small>${s.says}<br><b>£${Math.round(f.rate * 10) / 10}</b> for every ${s.one}, and <b>£${f.bonus}</b> for ${amount(s, f.target)} in ${TERM} events.${f.keen ? ' They like you.' : ''}</small><div class="row">${buttons}</div></div>`;
+    }).join('');
+    const own = ownSticker(team);
+    return `<h2>${team.name || 'YOUR TEAM'}</h2>`
+      + `<div class="card top"><h3>Colours<small>On everything you own</small></h3><div class="row"><input id="teamName" type="text" maxlength="${LONGEST}" placeholder="TEAM NAME" aria-label="Team name" value="${team.name.replace(/&/g, '&amp;')}" autocomplete="off" spellcheck="false"><button class="go" data-do="name">PAINT IT ON</button></div>`
+      + `<div class="row"><button data-do="number" data-a="-1" aria-label="Number down">-</button><b class="number">${team.number}</b><button data-do="number" data-a="1" aria-label="Number up">+</button>${PATTERNS.map((p) => `<button class="${p.id === team.pattern ? 'on' : ''}" data-do="pattern" data-a="${p.id}">${p.name}</button>`).join('')}</div>`
+      + `<div class="row">${TRIMS.map((t) => `<button class="swatch ${t === team.trim ? 'on' : ''}" style="background:${t}" aria-label="Second colour ${t}" data-do="trim" data-a="${t}"></button>`).join('')}</div>${own ? `<small>Your name goes on the doors, unless somebody has paid to be there.</small>` : ''}${o && c.isPlain(o) ? `<small>${o.model.name} is being left as it is. That can be changed in the workshop, next to its paint.</small>` : ''}</div>`
+      + `<h2>SPONSORS</h2><p>${!c.places ? 'Nobody has heard of you yet. Drive in something first.' : `They pay for what you do in your own cars, never in a borrowed one, and only if their sticker makes it home. Lose the bonnet and you lose whoever was on it. ${c.places === 1 ? 'You can have one for now, two once you have won a banger night or seen out a season, and three from a Regional league up.' : c.places === 2 ? 'You can have two for now, and three from a Regional league up.' : 'You can have three.'}`}</p>`
+      + (c.places ? `<p>${SPOTS.map((p) => `<b>${p.name}</b>: ${p.says.toLowerCase()}.`).join('<br>')}</p>` + signed + (offers ? `<h3 class="line">${free > 0 ? 'Would like a word: pick where they go' : 'Waiting for a space'}</h3>${offers}` : '') : '');
   }
   private helpKey() { return this.at.pad.inUse ? this.at.pad.label('create') : 'T'; }
   private helpHtml() {

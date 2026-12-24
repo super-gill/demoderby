@@ -420,6 +420,7 @@ function frame(now: number) {
   renderer.handleEvents(w, events, me.id);
   audio.events(events, w.car(renderer.followId) ?? me);
   pad.feel(events, me);
+  r.series?.watch?.(r, events);
   for (const e of events) announce(e, r);
   // spectate when wrecked
   if (def.spectate && me.wrecked) {

@@ -41,6 +41,10 @@ export interface Host {
 export interface Home {
   /** something has changed: out on the track, or back in the pits */
   keep(live: boolean): void;
+  /** the player's car, to be done up for it; what goes on while it is out; and where it came in each event */
+  dress(c: Car): void;
+  watch: NonNullable<Series['watch']>;
+  saw(me: Car, place: number): void;
   /** it is all over. More rows for the results */
   over(): { title?: string; rows: string };
   /** and back to the garage */
@@ -91,7 +95,7 @@ export class BangerNight implements Series {
       w.cars.push(c);
       this.entrant.set(c.id, ei);
       if (def.tow) bring(w, c, def.tow);
-      if (e.isPlayer) player = c;
+      if (e.isPlayer) { player = c; this.home?.dress(c); }
       if (e.isPlayer) { controllers.push(drive(c)); return; }
       const ai = new AIDriver(c.id, seed + slot * 77, e.pers!, def.aiFor?.(e.model) ?? def.ai);
       ai.level = night.level ?? def.rivals?.level ?? LEVEL;
@@ -104,13 +108,15 @@ export class BangerNight implements Series {
   private alone(def: EventDef, w: World, rng: Rng, drive: (c: Car) => Controller, controllers: Controller[]) {
     const { night, host } = this, e = night.player, sp = w.arena.spawns[0], c = new Car(e.model, e.name, e.color, e.number, sp.p, sp.angle, e.loadout, { ...modelHandling(e.model), ...host.tuned(e.model) });
     restBetweenEvents(e.damage);
-    c.damage = e.damage; c.isPlayer = true;
+    c.damage = e.damage; c.isPlayer = true; this.home?.dress(c);
     c.updateExtents(); c.applyHandling();
     w.cars.push(c); controllers.push(drive(c));
     // (another go at the same thing does not give them one)
     if (this.rolled !== night.idx) { this.rolled = night.idx; this.others = othersAt(def.judged!, night.entrants.filter((q) => !q.isPlayer), night.level ?? LEVEL, rng); }
     return c;
   }
+
+  watch(run: Run, events: Run['w']['events']) { this.home?.watch(run, events); }
 
   intro({ say, def }: Run) {
     const best = this.others[0];
@@ -123,6 +129,7 @@ export class BangerNight implements Series {
     if (def.judged) return this.judged(run);
     const order = w.raceLaps ? w.standings() : rankLcs(w), who = (c: Car) => this.entrant.get(c.id)!;
     const before = new Map(n.entrants.map((e) => [e, e.points]));
+    this.home?.saw(me, order.indexOf(me) + 1);
     n.record(order.map(who), new Set(order.filter((c) => c.wrecked).map(who)));
     return this.after() ?? {
       title: `${ev.title.split(':')[0]}: P${order.indexOf(me) + 1}`, again: n.pitting ? 'TO THE PITS' : 'NO PITS: ON TO THE NEXT', menu: this.home ? 'MENU: IT WILL KEEP' : 'QUIT NIGHT',
@@ -148,6 +155,7 @@ export class BangerNight implements Series {
     if (own === 'again') return own;
     const order = ranked(j, run, this.others), who = order.map((m) => n.entrants.findIndex((e) => (m.mine ? e.isPlayer : e.name === m.name)));
     const had = n.entrants.map((e) => e.points);
+    this.home?.saw(me, order.findIndex((m) => m.mine) + 1);
     n.record(who, new Set(me.wrecked ? [0] : []));
     return this.after() ?? {
       title: `${ev.title.split(':')[0]}: P${order.findIndex((m) => m.mine) + 1}`, again: n.pitting ? 'TO THE PITS' : 'NO PITS: ON TO THE NEXT', menu: this.home ? 'MENU: IT WILL KEEP' : 'QUIT NIGHT',

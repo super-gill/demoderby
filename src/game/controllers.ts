@@ -13,6 +13,8 @@ export class Keyboard {
   pressed = new Set<string>();
   constructor() {
     addEventListener('keydown', (e) => {
+      // (somebody writing something needs their spaces)
+      if (e.target instanceof HTMLTextAreaElement || (e.target instanceof HTMLInputElement && e.target.type === 'text')) return;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(e.code)) e.preventDefault();
       if (!this.down.has(e.code)) this.pressed.add(e.code);
       this.down.add(e.code);

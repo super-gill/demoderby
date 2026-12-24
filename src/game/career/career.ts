@@ -10,15 +10,19 @@ import { BANGER_NIGHT, Entrant, Night, jobsFor, pullOut, restBetweenEvents, zone
 import { NONE } from '../events/challenges';
 import { CHALLENGES, DISCIPLINES, DUELS, Discipline, GOING_UP, LEAGUES, LEAGUE_POSTERS, LEGENDS, Poster, ROUNDS, SUITS, SeasonEnd, TIERS, Table, YOU, placeIn, regulars, score, standings, unseen } from './leagues';
 import { FAMILIES, Part, SHOPS, SlotId, familyOf, fits, inSlot, partById, sensible, without, withPart } from './parts';
+import type { SimEvent, World } from '../../sim/world';
+import type { Car } from '../../sim/car';
+import { Livery, Spot, showing } from '../../sim/livery';
+import { Deal, KEEN, Paid, SPONSORS, SPOTS, SULK, Sponsor, TERM, Tally, Team, Watcher, bonusOf, freshTeam, goodTeam, nothing, ownSticker, paysFor, rateOf, sponsorOf, targetOf } from './sponsors';
 import { PackedDamage, packDamage, refit, unpackDamage } from './save';
 
 /** Something of the player's, standing in the garage */
-export interface Owned { key: number; model: CarModel; paint: string; loadout: Loadout; damage: Damage; /** what it is worth in one piece, £ */ worth: number }
+export interface Owned { key: number; model: CarModel; paint: string; loadout: Loadout; damage: Damage; /** what it is worth in one piece, £ */ worth: number; /** kept out of the team colours, or put in them. Left alone, only the legends are kept out */ plain?: boolean }
 
 /** what an event came to, for the results */
-export interface Report { place: number; prize: number; borrowed: boolean; /** the place is a medal */ medal?: boolean; lost?: { name: string; back: number; saved: number }; folded?: string; won?: Owned; rank?: string; /** in a league: points for it, and where that leaves them */ points?: number; standing?: number }
+export interface Report { place: number; prize: number; borrowed: boolean; /** the place is a medal */ medal?: boolean; lost?: { name: string; back: number; saved: number }; folded?: string; won?: Owned; rank?: string; /** in a league: points for it, and where that leaves them */ points?: number; standing?: number; /** what each of the sponsors made of it */ sponsors?: Paid[] }
 
-interface SavedCar { key: number; model: string; paint: string; loadout: Loadout; damage: PackedDamage; worth: number }
+interface SavedCar { key: number; model: string; paint: string; loadout: Loadout; damage: PackedDamage; worth: number; plain?: boolean }
 interface SavedEntrant { name: string; model: string; color: string; number: number; loadout: Loadout; damage: PackedDamage; pers?: Personality; tag?: string; isPlayer: boolean; points: number; places: string[] }
 interface SavedNight { /** which of them, or in old saves the open one */ poster?: string; idx: number; live: boolean; car: number | null; entrants: SavedEntrant[] }
 interface Saved {
@@ -28,6 +32,8 @@ interface Saved {
   medals?: Record<string, number>;
   /** the leagues won outright, and which garage it is. Not in older saves */
   crowns?: Discipline[]; home?: number;
+  /** the sponsors: who is on it, how much each has been let please, who is not talking until which week, and what has been counted so far today. None of it in older saves */
+  deals?: Deal[]; keen?: Record<string, number>; sulk?: Record<string, number>; tally?: Tally; team?: Team;
   /** entered and not finished */
   out?: { poster: string; car: number | null };
   night?: SavedNight;
@@ -46,6 +52,8 @@ export const GARAGES: { plan: RoomPlan; cost: number }[] = [{ plan: LOCKUP, cost
 const TOWED = ['BANK HOLIDAY GETAWAY', 'BANGER NIGHT', 'SCRAPHEAP OPEN'];
 /** for a duel there is not much for coming second */
 const DUEL_LOST = 0.1;
+/** not among the first three of anything */
+const NOWHERE = 99;
 /** share of the purse for coming in there, and for anybody after that */
 const SHARE = [1, 0.6, 0.4, 0.3, 0.25], REST = 0.2;
 /** what a medal pays, and petrol money for going home without one */
@@ -147,6 +155,13 @@ export class Career {
   move() { const g = this.bigger; if (!g || !this.pay(g.cost)) return false; this.home++; this.save(); return true; }
   /** the best medal from each challenge, by its poster */
   medals: Record<string, number> = {};
+  /** what is on everything they own */
+  team: Team = freshTeam();
+  deals: Deal[] = [];
+  private keen: Record<string, number> = {}; private sulk: Record<string, number> = {};
+  /** what the sponsors have seen today */
+  tally = nothing();
+  private eyes?: { w: World; see: Watcher };
   /** how the last event went */
   last?: Report;
   private next = 1; private sold: number[] = []; private out?: Saved['out'];
@@ -163,11 +178,13 @@ export class Career {
     const c = new Career(store, s.seed || 1), find = (id: string) => EVERYTHING.find((m) => m.id === id);
     try {
       Object.assign(c, { week: s.week, cash: s.cash, wins: s.wins || 0, nights: s.nights || 0, log: s.log ?? [], shelf: (s.shelf ?? []).flatMap((id) => partById(id) ?? []), next: s.next, sold: s.sold ?? [], out: s.out, pick: s.pick, start: s.start ?? Math.max(2, s.week), season: s.season ?? 1, ended: s.ended, medals: { ...s.medals }, crowns: DISCIPLINES.filter((d) => s.crowns?.includes(d)), home: GARAGES[s.home ?? 0] ? s.home ?? 0 : 0 });
+      c.team = goodTeam(s.team); c.keen = { ...s.keen }; c.sulk = { ...s.sulk }; c.tally = { ...nothing(), ...s.tally };
+      c.deals = (s.deals ?? []).filter((q, i, all) => sponsorOf(q.id) && SPOTS.some((p) => p.id === q.spot) && all.findIndex((o) => o.spot === q.spot) === i && q.left > 0).map((q) => ({ id: q.id, spot: q.spot, left: q.left, got: q.got || 0, keen: q.keen || 0 }));
       for (const d of DISCIPLINES) { const t = s.tables?.[d]; if (t && LEAGUES[d][t.tier]) c.tables[d] = { tier: t.tier, points: { ...t.points } }; }
       for (const o of s.cars) {
         const model = find(o.model), loadout = sensible(o.loadout);
         // a vehicle that is no longer in the game is paid for
-        if (model) c.cars.push({ key: o.key, model, paint: o.paint, loadout, damage: unpackDamage(o.damage ?? {}, loadout, model), worth: o.worth });
+        if (model) c.cars.push({ key: o.key, model, paint: o.paint, loadout, damage: unpackDamage(o.damage ?? {}, loadout, model), worth: o.worth, ...(o.plain !== undefined && { plain: o.plain }) });
         else c.cash += o.worth || 0;
       }
       if (s.night) {
@@ -197,8 +214,8 @@ export class Career {
   text(): string {
     const n = this.night, s: Saved = {
       v: 1, seed: this.seed, week: this.week, cash: this.cash, pick: this.pick, next: this.next, sold: this.sold, shelf: this.shelf.map((p) => p.id), wins: this.wins, nights: this.nights, log: this.log.slice(-30), out: this.out,
-      cars: this.cars.map((c) => ({ key: c.key, model: c.model.id, paint: c.paint, loadout: c.loadout, damage: packDamage(c.damage), worth: c.worth })),
-      start: this.start, season: this.season, tables: this.tables, ended: this.ended, medals: this.medals, crowns: this.crowns, home: this.home,
+      cars: this.cars.map((c) => ({ key: c.key, model: c.model.id, paint: c.paint, loadout: c.loadout, damage: packDamage(c.damage), worth: c.worth, plain: c.plain })),
+      start: this.start, season: this.season, tables: this.tables, ended: this.ended, medals: this.medals, crowns: this.crowns, home: this.home, team: this.team, deals: this.deals, keen: this.keen, sulk: this.sulk, tally: this.out || n ? this.tally : undefined,
       night: n && { poster: n.poster.id, idx: n.night.idx, live: n.live, car: n.car, entrants: n.night.entrants.map((e) => ({ ...e, model: e.model.id, damage: packDamage(e.damage) })) },
     };
     return JSON.stringify(s);
@@ -278,7 +295,7 @@ export class Career {
   /** off to it, in something of theirs or something borrowed */
   enter(p: Poster, car: Owned | null) {
     if (car) this.pick = car.key;
-    this.missed = undefined;
+    this.missed = undefined; this.tally = nothing(); this.eyes = undefined;
     if (p.def) this.out = { poster: p.id, car: car?.key ?? null };
     else {
       const c = car ?? this.loan(p);
@@ -291,6 +308,7 @@ export class Career {
   /** how it went. `d` is what is left of what they drove, unless it was borrowed, and `order` who came where, if anybody saw */
   finish(p: Poster, key: number | null, place: number, d: Damage | null, order?: string[]): Report {
     const c = this.car(key), out: Report = { place, prize: this.prize(p, place, !c), borrowed: !c, medal: p.medals };
+    if (c) out.sponsors = this.settle(c, d, p.tier);
     if (c && d) {
       c.damage = refit(d, c.loadout);
       if (c.damage.chassis > 0) crewFix(c.damage);
@@ -312,6 +330,50 @@ export class Career {
     this.save();
     return out;
   }
+  // --- the sponsors ---
+  /** somebody is always counting. Once a frame, with whatever has happened since the last time */
+  watch(w: World, me: Car, events: SimEvent[]) { if (this.eyes?.w !== w) this.eyes = { w, see: new Watcher(this.tally) }; this.eyes.see.see(w, me, events); }
+  /** one event over, of however many there are in it, and where they came */
+  saw(me: Car, place: number, p?: Poster) { (this.eyes?.see ?? new Watcher(this.tally)).end(me, me.towing, p?.against ? NOWHERE : place); this.eyes = undefined; }
+  /** how many places there are to sell: one to begin with, another after a banger night win or a whole season, and all of them from a Regional league up */
+  get places() { return !this.log.length ? 0 : this.best ? 3 : this.nights || this.season > 1 ? 2 : 1; }
+  /** everybody who might pay, given what they do */
+  get callers() { return SPONSORS.filter((s) => !s.knows || s.knows.some((d) => (this.tables[d]?.tier ?? -1) >= (s.from ?? 0))); }
+  /** what somebody would offer today, or how many weeks they are not talking for */
+  offer(s: Sponsor) { const keen = this.keen[s.id] ?? 0; return { keen, weeks: Math.max(0, (this.sulk[s.id] ?? 0) - this.week), rate: rateOf(s, keen, this.best), target: targetOf(s, keen), bonus: bonusOf(s, keen, this.best) }; }
+  dealOn(spot: Spot) { return this.deals.find((d) => d.spot === spot); }
+  sign(id: string, spot: Spot) {
+    const s = sponsorOf(id);
+    if (!s || !this.callers.includes(s) || this.offer(s).weeks || this.dealOn(spot) || this.deals.some((d) => d.id === id) || this.deals.length >= this.places) return false;
+    this.deals.push({ id, spot, left: TERM, got: 0, keen: this.keen[id] ?? 0 }); this.save();
+    return true;
+  }
+  /** torn up early, or not kept to. Either way they take it badly */
+  drop(id: string) { const d = this.deals.find((q) => q.id === id); if (!d) return; this.deals = this.deals.filter((q) => q !== d); this.keen[id] = Math.max(0, d.keen - 1); this.sulk[id] = this.week + SULK; this.save(); }
+  /** everybody on it pays for what they saw, as long as they could be read at the end of it */
+  private settle(c: Owned, d: Damage | null, tier: number): Paid[] {
+    return [...this.deals].map((q) => {
+      const s = sponsorOf(q.id)!, on = d ? showing(c.model, d, q.spot) : 0, n = on ? Math.min(s.most, Math.round(this.tally[s.wants] * 10) / 10) : 0, out: Paid = { id: q.id, n, paid: round5(n * rateOf(s, q.keen, tier) * paysFor(q.spot) * on), ...(on < 1 && { off: 1 - on }) };
+      q.got = Math.round((q.got + n) * 10) / 10; q.left--;
+      if (q.got >= targetOf(s, q.keen)) {
+        // they stay, and there is more in it next time
+        out.ended = 'happy'; out.bonus = bonusOf(s, q.keen, this.best) * paysFor(q.spot);
+        q.keen = this.keen[q.id] = Math.min(KEEN, q.keen + 1); q.got = 0; q.left = TERM;
+      } else if (q.left <= 0) { out.ended = 'gone'; this.drop(q.id); }
+      this.cash += out.paid + (out.bonus ?? 0);
+      return out;
+    });
+  }
+  /** what goes on something of theirs */
+  isPlain(c: Owned) { return c.plain ?? this.keeps(c); }
+  liveryOf(c: Owned): Livery {
+    const plain = this.isPlain(c), own = plain ? undefined : ownSticker(this.team);
+    return { pattern: plain ? 'none' : this.team.pattern, trim: this.team.trim, stickers: { ...(own && { sides: own }), ...Object.fromEntries(this.deals.map((d) => [d.spot, sponsorOf(d.id)!.sticker])) } };
+  }
+  /** done up to go out, or to stand about in the garage. Nothing goes on what is only borrowed but the number */
+  dress(v: Car, c: Owned | null | undefined) { v.number = this.team.number; v.livery = c ? this.liveryOf(c) : undefined; }
+  brand(t: Partial<Team>) { this.team = goodTeam({ ...this.team, ...t }); this.save(); }
+
   finishNight() { const { poster, night, car } = this.night!, all = night.standings(); return this.finish(poster, car, all.findIndex((e) => e.isPlayer) + 1, night.player.damage, all.map((e) => e.name)); }
 
   /** every league has its event, whether the player was at it or not */
