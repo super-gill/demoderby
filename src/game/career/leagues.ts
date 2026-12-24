@@ -362,7 +362,7 @@ export const CHALLENGES: Record<Discipline, Poster[]> = {
   tanks: [
     alone(0, 'tank', 500, UP_AND_OVER, 'The Crush Yard, and nineteen cars in it. Flatten all of them in 2:10 for bronze, 1:35 for silver, 1:15 for gold.'),
     alone(1, 'racer', 1200, TRACK_RECORD, 'Two laps of the sand quarry on your own. Bronze under 1:40, silver under 1:28, gold under 1:22.'),
-    alone(2, 'racer', 3000, MILL_POND, 'Straight across the Mill Pond and out the other side. Bronze for leaving it at 55 km/h, silver 66, gold 72.'),
+    alone(2, 'racer', 3000, MILL_POND, 'Straight across the Mill Pond and out the other side. Bronze for leaving it at 55 km/h, silver 64, gold 70.'),
   ],
 };
 const champion = (name: string, model: CarModel, color: string, number: number, loadout: Partial<Loadout> = {}): Regular => ({ name, model, color, number, loadout: { ...DEFAULT_LOADOUT, ...loadout }, pers: rollPersonality(new Rng(number), { skill: 0.97, aggression: 0.85, consistency: 0.95 }) });
@@ -381,7 +381,7 @@ export const DUELS: Record<Discipline, Poster[]> = {
     { id: 'barryduel', title: 'LAST ORDERS AT THE VAN', blurb: 'Frank Furter has shut the hatch and started Fat Barry. Crushing, a sprint and more crushing. First to win two.', wants: 'monster', purse: 7500, tier: 3, level: 1, program: bestOf('LAST ORDERS AT THE VAN', ['crushshow', 'CRUSHING'], ['lanes', 'SPRINT'], ['crushshow', 'CRUSHING']), against: FRANK },
   ],
   caravans: [{ id: 'duchessduel', title: 'NO HANGERS ON', blurb: 'June Petrov tows a caravan behind a coach called Duchess, and has never lost either. A derby, a race round the oval, a derby. First to win two.', wants: 'tower', purse: 5000, tier: 3, level: 1, program: bestOf('NO HANGERS ON', ['towpit', 'LAST ONE TOWING'], ['caravans', 'THE OVAL', 3], ['towpit', 'LAST ONE TOWING']), against: JUNE }],
-  tanks: [{ id: 'agathaduel', title: 'OLDER AND WIDER', blurb: 'Mags Kowal has something over a hundred years old and as long as a bus, and says it still crushes. Scrap metal, a lap of the oval in each other\'s way, and scrap metal again. First to win two.', wants: 'tank', purse: 10000, tier: 3, level: 1, program: bestOf('OLDER AND WIDER', ['scrapmetal', 'SCRAP METAL'], ['oval', 'THE OVAL', 2], ['scrapmetal', 'SCRAP METAL']), against: MAGS }],
+  tanks: [{ id: 'agathaduel', title: 'OLDER AND WIDER', blurb: 'Mags Kowal has something over a hundred years old and as long as a bus, and says it still crushes. Scrap metal, a lap of the oval in each other\'s way, and scrap metal again. First to win two.', wants: 'tank', purse: 10000, tier: 3, level: 0.9, program: bestOf('OLDER AND WIDER', ['scrapmetal', 'SCRAP METAL'], ['oval', 'THE OVAL', 2], ['scrapmetal', 'SCRAP METAL']), against: MAGS }],
 };
 export const LEGENDS = DISCIPLINES.flatMap((d) => DUELS[d].map((p) => p.against!.model));
 export const LEAGUE_POSTERS = DISCIPLINES.flatMap((d) => LEAGUES[d].flatMap((l) => [...l.rounds, l.final]));

@@ -129,9 +129,11 @@ if (how === 'parts') {
   if (+from) c.tables.bangers!.tier = +from;
   if (d === 'offroad') { c.cash += 5000; c.scrap(c.cars[0]); c.buyNew(+from > 1 ? 'dustdevil' : +from ? 'magpie' : 'gnat'); c.tables.offroad!.tier = +from; }
   if (d === 'monsters') { c.cash += 5000; c.scrap(c.cars[0]); c.buyNew('ethel'); c.tables.monsters!.tier = +from; }
-  if (d === 'tanks') { c.cash += 9000; c.scrap(c.cars[0]); c.move(); c.buyNew('mabel'); c.buyNew('maisie'); c.tables.tanks = { tier: +from, points: {} }; }
+  if (d === 'tanks') { c.cash += 12000; c.scrap(c.cars[0]); c.move(); c.buyNew('mabel'); c.buyNew('maisie'); c.tables.tanks = { tier: +from, points: {} }; }
   if (d === 'caravans') { c.cash += 5000; c.tables.caravans = { tier: +from, points: {} }; }
   c.cash = 600 * (1 + +from);
+  // (a fraction of a season is only the end of it: 0.1 is the championship and nothing else)
+  if (+weeks < 1) c.start = c.week - ROUNDS + Math.ceil(+weeks * ROUNDS);
   for (let i = 0; i < +weeks * ROUNDS; i++) {
     const p = c.leagueEvent(d)!, cars = c.cars.filter((o) => SUITS[p.wants].models.includes(o.model));
     if (!cars.length && (p.wants === 'banger' || p.wants === 'tower')) { const l = c.lot().findIndex((q) => q.car.worth <= c.cash); if (l >= 0) c.buy(l); }
@@ -277,7 +279,7 @@ if (how === 'parts') {
     if (p.program) { const n = x.night!.night; n.record([0, 1], new Set()); ok('first to two', !n.done && n.pitting && n.entrants.length === 2); n.record([1, 0], new Set()); n.record([0, 1], new Set()); ok('and that is that', n.done); }
     const y = Career.load(shelf(), x.text())!, won = p.program ? y.finishNight() : x.finish(p, null, 1, null), z = p.program ? y : x;
     ok(`${d}: won for good`, won.won?.model === p.against!.model && z.cars.some((c) => c.model === p.against!.model) && !z.posters().includes(p) && (z.scrap(z.cars.find((c) => z.keeps(c))!), z.cars.some((c) => z.keeps(c))), won);
-    ok(`${d}: and it can be raced`, z.entries(d === 'bangers' ? NATIONAL : LEAGUES[d][2].rounds[0]).some((c) => z.keeps(c)));
+    ok(`${d}: and it can be raced`, z.entries(d === 'bangers' ? NATIONAL : LEAGUES[d][d === 'tanks' ? 0 : 2].rounds[0]).some((c) => z.keeps(c)));
     z.cash = 5000; ok('a bigger place', z.move() && z.room.bays.length === 6 && !z.move() && Career.load(shelf(), z.text())!.room.bays.length === 6 && z.crowns.length === 1);
   }
   // the two that come of getting somewhere, one at a time, and not before
@@ -293,7 +295,7 @@ if (how === 'parts') {
   // every event there is, for a couple of seconds
   again.cash = 5000; again.buy(0);
   const seen = new Set<string>();
-  for (const tier of [0, 1, 2, 3]) for (let i = 0; i < 40; i++) { for (const d of DISCIPLINES) again.tables[d] = { tier: Math.min(tier, LEAGUES[d].length - 1), points: again.tables[d]?.points ?? {} }; const k = again.posters().findIndex((p) => p.def && !seen.has(p.id)); if (k < 0) { again.week++; if (again.round === 5) { again.start = again.week; again.season++; } continue; } seen.add(again.posters()[k].id); drive(again, k, false, 2); }
+  for (const tier of [0, 1, 2, 3]) for (let i = 0; i < 80; i++) { for (const d of DISCIPLINES) again.tables[d] = { tier: Math.min(tier, LEAGUES[d].length - 1), points: again.tables[d]?.points ?? {} }; const k = again.posters().findIndex((p) => p.def && !seen.has(p.id)); if (k < 0) { again.week++; if (again.round === 5) { again.start = again.week; again.season++; } continue; } seen.add(again.posters()[k].id); drive(again, k, false, 2); }
   const all = new Set(DISCIPLINES.flatMap((d) => [...LEAGUES[d].flatMap((l) => l.rounds), ...CHALLENGES[d]]).filter((p) => p.def).map((p) => p.id)), missed = [...all].filter((id) => !seen.has(id));
   ok('all of them seen', !missed.length, missed);
   ok('saved under its own name', !!store.get(CAREER_KEY));

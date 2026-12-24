@@ -273,7 +273,7 @@ export const SCRAP_METAL = inTurn(challenge(EDGE_YARD, 'scrapmetal', 'SCRAP META
 
 const POND: EventDef = { ...drive(PROVING, true), one: undefined, reset: 'start', wreckedHint: undefined, hint: 'R back to the start if stuck · T tune · Z/X zoom · Esc menu' };
 /** Straight across the Mill Pond, and how fast it comes out is what counts */
-export const MILL_POND = challenge(POND, 'millpond', 'FLAT OUT ACROSS THE MILL POND', 'STRAIGHT AHEAD AND DO NOT LIFT. YOUR SPEED AS YOU LEAVE THE WATER IS WHAT COUNTS', (w, me) => new Skim(w, me, [72, 66, 55]));
+export const MILL_POND = challenge(POND, 'millpond', 'FLAT OUT ACROSS THE MILL POND', 'STRAIGHT AHEAD AND DO NOT LIFT. YOUR SPEED AS YOU LEAVE THE WATER IS WHAT COUNTS', (w, me) => new Skim(w, me, [70, 64, 55]));
 export const SKIMMING = inTurn(challenge(POND, 'skimming', 'SKIMMING STONES', 'STRAIGHT ACROSS THE POND. YOUR SPEED AS YOU LEAVE THE WATER IS WHAT COUNTS', (w, me) => new Skim(w, me, [])), 'Off the water at', (c) => (c as Skim).best, (n) => `${n.toFixed(1)} km/h`, (skill, rng) => 50 + 22 * skill + 4 * luck(rng));
 /** Two laps of the sand quarry in something on tracks */
 export const TRACK_RECORD = challenge(alone(QUARRY, 2), 'trackrecord', 'TRACK RECORD', 'TWO LAPS OF THE SAND QUARRY AGAINST THE CLOCK', (w, me) => new Beat(w, me, [82, 88, 100]));
