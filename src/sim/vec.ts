@@ -6,6 +6,21 @@ export const sub = (a: Vec, b: Vec): Vec => ({ x: a.x - b.x, y: a.y - b.y });
 export const mul = (a: Vec, s: number): Vec => ({ x: a.x * s, y: a.y * s });
 export const dot = (a: Vec, b: Vec) => a.x * b.x + a.y * b.y;
 export const cross = (a: Vec, b: Vec) => a.x * b.y - a.y * b.x;
+/**
+ * `Math.hypot` of two or three numbers, worked out the same way as the browser does it, to the last bit, but without the cost of calling
+ * it. The physics asks tens of thousands of times a step
+ */
+export const hyp2 = (x: number, y: number) => {
+  const a = Math.abs(x), b = Math.abs(y), m = a > b ? a : b;
+  return m ? Math.sqrt((a / m) * (a / m) + (b / m) * (b / m)) * m : 0;
+};
+export const hyp3 = (x: number, y: number, z: number) => {
+  const a = Math.abs(x), b = Math.abs(y), c = Math.abs(z), n = a > b ? a : b, m = c > n ? c : n;
+  if (!m) return 0;
+  const p = (a / m) * (a / m), q = (b / m) * (b / m), sum = p + q;
+  // (it carries the rounding of each sum over to the next)
+  return Math.sqrt(sum + ((c / m) * (c / m) - (sum - p - q))) * m;
+};
 export const len = (a: Vec) => Math.hypot(a.x, a.y);
 export const norm = (a: Vec): Vec => {
   const l = Math.hypot(a.x, a.y) || 1;

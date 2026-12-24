@@ -1,6 +1,6 @@
 import { Ground, Jump, WallTop, BANK, humpAt, outlineOf, postTop, profileOf, wayOut } from './ground';
 import { V3, UP, unit3 } from './body';
-import { Vec } from './vec';
+import { Vec, hyp2 } from './vec';
 
 /** a way out of a block sideways: how far, and which way */
 export interface Exit { d: number; n: Vec }
@@ -77,7 +77,7 @@ function hump(j: Jump): Block {
 function wall(t: WallTop): Block {
   const n = t.poly.length, xs = t.poly.map((q) => q.x), ys = t.poly.map((q) => q.y);
   const area = t.poly.reduce((a, q, i) => { const r = t.poly[(i + 1) % n]; return a + q.x * r.y - r.x * q.y; }, 0), turn = Math.sign(area);
-  const sides = t.poly.map((a, i) => { const b = t.poly[(i + 1) % n], l = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { a, b, n: { x: ((b.y - a.y) / l) * turn, y: (-(b.x - a.x) / l) * turn } }; });
+  const sides = t.poly.map((a, i) => { const b = t.poly[(i + 1) % n], l = hyp2(b.x - a.x, b.y - a.y) || 1; return { a, b, n: { x: ((b.y - a.y) / l) * turn, y: (-(b.x - a.x) / l) * turn } }; });
   const line = outlineOf(t.poly), bank = !!t.bank;
   const convex = !t.bank && sides.every((e) => t.poly.every((q) => (q.x - e.a.x) * e.n.x + (q.y - e.a.y) * e.n.y < 1e-6));
   return {
@@ -128,7 +128,7 @@ export class Land {
     const blocks = this.blocks.filter((b) => {
       if (b.fence === undefined) return x > b.box[0] - r && y > b.box[1] - r && x < b.box[2] + r && y < b.box[3] + r;
       // a fence is solid outside its line: near it is anywhere not well inside
-      return b.top(x, y) > 0 || b.rim.some(({ a: p, b: q }) => { if ((p[0] < x0 && q[0] < x0) || (p[0] > x1 && q[0] > x1) || (p[1] < y0 && q[1] < y0) || (p[1] > y1 && q[1] > y1)) return false; const ex = q[0] - p[0], ey = q[1] - p[1], u = Math.max(0, Math.min(1, ((x - p[0]) * ex + (y - p[1]) * ey) / (ex * ex + ey * ey || 1))); return Math.hypot(p[0] + ex * u - x, p[1] + ey * u - y) < r; });
+      return b.top(x, y) > 0 || b.rim.some(({ a: p, b: q }) => { if ((p[0] < x0 && q[0] < x0) || (p[0] > x1 && q[0] > x1) || (p[1] < y0 && q[1] < y0) || (p[1] > y1 && q[1] > y1)) return false; const ex = q[0] - p[0], ey = q[1] - p[1], u = Math.max(0, Math.min(1, ((x - p[0]) * ex + (y - p[1]) * ey) / (ex * ex + ey * ey || 1))); return hyp2(p[0] + ex * u - x, p[1] + ey * u - y) < r; });
     });
     return { blocks, bare: !blocks.length && (!this.arena.terrain || this.arena.terrain.level(x, y, r)) };
   }

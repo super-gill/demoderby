@@ -1,7 +1,7 @@
 import type { Body, V3 } from './body';
 import type { Car } from './car';
 import type { Wheels } from './wheels';
-import { Vec, clamp } from './vec';
+import { Vec, clamp, hyp2 } from './vec';
 
 /** Something thick or thin enough to drive into. All of it is what the stuff is like, never who is in it */
 export interface Liquid {
@@ -99,7 +99,7 @@ export function wade(c: Car, body: Body, gear: Wheels, pools: Pool[], reach: num
   const { p } = body, near = pools.filter((q) => p[0] > q.box[0] - reach && p[1] > q.box[1] - reach && p[0] < q.box[2] + reach && p[1] < q.box[3] + reach && p[2] - reach < q.level);
   if (!near.length) return null;
   let soak: Soak | null = null;
-  const flat = Math.hypot(body.F[0], body.F[1]) || 1, ahead = body.F[0] / flat, across = body.F[1] / flat, rows = gear.spec.axles.length * 2;
+  const flat = hyp2(body.F[0], body.F[1]) || 1, ahead = body.F[0] / flat, across = body.F[1] / flat, rows = gear.spec.axles.length * 2;
   for (const q of partsOf(c, gear)) {
     const r = body.out(q.x, q.y, q.z), x = p[0] + r[0], y = p[1] + r[1], on = near.find((o) => inPool(o, x, y));
     if (!on) continue;
@@ -108,7 +108,7 @@ export function wade(c: Car, body: Body, gear: Wheels, pools: Pool[], reach: num
     if (deep <= 0) continue;
     // (a wheel that is steered goes, paddles and drags the way it is pointing, which is all there is to steer by when it floats)
     const st = q.tread >= 0 ? gear.steered[q.tread] : 0, cs = Math.cos(st), sn = Math.sin(st), fx = ahead * cs - across * sn, fy = across * cs + ahead * sn;
-    const { heavy, stiff, drag, lift, paddle } = LIQUIDS[on.of], v = body.at(r), along = v[0] * fx + v[1] * fy, side = v[1] * fx - v[0] * fy, fast = Math.hypot(along, side);
+    const { heavy, stiff, drag, lift, paddle } = LIQUIDS[on.of], v = body.at(r), along = v[0] * fx + v[1] * fy, side = v[1] * fx - v[0] * fy, fast = hyp2(along, side);
     const area = q.long * q.wide, under = Math.min(deep, q.tall), wet = Math.min(1, deep / FULL), press = 0.5 * heavy;
     soak ??= { pool: on, deep: 0, borne: 0, held: 0, slap: 0, work: 0 };
     if (deep > soak.deep) { soak.deep = deep; soak.pool = on; }

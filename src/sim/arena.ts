@@ -1,7 +1,7 @@
 import type { CarClass } from './data';
 import { type Barrier, type Ground, type Jump, type Post, type WallTop, BANK, WALL_STEP, boundsOf, clamp01, ellipse, fence, pointInPoly, postTop, roundedRect, softDirt, softFloor } from './ground';
 import type { RoomPlan } from './room';
-import { Vec } from './vec';
+import { Vec, hyp2 } from './vec';
 
 export * from './ground';
 
@@ -245,7 +245,7 @@ function spline(ctrl: Vec[], step: number): Vec[] {
   const n = ctrl.length;
   for (let i = 0; i < n; i++) {
     const p0 = ctrl[(i + n - 1) % n], p1 = ctrl[i], p2 = ctrl[(i + 1) % n], p3 = ctrl[(i + 2) % n];
-    const segs = Math.max(2, Math.ceil(Math.hypot(p2.x - p1.x, p2.y - p1.y) / step));
+    const segs = Math.max(2, Math.ceil(hyp2(p2.x - p1.x, p2.y - p1.y) / step));
     for (let k = 0; k < segs; k++) {
       const t = k / segs, t2 = t * t, t3 = t2 * t;
       const f = (a: number, b: number, c: number, d: number) => 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
@@ -259,7 +259,7 @@ export function offsetLine(line: Vec[], d: number): Vec[] {
   const n = line.length;
   return line.map((p, i) => {
     const a = line[(i + n - 1) % n], b = line[(i + 1) % n];
-    const tx = b.x - a.x, ty = b.y - a.y, l = Math.hypot(tx, ty) || 1;
+    const tx = b.x - a.x, ty = b.y - a.y, l = hyp2(tx, ty) || 1;
     return { x: p.x - (ty / l) * d, y: p.y + (tx / l) * d };
   });
 }
@@ -273,7 +273,7 @@ export function distToLine(line: Vec[], p: Vec) {
     const dx = a.x + ex * t - p.x, dy = a.y + ey * t - p.y;
     // (plainly further than the nearest so far)
     if (dx * dx + dy * dy > near) continue;
-    const d = Math.hypot(dx, dy);
+    const d = hyp2(dx, dy);
     if (d < best) { best = d; near = d * d * (1 + 1e-9); idx = i; }
   }
   return { d: best, idx };
@@ -288,7 +288,7 @@ export function distToLineNear(line: Vec[], p: Vec, idx: number, win = 14) {
     const a = line[i], b = line[(i + 1) % n];
     const ex = b.x - a.x, ey = b.y - a.y;
     const t = clamp01(((p.x - a.x) * ex + (p.y - a.y) * ey) / (ex * ex + ey * ey || 1));
-    const d = Math.hypot(a.x + ex * t - p.x, a.y + ey * t - p.y);
+    const d = hyp2(a.x + ex * t - p.x, a.y + ey * t - p.y);
     if (d < best) { best = d; bi = i; }
   }
   return { d: best, idx: bi };
@@ -300,12 +300,12 @@ export function resample(pts: Vec[], step: number): Vec[] {
   let carry = 0;
   for (let i = 0; i < pts.length; i++) {
     const a = pts[i], b = pts[(i + 1) % pts.length];
-    const l = Math.hypot(b.x - a.x, b.y - a.y);
+    const l = hyp2(b.x - a.x, b.y - a.y);
     let t = step - carry;
     while (t <= l) { out.push({ x: a.x + ((b.x - a.x) * t) / l, y: a.y + ((b.y - a.y) * t) / l }); t += step; }
     carry = l - (t - step);
   }
-  if (Math.hypot(out[out.length - 1].x - out[0].x, out[out.length - 1].y - out[0].y) < step * 0.5) out.pop();
+  if (hyp2(out[out.length - 1].x - out[0].x, out[out.length - 1].y - out[0].y) < step * 0.5) out.pop();
   return out;
 }
 
@@ -402,7 +402,7 @@ function buildTrack(id: string, name: string, line: Vec[], width: number, opts: 
     const colors = outer ? BARRIER : ['#26262a', '#36363a'];
     for (let k = 0; k < ring.length; k++) {
       const a = ring[k], b = ring[(k + 1) % ring.length];
-      const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1;
+      const dx = b.x - a.x, dy = b.y - a.y, l = hyp2(dx, dy) || 1;
       let nrm = { x: -dy / l, y: dx / l };
       const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
       // normal points into the track
@@ -413,7 +413,7 @@ function buildTrack(id: string, name: string, line: Vec[], width: number, opts: 
   // where the line passes over itself
   const crossings: { a: number; b: number; p: Vec }[] = [];
   for (let i = 0; i < n; i++) for (let j = i + Math.floor(n / 4); j < n - Math.floor(n / 4) + i && j < n; j++) {
-    const d = Math.hypot(line[i].x - line[j].x, line[i].y - line[j].y);
+    const d = hyp2(line[i].x - line[j].x, line[i].y - line[j].y);
     if (d < 1.5 && !crossings.some((c) => Math.abs(c.a - i) < 10)) crossings.push({ a: i, b: j, p: { x: (line[i].x + line[j].x) / 2, y: (line[i].y + line[j].y) / 2 } });
   }
   // start grid behind the line
@@ -421,18 +421,18 @@ function buildTrack(id: string, name: string, line: Vec[], width: number, opts: 
   const outerRing = loops[0];
   const jumps: Jump[] = (opts.jumps ?? []).map((i) => {
     const a = line[(i + n - 1) % n], b = line[(i + 1) % n];
-    const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const l = hyp2(b.x - a.x, b.y - a.y) || 1;
     return { p: line[i], dir: { x: (b.x - a.x) / l, y: (b.y - a.y) / l }, width: width + 2, up: 5.5, down: 16, height: 0.95 };
   });
   const tarmac = opts.tarmac;
   const onTarmac = (idx: number) => !!tarmac?.some(([a, b]) => (a <= b ? idx >= a && idx <= b : idx >= a || idx <= b));
   // the dirt between the edges can rut, but not the tarmac or where it starts and stops
-  const seams = (tarmac ?? []).flatMap(([a, b]) => [a, (b + 1) % n]).map((i) => { const p = line[i], q = line[(i + 1) % n], l = Math.hypot(q.x - p.x, q.y - p.y); return { p, x: (q.x - p.x) / l, y: (q.y - p.y) / l }; });
+  const seams = (tarmac ?? []).flatMap(([a, b]) => [a, (b + 1) % n]).map((i) => { const p = line[i], q = line[(i + 1) % n], l = hyp2(q.x - p.x, q.y - p.y); return { p, x: (q.x - p.x) / l, y: (q.y - p.y) / l }; });
   const terrain = opts.soft ? softDirt(boundsOf(outerRing), jumps, opts.soft, (x, y) => {
     const { d, idx } = distToLine(line, { x, y });
     if (d > width / 2 || onTarmac(idx)) return 0;
     let clear = width / 2 - d - 0.2;
-    for (const e of seams) if (Math.hypot(x - e.p.x, y - e.p.y) < width) clear = Math.min(clear, Math.abs((x - e.p.x) * e.x + (y - e.p.y) * e.y) - 0.2);
+    for (const e of seams) if (hyp2(x - e.p.x, y - e.p.y) < width) clear = Math.min(clear, Math.abs((x - e.p.x) * e.x + (y - e.p.y) * e.y) - 0.2);
     return clear;
   }) : undefined;
   return {
@@ -499,9 +499,9 @@ export function rallycross(soft = 0): Arena {
   ];
   const raw = resample(spline(ctrl, 1), 2);
   // start line partway down the tarmac straight so the grid sits on tarmac, not in the corner
-  const s0 = raw.reduce((bi, p, i) => (Math.hypot(p.x + 18, p.y + 35) < Math.hypot(raw[bi].x + 18, raw[bi].y + 35) ? i : bi), 0);
+  const s0 = raw.reduce((bi, p, i) => (hyp2(p.x + 18, p.y + 35) < hyp2(raw[bi].x + 18, raw[bi].y + 35) ? i : bi), 0);
   const line = [...raw.slice(s0), ...raw.slice(0, s0)];
-  const near = (x: number, y: number) => line.reduce((bi, p, i) => (Math.hypot(p.x - x, p.y - y) < Math.hypot(line[bi].x - x, line[bi].y - y) ? i : bi), 0);
+  const near = (x: number, y: number) => line.reduce((bi, p, i) => (hyp2(p.x - x, p.y - y) < hyp2(line[bi].x - x, line[bi].y - y) ? i : bi), 0);
   return buildTrack('rallycross', 'Rallycross', line, 13, {
     soft,
     jumps: [near(-59, 12)],

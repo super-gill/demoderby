@@ -1,8 +1,9 @@
+import { hyp3 } from './vec';
 /** Vectors in three dimensions: x and y along the ground, z up. */
 export type V3 = [number, number, number];
 export const dot3 = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 export const cross3 = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-export const unit3 = (a: V3): V3 => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+export const unit3 = (a: V3): V3 => { const l = hyp3(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 export const UP: V3 = [0, 0, 1];
 
 /**
@@ -78,7 +79,7 @@ export class Body {
     const same = Math.sqrt(held / (a[0] * a[0] * I[0] + a[1] * a[1] * I[1] + a[2] * a[2] * I[2] || 1));
     for (let k = 0; k < 3; k++) a[k] = Math.max(-12, Math.min(12, a[k] * same));
     this.w = this.out(a[0], a[1], a[2]);
-    const w = this.w, l = Math.hypot(w[0], w[1], w[2]), t = l * dt;
+    const w = this.w, l = hyp3(w[0], w[1], w[2]), t = l * dt;
     if (t < 1e-12) return;
     const u: V3 = [w[0] / l, w[1] / l, w[2] / l], c = Math.cos(t), s = Math.sin(t);
     const turn = (q: V3): V3 => { const x = cross3(u, q), d = dot3(u, q) * (1 - c); return [q[0] * c + x[0] * s + u[0] * d, q[1] * c + x[1] * s + u[1] * d, q[2] * c + x[2] * s + u[2] * d]; };

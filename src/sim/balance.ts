@@ -1,7 +1,7 @@
 import { dot3 } from './body';
 import { OFF_ROAD, OffRoad } from './model';
 import type { Rig } from './rig';
-import { clamp, lerp } from './vec';
+import { clamp, lerp, hyp2 } from './vec';
 import type { Pedals } from './wheels';
 
 /** up on one axle with a pedal down: how fast the driver lets the light end climb, and how fast to bring it back once off the pedal, rad/s */
@@ -91,7 +91,7 @@ export class Balance {
     const hold = way > 0 ? c.controls.throttle : c.controls.brake, other = way > 0 ? c.controls.brake : c.controls.throttle;
     if (this.resting || other) return out;
     // the axle it is up on: how far below the middle of its weight it touches the ground, and how far behind
-    const ax = gear.spec.axles[way > 0 ? gear.spec.axles.length - 1 : 0], hub = b.out(ax.x, 0, ax.radius - h.cgHeight), flat = Math.hypot(F[0], F[1]) || 1;
+    const ax = gear.spec.axles[way > 0 ? gear.spec.axles.length - 1 : 0], hub = b.out(ax.x, 0, ax.radius - h.cgHeight), flat = hyp2(F[0], F[1]) || 1;
     const tall = Math.max(0.5, ax.radius - hub[2]), arm = (-way * (hub[0] * F[0] + hub[1] * F[1])) / flat, rate = -way * dot3(b.w, Y);
     const need = (want: number) => ((m * this.how.spread[0] + m * arm * arm) * clamp(8 * (want - rate), -6, 6) + m * 9.81 * arm) / tall;
     if (hold) {
@@ -128,7 +128,7 @@ export class Balance {
     this.held = !on ? 0 : Math.abs(rate) > 0.7 ? this.held : this.held + dt;
     if (!on || !this.sure) { if (!on) this.laid = false; return; }
     // where it balances: its weight right over the edge of the tyres it is on
-    const foot = [0, 1, 2].map((k) => axles.reduce((q, _, i) => q + r.stand(i * 2 + low)[k], 0) / axles.length), across = [b.Y[0], b.Y[1]], flat = Math.hypot(across[0], across[1]) || 1;
+    const foot = [0, 1, 2].map((k) => axles.reduce((q, _, i) => q + r.stand(i * 2 + low)[k], 0) / axles.length), across = [b.Y[0], b.Y[1]], flat = hyp2(across[0], across[1]) || 1;
     const aside = (s * (-foot[0] * across[0] - foot[1] * across[1])) / flat, off = -Math.atan2(aside, -foot[2]);
     const v = Math.max(CRAWL, out.along), turn = stick > 0 ? stick * ROUND_OUT : laid ? stick * ROUND_LAID : stick * ROUND_IN, want = ctl.throttle ? -Math.atan(turn / 9.81) : -LET;
     const pull = clamp(-9.81 * Math.tan(clamp(off, -1, 1)) - (laid ? PULL_LAID : PULL) * (off - want) - (laid ? STILL_LAID : STILL) * rate, -HARD, HARD);

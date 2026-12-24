@@ -4,7 +4,7 @@ import { OFF_ROAD, Tracks, axlesAt, pairAt } from './model';
 import type { Tread } from './dirt';
 import type { Solid } from './solid';
 import { Handling } from './types';
-import { Vec, clamp, lerp } from './vec';
+import { Vec, clamp, lerp, hyp2 } from './vec';
 
 const G = 9.81, DEG = Math.PI / 180;
 
@@ -197,7 +197,7 @@ function truckOf(c: Car): Chassis {
         // round the outside of the last wheel, up to nearly level with its axle
         if (!next) { const o = at[k ? k - 1 : 1], from = Math.atan2(z - o[1], Math.abs(x - o[0])); for (let i = 0; i <= NOSE; i++) { const a = from + ((ROUND - from) * i) / NOSE; out.push([way * Math.sin(a) * R, Math.cos(a) * R]); } continue; }
         // pulled straight between two of the same size, so it runs the way their hubs do
-        const l = Math.hypot(next[0] - x, next[1] - z), f = (next[0] - x) / l, d = (z - next[1]) / l;
+        const l = hyp2(next[0] - x, next[1] - z), f = (next[0] - x) / l, d = (z - next[1]) / l;
         for (const u of [0.25, 0.5]) out.push([f * u * l - d * way * R, d * u * l + Math.abs(f) * R]);
       }
       return out;
@@ -207,7 +207,7 @@ function truckOf(c: Car): Chassis {
       const end = k === 0 ? t.ends[0] : k === xs.length - 1 ? t.ends[1] : null;
       return {
         x, y: s.wheelY, out: 0, radius: c.model.wheelRadius, width: s.tyreWidth, steer: 0, drive: 1 / xs.length, brake: 1 / xs.length, hand: true,
-        grip: x > 0 ? h.gripFront : h.gripRear, lock: 1, load: end ? 0 : each * (1 - (mid * (x - mid)) / wide), rated: each, up: end?.up, skin: skin[k], far: Math.max(...skin[k].map(([f, d]) => Math.hypot(f, d))), spring, damp, bar: 0, barDamp: 0,
+        grip: x > 0 ? h.gripFront : h.gripRear, lock: 1, load: end ? 0 : each * (1 - (mid * (x - mid)) / wide), rated: each, up: end?.up, skin: skin[k], far: Math.max(...skin[k].map(([f, d]) => hyp2(f, d))), spring, damp, bar: 0, barDamp: 0,
       };
     });
   };
@@ -315,7 +315,7 @@ export class Wheels implements Gear {
   step(c: Car, body: Body, dt: number, under: Under, flat: boolean, surface: number, pedals?: Pedals) {
     const { axles, droop, bump, rubber, back, blow, closing, opening, unsprung, round } = this.spec, h = c.handling, d = c.damage, H = h.cgHeight, { F, Y, Z } = body, m = c.mass;
     const ctl = c.wrecked ? { throttle: 0, brake: 0, steer: 0, handbrake: false } : pedals ? { ...c.controls, throttle: c.controls.throttle * pedals.throttle, brake: c.controls.brake * pedals.brake } : c.controls;
-    const vF = pedals ? pedals.along : dot3(body.v, F), vR = dot3(body.v, Y), speed = Math.hypot(body.v[0], body.v[1]);
+    const vF = pedals ? pedals.along : dot3(body.v, F), vR = dot3(body.v, Y), speed = hyp2(body.v[0], body.v[1]);
     const n = axles.length * 2;
     this.stops = [];
     this.slams = [];
@@ -394,7 +394,7 @@ export class Wheels implements Gear {
       if (soft && dot3(bn, Z) <= 0.6) soft = null;
       if (soft) {
         // a bank of loose dirt does not throw it up like a kerb: it rides up gently and ploughs through the rest
-        const v = body.at(best!), f = Math.max(0.3, dot3(bn, Z)), up = droop + Math.max(-droop, was[i]) + (Math.max(0, -dot3(v, bn) / f) + Math.hypot(v[0], v[1]) * PLOUGH) * dt + 0.001;
+        const v = body.at(best!), f = Math.max(0.3, dot3(bn, Z)), up = droop + Math.max(-droop, was[i]) + (Math.max(0, -dot3(v, bn) / f) + hyp2(v[0], v[1]) * PLOUGH) * dt + 0.001;
         if (most > up) { most = up; pen = most * f; }
       }
       const face = best ? dot3(bn, Z) : 0;
@@ -408,7 +408,7 @@ export class Wheels implements Gear {
       this.comp[i] = lifted - droop;
       if (best && !flat) {
         // an edge under the tyre: it rides up over it no faster than it is being driven at it, and that costs speed
-        const more = this.comp[i] - was[i] - Math.max(0, rate[i]) * dt - 0.001, most = Math.hypot(v[0], v[1]) * dt * CLIMB;
+        const more = this.comp[i] - was[i] - Math.max(0, rate[i]) * dt - 0.001, most = hyp2(v[0], v[1]) * dt * CLIMB;
         if (more > 0) { step[i] = Math.min(more, most); this.comp[i] -= more - step[i]; }
       }
       free.push(false);
@@ -534,17 +534,17 @@ export class Wheels implements Gear {
         // up on two side wheels the power is fed in gently, to leave them grip to steer back under it with
         if (pedals?.feather) feed[i] = clamp(feed[i], -most * pedals.feather, most * pedals.feather);
         // at a crawl it sits down in the hollow it has made, instead of rolling to and fro in it
-        const sat = under.press && !o && !want ? N * SITS * clamp(1 - Math.hypot(vl, vs), 0, 1) : 0;
+        const sat = under.press && !o && !want ? N * SITS * clamp(1 - hyp2(vl, vs), 0, 1) : 0;
         let Fx = feed[i] * flank - Math.sign(vl) * Math.min(hold, slow);
         const slip = Math.atan2(vs, Math.max(Math.abs(vl), 1.5)), q = Math.abs(slip) / h.peakSlip;
         const curve = q < 1 ? Math.sin((q * Math.PI) / 2) : Math.max(h.slideGrip, 1 - (1 - h.slideGrip) * Math.min(1, (q - 1) / 1.5));
         // the carcass takes a moment to wind up sideways, but a tyre slammed flat against the ground bites at once
         const slammed = Math.max(0, this.pressed[i] - 6 * ax.rated), pull = -Math.sign(slip) * curve * most * (belt ? belt.scrub : 1), quick = B > 0 ? slammed / Math.max(B, slammed) : 0;
         this.side[i] += (pull - this.side[i]) * quick;
-        this.side[i] += (pull - this.side[i]) * Math.min(1, (Math.hypot(vl, vs) * dt) / Math.max(0.05, h.relaxLength) + dt * 4);
+        this.side[i] += (pull - this.side[i]) * Math.min(1, (hyp2(vl, vs) * dt) / Math.max(0.05, h.relaxLength) + dt * 4);
         let Fy = this.side[i];
         // one lot of grip to share between pulling, braking and cornering
-        const tot = Math.hypot(Fx, Fy);
+        const tot = hyp2(Fx, Fy);
         if (tot > most && tot > 0) {
           const k = most / tot;
           if (Math.abs(Fx) > most * 0.5) ws.spin = 1 - k;
@@ -580,10 +580,10 @@ export class Wheels implements Gear {
           const k = clamp(FOLDS / N, 0.25, 1);
           o.body.push([-j[0], -j[1], -j[2]], [or![0] * k, or![1] * k, or![2] * k]);
         }
-        const along = Math.hypot(v[0], v[1]);
+        const along = hyp2(v[0], v[1]);
         if (under.press && !o && Math.abs(across[2]) < SKIMS) {
           // leaning over, it digs in with one edge of its tread
-          const l = Math.hypot(D[0], D[1]) || 1, edge = clamp((Math.abs(across[2]) - LEANT) / (SKIMS - LEANT), 0, 1);
+          const l = hyp2(D[0], D[1]) || 1, edge = clamp((Math.abs(across[2]) - LEANT) / (SKIMS - LEANT), 0, 1);
           const drag = under.press({
             x: lerp(mid[i].x, body.p[0] + r[0], edge), y: lerp(mid[i].y, body.p[1] + r[1], edge), dx: D[0] / l, dy: D[1] / l, width: ax.width * lerp(1, 0.4, edge), radius: ax.radius,
             load: N + this.pressed[i], moved: (along + Math.abs(rate[i])) * dt, rolled: vl * dt, spin: this.tread[i] - vl, slide: vs, dt,

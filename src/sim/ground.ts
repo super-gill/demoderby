@@ -1,7 +1,7 @@
 import { SoftGround } from './dirt';
 import type { Pool } from './pool';
 import { Terrain } from './terrain';
-import { Vec } from './vec';
+import { Vec, hyp2 } from './vec';
 
 /*
  * What a place is, as far as anything that touches it can tell. Part of the engine: places to drive belong to whoever is using it
@@ -99,14 +99,21 @@ class Outline {
   private x0 = Infinity; private y0 = Infinity; private x1 = -Infinity; private y1 = -Infinity;
   private nx: number; private ny: number;
   private squares: Uint8Array;
-  constructor(private poly: Vec[]) {
+  /** for each row of squares, the corners that the edges reaching into it start and end at: x, y, x, y */
+  private rows: number[][];
+  constructor(poly: Vec[]) {
     for (const p of poly) { this.x0 = Math.min(this.x0, p.x); this.y0 = Math.min(this.y0, p.y); this.x1 = Math.max(this.x1, p.x); this.y1 = Math.max(this.y1, p.y); }
     this.x0 -= SQUARE; this.y0 -= SQUARE; this.x1 += SQUARE; this.y1 += SQUARE;
     this.nx = Math.ceil((this.x1 - this.x0) / SQUARE); this.ny = Math.ceil((this.y1 - this.y0) / SQUARE);
     this.squares = new Uint8Array(this.nx * this.ny);
+    this.rows = Array.from({ length: this.ny }, () => []);
+    poly.forEach((b, k) => {
+      const a = poly[(k + 1) % poly.length], j1 = Math.floor((Math.max(a.y, b.y) + CLEAR - this.y0) / SQUARE);
+      for (let j = Math.floor((Math.min(a.y, b.y) - CLEAR - this.y0) / SQUARE); j <= j1; j++) this.rows[j].push(a.x, a.y, b.x, b.y);
+    });
     poly.forEach((a, k) => {
       // every square that the box round a short piece of the edge touches
-      const b = poly[(k + 1) % poly.length], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / SQUARE));
+      const b = poly[(k + 1) % poly.length], n = Math.max(1, Math.ceil(hyp2(b.x - a.x, b.y - a.y) / SQUARE));
       for (let q = 0; q < n; q++) {
         const px = a.x + ((b.x - a.x) * q) / n, py = a.y + ((b.y - a.y) * q) / n, qx = a.x + ((b.x - a.x) * (q + 1)) / n, qy = a.y + ((b.y - a.y) * (q + 1)) / n;
         const i1 = Math.floor((Math.max(px, qx) + CLEAR - this.x0) / SQUARE), j1 = Math.floor((Math.max(py, qy) + CLEAR - this.y0) / SQUARE);
@@ -118,8 +125,18 @@ class Outline {
     if (!(x > this.x0 && y > this.y0 && x < this.x1 && y < this.y1)) return false;
     const i = Math.floor((x - this.x0) / SQUARE), j = Math.floor((y - this.y0) / SQUARE), at = j * this.nx + i;
     let q = this.squares[at];
-    if (!q) q = this.squares[at] = pointInPoly({ x: this.x0 + (i + 0.5) * SQUARE, y: this.y0 + (j + 0.5) * SQUARE }, this.poly) ? IN : OUT;
-    return q === EDGE ? pointInPoly({ x, y }, this.poly) : q === IN;
+    if (!q) q = this.squares[at] = this.test(this.x0 + (i + 0.5) * SQUARE, this.y0 + (j + 0.5) * SQUARE, j) ? IN : OUT;
+    return q === EDGE ? this.test(x, y, j) : q === IN;
+  }
+  /** the same sum as `pointInPoly`, over the edges that can matter to that row */
+  private test(x: number, y: number, j: number) {
+    const e = this.rows[j];
+    let inside = false;
+    for (let k = 0; k < e.length; k += 4) {
+      const ax = e[k], ay = e[k + 1], bx = e[k + 2], by = e[k + 3];
+      if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) inside = !inside;
+    }
+    return inside;
   }
   /** is any of it within `r` of here on both axes, or any of what is outside it if `out`? Never wrongly no */
   near(x: number, y: number, r: number, out: boolean) {
@@ -147,7 +164,7 @@ export function wayOut(w: WallTop, p: Vec): { d: number; n: Vec } {
     const u = clamp01(((p.x - a.x) * ex + (p.y - a.y) * ey) / (ex * ex + ey * ey || 1)), dx = a.x + ex * u - p.x, dy = a.y + ey * u - p.y;
     // (plainly further than the nearest so far)
     if (dx * dx + dy * dy > near) continue;
-    const d = Math.hypot(dx, dy);
+    const d = hyp2(dx, dy);
     if (d < best) { best = d; near = d * d * (1 + 1e-9); if (d > 1e-6) n = { x: dx / d, y: dy / d }; }
   }
   return { d: best, n };
@@ -178,7 +195,7 @@ export function fence(pts: Vec[], facingIn: boolean, height: number): Barrier[] 
   const walls: Barrier[] = [];
   for (let i = 0; i < pts.length; i++) {
     const a = pts[i], b = pts[(i + 1) % pts.length];
-    const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy);
+    const dx = b.x - a.x, dy = b.y - a.y, l = hyp2(dx, dy);
     // left normal for ccw polygon points inside
     let n = { x: -dy / l, y: dx / l };
     if (!ccw) n = { x: -n.x, y: -n.y };
@@ -233,7 +250,7 @@ export function softDirt(b: ReturnType<typeof boundsOf>, jumps: Jump[], soft: nu
       const s = (x - j.p.x) * j.dir.x + (y - j.p.y) * j.dir.y, q = Math.abs((y - j.p.y) * j.dir.x - (x - j.p.x) * j.dir.y) - j.width / 2, end = (j.flat ?? 0) + j.down;
       // how wide its sloping sides are here
       const wing = j.side ? humpAt(j, { x: j.p.x + j.dir.x * s, y: j.p.y + j.dir.y * s }) / j.side : 0;
-      c = Math.min(c, Math.hypot(Math.max(0, -j.up - s, s - end), Math.max(0, q - wing)) - 0.2);
+      c = Math.min(c, hyp2(Math.max(0, -j.up - s, s - end), Math.max(0, q - wing)) - 0.2);
     }
     return soft * Math.max(0, c);
   });
@@ -242,7 +259,7 @@ export function softDirt(b: ReturnType<typeof boundsOf>, jumps: Jump[], soft: nu
 export function softOver(base: Terrain, jumps: Jump[], soft: number, clear: (x: number, y: number) => number): Terrain {
   if (!soft) return base;
   const { x0, y0, nx, ny, cell } = base, fine = 2;
-  const foot = (j: Jump, x: number, y: number) => { const s = (x - j.p.x) * j.dir.x + (y - j.p.y) * j.dir.y, q = Math.abs((y - j.p.y) * j.dir.x - (x - j.p.x) * j.dir.y) - j.width / 2, end = (j.flat ?? 0) + j.down; return Math.hypot(Math.max(0, -j.up - s, s - end), Math.max(0, q - (j.side ? j.height / j.side : 0))) - 0.2; };
+  const foot = (j: Jump, x: number, y: number) => { const s = (x - j.p.x) * j.dir.x + (y - j.p.y) * j.dir.y, q = Math.abs((y - j.p.y) * j.dir.x - (x - j.p.x) * j.dir.y) - j.width / 2, end = (j.flat ?? 0) + j.down; return hyp2(Math.max(0, -j.up - s, s - end), Math.max(0, q - (j.side ? j.height / j.side : 0))) - 0.2; };
   return new SoftGround(x0, y0, (nx - 1) * fine + 1, (ny - 1) * fine + 1, cell / fine, (x, y) => soft * Math.max(0, jumps.reduce((c, j) => Math.min(c, foot(j, x, y)), Math.min(1, clear(x, y)))), base);
 }
 /** how far off the course the sand is at its softest, m, and how soft the course itself is beside that, being driven on all the time */
@@ -255,19 +272,19 @@ export function softSand(base: Terrain, line: Vec[], width: number, soft: number
   const off = new Terrain(x0, y0, nx, ny, cell, () => far);
   for (const p of line) {
     for (let j = Math.max(0, Math.ceil((p.y - far - y0) / cell)); j <= Math.min(ny - 1, (p.y + far - y0) / cell); j++)
-      for (let i = Math.max(0, Math.ceil((p.x - far - x0) / cell)); i <= Math.min(nx - 1, (p.x + far - x0) / cell); i++) off.h[j * nx + i] = Math.min(off.h[j * nx + i], Math.hypot(x0 + i * cell - p.x, y0 + j * cell - p.y));
+      for (let i = Math.max(0, Math.ceil((p.x - far - x0) / cell)); i <= Math.min(nx - 1, (p.x + far - x0) / cell); i++) off.h[j * nx + i] = Math.min(off.h[j * nx + i], hyp2(x0 + i * cell - p.x, y0 + j * cell - p.y));
   }
   return new SoftGround(x0, y0, (nx - 1) * fine + 1, (ny - 1) * fine + 1, cell / fine, (x, y) => soft * Math.max(0, Math.min(1, clear(x, y), PACKED + (1 - PACKED) * Math.max(0, (off.at(x, y) - width / 2) / VERGE))), base);
 }
 /** a floor that is soft from wall to wall, round any solid islands and posts. None if `soft` is 0: packed hard */
 export function softFloor(floor: Vec[], jumps: Jump[], soft: number, islands: Vec[][] = [], posts: Post[] = []): SoftGround | undefined {
   if (!soft) return undefined;
-  const edges = [floor, ...islands].flatMap((poly) => poly.map((p, i) => { const q = poly[(i + 1) % poly.length], l = Math.hypot(q.x - p.x, q.y - p.y) || 1; return { p, x: (q.x - p.x) / l, y: (q.y - p.y) / l, l }; }));
+  const edges = [floor, ...islands].flatMap((poly) => poly.map((p, i) => { const q = poly[(i + 1) % poly.length], l = hyp2(q.x - p.x, q.y - p.y) || 1; return { p, x: (q.x - p.x) / l, y: (q.y - p.y) / l, l }; }));
   return softDirt(boundsOf(floor), jumps, soft, (x, y) => {
     if (!pointInPoly({ x, y }, floor) || islands.some((q) => pointInPoly({ x, y }, q))) return 0;
     let clear = 1;
-    for (const e of edges) { const u = Math.max(0, Math.min(e.l, (x - e.p.x) * e.x + (y - e.p.y) * e.y)); clear = Math.min(clear, Math.hypot(e.p.x + e.x * u - x, e.p.y + e.y * u - y) - 0.2); }
-    for (const q of posts) clear = Math.min(clear, Math.hypot(q.p.x - x, q.p.y - y) - q.r - 0.2);
+    for (const e of edges) { const u = Math.max(0, Math.min(e.l, (x - e.p.x) * e.x + (y - e.p.y) * e.y)); clear = Math.min(clear, hyp2(e.p.x + e.x * u - x, e.p.y + e.y * u - y) - 0.2); }
+    for (const q of posts) clear = Math.min(clear, hyp2(q.p.x - x, q.p.y - y) - q.r - 0.2);
     return clear;
   });
 }

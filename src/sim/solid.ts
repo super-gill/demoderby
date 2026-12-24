@@ -6,7 +6,7 @@ import type { Hitch } from './hitch';
 import type { Block, Exit, Land, Patch } from './land';
 import { STEP_UP, Stop, TYRE_OUT, treadOf } from './wheels';
 import { frameTop } from './squash';
-import { Vec, clamp } from './vec';
+import { Vec, clamp, hyp2, hyp3 } from './vec';
 
 /** a solid block of a vehicle, in its own frame, measured from its centre of mass */
 export interface Box { lo: V3; hi: V3 }
@@ -95,7 +95,7 @@ function meet(A: Body, a: Box, B: Body, b: Box): Meet | null {
   // edge against edge can still leave a gap
   for (const p of ax) for (const q of bx) {
     const n = cross3(p, q);
-    if (Math.hypot(n[0], n[1], n[2]) < 0.05) continue;
+    if (hyp3(n[0], n[1], n[2]) < 0.05) continue;
     if (size(ax, ha, n) + size(bx, hb, n) < Math.abs(dot3(d, n))) return null;
   }
   const mine = face < 3, axis = face % 3, rx = mine ? ax : bx, rh = mine ? ha : hb, rc = mine ? ca : cb, ox = mine ? bx : ax, oh = mine ? hb : ha, oc = mine ? cb : ca;
@@ -139,7 +139,7 @@ function overBow(s: Solid, p: Box, o: Solid, q: Box, m: Meet, way: number): Meet
   if (up > rise) return m;
   // how far in from each end it has got
   const nose = p.hi[0] - Math.min(...at.map((c) => c[0])), tail = Math.max(...at.map((c) => c[0])) - p.lo[0], end = nose < tail ? 1 : -1;
-  const slope = Math.hypot(rise, run), deep = ((up - rise) * run + rise * Math.min(nose, tail)) / slope;
+  const slope = hyp2(rise, run), deep = ((up - rise) * run + rise * Math.min(nose, tail)) / slope;
   if (deep <= 0) return null;
   if (deep >= up) return m;
   const f = (-end * rise) / slope, u = run / slope, n = [0, 1, 2].map((k) => way * (F[k] * f + Z[k] * u)) as V3;
@@ -158,7 +158,7 @@ export function vehicleTouches(a: Solid, b: Solid, out: Touch[]) {
   // what it is towing hangs on its tail by the drawbar, which is not something it is up against
   const joined = a.car.towing === b.car || b.car.towing === a.car, solid = (s: Solid) => (joined && s.car.model.trailer ? s.boxes.slice(0, 2) : s.boxes);
   const all = (s: Solid, on: Solid) => (s.tyres.length ? [...s.boxes, ...s.tyres.filter((_, i) => !s.standing(on, i))] : solid(s)), theirs = all(b, a);
-  const middle = (s: Solid, q: Box) => { const r = s.body.out((q.hi[0] + q.lo[0]) / 2, (q.hi[1] + q.lo[1]) / 2, (q.hi[2] + q.lo[2]) / 2); return [s.body.p[0] + r[0], s.body.p[1] + r[1], s.body.p[2] + r[2], Math.hypot(q.hi[0] - q.lo[0], q.hi[1] - q.lo[1], q.hi[2] - q.lo[2]) / 2]; };
+  const middle = (s: Solid, q: Box) => { const r = s.body.out((q.hi[0] + q.lo[0]) / 2, (q.hi[1] + q.lo[1]) / 2, (q.hi[2] + q.lo[2]) / 2); return [s.body.p[0] + r[0], s.body.p[1] + r[1], s.body.p[2] + r[2], hyp3(q.hi[0] - q.lo[0], q.hi[1] - q.lo[1], q.hi[2] - q.lo[2]) / 2]; };
   const mids = theirs.map((q) => middle(b, q));
   for (const p of all(a, b)) { const c = middle(a, p); for (let k = 0; k < theirs.length; k++) {
     const q = theirs[k], o = mids[k], apart = c[3] + o[3] + DAYLIGHT;
@@ -176,7 +176,7 @@ export function vehicleTouches(a: Solid, b: Solid, out: Touch[]) {
     }
     if (Math.abs(m.n[2]) < 0.4) {
       // bumper to door: a shove along the ground, however much either of them is leaning
-      const l = Math.hypot(m.n[0], m.n[1]);
+      const l = hyp2(m.n[0], m.n[1]);
       m.n = [m.n[0] / l, m.n[1] / l, 0];
       if (!side || m.deep > side.deep) {
         side = m;
@@ -297,7 +297,7 @@ export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], ou
         const ax = [body.F, body.Y, body.Z];
         // under the slope of the nose or the tail it is still outside, and just inside that it bears on the slope
         if (bow && q === hull && Math.min(gaps[0], gaps[1]) < bow.run) {
-          const end = gaps[0] < gaps[1] ? 1 : -1, long = Math.hypot(bow.rise, bow.run), d = (bow.run * gaps[5] - bow.rise * (bow.run - Math.min(gaps[0], gaps[1]))) / long;
+          const end = gaps[0] < gaps[1] ? 1 : -1, long = hyp2(bow.rise, bow.run), d = (bow.run * gaps[5] - bow.rise * (bow.run - Math.min(gaps[0], gaps[1]))) / long;
           if (d <= 0) continue;
           if (line && d < LIFT && d < gaps[5]) { out.push({ a: s, b: null, p, n: [0, 1, 2].map((k) => (body.Z[k] * bow.run - body.F[k] * end * bow.rise) / long) as V3, deep: d, grip: slide, bounce: 0.05, hit: 0, rub: 0, push: 0 }); continue; }
         }
@@ -308,7 +308,7 @@ export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], ou
         };
         let k = 0; for (let j = 1; j < 6; j++) if (way(j) < way(k)) k = j;
         if (way(k) === 9 || (line && ax[k >> 1][2] * (k % 2 ? 1 : -1) > 0.5 && way(k) > (k > 3 ? LIFT : LIFT / 2))) continue;
-        const flat = (j: number): Exit => { const a = ax[j >> 1], w = j % 2 ? 1 : -1, z = Math.hypot(a[0], a[1]) || 1; return { n: { x: (a[0] * w) / z, y: (a[1] * w) / z }, d: way(j) }; };
+        const flat = (j: number): Exit => { const a = ax[j >> 1], w = j % 2 ? 1 : -1, z = hyp2(a[0], a[1]) || 1; return { n: { x: (a[0] * w) / z, y: (a[1] * w) / z }, d: way(j) }; };
         if (Math.abs(ax[k >> 1][2]) > 0.5) {
           const w = k % 2 ? 1 : -1;
           if (line) out.push({ a: s, b: null, p, n: [ax[k >> 1][0] * w, ax[k >> 1][1] * w, ax[k >> 1][2] * w], deep: way(k), grip: slide, bounce: 0.05, gives: frame && way(k) < frame.skin ? frame.give : undefined, hit: 0, rub: 0, push: 0 });
@@ -320,12 +320,12 @@ export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], ou
     };
     // no edge or corner of it that is all further off than this on either axis can matter
     const far = s.reach * 1.5, x0 = mid[0] - far, x1 = mid[0] + far, y0 = mid[1] - far, y1 = mid[1] + far;
-    for (const v of b.posts) if (lowest < v.h && v.p.x > x0 && v.p.x < x1 && v.p.y > y0 && v.p.y < y1 && Math.hypot(v.p.x - mid[0], v.p.y - mid[1]) < s.reach) poke([v.p.x, v.p.y, clamp((Math.min(v.h, highest) + Math.max(0, lowest)) / 2, lowest, highest)], v.n, null);
+    for (const v of b.posts) if (lowest < v.h && v.p.x > x0 && v.p.x < x1 && v.p.y > y0 && v.p.y < y1 && hyp2(v.p.x - mid[0], v.p.y - mid[1]) < s.reach) poke([v.p.x, v.p.y, clamp((Math.min(v.h, highest) + Math.max(0, lowest)) / 2, lowest, highest)], v.n, null);
     if (!b.tall) for (const { a: p, b: q, n } of b.rim) {
       if ((p[0] < x0 && q[0] < x0) || (p[0] > x1 && q[0] > x1) || (p[1] < y0 && q[1] < y0) || (p[1] > y1 && q[1] > y1)) continue;
       const e: V3 = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], l2 = dot3(e, e), l = Math.sqrt(l2);
       if (!l) continue;
-      const u = dot3([mid[0] - p[0], mid[1] - p[1], mid[2] - p[2]], e) / l, off = Math.hypot(p[0] + (e[0] * u) / l - mid[0], p[1] + (e[1] * u) / l - mid[1], p[2] + (e[2] * u) / l - mid[2]);
+      const u = dot3([mid[0] - p[0], mid[1] - p[1], mid[2] - p[2]], e) / l, off = hyp3(p[0] + (e[0] * u) / l - mid[0], p[1] + (e[1] * u) / l - mid[1], p[2] + (e[2] * u) / l - mid[2]);
       if (off > s.reach) continue;
       for (let k = Math.ceil(Math.max(0, u - s.reach) / RIM); k * RIM <= Math.min(l, u + s.reach); k++) { const t = (k * RIM) / l; poke([p[0] + e[0] * t, p[1] + e[1] * t, p[2] + e[2] * t], n ? [n] : [], [e[0] / l, e[1] / l, e[2] / l]); }
     }
@@ -379,9 +379,10 @@ function tyreWalls(s: Solid, near: Patch, side: (p: V3, n: Vec, deep: number, gi
   if (!near.blocks.length || body.Z[2] < 0.35) return;
   for (let i = 0; i < axles.length * 2; i++) {
     const ax = axles[i >> 1], w = i % 2 ? 1 : -1, R = ax.radius, st = gear.steered[i] ?? 0, cs = Math.cos(st), sn = Math.sin(st), comp = gear.comp[i];
+    const hub = body.out(ax.x, w * ax.y, R + (ax.up ?? 0) - c.handling.cgHeight + comp), span = Math.max(R, ax.far ?? 0) + ax.width;
+    if (!near.blocks.some((b) => b.near(body.p[0] + hub[0], body.p[1] + hub[1], span))) continue;
     // (inside a track, it is the track that would touch it: along the bottom, and all of the nose)
     const round = ax.skin ? [...ax.skin.map(([f, d]) => [f, -d]), ...(ax.up === undefined ? [] : [[Math.sign(ax.x) * R, 0]])] : [[0, -1], [-0.7, -0.7], [0.7, -0.7], [-1, 0], [1, 0]].map(([x, z]) => [x * R, z * R]);
-    const hub = body.out(ax.x, w * ax.y, R + (ax.up ?? 0) - c.handling.cgHeight + comp), span = Math.max(R, ax.far ?? 0) + ax.width;
     // where each of those is, on the inside edge of the tyre and then the outside one. The same for everything it might be up against
     const spots: V3[] = [];
     for (const y of [-ax.width / 2, ax.width / 2]) for (const [x, z] of round) { const r = body.out(ax.x + x * cs - y * sn, w * ax.y + x * sn + y * cs, R + (ax.up ?? 0) - c.handling.cgHeight + comp + z); r[0] += body.p[0]; r[1] += body.p[1]; r[2] += body.p[2]; spots.push(r); }
@@ -407,7 +408,7 @@ function tyreWalls(s: Solid, near: Patch, side: (p: V3, n: Vec, deep: number, gi
 function graze(a: Exit, b: Exit): Exit | null {
   const p = ROUND - a.d, q = ROUND - b.d;
   if (p <= 0 || q <= 0) return a;
-  const l = Math.hypot(p, q);
+  const l = hyp2(p, q);
   return l < ROUND ? { d: ROUND - l, n: { x: (a.n.x * p + b.n.x * q) / l, y: (a.n.y * p + b.n.y * q) / l } } : null;
 }
 /** nothing gets further into the top of something than this in one step. Any deeper and it did not come from above, m */
@@ -432,7 +433,7 @@ export function settle(all: Touch[], dt: number, passes = 4, hitches: Hitch[] = 
   for (const t of all) {
     const A = t.a.body, B = t.b?.body, v = A.at(from(t.p, A)), u = B ? B.at(from(t.p, B)) : [0, 0, 0], rel: V3 = [v[0] - u[0], v[1] - u[1], v[2] - u[2]], vn = dot3(rel, t.n);
     t.hit = Math.max(0, -vn);
-    t.rub = Math.hypot(rel[0] - t.n[0] * vn, rel[1] - t.n[1] * vn, rel[2] - t.n[2] * vn);
+    t.rub = hyp3(rel[0] - t.n[0] * vn, rel[1] - t.n[1] * vn, rel[2] - t.n[2] * vn);
   }
   const slid: V3[] = all.map(() => [0, 0, 0]);
   for (const h of hitches) h.begin();
@@ -450,11 +451,11 @@ export function settle(all: Touch[], dt: number, passes = 4, hitches: Hitch[] = 
     t.push = clamp(was + j, 0, t.gives ? (t.gives * dt) / A.invMass : Infinity); j = t.push - was;
     if (j) shove(n, j);
     if (t.blow && pass) return;
-    const v = before ?? slip(), vn = dot3(v, n), across: V3 = [v[0] - n[0] * vn, v[1] - n[1] * vn, v[2] - n[2] * vn], sp = Math.hypot(across[0], across[1], across[2]);
+    const v = before ?? slip(), vn = dot3(v, n), across: V3 = [v[0] - n[0] * vn, v[1] - n[1] * vn, v[2] - n[2] * vn], sp = hyp3(across[0], across[1], across[2]);
     if (sp < 1e-6) return;
     const d: V3 = [across[0] / sp, across[1] / sp, across[2] / sp], f = -sp / (A.give(ra, d) + (B ? B.give(rb!, d) : 0)), s = slid[i], had = [...s] as V3;
     for (let k = 0; k < 3; k++) s[k] += d[k] * f;
-    const l = Math.hypot(s[0], s[1], s[2]), cap = t.grip * t.push;
+    const l = hyp3(s[0], s[1], s[2]), cap = t.grip * t.push;
     if (l > cap) for (let k = 0; k < 3; k++) s[k] *= cap / l;
     const move: V3 = [s[0] - had[0], s[1] - had[1], s[2] - had[2]];
     shove(move, 1);

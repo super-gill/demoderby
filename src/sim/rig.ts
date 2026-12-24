@@ -6,7 +6,7 @@ import { Block, Land, Patch } from './land';
 import { Box, Solid, Touch, boxesOf, landTouches, vehicleTouches, settle } from './solid';
 import { Soak, slick, wade } from './pool';
 import { carTop, crush, sinkOf } from './squash';
-import { clamp } from './vec';
+import { clamp, hyp2, hyp3 } from './vec';
 import { SoftGround } from './dirt';
 import { Under, Wheels, chassisOf } from './wheels';
 
@@ -103,7 +103,7 @@ export class Rig implements Solid {
     this.gear.spec = chassisOf(c);
     this.body.invMass = c.invMass;
     this.body.invI = this.gear.spec.invI;
-    this.reach = Math.hypot(c.model.length / 2, c.model.width / 2, c.model.rideHeight + c.model.bodyHeight + c.model.cabinHeight - c.handling.cgHeight) + 0.1;
+    this.reach = hyp3(c.model.length / 2, c.model.width / 2, c.model.rideHeight + c.model.bodyHeight + c.model.cabinHeight - c.handling.cgHeight) + 0.1;
     if (c.model.trailer) this.reach += c.model.trailer.bar;
     if (this.gear.comp.length !== this.gear.spec.axles.length * 2) this.gear.reset();
     this.tyres = c.truck ? tyresOf(this) : [];
@@ -145,7 +145,7 @@ export class Rig implements Solid {
     c.vel = { x: 0, y: 0 }; c.angVel = 0;
     let z = Math.max(land.height(b.p[0], b.p[1], b.p[2], land.patch(b.p[0], b.p[1], this.reach)), land.arena.terrain ? this.highest(land) : 0);
     // lying on top of a car, it comes up on its wheels up there
-    if (this.tyres.length) for (const o of others) if (o !== c && Math.hypot(o.pos.x - c.pos.x, o.pos.y - c.pos.y) < o.rig.reach + this.reach) for (let i = 0; i < c.wheels.length; i++) for (const x of [-0.6, 0, 0.6]) {
+    if (this.tyres.length) for (const o of others) if (o !== c && hyp2(o.pos.x - c.pos.x, o.pos.y - c.pos.y) < o.rig.reach + this.reach) for (let i = 0; i < c.wheels.length; i++) for (const x of [-0.6, 0, 0.6]) {
       const w = c.wheelBase(i), l = o.toLocal(c.toWorld(w.x + x, w.y));
       z = Math.max(z, carTop(o, l.x, l.y));
     }
@@ -161,7 +161,7 @@ export class Rig implements Solid {
   /** on its side or roof and going nowhere */
   get settled() { return this.poise?.stand ? this.poise.resting && this.still > 2 : this.over && (this.still > 0.4 || (this.tippedFor > 3 && this.slow)); }
   /** nudged about by others, but as good as stopped */
-  private get slow() { const { v, w } = this.body; return Math.hypot(v[0], v[1], v[2]) < 3 && Math.hypot(w[0], w[1], w[2]) < 2; }
+  private get slow() { const { v, w } = this.body; return hyp3(v[0], v[1], v[2]) < 3 && hyp3(w[0], w[1], w[2]) < 2; }
 
   /** how loud a knock should be, 0 for not worth a sound: the first of a roll is a slam, the rest duller and spaced out */
   thump(hit: number) {
@@ -202,7 +202,7 @@ export class Rig implements Solid {
     if (this.retuned(c.mass, h)) this.fit();
     const p = b.p, was: V3 = [b.v[0], b.v[1], b.v[2]];
     const near = (this.near = land.patch(p[0], p[1], this.reach + 0.6));
-    const below = others.filter((o) => o !== this && Math.hypot(o.body.p[0] - p[0], o.body.p[1] - p[1]) < o.reach + this.reach);
+    const below = others.filter((o) => o !== this && hyp2(o.body.p[0] - p[0], o.body.p[1] - p[1]) < o.reach + this.reach);
     const flat = !below.length && near.bare;
     for (const o of this.aboard.keys()) if (!below.includes(o)) this.aboard.delete(o);
     /** what is near one tyre, of what is near the vehicle */
@@ -255,7 +255,7 @@ export class Rig implements Solid {
     this.presses = [];
     load.forEach((N, i) => { const on = this.gear.on[i] as Rig | null; if (on && N > 0) this.presses.push({ on, x: c.wheels[i].x, y: c.wheels[i].y, N }); });
     if (this.tyres.length) this.tyres = tyresOf(this);
-    const speed = Math.hypot(b.v[0], b.v[1], b.v[2]);
+    const speed = hyp3(b.v[0], b.v[1], b.v[2]);
     if (speed > 0.05) {
       // off the ground its driver has nothing to fight but the wind on its nose, and tumbling not even that
       const free = this.poise && !this.gear.down && !this.touching, up = free ? 0 : 1, on = free && this.tipped ? 0 : 1;
@@ -325,7 +325,7 @@ export class Rig implements Solid {
     const b = o.body, up = o.lid;
     if (!this.tyres.length || up[2] < LYING) return undefined;
     // (too far off for any part of it to be there)
-    if (Math.hypot(foot[0] - b.p[0], foot[1] - b.p[1]) > o.reach * 1.5 + radius * 1.2 + width) return undefined;
+    if (hyp2(foot[0] - b.p[0], foot[1] - b.p[1]) > o.reach * 1.5 + radius * 1.2 + width) return undefined;
     const inside = (x: number, y: number) => Math.min(...o.edges(x, y).map((q) => q.in));
     let [x, y] = foot;
     for (const f of [-1.15, 0, 1.15]) for (const s of [-0.6, 0, 0.6]) {
@@ -443,7 +443,7 @@ export class Rig implements Solid {
     const b = this.body, c = this.car;
     b.move(dt);
     // lying on its side it rocks to a stop: panels give, they do not roll like a barrel
-    if (this.over && this.touching && Math.hypot(b.w[0], b.w[1], b.w[2]) < 1.5) for (let k = 0; k < 3; k++) b.w[k] *= 1 - 2.5 * dt;
+    if (this.over && this.touching && hyp3(b.w[0], b.w[1], b.w[2]) < 1.5) for (let k = 0; k < 3; k++) b.w[k] *= 1 - 2.5 * dt;
     const flying = !this.touching && !this.gear.down && !((this.soak?.borne ?? 0) > 0.3);
     if (!flying && c.air > 0.25 && this.poise) this.land(c.air);
     c.air = flying ? c.air + dt : 0;
@@ -455,7 +455,7 @@ export class Rig implements Solid {
     else if (this.gear.down > 1 && !this.scraping && lean < LEVEL && dive < LEVEL && Math.abs(c.rollRate) < 2.5 && Math.abs(c.pitchRate) < 2.5) this.tipped = false;
     this.tippedFor = this.tipped && !this.poise?.stand ? this.tippedFor + dt : 0;
     this.crunchT -= dt;
-    const quiet = Math.hypot(b.v[0], b.v[1], b.v[2]) < 1 && Math.hypot(b.w[0], b.w[1], b.w[2]) < 0.7;
+    const quiet = hyp3(b.v[0], b.v[1], b.v[2]) < 1 && hyp3(b.w[0], b.w[1], b.w[2]) < 0.7;
     this.still = quiet && (this.over || (this.poise?.resting && !c.controls.throttle && !c.controls.brake)) ? this.still + dt : 0;
     this.din *= Math.exp(-dt / 3);
     this.quiet += dt;
@@ -480,7 +480,7 @@ export class Rig implements Solid {
     c.pos.x = b.p[0]; c.pos.y = b.p[1]; c.z = b.p[2] - c.handling.cgHeight;
     c.vel.x = b.v[0]; c.vel.y = b.v[1]; c.vz = b.v[2]; c.angVel = b.w[2];
     // pointing straight up it has no heading, so keep the last one
-    if (Math.hypot(b.F[0], b.F[1]) > 0.3) c.angle += Math.atan2(Math.sin(Math.atan2(b.F[1], b.F[0]) - c.angle), Math.cos(Math.atan2(b.F[1], b.F[0]) - c.angle));
+    if (hyp2(b.F[0], b.F[1]) > 0.3) c.angle += Math.atan2(Math.sin(Math.atan2(b.F[1], b.F[0]) - c.angle), Math.cos(Math.atan2(b.F[1], b.F[0]) - c.angle));
     c.pitch = Math.asin(Math.max(-1, Math.min(1, b.F[2])));
     c.roll = Math.atan2(b.Y[2], b.Z[2]);
     c.rollRate = dot3(b.w, b.F); c.pitchRate = -dot3(b.w, b.Y);

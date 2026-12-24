@@ -1,6 +1,6 @@
 import { Terrain } from './terrain';
 import { V3, unit3 } from './body';
-import { Vec, clamp } from './vec';
+import { Vec, clamp, hyp2 } from './vec';
 
 /** One tyre working the ground for one step. */
 export interface Tread {
@@ -141,7 +141,7 @@ export class SoftGround extends Terrain {
    * rides over a rut that catches a truck thrown at it sideways.
    */
   lie(x: number, y: number, width: number, radius: number, ax: number, ay: number, packed: number): V3 {
-    const s = this.marks(x, y, Math.max(0.15, width * FEEL)), up = this.hill(x, y), l = Math.hypot(ax, ay) || 1, X = ax / l, Y = ay / l, most = EASY + (CATCH / radius - EASY) * packed;
+    const s = this.marks(x, y, Math.max(0.15, width * FEEL)), up = this.hill(x, y), l = hyp2(ax, ay) || 1, X = ax / l, Y = ay / l, most = EASY + (CATCH / radius - EASY) * packed;
     const across = clamp(s.x * X + s.y * Y, -most, most), along = clamp(s.y * X - s.x * Y, -EASY, EASY);
     return unit3([-(across * X - along * Y) - up.x, -(across * Y + along * X) - up.y, 1]);
   }
@@ -165,7 +165,7 @@ export class SoftGround extends Terrain {
   }
   /** and straight out of it there: loose dirt never stands up to a panel like a kerb */
   skin(x: number, y: number): V3 {
-    const s = this.marks(x, y, SPAN), up = this.hill(x, y), k = Math.min(1, GIVES / (Math.hypot(s.x, s.y) || 1));
+    const s = this.marks(x, y, SPAN), up = this.hill(x, y), k = Math.min(1, GIVES / (hyp2(s.x, s.y) || 1));
     return unit3([-s.x * k - up.x, -s.y * k - up.y, 1]);
   }
   /** bodywork moving at `vx`, `vy` through loose dirt at height `z` planes the heaps off, and pushes them along */
@@ -185,14 +185,14 @@ export class SoftGround extends Terrain {
   }
   /** take dirt from around a point, by how high it is there, how near and how soft, and heap it up in front of what took it */
   private shift(x: number, y: number, vx: number, vy: number, take: (h: number, near: number, g: number) => number) {
-    const { h, give, nx, ny, cell } = this, out = BLADE + BANKS, v = Math.hypot(vx, vy), X = vx / (v + 1), Y = vy / (v + 1);
+    const { h, give, nx, ny, cell } = this, out = BLADE + BANKS, v = hyp2(vx, vy), X = vx / (v + 1), Y = vy / (v + 1);
     const i0 = Math.max(1, Math.ceil((x - out - this.x0) / cell)), i1 = Math.min(nx - 2, Math.floor((x + out - this.x0) / cell)), j0 = Math.max(1, Math.ceil((y - out - this.y0) / cell)), j1 = Math.min(ny - 2, Math.floor((y + out - this.y0) / cell));
     if (i0 > i1 || j0 > j1) return;
     this.ready(i0, i1, j0, j1);
     const heaps: number[] = [];
     let moved = 0, sum = 0;
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      const at = j * nx + i, g = give[at], dx = this.x0 + i * cell - x, dy = this.y0 + j * cell - y, d = Math.hypot(dx, dy);
+      const at = j * nx + i, g = give[at], dx = this.x0 + i * cell - x, dy = this.y0 + j * cell - y, d = hyp2(dx, dy);
       if (!g || d >= out) continue;
       if (d < BLADE) { const t = take(h[at], 1 - (d / BLADE) ** 2, g); h[at] -= t; moved += t; continue; }
       const w = (1 - (d - BLADE) / BANKS) * Math.max(0, 1 + (2.5 * (dx * X + dy * Y)) / d) * g * Math.max(0, 1 - h[at] / HEAP);
@@ -217,11 +217,11 @@ export class SoftGround extends Terrain {
 
   /** Press, dig and heap up the ground under one tyre. Returns how hard the dirt it is pushing aside pushes back, N */
   press(t: Tread): number {
-    const { h, give, nx, ny, cell } = this, { depth, weight, drag } = this.feel, tons = t.load / 10000, slip = Math.max(0, Math.hypot(t.spin, t.slide) - SCUFF);
+    const { h, give, nx, ny, cell } = this, { depth, weight, drag } = this.feel, tons = t.load / 10000, slip = Math.max(0, hyp2(t.spin, t.slide) - SCUFF);
     const most = t.radius * REACH * (1 + Math.max(0, depth - 1) * DEEPER), sink = Math.min(most, SINK * depth * Math.pow(tons, weight)), k = 1 - Math.exp(-(t.moved + slip * t.dt) / SETTLE), dig = DIG * depth * slip * Math.min(2.5, Math.pow(tons, weight / DIRT.weight)) * t.dt;
     // a parked car rocking on its springs does not count
     if (!depth || (t.moved < STILL * t.dt && !slip)) return 0;
-    const half = t.width / 2, long = Math.max(0.16, Math.sqrt(2 * t.radius * sink)), out = Math.hypot(long + BANKS, half + BANKS) + cell;
+    const half = t.width / 2, long = Math.max(0.16, Math.sqrt(2 * t.radius * sink)), out = hyp2(long + BANKS, half + BANKS) + cell;
     const i0 = Math.max(1, Math.ceil((t.x - out - this.x0) / cell)), i1 = Math.min(nx - 2, Math.floor((t.x + out - this.x0) / cell)), j0 = Math.max(1, Math.ceil((t.y - out - this.y0) / cell)), j1 = Math.min(ny - 2, Math.floor((t.y + out - this.y0) / cell));
     if (i0 > i1 || j0 > j1) return 0;
     this.ready(i0, i1, j0, j1);
@@ -232,10 +232,17 @@ export class SoftGround extends Terrain {
     let heaps = 0, sum = 0;
     // spun dirt flies out behind the tread, and a tyre going sideways pushes it up ahead of itself
     const back = -t.spin / (Math.abs(t.spin) + 3), ahead = t.slide / (Math.abs(t.slide) + 2);
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const long1 = long + BANKS, half1 = half + BANKS, slack = cell * 0.01;
+    for (let j = j0; j <= j1; j++) {
+      // the stretch of this row that crosses its footprint and the banks round it
+      const Y = this.y0 + j * cell - t.y;
+      let from = i0, to = i1;
+      if (Math.abs(t.dx) > 0.01) { const m = (-Y * t.dy) / t.dx, w = long1 / Math.abs(t.dx) + slack; from = Math.max(from, Math.ceil((t.x + m - w - this.x0) / cell)); to = Math.min(to, Math.floor((t.x + m + w - this.x0) / cell)); }
+      if (Math.abs(t.dy) > 0.01) { const m = (Y * t.dx) / t.dy, w = half1 / Math.abs(t.dy) + slack; from = Math.max(from, Math.ceil((t.x + m - w - this.x0) / cell)); to = Math.min(to, Math.floor((t.x + m + w - this.x0) / cell)); }
+      for (let i = from; i <= to; i++) {
       const at = j * nx + i, g = give[at];
       if (!g) continue;
-      const X = this.x0 + i * cell - t.x, Y = this.y0 + j * cell - t.y, a = X * t.dx + Y * t.dy, b = Y * t.dx - X * t.dy, u = Math.abs(a) - long, v = Math.abs(b) - half;
+      const X = this.x0 + i * cell - t.x, a = X * t.dx + Y * t.dy, b = Y * t.dx - X * t.dy, u = Math.abs(a) - long, v = Math.abs(b) - half;
       // clear of it altogether
       if (u >= BANKS || v >= BANKS) continue;
       const under = clamp(0.5 - v / cell, 0, 1);
@@ -252,6 +259,7 @@ export class SoftGround extends Terrain {
       const tail = u >= 0 && u < BANKS && v < BANKS ? (1 - u / BANKS) * Math.max(0, back * Math.sign(a)) * 2 * (v > 0 ? 1 - v / BANKS : 1) : 0;
       const w = (side + tail) * g * Math.max(0, 1 - h[at] / HEAP);
       if (w > 0) { HEAPED[heaps] = at; SHARE[heaps++] = w; sum += w; }
+      }
     }
     const moved = pressed + dug;
     if (moved < 1e-7) return 0;
