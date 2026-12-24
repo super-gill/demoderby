@@ -36,6 +36,8 @@ export interface Axle {
   up?: number;
   /** inside a track it is not the wheel that touches things but the track round it: points along its share of that, halfway to each neighbour and round the nose, as [forward, down] from the hub, m */
   skin?: [number, number][];
+  /** and the furthest of those from the hub, m */
+  far?: number;
   /** per wheel: spring N/m and damper N s/m, and the same for the anti-roll bar between the pair */
   spring: number; damp: number; bar: number; barDamp: number;
 }
@@ -88,6 +90,8 @@ const LEANT = 0.14;
 const SKIMS = 0.35;
 /** and by which it stands on the round of its shoulder */
 const ROUNDED = 0.6;
+/** how much further from its hub than its size says a tyre is allowed to ask about the ground, m */
+const SPARE = 0.3;
 /** the points round one tyre that were felt this time: where each is from the middle of the vehicle, and how far down in something it is. One lot for all, being asked for so often */
 const FELT = { x: [] as number[], y: [] as number[], up: [] as number[] };
 const edged = (lean: number) => clamp((lean - SKIMS) / (ROUNDED - SKIMS), 0, 1);
@@ -203,7 +207,7 @@ function truckOf(c: Car): Chassis {
       const end = k === 0 ? t.ends[0] : k === xs.length - 1 ? t.ends[1] : null;
       return {
         x, y: s.wheelY, out: 0, radius: c.model.wheelRadius, width: s.tyreWidth, steer: 0, drive: 1 / xs.length, brake: 1 / xs.length, hand: true,
-        grip: x > 0 ? h.gripFront : h.gripRear, lock: 1, load: end ? 0 : each * (1 - (mid * (x - mid)) / wide), rated: each, up: end?.up, skin: skin[k], spring, damp, bar: 0, barDamp: 0,
+        grip: x > 0 ? h.gripFront : h.gripRear, lock: 1, load: end ? 0 : each * (1 - (mid * (x - mid)) / wide), rated: each, up: end?.up, skin: skin[k], far: Math.max(...skin[k].map(([f, d]) => Math.hypot(f, d))), spring, damp, bar: 0, barDamp: 0,
       };
     });
   };
@@ -216,8 +220,8 @@ function truckOf(c: Car): Chassis {
 
 /** What is under a point: how high it is, whose roof it is if it is another vehicle's, and which way is straight out of it. */
 export interface Under {
-  /** about to ask for one tyre: which it is, its lowest point as it stands, the way it rolls and how big it is */
-  tyre(wheel: number, foot: V3, along: V3, across: V3, radius: number, width: number): void;
+  /** about to ask for one tyre: which it is, its lowest point as it stands, the way it rolls and how big it is. Nothing will be asked about further than `far` from `x`, `y` until the next one */
+  tyre(wheel: number, foot: V3, along: V3, across: V3, radius: number, width: number, x: number, y: number, far: number): void;
   height(x: number, y: number, z: number): number;
   /** about the last point asked for */
   on: Solid | null;
@@ -353,7 +357,7 @@ export class Wheels implements Gear {
       let felt = 0, most = 0, pen = 0, soft: V3 | null = null, best: V3 | null = null, bn: V3 = [0, 0, 1], bo: Solid | null = null;
       // the tyre stands a little outside the line its weight is carried on
       const out = s * (ax.out - wider), reach = droop + Math.min(bump, Math.max(0, was[i]) + STEP_UP);
-      if (!flat) { const up = droop + was[i]; under.tyre(i, [body.p[0] + hub[0] + low[0] * R + Lw[0] * out + Z[0] * up, body.p[1] + hub[1] + low[1] * R + Lw[1] * out + Z[1] * up, body.p[2] + hub[2] + low[2] * R + Z[2] * up], Fw, Lw, R, W); }
+      if (!flat) { const up = droop + was[i]; under.tyre(i, [body.p[0] + hub[0] + low[0] * R + Lw[0] * out + Z[0] * up, body.p[1] + hub[1] + low[1] * R + Lw[1] * out + Z[1] * up, body.p[2] + hub[2] + low[2] * R + Z[2] * up], Fw, Lw, R, W, body.p[0] + hub[0], body.p[1] + hub[1], Math.max(R, ax.far ?? 0) + W + Math.abs(out) + SPARE); }
       // up on its edge it stands on the round of its shoulder, which rolls out onto the sidewall as it goes further over.
       // Less far over than that, the weight on it squashes the shoulder flat
       const bend = round * edged(Math.abs(Lw[2]));

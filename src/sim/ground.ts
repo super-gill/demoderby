@@ -121,6 +121,15 @@ class Outline {
     if (!q) q = this.squares[at] = pointInPoly({ x: this.x0 + (i + 0.5) * SQUARE, y: this.y0 + (j + 0.5) * SQUARE }, this.poly) ? IN : OUT;
     return q === EDGE ? pointInPoly({ x, y }, this.poly) : q === IN;
   }
+  /** is any of it within `r` of here on both axes, or any of what is outside it if `out`? Never wrongly no */
+  near(x: number, y: number, r: number, out: boolean) {
+    if (x + r < this.x0 || y + r < this.y0 || x - r > this.x1 || y - r > this.y1) return out;
+    if (!(x - r > this.x0 && y - r > this.y0 && x + r < this.x1 && y + r < this.y1)) return true;
+    const i1 = Math.floor((x + r - this.x0) / SQUARE), j1 = Math.floor((y + r - this.y0) / SQUARE);
+    for (let j = Math.floor((y - r - this.y0) / SQUARE); j <= j1; j++) for (let i = Math.floor((x - r - this.x0) / SQUARE); i <= i1; i++) if (this.squares[j * this.nx + i] === EDGE) return true;
+    // with no edge anywhere near, it is all one or the other
+    return this.has(x, y) !== out;
+  }
 }
 const outlines = new WeakMap<Vec[], Outline>();
 /** is a point over a wall? For anything that asks often, `outlineOf` its corners once and keep that */

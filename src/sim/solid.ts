@@ -147,6 +147,8 @@ function overBow(s: Solid, p: Box, o: Solid, q: Box, m: Meet, way: number): Meet
   return { n, deep, slick: true, pts: m.pts.map((t) => { const l = s.body.into([t[0] - s.body.p[0], t[1] - s.body.p[1], t[2] - s.body.p[2]]), r = s.body.out(l[0], l[1], p.lo[2] + up); return [s.body.p[0] + r[0], s.body.p[1] + r[1], s.body.p[2] + r[2]] as V3; }) };
 }
 
+/** two blocks with this much room between the balls round them are not worth a closer look, m */
+const DAYLIGHT = 0.3;
 /** Two vehicles, at any angle to each other. */
 export function vehicleTouches(a: Solid, b: Solid, out: Touch[]) {
   const dx = a.body.p[0] - b.body.p[0], dy = a.body.p[1] - b.body.p[1], dz = a.body.p[2] - b.body.p[2], r = a.reach + b.reach;
@@ -156,7 +158,12 @@ export function vehicleTouches(a: Solid, b: Solid, out: Touch[]) {
   // what it is towing hangs on its tail by the drawbar, which is not something it is up against
   const joined = a.car.towing === b.car || b.car.towing === a.car, solid = (s: Solid) => (joined && s.car.model.trailer ? s.boxes.slice(0, 2) : s.boxes);
   const all = (s: Solid, on: Solid) => (s.tyres.length ? [...s.boxes, ...s.tyres.filter((_, i) => !s.standing(on, i))] : solid(s)), theirs = all(b, a);
-  for (const p of all(a, b)) for (const q of theirs) {
+  const middle = (s: Solid, q: Box) => { const r = s.body.out((q.hi[0] + q.lo[0]) / 2, (q.hi[1] + q.lo[1]) / 2, (q.hi[2] + q.lo[2]) / 2); return [s.body.p[0] + r[0], s.body.p[1] + r[1], s.body.p[2] + r[2], Math.hypot(q.hi[0] - q.lo[0], q.hi[1] - q.lo[1], q.hi[2] - q.lo[2]) / 2]; };
+  const mids = theirs.map((q) => middle(b, q));
+  for (const p of all(a, b)) { const c = middle(a, p); for (let k = 0; k < theirs.length; k++) {
+    const q = theirs[k], o = mids[k], apart = c[3] + o[3] + DAYLIGHT;
+    // (nowhere near each other, which is nearly all of them when both are on tracks)
+    if ((c[0] - o[0]) ** 2 + (c[1] - o[1]) ** 2 + (c[2] - o[2]) ** 2 > apart * apart) continue;
     let m = meet(a.body, p, b.body, q);
     if (m && a.car.model.monster?.bow && p === a.boxes[0]) m = overBow(a, p, b, q, m, 1);
     if (m && b.car.model.monster?.bow && q === b.boxes[0]) m = overBow(b, q, a, p, m, -1);
@@ -182,7 +189,7 @@ export function vehicleTouches(a: Solid, b: Solid, out: Touch[]) {
       const pts: V3[] = m.slick ? [[0, 1, 2].map((k) => m.pts.reduce((q, r) => q + r[k], 0) / m.pts.length) as V3] : m.pts.length > 4 ? m.pts.filter((_, i) => i % 2 === 0) : m.pts;
       for (const pt of pts) out.push({ a, b, p: pt, n: m.n, deep: m.deep, grip: m.slick ? (a.car.model.monster?.bow && b.car.model.monster?.bow ? 0.5 : 0.1) : 0.35, bounce: 0.05, hit: 0, rub: 0, push: 0 });
     }
-  }
+  } }
   if (pane) out.push(pane);
   if (side) {
     const p = [0, 1, 2].map((k) => side!.pts.reduce((s, q) => s + q[k], 0) / side!.pts.length) as V3;
@@ -250,7 +257,7 @@ export function landTouches(s: Solid, land: Land, near: Patch, stops: Stop[], ou
   for (const b of near.blocks) {
     const inside: number[] = [], ways: Exit[][] = [];
     let rise = 0, tall = 0;
-    pts.forEach(({ p }, i) => {
+    if (b.near(mid[0], mid[1], s.reach * 1.5 + 1)) pts.forEach(({ p }, i) => {
       const h = b.top(p[0], p[1]);
       if (!h) return;
       if (b.fence !== undefined && p[2] >= h) { const o = b.out(p[0], p[1], p[2])[0]; if (o && o.d > b.fence) side(p, o.n, o.d - b.fence); }
@@ -374,13 +381,14 @@ function tyreWalls(s: Solid, near: Patch, side: (p: V3, n: Vec, deep: number, gi
     const ax = axles[i >> 1], w = i % 2 ? 1 : -1, R = ax.radius, st = gear.steered[i] ?? 0, cs = Math.cos(st), sn = Math.sin(st), comp = gear.comp[i];
     // (inside a track, it is the track that would touch it: along the bottom, and all of the nose)
     const round = ax.skin ? [...ax.skin.map(([f, d]) => [f, -d]), ...(ax.up === undefined ? [] : [[Math.sign(ax.x) * R, 0]])] : [[0, -1], [-0.7, -0.7], [0.7, -0.7], [-1, 0], [1, 0]].map(([x, z]) => [x * R, z * R]);
+    const hub = body.out(ax.x, w * ax.y, R + (ax.up ?? 0) - c.handling.cgHeight + comp), span = Math.max(R, ax.far ?? 0) + ax.width;
     // where each of those is, on the inside edge of the tyre and then the outside one. The same for everything it might be up against
     const spots: V3[] = [];
     for (const y of [-ax.width / 2, ax.width / 2]) for (const [x, z] of round) { const r = body.out(ax.x + x * cs - y * sn, w * ax.y + x * sn + y * cs, R + (ax.up ?? 0) - c.handling.cgHeight + comp + z); r[0] += body.p[0]; r[1] += body.p[1]; r[2] += body.p[2]; spots.push(r); }
     // the same reach that decides what it can roll up
     const reach = Math.min(bump, Math.max(0, comp) + STEP_UP) - comp, up = rig.follows(i);
     for (const b of near.blocks) {
-      if (up.has(b)) continue;
+      if (up.has(b) || !b.near(body.p[0] + hub[0], body.p[1] + hub[1], span)) continue;
       let deep = 0, n: Vec | null = null, where: V3 | null = null;
       for (const p of spots) {
         const h = b.top(p[0], p[1]);

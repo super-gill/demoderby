@@ -205,27 +205,32 @@ export class Rig implements Solid {
     const below = others.filter((o) => o !== this && Math.hypot(o.body.p[0] - p[0], o.body.p[1] - p[1]) < o.reach + this.reach);
     const flat = !below.length && near.bare;
     for (const o of this.aboard.keys()) if (!below.includes(o)) this.aboard.delete(o);
+    /** what is near one tyre, of what is near the vehicle */
+    let by = near;
     let decks: Rig[] = [], up = NONE, lift = 0.5, wide = 0, tall = 1, axle: V3 = [0, 1, 0], wheel = 0;
     const under: Under = {
       on: null,
-      tyre: (i, foot, along, across, radius, width) => { decks = below.filter((o) => this.standsOn(o, i, foot, along, across, radius, width)); up = this.follows(i); lift = Math.max(0.5, radius * 1.5 * this.bite); wide = width; tall = radius; axle = across; wheel = i; },
+      tyre: (i, foot, along, across, radius, width, x, y, far) => {
+        by = { blocks: near.blocks.filter((q) => q.near(x, y, far)), bare: near.bare };
+        decks = below.filter((o) => this.standsOn(o, i, foot, along, across, radius, width)); up = this.follows(i); lift = Math.max(0.5, radius * 1.5 * this.bite); wide = width; tall = radius; axle = across; wheel = i;
+      },
       height(x, y, z) {
         this.on = null;
         if (flat) return 0;
-        let h = land.height(x, y, z, near, up);
+        let h = land.height(x, y, z, by, up);
         for (const o of decks) {
           const top = o.top(x, y);
           if (top > h && z > top - lift) { h = top; this.on = o; }
         }
         return h;
       },
-      slope: (x, y, z, on) => (on ? (on as Rig).lid : land.slope(x, y, z, near, up)),
+      slope: (x, y, z, on) => (on ? (on as Rig).lid : land.slope(x, y, z, by, up)),
     };
     const dirt = land.arena.terrain;
     if (dirt instanceof SoftGround) {
       // up on a ramp or a wall it is on something packed hard
       under.press = (t, z) => (land.under(t.x, t.y, z + 0.3, near).b ? 0 : dirt.press(t));
-      under.gives = (x, y, z) => (land.under(x, y, z, near, up).b ? null : dirt.firm(x, y));
+      under.gives = (x, y, z) => (land.under(x, y, z, by, up).b ? null : dirt.firm(x, y));
       const firm = under.slope;
       this.packed = c.wheels.map((_, i) => (this.gear.load[i] > 0 ? dirt.pack(this.packed[i] ?? 0, dot3(b.v, b.Y), dt) : 0));
       under.slope = (x, y, z, on) => (flat || on || !under.gives!(x, y, z) ? firm(x, y, z, on) : dirt.lie(x, y, wide, tall, axle[0], axle[1], this.packed[wheel]));
@@ -275,11 +280,15 @@ export class Rig implements Solid {
     this.aboard.set(o, was);
     if (o.body.Z[2] < 0.9) { was[i] = this.clambers(o, i, was[i], foot, along, across, radius, width); return !!was[i]; }
     // a big tyre is there before the bottom of it is: the part of it furthest in is the part that counts
-    let l = c.toLocal({ x: foot[0], y: foot[1] });
+    const cs = Math.cos(c.angle), sn = Math.sin(c.angle), at = (x: number, y: number) => { const dx = x - c.pos.x, dy = y - c.pos.y; return { x: dx * cs + dy * sn, y: -dx * sn + dy * cs }; };
+    let l = at(foot[0], foot[1]);
+    // (too far off for any part of it to be there)
+    const far = radius * 1.2 + width + 0.01;
+    if (l.x > e.front + far || l.x < -e.rear - far || l.y > e.right + far || l.y < -e.left - far) { was[i] = undefined; return false; }
     if (this.tyres.length) {
       const inside = (q: { x: number; y: number }) => Math.min(e.front - q.x, q.x + e.rear, e.right - q.y, q.y + e.left);
       for (const f of [-1.15, 0, 1.15]) for (const s of [-0.6, 0, 0.6]) {
-        const q = c.toLocal({ x: foot[0] + along[0] * f * radius + across[0] * s * width, y: foot[1] + along[1] * f * radius + across[1] * s * width });
+        const q = at(foot[0] + along[0] * f * radius + across[0] * s * width, foot[1] + along[1] * f * radius + across[1] * s * width);
         if (inside(q) > inside(l)) l = q;
       }
     }
@@ -315,6 +324,8 @@ export class Rig implements Solid {
   private clambers(o: Rig, i: number, was: boolean | undefined, foot: V3, along: V3, across: V3, radius: number, width: number): boolean | undefined {
     const b = o.body, up = o.lid;
     if (!this.tyres.length || up[2] < LYING) return undefined;
+    // (too far off for any part of it to be there)
+    if (Math.hypot(foot[0] - b.p[0], foot[1] - b.p[1]) > o.reach * 1.5 + radius * 1.2 + width) return undefined;
     const inside = (x: number, y: number) => Math.min(...o.edges(x, y).map((q) => q.in));
     let [x, y] = foot;
     for (const f of [-1.15, 0, 1.15]) for (const s of [-0.6, 0, 0.6]) {

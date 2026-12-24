@@ -17,6 +17,8 @@ export interface Block {
   box: [number, number, number, number];
   /** how high its top is here, 0 if this is not over it */
   top(x: number, y: number): number;
+  /** could anything within `r` of here on both axes be over it? It may say yes when nothing is, never the other way about */
+  near(x: number, y: number, r: number): boolean;
   /** straight out of its top here */
   up(x: number, y: number): V3;
   /** The sheer faces, from a point inside it: always the same ones in the same order if `faces`, otherwise only the nearest */
@@ -47,9 +49,11 @@ function hump(j: Jump): Block {
   if (back) rim.push({ a: at(flat, -half, j.height), b: at(flat, half, j.height), n: dir });
   if (front) rim.push({ a: at(0, -half, j.height), b: at(0, half, j.height), n: away(dir) });
   const ends = [at(-j.up, 0, 0), at(flat + j.down, 0, 0)], r = half + wing;
+  const box: Block['box'] = [Math.min(ends[0][0], ends[1][0]) - r, Math.min(ends[0][1], ends[1][1]) - r, Math.max(ends[0][0], ends[1][0]) + r, Math.max(ends[0][1], ends[1][1]) + r];
   const local = (x: number, y: number): [number, number] => [(x - p.x) * dir.x + (y - p.y) * dir.y, (x - p.x) * L.x + (y - p.y) * L.y];
   return {
-    box: [Math.min(ends[0][0], ends[1][0]) - r, Math.min(ends[0][1], ends[1][1]) - r, Math.max(ends[0][0], ends[1][0]) + r, Math.max(ends[0][1], ends[1][1]) + r],
+    box,
+    near: (x, y, d) => x > box[0] - d && y > box[1] - d && x < box[2] + d && y < box[3] + d,
     top: (x, y) => humpAt(j, { x, y }),
     up(x, y) {
       const [s, q] = local(x, y), over = Math.abs(q) - half;
@@ -78,6 +82,7 @@ function wall(t: WallTop): Block {
   const convex = !t.bank && sides.every((e) => t.poly.every((q) => (q.x - e.a.x) * e.n.x + (q.y - e.a.y) * e.n.y < 1e-6));
   return {
     box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
+    near: (x, y, r) => line.near(x, y, r, bank),
     top: (x, y) => (line.has(x, y) === bank ? 0 : t.height),
     up: () => UP,
     out(x, y) {

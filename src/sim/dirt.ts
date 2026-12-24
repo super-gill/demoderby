@@ -103,9 +103,10 @@ export class SoftGround extends Terrain {
     for (let j = Math.floor((j0 - 1) / PLOT); j <= Math.min(h - 1, Math.floor(j1 / PLOT)); j++) for (let i = Math.floor((i0 - 1) / PLOT); i <= Math.min(w - 1, Math.floor(i1 / PLOT)); i++) f(j * w + i, i, j);
   }
 
+  /** find out how soft all of these are, if anything is driving on them for the first time */
+  private ready(i0: number, i1: number, j0: number, j1: number) { this.squares(i0, i1, j0, j1, (at, i, j) => { if (!this.known[at]) this.learn(at, i, j); }); }
   /** how soft a square is, worked out when something first drives on it */
   private learn(at: number, i: number, j: number) {
-    if (this.known[at]) return;
     this.known[at] = 1;
     for (let b = j * PLOT; b <= Math.min(this.ny - 1, (j + 1) * PLOT); b++) for (let a = i * PLOT; a <= Math.min(this.nx - 1, (i + 1) * PLOT); a++) this.give[b * this.nx + a] = this.softness(this.x0 + a * this.cell, this.y0 + b * this.cell);
   }
@@ -187,7 +188,7 @@ export class SoftGround extends Terrain {
     const { h, give, nx, ny, cell } = this, out = BLADE + BANKS, v = Math.hypot(vx, vy), X = vx / (v + 1), Y = vy / (v + 1);
     const i0 = Math.max(1, Math.ceil((x - out - this.x0) / cell)), i1 = Math.min(nx - 2, Math.floor((x + out - this.x0) / cell)), j0 = Math.max(1, Math.ceil((y - out - this.y0) / cell)), j1 = Math.min(ny - 2, Math.floor((y + out - this.y0) / cell));
     if (i0 > i1 || j0 > j1) return;
-    this.squares(i0, i1, j0, j1, (at, i, j) => this.learn(at, i, j));
+    this.ready(i0, i1, j0, j1);
     const heaps: number[] = [];
     let moved = 0, sum = 0;
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
@@ -223,7 +224,7 @@ export class SoftGround extends Terrain {
     const half = t.width / 2, long = Math.max(0.16, Math.sqrt(2 * t.radius * sink)), out = Math.hypot(long + BANKS, half + BANKS) + cell;
     const i0 = Math.max(1, Math.ceil((t.x - out - this.x0) / cell)), i1 = Math.min(nx - 2, Math.floor((t.x + out - this.x0) / cell)), j0 = Math.max(1, Math.ceil((t.y - out - this.y0) / cell)), j1 = Math.min(ny - 2, Math.floor((t.y + out - this.y0) / cell));
     if (i0 > i1 || j0 > j1) return 0;
-    this.squares(i0, i1, j0, j1, (at, i, j) => this.learn(at, i, j));
+    this.ready(i0, i1, j0, j1);
     // the footprint takes the shape of the round tyre
     // and the dirt just ahead gives way before the tyre is on it
     const lead = Math.sign(t.rolled) * Math.min(LEAD, Math.abs(t.rolled) + cell);
