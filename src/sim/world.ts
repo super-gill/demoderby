@@ -8,8 +8,8 @@ import { Freestyle } from './freestyle';
 import { Hitch } from './hitch';
 import { landOf } from './land';
 import { type Rig, stepRigs } from './rig';
-import { SHELL, type Touch } from './solid';
-import { Squash } from './squash';
+import type { Touch } from './solid';
+import { SHELL, Squash } from './squash';
 import { inPool } from './pool';
 import { type Vec, Rng, clamp } from './vec';
 
