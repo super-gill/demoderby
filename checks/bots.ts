@@ -44,7 +44,7 @@ class ShowOff implements Controller {
     if (this.at < 0 || this.t > 12) {
       // the nearest few, and one of those
       const near = js.map((j, i) => ({ i, d: Math.hypot(j.p.x - j.dir.x * 22 - c.pos.x, j.p.y - j.dir.y * 22 - c.pos.y) })).filter((q) => q.i !== this.at).sort((a, b) => a.d - b.d);
-      this.at = near[this.rng.int(0, Math.min(3, near.length - 1))].i; this.lined = false; this.t = 0; this.want = 11 + this.skill * 6 + this.rng.range(-2, 3);
+      this.at = near[this.rng.int(0, Math.min(3, near.length - 1))].i; this.lined = false; this.t = 0; this.want = this.edge ? 8 + this.rng.range(-0.5, 2) : 11 + this.skill * 6 + this.rng.range(-2, 3);
     }
     const j = js[this.at], ax = j.p.x - j.dir.x * (j.up + 16), ay = j.p.y - j.dir.y * (j.up + 16), along = (c.pos.x - j.p.x) * j.dir.x + (c.pos.y - j.p.y) * j.dir.y, facing = Math.cos(c.angle - Math.atan2(j.dir.y, j.dir.x));
     if (!this.lined && ((Math.hypot(ax - c.pos.x, ay - c.pos.y) < 9) || (along < -j.up - 6 && along > -30 && facing > 0.85))) this.lined = true;

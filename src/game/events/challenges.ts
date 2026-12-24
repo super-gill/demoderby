@@ -148,15 +148,16 @@ export const BERYLS_COMING = challenge({ ...DERBY, arena: PIT_BOWL.arena, id: ''
 /** Rattlesnake Run, once round */
 export const RATTLE_TRIAL = challenge(alone(RATTLESNAKE, 1), 'rattletrial', 'SNAKE CHARMER', 'ONE LAP OF RATTLESNAKE RUN AGAINST THE CLOCK', (w, me) => new Beat(w, me, [130, 138, 155]));
 
+const EDGE_YARD: EventDef = { ...drive(CRUSH, true), reset: 'start', hint: 'R rights it once it stops, or back to the start if stuck · T tune · Z/X zoom · Esc menu' };
 /** The Crush Yard, on two of the four wheels */
-export const ON_EDGE = challenge({ ...drive(CRUSH, true), reset: 'start' }, 'onedge', 'HALF A TRUCK', 'ONE SIDE UP A RAMP, THEN KEEP YOUR FOOT DOWN AND THE WHEEL STRAIGHT', (w, me) => new OnEdge(w, me, [10, 6, 3], 90));
+export const ON_EDGE = challenge(EDGE_YARD, 'onedge', 'HALF A TRUCK', 'ONE SIDE UP A RAMP, THEN KEEP YOUR FOOT DOWN AND THE WHEEL STRAIGHT', (w, me) => new OnEdge(w, me, [10, 6, 3], 90));
 /** The same with somebody to beat: a minute of it, and the longest anybody stays up is what counts. Nobody is brought down by the bell */
 export const TIPTOE: EventDef = {
-  ...challenge({ ...drive(CRUSH, true), reset: 'start' }, 'tiptoe', 'ON TIPTOE', 'A MINUTE TO STAY UP ON TWO SIDE WHEELS FOR AS LONG AS YOU CAN', (w, me) => new OnEdge(w, me, [], 60)),
+  ...challenge(EDGE_YARD, 'tiptoe', 'ON TIPTOE', 'A MINUTE TO STAY UP ON TWO SIDE WHEELS FOR AS LONG AS YOU CAN', (w, me) => new OnEdge(w, me, [], 60)),
   medal: undefined,
   judged: {
     what: 'On two wheels', mine: (run) => (rules(run) as OnEdge).best, say: (n) => `${n.toFixed(1)}s`,
-    theirs: (skill, rng) => Math.max(0, 1 + 9 * skill * skill + (rng.next() + rng.next() - 1) * 4),
+    theirs: (skill, rng) => Math.max(0, 0.5 + 8 * skill * skill + (rng.next() + rng.next() - 1) * 4),
   },
   results: (run) => { const c = rules(run); return { title: run.me.wrecked ? 'BROKE IT' : "TIME'S UP", table: headline(...c.outcome()) }; },
 };

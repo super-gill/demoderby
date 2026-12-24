@@ -196,10 +196,10 @@ export class CareerMode {
     else if (n.night.idx) night.next(); else night.go();
   }
   private evening() {
-    const c = this.career!, { night } = c.night!, { model, loadout } = night.player;
+    const c = this.career!, { night, poster } = c.night!, { model, loadout } = night.player;
     const home: Home = {
       keep: (live) => { c.night!.live = live; c.save(); },
-      over: () => { const { name } = night.program, r = c.finishNight(); return { title: r.place === 1 ? (name === 'BANGER NIGHT' ? 'YOU WON THE NIGHT!' : `YOU WON ${name.startsWith('THE ') ? '' : 'THE '}${name}!`) : undefined, rows: takings(r) }; },
+      over: () => { const { name } = night.program, r = c.finishNight(); return { title: r.place === 1 ? (poster.against ? `YOU BEAT ${poster.against.name.toUpperCase()}!` : name === 'BANGER NIGHT' ? 'YOU WON THE NIGHT!' : `YOU WON ${name.startsWith('THE ') ? '' : 'THE '}${name}!`) : undefined, rows: takings(r) }; },
       back: () => this.garage(),
     };
     return new BangerNight({ ...this.at, tuned: (m) => ({ ...driven(model, loadout), ...this.at.tuned(m) }) }, night, home);

@@ -23,9 +23,12 @@ import { Rng } from '../src/sim/vec';
  *   node checks/go.mjs career play 3 1   three weeks, seed 1
  *   node checks/go.mjs career night 3 1  three weeks of nothing but banger nights, spending what it earns on parts
  *   node checks/go.mjs career season 1 1  one whole season, always at the banger event (or `offroad` or `monsters` as a fourth word), and the table each week
+ *   node checks/go.mjs career duels 3 monsters  each duel of a discipline three times
  *   node checks/go.mjs career parts      what each better part does to a Longhorn and a Gnat on the flat
  */
 const [, , how = 'rules', weeks = '3', seed = '1', at = 'bangers', from = '0'] = process.argv;
+/** what everything random comes from */
+const SEED = +seed || 1;
 let bad = 0;
 const NATIONAL = LEAGUES.bangers[2].rounds[0];
 const nth = (n: number) => ['1st', '2nd', '3rd'][n - 1] ?? `${n}th`;
@@ -37,14 +40,14 @@ const nightOf = (c: Career) => c.posters().find((p) => p.program && p.wants === 
 
 /** one event, start to finish, driven by a computer. `quit` walks out of it after a second */
 function drive(c: Career, which: number, quit = false, secs = 400) {
-  const p = c.posters()[which], car = c.entries(p)[0] ?? null, drives = car ?? c.loan(p), pers = rollPersonality(new Rng(+seed), { skill: 0.75 });
+  const p = c.posters()[which], car = c.entries(p)[0] ?? null, drives = car ?? c.loan(p), pers = rollPersonality(new Rng(SEED), { skill: how === 'duels' ? 0.95 : 0.75 });
   c.enter(p, car);
-  const say = { push: () => {}, flash: () => {} }, knock = p.knockout ? new Knockout({ career: c, garage: () => {} }, p, car, drives, () => {}, +seed + c.week) : null, series = knock ?? new Outing({ career: c, garage: () => {} }, p, car, drives), was = c.cash, before = c.log.length;
+  const say = { push: () => {}, flash: () => {} }, knock = p.knockout ? new Knockout({ career: c, garage: () => {} }, p, car, drives, () => {}, SEED + c.week) : null, series = knock ?? new Outing({ career: c, garage: () => {} }, p, car, drives), was = c.cash, before = c.log.length;
   let def = knock?.def ?? c.eventOf(p);
   def.fresh?.();
   // some of them take more than one go
   for (let go = 0; ; go++) {
-  const run = startEvent(def, { model: drives.model, paint: '#fff', loadout: DEFAULT_LOADOUT, tuned: () => undefined, driver: (v) => botFor(def, v, pers, 5 + go) }, { seed: +seed + c.week + go * 97, show: { secs: 120, size: 1 }, store: shelf(), say, series });
+  const run = startEvent(def, { model: drives.model, paint: '#fff', loadout: DEFAULT_LOADOUT, tuned: () => undefined, driver: (v) => botFor(def, v, pers, 5 + go) }, { seed: SEED + c.week + go * 97, show: { secs: 120, size: 1 }, store: shelf(), say, series });
   const { w, me } = run;
   ok(`${p.title}: the player's own car, as it was`, go > 0 || me.model === drives.model && Math.abs(me.damage.chassis - drives.damage.chassis) < 0.001);
   while (!w.finished && w.time < (quit ? 1 : secs)) { w.step(1 / 60, new Map(run.controllers.map((q) => [q.carId, q.update(w, 1 / 60)]))); w.events = []; def.tick?.(run); }
@@ -59,8 +62,8 @@ function drive(c: Career, which: number, quit = false, secs = 400) {
 }
 
 /** a whole banger night, with thirty minutes of pit work between events, worst first */
-function wholeNight(c: Career, entry = nightOf(c)) {
-  const p = entry, car = c.entries(p)[0] ?? null, pers = rollPersonality(new Rng(+seed), { skill: 0.75 });
+function wholeNight(c: Career, entry = nightOf(c), seed = SEED) {
+  const p = entry, car = c.entries(p)[0] ?? null, pers = rollPersonality(new Rng(seed), { skill: how === 'duels' ? 0.95 : 0.75 });
   c.enter(p, car);
   const { night } = c.night!, { model, loadout } = night.player, say = { push: () => {}, flash: () => {} };
   const b = new BangerNight({ store: shelf(), launch: () => {}, menu: () => {}, another: () => {}, tuned: (m) => driven(m, loadout) }, night, { keep: () => {}, over: () => ({ rows: '' }), back: () => {} });
@@ -68,13 +71,13 @@ function wholeNight(c: Career, entry = nightOf(c)) {
     if (night.pitting) {
       let left = night.program.minutes;
       for (const j of jobsFor(night.player.damage).sort((x, y) => y.urgency - x.urgency)) { const f = [j.fix, j.bodge].find((q) => q && q.mins <= left); if (f) { f.apply(night.player.damage); left -= f.mins; } }
-      night.pitRivals(new Rng(+seed + night.idx));
+      night.pitRivals(new Rng(seed + night.idx));
     }
     const def = b.def, at = night.idx;
     def.fresh?.();
     // (the big jump goes on until it is over)
     for (let go = 0; night.idx === at && go < 12; go++) {
-    const run = startEvent(def, { model, paint: '#fff', loadout, tuned: () => undefined, driver: (v) => botFor(def, v, pers, 5 + go) }, { seed: +seed * 31 + c.week * 7 + night.idx + go * 97, show: { secs: 120, size: 1 }, store: shelf(), say, series: b });
+    const run = startEvent(def, { model, paint: '#fff', loadout, tuned: () => undefined, driver: (v) => botFor(def, v, pers, 5 + go) }, { seed: seed * 31 + c.week * 7 + night.idx + go * 97, show: { secs: 120, size: 1 }, store: shelf(), say, series: b });
     const { w } = run;
     while (!w.finished && w.time < 300) { w.step(1 / 60, new Map(run.controllers.map((q) => [q.carId, q.update(w, 1 / 60)]))); w.events = []; def.tick?.(run); }
     b.results(run);
@@ -105,8 +108,8 @@ if (how === 'parts') {
     for (const p of PARTS.filter((q) => q.grade === 3 && q.family === familyOf(m))) console.log(`  ${p.slot}: ${go(sensible({ fitted: { [p.slot]: 3 } }))}`);
   }
 } else if (how === 'night') {
-  const c = Career.begin(shelf(), +seed);
-  c.choose(+seed % 3); drive(c, 0); c.fixAll(c.cars[0]);
+  const c = Career.begin(shelf(), SEED);
+  c.choose(SEED % 3); drive(c, 0); c.fixAll(c.cars[0]);
   console.log(`£${c.cash} after the heat`);
   for (let i = 0; i < +weeks; i++) {
     if (!c.cars.some((o) => isBanger(o.model))) { const l = c.lot().findIndex((q) => q.car.worth <= c.cash); if (l >= 0) c.buy(l); }
@@ -120,7 +123,7 @@ if (how === 'parts') {
     console.log(`night ${i + 1} in ${r.name}${o ? ` (${PARTS.filter((p) => inSlot(o.loadout, p.slot, 'banger') === p).map((p) => p.id.replace(/^(prep|banger)./, '')).join(' ') || 'bare'})` : ', borrowed'}: ${r.places}. P${r.report.place}, £${r.report.prize}${r.report.lost ? `, lost it for £${r.report.lost.back}, ${r.report.lost.saved} parts saved` : ''}, £${had} before, £${c.cash} after`);
   }
 } else if (how === 'season') {
-  const c = Career.begin(shelf(), +seed), d = at as Discipline;
+  const c = Career.begin(shelf(), SEED), d = at as Discipline;
   c.choose(1); drive(c, 0);
   // (as if they had got this far: a car to suit and the money to keep it going)
   if (+from) c.tables.bangers!.tier = +from;
@@ -137,9 +140,21 @@ if (how === 'parts') {
     console.log(`${name}: P${r.place}, £${r.prize}${r.lost ? `, lost ${r.lost.name}` : ''}, £${c.cash} in hand, ${r.points} points, ${nth(r.standing!)}. ${rows.map(([n, q]) => `${n.split(' ')[0]} ${q}`).join(', ')}`);
     if (c.ended) { console.log(`   season over: ${c.ended.map((e) => `${e.disc} ${nth(e.place)}${e.up ? ', up' : ''}`).join('; ')}`); c.ended = undefined; }
   }
+} else if (how === 'duels') {
+  // each of them so many times, as somebody who has got that far
+  for (const p of DUELS[seed as Discipline] ?? []) {
+    const out: string[] = [];
+    for (let k = 1; k <= +weeks; k++) {
+      const c = Career.begin(shelf(), k); c.choose(1); c.cash = 1e5; c.move(); c.week = 10 + k;
+      const o = c.buyNew(p.wants === 'monster' ? 'doris' : p.wants === 'trophy' ? 'dustdevil' : 'gnat') ?? c.cars[0];
+      if (p.wants === 'monster') for (const s of ['power', 'grip', 'strength']) c.buyPart(PARTS.find((q) => q.id === `monster.${s}.2`)!, o);
+      if (p.program) { const r = wholeNight(c, p, k); out.push(`${r.places}`); } else out.push('not a night');
+    }
+    console.log(`${p.title}, against ${p.against!.model.name}: ${out.join(' | ')}`);
+  }
 } else if (how === 'play') {
-  const c = Career.begin(shelf(), +seed), out: string[] = [];
-  c.choose(+seed % 3);
+  const c = Career.begin(shelf(), SEED), out: string[] = [];
+  c.choose(SEED % 3);
   for (let i = 0; i < +weeks; i++) {
     // (the first on the board after the heat is a banger night, which `night` looks after)
     const r = drive(c, c.log.length ? c.posters().length - 1 : 0);
@@ -261,6 +276,9 @@ if (how === 'parts') {
     ok(`${d}: and it can be raced`, z.entries(d === 'bangers' ? NATIONAL : LEAGUES[d][2].rounds[0]).some((c) => z.keeps(c)));
     z.cash = 5000; ok('a bigger place', z.move() && z.room.bays.length === 6 && !z.move() && Career.load(shelf(), z.text())!.room.bays.length === 6 && z.crowns.length === 1);
   }
+  // the two that come of getting somewhere, one at a time, and not before
+  const du = Career.begin(shelf(), 4), who = (tier: number) => { du.tables.monsters = { tier, points: {} }; return du.duel('monsters')?.id; };
+  ok('Nora for National, Grandad for the Ministry, Barry for winning it', !who(1) && who(2) === 'noraduel' && who(3) === 'noraduel' && !!(du.medals.noraduel = 1) && !who(2) && who(3) === 'grandadduel' && !!(du.medals.grandadduel = 1) && !who(3) && !!du.crowns.push('monsters') && who(3) === 'barryduel');
   const shunt = new Night({ model: CAR_MODELS[0], color: '#fff', loadout: DEFAULT_LOADOUT }, 1, LEAGUES.bangers[3].final.program), stops: number[] = [];
   while (!shunt.done) { if (shunt.pitting) stops.push(shunt.idx); shunt.record([0, 1, 2, 3, 4, 5, 6, 7], new Set()); }
   ok('one visit to the pits in the Big Shunt', stops.join() === '3', stops);
