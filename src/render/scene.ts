@@ -10,6 +10,7 @@ import { ABOARD, CREAM } from './caravan';
 import { css, rgb, RGB } from './color';
 import { DUST, paintDesert } from './desert';
 import { type Soak, inPool } from '../sim/pool';
+import { ROOM_RES, STRIP, paintRoom } from './room';
 
 type PKind = 'spark' | 'smoke' | 'steam' | 'fire' | 'dust' | 'debris' | 'glass' | 'drop' | 'spray' | 'clod';
 interface Particle { k: PKind; x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; size: number; c: RGB }
@@ -116,10 +117,10 @@ export abstract class Scene {
   protected abstract bar(a: number[], b: number[], c: RGB, width: number): void;
 
   protected buildFloor(a: Arena) {
-    const b = a.bounds;
-    this.res = b.maxX - b.minX > 420 ? FLOOR_RES_BIG : FLOOR_RES;
-    const minX = b.minX - MARGIN, minY = b.minY - MARGIN;
-    const w = (b.maxX - b.minX + MARGIN * 2) * this.res, h = (b.maxY - b.minY + MARGIN * 2) * this.res;
+    const b = a.bounds, edge = a.room ? 0 : MARGIN;
+    this.res = a.room ? ROOM_RES : b.maxX - b.minX > 420 ? FLOOR_RES_BIG : FLOOR_RES;
+    const minX = b.minX - edge, minY = b.minY - edge;
+    const w = (b.maxX - b.minX + edge * 2) * this.res, h = (b.maxY - b.minY + edge * 2 + (a.room ? STRIP : 0)) * this.res;
     this.fb = { minX, minY };
     const c = document.createElement('canvas');
     c.width = w; c.height = h;
@@ -133,6 +134,7 @@ export abstract class Scene {
       g.fillRect(rng.next() * w, rng.next() * h, 6 + rng.next() * 20, 6 + rng.next() * 20);
     }
     g.setTransform(this.res, 0, 0, this.res, -minX * this.res, -minY * this.res);
+    if (a.room) return paintRoom(g, a);
     if (a.desert) return paintDesert(g, a, minX, minY, w / this.res, h / this.res);
     // concrete apron
     g.beginPath();

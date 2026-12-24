@@ -17,7 +17,7 @@ Run `npm run build` and commit `index.html` along with source changes so the liv
 
 - `src/sim/` deterministic simulation: car dynamics, tyres and suspension, collisions, deformable bodies, damage systems, arenas. Driven only by per-car `ControlInput`, so it can run in lockstep or on a server for multiplayer later.
 - `src/render/` WebGL2 renderer, no library. `scene.ts` follows the action and throws off dust, sparks and loose parts, `renderer.ts` draws it, `carmesh.ts` builds the cars, `gl.ts` holds the WebGL helpers. The HUD is a 2D canvas on top.
-- `src/game/` keyboard and AI controllers, synthesised audio, live tuning panel, and the events (`src/game/events/`).
+- `src/game/` keyboard and AI controllers, synthesised audio, live tuning panel, the events (`src/game/events/`) and the career (`src/game/career/`).
 - `src/main.ts` the page itself: menu, keys, the frame loop and the messages every event shares. It knows nothing about any particular event.
 
 ## Events
@@ -34,7 +34,16 @@ Anybody put back on a course (`World.putBack`) at a spot that has already beaten
 
 If it needs rules of its own, give it `mode: 'event'` and set `w.event` in `setup` to something with `step`, `done` and `board` (`EventRules` in `src/sim/events.ts`): the world steps it and the scoreboard draws `board`. `fresh` is for forgetting rounds or misses when it is started from the menu, and `results` can return `'again'` to go straight into another go.
 
-A `Series` strings events together and carries something between them. It puts its own field on the grid, borrows the events' definitions as they are, and has its own results. `BangerNight` (`src/game/banger.ts`) is the only one so far; its rules are in `src/game/night.ts`: heat, figure 8, caravan race, final. Everybody gets a fresh caravan for the caravan race and nobody keeps it; only the car's damage carries on. A career would be another.
+A `Series` strings events together and carries something between them. It puts its own field on the grid, borrows the events' definitions as they are, and has its own results. `BangerNight` (`src/game/banger.ts`) is the only one so far; its rules are in `src/game/night.ts`: heat, figure 8, caravan race, final. Everybody gets a fresh caravan for the caravan race and nobody keeps it; only the car's damage carries on.
+
+## Career
+
+`src/game/career/`. The menu is free play and stays as it is; the career is its own thing, behind the tab beside it.
+
+- `career.ts` is the rules, and knows nothing about the page: what is owned, the board (`posters`), purses, what the crew mends for nothing (`crewFix`: whatever would slow it down), what is paid for (`homeJobs`), the scrapyard, and what becomes of a broken frame. Bangers are gone for half their price, anything else comes home to be rebuilt.
+- `save.ts` turns damage into something that can be written down and back. Dents are kept as how far each point moved, and whatever no longer fits after an update is left as new. Everything that changes anything saves at once, with a version (`v`). An event is written down as entered before it starts, so closing the page on one is coming last in it, and a banger night is picked up in the pits.
+- `mode.ts` is the garage on foot and the lists to do things with. An `Outing` is a `Series` of one event in the player's own car. A banger night is the same `BangerNight` as in free play with a `Home` to answer to. A series with `career` set has no tuning panel, and Esc twice pulls out of it.
+- `src/sim/room.ts` is the garage as a plan: bays, a lift, a pit, things to walk up to. A bigger one is another `RoomPlan`; `src/render/room.ts` draws whatever the plan says, with the signs painted on a strip of the floor's texture. Every maker on the walls is made up.
 
 ## Monster truck
 
@@ -148,6 +157,7 @@ Nothing in it may depend on the game mode or the venue. Put differences in the v
 `npm run check` drives every vehicle through scripted key presses and says if anything drives differently from `checks/recorded`. `npm run check -- --record` keeps a deliberate change. The rest:
 
 - `node checks/go.mjs balance` grip and balance as a keyboard drives: full lock, pedals all or nothing, on dirt and tarmac. Fails if a car corners, turns or slides differently from `checks/recorded/balance.json`, grips differently beside a wall, or tips itself over. Run it after any change to `wheels.ts` or the handling numbers (`balance longhorn all` lists every test, `balance all --record` keeps a deliberate change).
+- `node checks/go.mjs career` saves every vehicle with damage and reads it back, and goes through the career's rules: money, wrecks, prizes, walking out. `career play 3 1` has a computer drive three weeks of it and says what it earns.
 - `node checks/go.mjs modes` everything the menu can come to: every vehicle, on every map, doing everything there is to do there, with and without caravans. Does it start with room for everybody, run, and give results? Slow; name a map, a vehicle or a game to run just those, such as `modes oval Pip race`. Run it after adding to any of the menu's lists.
 - `node checks/go.mjs climb` cars driven into and leant on each other: none may ride up. A car dropped on a roof must stay there, and a tall enough wheel must still climb over one.
 - `node checks/go.mjs hits` every car driven badly into every ramp face, wall, edge and corner, from all round. No hit may add energy or move a car out of nowhere. Name a car to run just that one.

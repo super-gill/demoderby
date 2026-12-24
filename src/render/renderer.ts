@@ -4,6 +4,7 @@ import { Arena, Jump, groundAt, profileOf, wallTopAt } from '../sim/arena';
 import { Car } from '../sim/car';
 import { PLOT, SoftGround } from '../sim/dirt';
 import { rolling } from '../sim/pose';
+import { PIT_HOLE } from '../sim/room';
 import { Rng, Vec } from '../sim/vec';
 import { World } from '../sim/world';
 import { bodyLook, buildBigTyre, buildBody, buildWheel } from './carmesh';
@@ -11,6 +12,7 @@ import { mix, rgb, RGB } from './color';
 import { LEVEL, buildCliff, buildRock, buildScenery, buildTerrain, shadeTerrain } from './desert';
 import { CROWD, Eye, GLOW, IDENTITY, Mat, Mesh, P3, Program, Tris, eyeAt, frame, ortho, perspective, toScreen } from './gl';
 import { Pools } from './pools';
+import { PICTURE, buildFittings, buildShell } from './room';
 import { Scene } from './scene';
 import { drawTracks } from './tank';
 
@@ -78,7 +80,8 @@ void main() {
   }
   else {
     if (k == ${FLOOR}.0) c *= texture(uFloor, g).rgb;
-    if (k <= ${DIRT}.0) { vec4 m = texture(uMarks, g); c = c * (1.0 - m.a) + m.rgb; }
+    if (k == ${PICTURE}.0) { vec4 p = texture(uFloor, vAux.yz); if (p.a < 0.5) discard; c = p.rgb; }
+    else if (k <= ${DIRT}.0) { vec4 m = texture(uMarks, g); c = c * (1.0 - m.a) + m.rgb; }
     ${soft ? `
     // the sun is nearly overhead and shows no shape, so ruts are shaded as if by a low one: the side facing it catches the light
     vec2 t = 1.0 / vec2(textureSize(uHeights, 0)), q = (vCell + 0.5) * t;
@@ -133,6 +136,10 @@ type Models = { body: Mesh; look: number };
 export class Renderer extends Scene {
   /** ride along behind the truck instead of looking down from the corner */
   chase = false;
+  /** somebody on foot, looking out of their own eyes, instead of either camera */
+  walker: { x: number; y: number; z: number; yaw: number; pitch: number } | null = null;
+  /** seen from down among it all, not from above */
+  private get close() { return this.chase || !!this.walker; }
   /** how far the view has been turned from its usual place, and the chase camera tilted, rad */
   turn = 0;
   private tilt = 0;
@@ -286,6 +293,12 @@ export class Renderer extends Scene {
       sheet(x, y, x + aw, land.y0, LEVEL); sheet(x, y1, x + aw, y + ah, LEVEL); sheet(x, land.y0, land.x0, y1, LEVEL); sheet(x1, land.y0, x + aw, y1, LEVEL);
       if (land instanceof SoftGround) { const from = t.n; this.squares = buildTerrain(t, land.base!, FLOOR, PLOT / ratio(land)).map((q) => q + from); }
       else buildTerrain(t, land, FLOOR);
+    } else if (arena.room) {
+      // all but the holes in it
+      let from = 0;
+      const { w: wide, d: deep, bays } = arena.room, { half, back, front } = PIT_HOLE;
+      for (const { p } of bays.filter((b) => b.kind === 'pit')) { sheet(from, 0, p.x - half, deep, 1); sheet(p.x - half, 0, p.x + half, p.y - back, 1); sheet(p.x - half, p.y + front, p.x + half, deep, 1); from = p.x + half; }
+      sheet(from, 0, wide, deep, 1);
     } else sheet(x, y, x + aw, y + ah, 1);
     this.groundMesh.set(t);
     t.reset();
@@ -294,8 +307,10 @@ export class Renderer extends Scene {
     for (const p of arena.posts) if (p.kind === 'rock') buildRock(t, p.p, p.r, groundAt(arena, p.p), arena.moor); else this.buildPost(t, p.p, p.r, p.kind);
     for (const j of arena.jumps ?? []) this.buildHump(t, j);
     if (arena.desert) buildScenery(t, arena);
+    if (arena.room) buildFittings(t, arena);
     this.world3.set(t);
     this.buildSeats(t);
+    if (arena.room) { buildShell(t, arena, this.area); this.seatRuns = [{ from: 0, n: t.n, a: { x: 0, y: 0 }, dir: { x: 0, y: 0 } }]; }
     this.seats.set(t);
     this.pools.load(arena);
   }
@@ -640,6 +655,9 @@ export class Renderer extends Scene {
     gl.depthMask(true); gl.disable(gl.BLEND);
   }
 
+  /** where something in the world is on the page as last drawn, px, or null if it is behind the camera */
+  onPage(p: P3) { const q = toScreen(this.view, p); return q && { x: ((q.x + 1) / 2) * this.W, y: ((1 - q.y) / 2) * this.H }; }
+
   resetView() {
     this.pivot = null;
     this.train = 0;
@@ -667,7 +685,12 @@ export class Renderer extends Scene {
   private train = 0;
 
   private look(c: Car, cars: Car[], dt: number): { eye: Eye; mid: P3; reach: number } {
-    const { W, H, zm } = this, jolt = () => ((Math.random() - 0.5) * this.shake) / zm;
+    const { W, H, zm } = this, jolt = () => ((Math.random() - 0.5) * this.shake) / zm, on = this.walker, room = this.arena.room;
+    if (on) {
+      const k = Math.cos(on.pitch), eye = eyeAt([on.x, on.y, on.z], [Math.cos(on.yaw) * k, Math.sin(on.yaw) * k, Math.sin(on.pitch)]), tan = Math.max(0.55, (0.8 * H) / W);
+      this.view = perspective(eye, (tan * W) / H, tan, 0.08, 120);
+      return { eye, mid: room ? [room.w / 2, room.d / 2, 0] : eye.p, reach: room ? Math.hypot(room.w, room.d) / 2 + 1 : 20 };
+    }
     if (!this.chase) {
       // looking down from the corner, 30 degrees up, no perspective
       const a = Math.PI / 4 + this.turn, h = Math.cos(Math.PI / 6), f = [-Math.cos(a) * h, -Math.sin(a) * h, -0.5];
@@ -760,7 +783,7 @@ export class Renderer extends Scene {
       gl.uniformMatrix4fv(s.uVP, false, this.view); gl.uniformMatrix4fv(s.uSunVP, false, sunVP); gl.uniformMatrix4fv(s.uM, false, IDENTITY);
       gl.uniform3fv(s.uSun, SUN); gl.uniform3fv(s.uEye, eye.p); gl.uniform3fv(s.uFwd, eye.fwd); gl.uniform4fv(s.uArea, this.area);
       gl.uniform4f(s.uHaze, sky[0] / 255, sky[1] / 255, sky[2] / 255, this.arena.desert && this.chase ? (this.arena.moor ? 0.0036 : 0.0028) : 0);
-      gl.uniform1f(s.uPersp, this.chase ? 1 : 0); gl.uniform1f(s.uSoft, 0.7 / SHADOW_RES); gl.uniform1f(s.uTime, time); gl.uniform1f(s.uCheer, this.excitement > 0.1 ? this.excitement : 0);
+      gl.uniform1f(s.uPersp, this.close ? 1 : 0); gl.uniform1f(s.uSoft, 0.7 / SHADOW_RES); gl.uniform1f(s.uTime, time); gl.uniform1f(s.uCheer, this.excitement > 0.1 ? this.excitement : 0);
     };
     set(s);
     gl.uniform1f(s.uMuck, 0);
@@ -769,7 +792,7 @@ export class Renderer extends Scene {
     gl.uniform1f(s.uMuck, 0);
     gl.uniformMatrix4fv(s.uM, false, IDENTITY);
     for (const q of this.seatRuns) {
-      const inFront = this.chase ? (eye.p[0] - q.a.x) * q.dir.x + (eye.p[1] - q.a.y) * q.dir.y > -1.5 : -(q.dir.x * eye.fwd[0] + q.dir.y * eye.fwd[1]) > 0.15;
+      const inFront = this.close ? (eye.p[0] - q.a.x) * q.dir.x + (eye.p[1] - q.a.y) * q.dir.y > -1.5 : -(q.dir.x * eye.fwd[0] + q.dir.y * eye.fwd[1]) > 0.15;
       if (inFront) this.seats.draw(q.from, q.n);
     }
     const soft = this.arena.terrain instanceof SoftGround ? this.arena.terrain : null;

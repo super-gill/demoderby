@@ -13,6 +13,7 @@ import { MouseLook } from './game/mouse';
 import { AIDriver } from './game/ai/driver';
 import { Audio } from './game/audio';
 import { BangerNight, Host } from './game/banger';
+import { CareerMode } from './game/career/mode';
 import { Choice, Crowd, DRIVE, GAMES, Game, SETUPS, eventFor, fill, usualCrowd } from './game/events/arcade';
 import { EventDef, GREEN, RED, Run, Series, WHITE, YELLOW } from './game/events/event';
 import { fmtLap, lastStandingResults } from './game/events/results';
@@ -28,7 +29,7 @@ const hud = new Hud();
 const kb = new Keyboard();
 const audio = new Audio();
 const tune = new TunePanel();
-const mouse = new MouseLook(canvas, () => !paused && !tune.visible && renderer.chase);
+const mouse = new MouseLook(canvas, () => career.here || (!paused && !tune.visible && renderer.chase));
 
 const $ = (id: string) => document.getElementById(id)!;
 const store = {
@@ -40,9 +41,13 @@ let model: CarModel = EVERYTHING.find((m) => m.id === store.get('demoderby.vehic
 let paint = store.get('demoderby.paint') ?? PAINTS[0];
 const loadLoadout = (): Loadout => { try { return { ...DEFAULT_LOADOUT, ...JSON.parse(store.get('demoderby.loadout.v1') || '{}') }; } catch { return DEFAULT_LOADOUT; } };
 
+const host: Host = { store, launch: (def, series) => launch(def, series), menu: () => toMenu(), another: () => startNight(), tuned: (m) => tune.saved(m) };
+const career: CareerMode = new CareerMode({ ...host, renderer, kb, mouse, hide: () => { paused = true; run = null; mouse.release(); audio.hush(); hideScreens(); } });
 /** the event being driven, if there is one */
 let run: Run | null = null;
 let paused = true;
+/** when Esc was last pressed in the middle of something that counts, s: the second time means it */
+let pullOut = 0;
 /** the chase camera is on because the event asked for it, not the driver */
 let lentChase = false;
 /** section and lap times, on a course that has them */
@@ -73,6 +78,7 @@ function choose() {
 
 /** The arcade: the games on top, and under them a vehicle, a map and what to do there, in any combination. All of it is read from the lists of each */
 function buildMenu() {
+  $('career').textContent = career.label();
   const now = choice(), title = (s: string) => el('h4', '', s);
   $('games').replaceChildren(...[{ id: 'night', title: 'BANGER NIGHT', who: model, go: startNight }, ...SETUPS.map((s) => ({ ...s, who: fill(s, model).model, go: () => { ({ model, at, game, towing } = fill(s, model)); crowd = null; choose(); go(); } }))].map((g) => {
     const b = el('button', 'game', `${g.title}<small>in ${g.who.name}</small>`);
@@ -98,13 +104,13 @@ $('go').onclick = go;
 // whatever was clicked last, Enter goes
 document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !$('menu').classList.contains('hidden') && !(document.activeElement?.closest('#games'))) { e.preventDefault(); go(); } });
 
-const SCREENS = ['menu', 'results', 'pits', 'prep'];
+const SCREENS = ['menu', 'results', 'pits', 'prep', 'garage', 'desk'];
 const hideScreens = () => SCREENS.forEach((s) => $(s).classList.add('hidden'));
 
 /** into an event, on its own or as part of a series */
 function launch(def: EventDef, series: Series | null = null) {
   audio.init();
-  const r = run = startEvent(def, { model, paint, loadout: loadLoadout(), tuned: (m) => tune.saved(m), driver: (c) => new PlayerController(c.id, kb) },
+  const r = run = startEvent(def, { model, paint, loadout: loadLoadout(), tuned: host.tuned, driver: (c) => new PlayerController(c.id, kb) },
     { seed: (Math.random() * 1e9) | 0, show: tune.show, dirt: tune.dirt, store, say: hud, series });
   const { w, me } = r, { arena } = w;
   timer = arena.sections ? new LapTimer(w, me, store) : null;
@@ -116,8 +122,9 @@ function launch(def: EventDef, series: Series | null = null) {
   tune.inDirt = arena.terrain instanceof SoftGround;
   tune.inShow = !!w.show || !!w.event;
   tune.attach(me, w.racers.filter((c) => c !== me));
-  if (tune.invincible) w.invincible.add(me.id);
+  if (tune.invincible && !series?.career) w.invincible.add(me.id);
   hideScreens();
+  pullOut = 0;
   paused = false;
   if (w.countdown > 0) hud.flash('READY', 1.2);
   def.intro?.(r);
@@ -126,6 +133,8 @@ function launch(def: EventDef, series: Series | null = null) {
 }
 
 function toMenu() {
+  career.leave();
+  audio.hush();
   mouse.release();
   paused = true;
   run = null;
@@ -146,8 +155,8 @@ function showResults(r: Run) {
   $('results').classList.remove('hidden');
 }
 
-const host: Host = { store, launch, menu: toMenu, another: () => startNight(), tuned: (m) => tune.saved(m) };
-const startNight = () => new BangerNight(host, model, paint).prep();
+const startNight = () => BangerNight.fresh(host, model, paint).prep();
+$('career').onclick = () => career.open();
 $('again').onclick = () => { if (run!.series) run!.series.next(); else launch(run!.def); };
 $('toMenu').onclick = toMenu;
 buildMenu();
@@ -269,11 +278,18 @@ function frame(now: number) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
+  if (career.here) { time += dt; if (kb.hit('KeyM')) audio.toggleMute(); career.frame(dt, time); kb.endFrame(); return; }
   if (!run) return;
   const r = run, { def, w, me } = r;
 
-  if (kb.hit('Escape')) { toMenu(); kb.endFrame(); return; }
-  if (kb.hit('KeyT')) tune.toggle();
+  const counts = !!r.series?.career;
+  if (kb.hit('Escape')) {
+    if (!counts || paused) { toMenu(); kb.endFrame(); return; }
+    // out of it already, or home: nothing left to wait for. Otherwise walking away is coming last
+    if (me.wrecked || me.finished || (pullOut && time - pullOut < 4)) { me.left = !me.wrecked && !me.finished; w.finished = true; ended = 2.5; }
+    else { pullOut = time; hud.flash('ESC AGAIN TO PULL OUT', 2, RED); hud.push('Pulling out counts as last', WHITE); }
+  }
+  if (kb.hit('KeyT') && !counts) tune.toggle();
   if (kb.hit('KeyM')) audio.toggleMute();
   if (kb.hit('KeyZ')) renderer.zoomView(1 / 1.2);
   if (kb.hit('KeyX')) renderer.zoomView(1.2);
@@ -287,7 +303,7 @@ function frame(now: number) {
   if (kb.hit('KeyC')) toggleRearSteer(me);
   for (const c of r.controllers) if (c instanceof PlayerController) c.frontOnly = frontOnly;
   if (kb.hit('Digit1')) pressOne(r);
-  if (tune.invincible) w.invincible.add(me.id); else w.invincible.delete(me.id);
+  if (tune.invincible && !counts) w.invincible.add(me.id); else w.invincible.delete(me.id);
 
   if (!paused) {
     acc += dt;
@@ -321,7 +337,7 @@ function frame(now: number) {
   audio.update(w.car(renderer.followId), renderer.excitement);
   const hint = typeof def.hint === 'string' ? def.hint : def.hint(me);
   const views = 'V camera' + (renderer.chase ? ' · Mouse look, click to hold it' : ' · Q/E turn view') + ' · ';
-  hud.draw(renderer.ctx, renderer.W, renderer.H, w, me, paused ? 0 : dt, time, views + (steersAllRound(me.model) ? 'C four-wheel steering · ' : '') + hint, tune.visible ? 300 : 0, timer);
+  hud.draw(renderer.ctx, renderer.W, renderer.H, w, me, paused ? 0 : dt, time, views + (steersAllRound(me.model) ? 'C four-wheel steering · ' : '') + (counts ? hint.replace(' · T tune', '').replace('Esc menu', me.wrecked || me.finished ? 'Esc skip to the results' : 'Esc pull out').replace('Esc for menu', 'Esc skip to the results') : hint), tune.visible ? 300 : 0, timer);
   tune.telemetry(me);
 
   def.tick?.(r);
@@ -336,4 +352,4 @@ if (renderer.works) requestAnimationFrame(frame);
 else $('menu').innerHTML = '<div class="menu"><h1>MINISTRY OF MUD</h1><div class="sub">This browser can\'t draw 3D graphics (WebGL 2). Try an up to date Chrome, Edge or Firefox, with hardware acceleration switched on.</div></div>';
 
 // expose for debugging and automated tests
-(window as unknown as Record<string, unknown>).__derby = { get world() { return run?.w; }, get player() { return run?.me; }, launch, renderer, models: EVERYTHING, places: ALL_PLACES };
+(window as unknown as Record<string, unknown>).__derby = { get world() { return run?.w; }, get player() { return run?.me; }, launch, renderer, models: EVERYTHING, places: ALL_PLACES, career };

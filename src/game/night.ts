@@ -1,5 +1,5 @@
 import { CAR_MODELS, CarModel, DRIVER_NAMES, PAINTS } from '../sim/data';
-import { Damage, Loadout, PANELS, panelName } from '../sim/damage';
+import { Damage, Loadout, PANELS, Zone, panelName } from '../sim/damage';
 import { rivalPrep } from './prep';
 import { Rng } from '../sim/vec';
 import { Personality, rollPersonality, describe } from './ai/personality';
@@ -44,13 +44,15 @@ export class Night {
       this.entrants.push({ name: names[i], model: m, color: paints[i % paints.length], number: numbers[i], loadout: lo, damage: Damage.forModel(lo, m), pers, tag: describe(pers), isPlayer: false, points: 0, places: [] });
     }
   }
+  /** one that was put down part way through */
+  static resume(entrants: Entrant[], idx: number): Night { return Object.assign(Object.create(Night.prototype) as Night, { entrants, idx, rivalNotes: [] }); }
   get event() { return NIGHT_EVENTS[this.idx]; }
   get done() { return this.idx >= NIGHT_EVENTS.length; }
   get player() { return this.entrants[0]; }
-  /** the player's prep, chosen before the first event */
-  setPlayerPrep(lo: Loadout) {
+  /** the player's prep, chosen before the first event. A car of their own comes with whatever is wrong with it */
+  setPlayerPrep(lo: Loadout, own?: Damage) {
     const p = this.entrants[0];
-    p.loadout = lo; p.damage = Damage.forModel(lo, p.model);
+    p.loadout = lo; p.damage = own ?? Damage.forModel(lo, p.model);
   }
 
   /** record an event's finishing order (entrant indices), award points, move on */
@@ -97,7 +99,7 @@ const pct = (v: number) => `${Math.round(Math.max(0, v) * 100)}%`;
 const WHEEL = ['FRONT LEFT', 'FRONT RIGHT', 'REAR LEFT', 'REAR RIGHT'];
 
 /** pull the body back out in one zone: k = how much of the crush comes out */
-function pullOut(d: Damage, f: (x: number, y: number) => boolean, k: number) {
+export function pullOut(d: Damage, f: (x: number, y: number) => boolean, k: number) {
   const df = d.deform;
   for (let i = 0; i < df.base.length; i++) {
     const b = df.base[i];
@@ -109,10 +111,14 @@ function pullOut(d: Damage, f: (x: number, y: number) => boolean, k: number) {
   d.updateCrush();
 }
 
+/** which part of the outline each end and side is */
+export function zoneOf({ deform: { hl, hw } }: Damage): Record<Zone, (x: number, y: number) => boolean> {
+  return { front: (x) => x > hl * 0.6, rear: (x) => x < -hl * 0.6, left: (x, y) => y < -hw * 0.6 && Math.abs(x) < hl * 0.75, right: (x, y) => y > hw * 0.6 && Math.abs(x) < hl * 0.75 };
+}
+
 /** Everything wrong with a car that the pits could deal with. */
 export function jobsFor(d: Damage): Job[] {
-  const jobs: Job[] = [];
-  const { hl, hw } = d.deform;
+  const jobs: Job[] = [], zone = zoneOf(d);
   if (d.engine < 0.97) {
     const e = d.engine;
     jobs.push({
@@ -158,19 +164,19 @@ export function jobsFor(d: Damage): Job[] {
       bodge: d.wheelOff[i] ? { label: 'Bolt on the spare', mins: 3, apply: (x) => { x.wheels[i] = 0.55; x.wheelOff[i] = false; } } : undefined,
     });
   }
-  const zones: [string, string, (x: number, y: number) => boolean, number, string][] = [
-    ['front', 'Front end', (x, y) => x > hl * 0.6, d.crush.front, d.bus ? 'Crumple zone used up: the next hit goes into the steering and the frame.' : 'Crumple zone used up: the next hit goes straight into the radiator and engine.'],
-    ['rear', 'Rear end', (x, y) => x < -hl * 0.6, d.crush.rear, d.bus ? 'Tail is crushed: the next hit goes straight into the radiator and engine.' : 'Boot is crushed: the next hit reaches the fuel tank.'],
-    ['left', 'Left side', (x, y) => y < -hw * 0.6 && Math.abs(x) < hl * 0.75, d.crush.left, 'Doors pushed in: side hits go straight to the driver and frame.'],
-    ['right', 'Right side', (x, y) => y > hw * 0.6 && Math.abs(x) < hl * 0.75, d.crush.right, 'Doors pushed in: side hits go straight to the driver and frame.'],
+  const zones: [Zone, string, number, string][] = [
+    ['front', 'Front end', d.crush.front, d.bus ? 'Crumple zone used up: the next hit goes into the steering and the frame.' : 'Crumple zone used up: the next hit goes straight into the radiator and engine.'],
+    ['rear', 'Rear end', d.crush.rear, d.bus ? 'Tail is crushed: the next hit goes straight into the radiator and engine.' : 'Boot is crushed: the next hit reaches the fuel tank.'],
+    ['left', 'Left side', d.crush.left, 'Doors pushed in: side hits go straight to the driver and frame.'],
+    ['right', 'Right side', d.crush.right, 'Doors pushed in: side hits go straight to the driver and frame.'],
   ];
-  for (const [id, label, f, crush, hint] of zones) {
+  for (const [id, label, crush, hint] of zones) {
     if (crush < 12) continue;
     jobs.push({
       id: 'body-' + id, label, state: `${Math.round(crush)}% crushed`, urgency: crush / 40,
       hint,
-      fix: { label: 'Pull it out on the frame', mins: 9, apply: (x) => pullOut(x, f, 0.85) },
-      bodge: { label: 'Chain it to a post', mins: 3, apply: (x) => pullOut(x, f, 0.4) },
+      fix: { label: 'Pull it out on the frame', mins: 9, apply: (x) => pullOut(x, zone[id], 0.85) },
+      bodge: { label: 'Chain it to a post', mins: 3, apply: (x) => pullOut(x, zone[id], 0.4) },
     });
   }
   if (d.chassis < 0.92) {

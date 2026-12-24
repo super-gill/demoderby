@@ -38,7 +38,7 @@ export function startEvent(def: EventDef, entry: Entry, { seed, show, dirt, stor
 }
 
 /** the player and whoever turns up for a single event */
-function field({ def, w, rng, seed, controllers }: Omit<Run, 'me'>, entry: Entry): Car {
+export function field({ def, w, rng, seed, controllers }: Omit<Run, 'me'>, entry: Entry): Car {
   const { arena } = w, { model } = entry, tuned = entry.tuned(model), r = def.rivals, mine = r?.playerSlot ?? 0;
   const theirs = Array.from({ length: r?.count ?? 0 }, () => (r!.models ? rng.pick(r!.models) : null)), all = [...theirs];
   all.splice(mine, 0, model);

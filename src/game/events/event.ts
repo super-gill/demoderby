@@ -105,7 +105,9 @@ export interface EventDef {
 /** Several events with something carried from one to the next, like a banger night. It borrows their definitions and says what is different. */
 export interface Series {
   /** of the event it is on, if that is a race */
-  laps: number;
+  laps?: number;
+  /** it counts for something: no tuning, and walking out of it is coming last */
+  career?: boolean;
   /** puts everybody on the grid, and says which is the player */
   field(run: Omit<Run, 'me'>, driver: (c: Car) => Controller): Car;
   intro(run: Run): void;

@@ -16,6 +16,7 @@ export const driver = (c: Car) => `${c.name}${c.tag ? ` <small style="opacity:.6
 /** last car standing order: survivors by points, then the wrecked, last out first */
 export function rankLcs(w: World) {
   return w.racers.sort((a, b) => {
+    if (a.left !== b.left) return a.left ? 1 : -1;
     if (a.wrecked !== b.wrecked) return a.wrecked ? 1 : -1;
     if (a.wrecked && b.wrecked) return b.wreckedAt - a.wreckedAt;
     return b.score - a.score;
@@ -24,10 +25,10 @@ export function rankLcs(w: World) {
 
 export function lastStandingResults({ w }: Run): Results {
   const ranked = rankLcs(w), winner = ranked[0];
-  if (!winner.wrecked) winner.score += 2000;
+  if (!winner.wrecked && !winner.left) winner.score += 2000;
   return {
     title: winner.isPlayer ? 'LAST ONE RUNNING!' : `${winner.name.toUpperCase()} WINS`,
-    table: head('#', 'Driver', 'Car', 'Status', 'Points') + ranked.map((c, i) => row(c.isPlayer ? MINE : '', i + 1, driver(c), c.model.name, c.wrecked ? 'Wrecked ' + fmt(c.wreckedAt) : 'Running', c.score)).join(''),
+    table: head('#', 'Driver', 'Car', 'Status', 'Points') + ranked.map((c, i) => row(c.isPlayer ? MINE : '', i + 1, driver(c), c.model.name, c.left ? 'Pulled out' : c.wrecked ? 'Wrecked ' + fmt(c.wreckedAt) : 'Running', c.score)).join(''),
   };
 }
 
@@ -48,6 +49,7 @@ export const caravanResults = (run: Run): Results => {
 export function raceResults({ w, me }: Run, last: [string, (c: Car) => string] = ['Best lap', (c) => (c.bestLap ? fmtLap(c.bestLap) : '-')]): Results {
   const order = w.standings(), leader = order[0], n = w.arena.centerline?.length ?? 1, place = order.indexOf(me) + 1;
   const status = (c: Car) => {
+    if (c.left) return 'Pulled out';
     if (c.wrecked) return `DNF, wrecked lap ${Math.min(c.laps + 1, w.raceLaps)}`;
     if (c.finished) return c === leader || w.mustTow ? fmtLap(c.finishTime) : `+${(c.finishTime - leader.finishTime).toFixed(1)}s`;
     if (w.arena.course) return 'Still out there';

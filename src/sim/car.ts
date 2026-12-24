@@ -67,6 +67,8 @@ export class Car {
   lastHitBy = -1;
   lastHitTime = -99;
   wreckedAt = -1;
+  /** its driver walked away from it, which is last whatever anybody else does */
+  left = false;
   /** the last time it was put back on the course: when, where on the centre line, and how many goes that is at the same spot */
   putBackAt = { time: -99, idx: -99, goes: 0 };
   sinceContact = 0;

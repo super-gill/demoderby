@@ -1,6 +1,7 @@
 import type { CarClass } from './data';
 import { SoftGround } from './dirt';
 import type { Pool } from './pool';
+import type { RoomPlan } from './room';
 import { Terrain } from './terrain';
 import { Vec } from './vec';
 
@@ -145,6 +146,10 @@ export interface Arena {
   tarmac?: [number, number][];
   /** grip for a car at a centre-line index, if the surface varies */
   gripAt?(idx: number): number;
+  /** indoors: a garage to walk round, drawn from its plan */
+  room?: RoomPlan;
+  /** cups on the shelf in it */
+  cups?: number;
   /** true if a point is inside the drivable area (used by AI) */
   inside(p: Vec, margin: number): boolean;
 }

@@ -1,6 +1,6 @@
 import { Car } from '../sim/car';
 import { CarModel, modelHandling } from '../sim/data';
-import { DEFAULT_LOADOUT, Loadout } from '../sim/damage';
+import { type Damage, DEFAULT_LOADOUT, Loadout } from '../sim/damage';
 import type { Handling } from '../sim/types';
 import { Rng } from '../sim/vec';
 import { AIDriver } from './ai/driver';
@@ -26,18 +26,29 @@ export interface Host {
   tuned(m: CarModel): Partial<Handling> | undefined;
 }
 
+/** What a night needs from the career, when it is part of one. It is written down as it goes, so it can be put down and picked up */
+export interface Home {
+  /** something has changed: out on the track, or back in the pits */
+  keep(live: boolean): void;
+  /** the car as they brought it, with this done to it */
+  fitted(lo: Loadout): Damage;
+  /** it is all over. More rows for the results */
+  over(): { title?: string; rows: string };
+  /** and back to the garage */
+  back(): void;
+}
+
 /** The banger night as it is played: prep, four events with the damage carried through, and the pits in between. The rules of it are in night.ts */
 export class BangerNight implements Series {
-  private night: Night;
   /** which entrant each car in the current event is */
   private entrant = new Map<number, number>();
 
-  constructor(private host: Host, model: CarModel, color: string) {
-    this.night = new Night({ model, color, loadout: DEFAULT_LOADOUT }, (Math.random() * 1e9) | 0);
-  }
+  constructor(private host: Host, private night: Night, private home?: Home) {}
+  static fresh(host: Host, model: CarModel, color: string) { return new BangerNight(host, new Night({ model, color, loadout: DEFAULT_LOADOUT }, (Math.random() * 1e9) | 0)); }
+  get career() { return !!this.home; }
 
-  private go() { this.host.launch(VENUES[this.night.event.venue], this); }
-  next() { if (this.night.done) this.host.another(); else this.pits(); }
+  private go() { this.home?.keep(true); this.host.launch(VENUES[this.night.event.venue], this); }
+  next() { if (!this.night.done) this.pits(); else if (this.home) this.home.back(); else this.host.another(); }
   get laps() { return this.night.event.laps; }
 
   /** same cars, same dents: rebuild each entrant's car around the damage it brought from the last event */
@@ -72,16 +83,16 @@ export class BangerNight implements Series {
     const n = this.night, ev = n.event, order = w.raceLaps ? w.standings() : rankLcs(w), who = (c: Car) => this.entrant.get(c.id)!;
     const before = new Map(n.entrants.map((e) => [e, e.points]));
     n.record(order.map(who), new Set(order.filter((c) => c.wrecked).map(who)));
-    const champ = n.standings()[0];
+    const champ = n.standings()[0], end = n.done ? this.home?.over() : this.home?.keep(false);
     if (n.done) return {
-      title: champ.isPlayer ? 'YOU WON THE NIGHT!' : `${champ.name.toUpperCase()} TAKES THE NIGHT`, again: 'NEW NIGHT',
-      table: head('#', 'Driver', 'Car', NIGHT_EVENTS.map((e) => e.name).join(' · '), '', 'Points') + n.standings().map((e, i) => row(e.isPlayer ? MINE : '', i + 1, e.name, e.model.name, e.places.join(' · '), '', e.points)).join(''),
+      title: end?.title ? end.title : champ.isPlayer ? 'YOU WON THE NIGHT!' : `${champ.name.toUpperCase()} TAKES THE NIGHT`, again: end ? 'TO THE GARAGE' : 'NEW NIGHT',
+      table: (end?.rows ?? '') + head('#', 'Driver', 'Car', NIGHT_EVENTS.map((e) => e.name).join(' · '), '', 'Points') + n.standings().map((e, i) => row(e.isPlayer ? MINE : '', i + 1, e.name, e.model.name, e.places.join(' · '), '', e.points)).join(''),
     };
     return {
-      title: `${ev.title.split(':')[0]}: P${order.indexOf(me) + 1}`, again: 'TO THE PITS', menu: 'QUIT NIGHT',
+      title: `${ev.title.split(':')[0]}: P${order.indexOf(me) + 1}`, again: 'TO THE PITS', menu: this.home ? 'MENU: IT WILL KEEP' : 'QUIT NIGHT',
       table: head('Pos', 'Driver', 'Car', w.mustTow ? 'Caravan' : 'Status', 'Pts', 'Night') + order.map((c, i) => {
         const e = n.entrants[who(c)];
-        return row(c.isPlayer ? MINE : c.wrecked ? OUT : '', i + 1, driver(c), c.model.name, c.wrecked ? 'Wrecked' : w.mustTow ? caravanOf(w, c) : c.finished || !w.raceLaps ? 'Finished' : 'Running', `+${e.points - before.get(e)!}`, e.points);
+        return row(c.isPlayer ? MINE : c.wrecked ? OUT : '', i + 1, driver(c), c.model.name, c.left ? 'Pulled out' : c.wrecked ? 'Wrecked' : w.mustTow ? caravanOf(w, c) : c.finished || !w.raceLaps ? 'Finished' : 'Running', `+${e.points - before.get(e)!}`, e.points);
       }).join(''),
     };
   }
@@ -93,7 +104,7 @@ export class BangerNight implements Series {
     const cur = (k: keyof Loadout) => String(lo[k] ?? false);
     const render = () => {
       const left = PREP_BUDGET - prepCost(lo);
-      $('prepCash').textContent = `£${left} of £${PREP_BUDGET} left`;
+      $('prepCash').textContent = this.home ? `The club lends every crew £${PREP_BUDGET} of parts for the night: £${left} left. Your own money stays in your pocket` : `£${left} of £${PREP_BUDGET} left`;
       $('prepSlots').innerHTML = prepSlots(n.player.model.bus).map((s) => {
         const chosen = s.options.find((o) => o.value === cur(s.key))!;
         const btns = s.options.map((o) => {
@@ -113,7 +124,7 @@ export class BangerNight implements Series {
     render();
     $('prepGo').onclick = () => {
       store.set('demoderby.prep.v1', JSON.stringify(lo));
-      n.setPlayerPrep(lo);
+      n.setPlayerPrep(lo, this.home?.fitted(lo));
       this.go();
     };
     $('prepBack').onclick = this.host.menu;
@@ -123,11 +134,13 @@ export class BangerNight implements Series {
   }
 
   /** The pits: limited time, every problem is fix, bodge or leave. */
-  private pits() {
+  pits() {
     const n = this.night;
     n.pitRivals(new Rng((Math.random() * 1e9) | 0));
     const d = n.player.damage;
     const jobs = jobsFor(d).sort((a, b) => b.urgency - a.urgency);
+    $('pitMenu').classList.toggle('hidden', !this.home);
+    $('pitMenu').onclick = this.host.menu;
     const choice = new Map<string, 'leave' | 'fix' | 'bodge'>(jobs.map((j) => [j.id, 'leave']));
     const used = () => jobs.reduce((s, j) => s + (choice.get(j.id) === 'fix' ? j.fix!.mins : choice.get(j.id) === 'bodge' ? j.bodge!.mins : 0), 0);
     $('pitTitle').textContent = `THE PITS · NEXT: ${n.event.title}`;
@@ -160,6 +173,7 @@ export class BangerNight implements Series {
       d.updateCrush();
       this.go();
     };
+    $('menu').classList.add('hidden');
     $('results').classList.add('hidden');
     $('pits').classList.remove('hidden');
   }

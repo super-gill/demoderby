@@ -257,6 +257,7 @@ export class World {
   standings(): Car[] {
     const fin = (c: Car) => this.finishOrder.indexOf(c.id);
     return this.racers.sort((a, b) => {
+      if (a.left !== b.left) return a.left ? 1 : -1;
       if (a.wrecked !== b.wrecked) return a.wrecked ? 1 : -1;
       if (a.wrecked) return this.progress(b) - this.progress(a);
       if (this.short(a) !== this.short(b)) return this.short(a) ? 1 : -1;

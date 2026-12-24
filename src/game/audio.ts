@@ -37,6 +37,12 @@ export class Audio {
     this.crowd = { g: cg };
   }
 
+  /** nothing running and nobody watching */
+  hush() {
+    if (!this.ctx) return;
+    for (const g of [this.eng?.g, this.crowd?.g]) g?.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1);
+  }
+
   toggleMute() {
     this.muted = !this.muted;
     if (this.master) this.master.gain.value = this.muted ? 0 : 0.5;
