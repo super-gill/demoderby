@@ -1,4 +1,4 @@
-import { BAJA_BUG, BEACH_BUGGY, BUGGIES, BUGGY, CAR_MODELS, CarModel, HEARSE, HEAVY_TROPHY, LIGHT_BUGGY, LIGHT_TROPHY, LONG_BUG, LONG_TROPHY, RAID_TRUCK, SHORT_TRUGGY, STADIUM_TRUCK, STIFF_STADIUM, TROPHIES, TROPHY_TRUCK, TRUGGIES, TRUGGY, modelHandling } from '../../sim/data';
+import { BAJA_BUG, BEACH_BUGGY, BIG_MONSTERS, BUGGIES, BUGGY, CAR_MODELS, CarModel, FARM_MONSTER, HEARSE, HEAVY_MONSTER, LIGHT_MONSTER, MONSTER_TRUCK, MUSCLE_MONSTER, OLD_MONSTER, SOFT_MONSTER, WIDE_MONSTER, HEAVY_TROPHY, LIGHT_BUGGY, LIGHT_TROPHY, LONG_BUG, LONG_TROPHY, RAID_TRUCK, SHORT_TRUGGY, STADIUM_TRUCK, STIFF_STADIUM, TROPHIES, TROPHY_TRUCK, TRUGGIES, TRUGGY, modelHandling } from '../../sim/data';
 import { DEFAULT_LOADOUT, Loadout, PartSlot } from '../../sim/damage';
 import type { Handling } from '../../sim/types';
 import { PREP_SLOTS } from '../prep';
@@ -8,7 +8,7 @@ import { PREP_SLOTS } from '../prep';
  * simply better; and what banger crews do to a car (prep.ts), each with something to be said against it. Both are kept in the
  * car's loadout, so they go wherever it goes.
  */
-export type Family = 'banger' | 'buggy';
+export type Family = 'banger' | 'buggy' | 'monster';
 export type SlotId = PartSlot | Exclude<keyof Loadout, 'fitted'>;
 export interface Part {
   /** also what it is saved as, so never change one */
@@ -43,16 +43,24 @@ const RANGES: Record<Family, Range[]> = {
     ['strength', 'Tube frame', ['Gussets', 'Double hoops', 'Aircraft tube'], STRONG],
     ['skids', 'Skid plates', ['Old road sign', 'Alloy tray', 'Full belly armour'], (g) => `Hard landings and rolls hurt ${g * 10}% less.`],
   ],
+  monster: [
+    ['power', 'Engine', ['Taller stacks', 'Bigger blower', 'Out of a lifeboat'], POWER],
+    ['grip', 'Tyres', ['Hand-cut treads', 'Off a combine', 'Off a bigger combine'], GRIP],
+    ['springs', 'Shocks', ['Fresh gas', 'Two to a corner', 'Eight of them, chromed'], (g) => `Stops bouncing ${g * 10}% sooner after a landing.`],
+    ['brakes', 'Brakes', ['New pads', 'Lorry discs', 'Railway discs'], BRAKES],
+    ['strength', 'Chassis', ['Gussets', 'Double rails', 'Bridge girder'], STRONG],
+    ['skids', 'Belly', ['Barn door', 'Steel tray', 'Boiler plate'], (g) => `Hard landings and rolls hurt ${g * 10}% less.`],
+  ],
 };
 /** £ for each grade */
-const PRICES: Record<Family, [number, number, number]> = { banger: [60, 120, 240], buggy: [75, 150, 300] };
+const PRICES: Record<Family, [number, number, number]> = { banger: [60, 120, 240], buggy: [75, 150, 300], monster: [150, 300, 600] };
 
 const better = (family: Family): Part[] => RANGES[family].flatMap(([slot, , names, hint]) => names.map((name, i) => ({ id: `${family}.${slot}.${i + 1}`, family, slot, name, cost: PRICES[family][i], grade: i + 1, hint: hint(i + 1) })));
 /** what cannot be unbolted */
 const WELDED: (keyof Loadout)[] = ['cage', 'plating', 'stripped'];
 const real = (v: string) => (v === 'true' ? true : v);
 const prepped: Part[] = PREP_SLOTS.flatMap((s) => s.options.slice(1).map((o) => ({ id: `prep.${s.key}.${o.value}`, family: 'banger' as const, slot: s.key as SlotId, name: o.label, cost: o.cost, hint: o.hint, value: real(o.value), welded: WELDED.includes(s.key) })));
-export const PARTS: Part[] = [...better('banger'), ...better('buggy'), ...prepped];
+export const PARTS: Part[] = [...better('banger'), ...better('buggy'), ...better('monster'), ...prepped];
 export const partById = (id: string) => PARTS.find((p) => p.id === id);
 
 /** the pits' names for a few of them would be mistaken for the better parts */
@@ -60,9 +68,10 @@ const CALLED: Partial<Record<keyof Loadout, string>> = { radiator: 'Radiator', t
 export const FAMILIES: Record<Family, { name: string; slots: Slot[] }> = {
   banger: { name: 'bangers', slots: [...RANGES.banger.map(([id, label]) => ({ id, label, graded: true })), ...PREP_SLOTS.map((s) => ({ id: s.key as SlotId, label: CALLED[s.key] ?? s.label[0] + s.label.slice(1).toLowerCase(), graded: false }))] },
   buggy: { name: 'off-road vehicles', slots: RANGES.buggy.map(([id, label]) => ({ id, label, graded: true })) },
+  monster: { name: 'monster trucks', slots: RANGES.monster.map(([id, label]) => ({ id, label, graded: true })) },
 };
 /** null: nobody makes anything for it yet */
-export const familyOf = (m: CarModel): Family | null => (CAR_MODELS.includes(m) || m === HEARSE ? 'banger' : [...BUGGIES, ...TRUGGIES, ...TROPHIES, RAID_TRUCK].includes(m) ? 'buggy' : null);
+export const familyOf = (m: CarModel): Family | null => (CAR_MODELS.includes(m) || m === HEARSE ? 'banger' : [...BUGGIES, ...TRUGGIES, ...TROPHIES, RAID_TRUCK].includes(m) ? 'buggy' : [...BIG_MONSTERS, LIGHT_MONSTER, HEAVY_MONSTER, OLD_MONSTER].includes(m) ? 'monster' : null);
 export const fits = (p: Part, m: CarModel) => p.family === familyOf(m);
 
 /** what is in a slot now, or nothing if it is as it left the factory */
@@ -112,4 +121,5 @@ export const SHOPS: Shop[] = [
   { id: 'plumley', name: 'Plumley Motors', address: 'plumleymotors.mud/family', line: 'Sensible motoring for sensible people since 1961.', look: 'brochure', sells: [car('pip', 450, '#2e6fd8'), car('longhorn', 560, '#e8e2d0'), car('mule', 580, '#1aa3a3')], parts: [...stock('banger', 'grip', 'springs', 'brakes'), ...stock('prep', 'tyres')] },
   { id: 'goblin', name: 'Dune Goblin', address: 'dunegoblin.mud/shed', line: 'back in 10 mins (gone surfing)', look: 'surf', sells: [{ model: BUGGY, price: 1500, paint: '#e8b21c' }, { model: BAJA_BUG, price: 1500, paint: '#3fa34d' }, { model: BEACH_BUGGY, price: 1500, paint: '#c94f8a' }, { model: LIGHT_BUGGY, price: 1500, paint: '#2e6fd8' }, { model: LONG_BUG, price: 1500, paint: '#7a4a2a' }], parts: stock('buggy', 'grip', 'springs', 'skids') },
   { id: 'badpenny', name: 'Bad Penny Racing', address: 'badpennyracing.mud/results', line: 'Second is a word for people without excuses.', look: 'trade', sells: [{ model: TRUGGY, price: 2000, paint: '#c0392b' }, { model: STADIUM_TRUCK, price: 2000, paint: '#e8b21c' }, { model: SHORT_TRUGGY, price: 2000, paint: '#4a4f5c' }, { model: STIFF_STADIUM, price: 2000, paint: '#1aa3a3' }, { model: LIGHT_TROPHY, price: 4000, paint: '#e8e2d0' }, { model: HEAVY_TROPHY, price: 4000, paint: '#3fa34d' }, { model: LONG_TROPHY, price: 4000, paint: '#e8b21c' }, { model: TROPHY_TRUCK, price: 4500, paint: '#c0392b' }], parts: stock('buggy', 'power', 'brakes', 'strength') },
+  { id: 'tallorder', name: 'Tall Order Trucks', address: 'tallorder.mud/bring-a-ladder', line: 'If you can see over it, it is not one of ours.', look: 'flames', sells: [{ model: MONSTER_TRUCK, price: 3000, paint: '#3fa34d' }, { model: FARM_MONSTER, price: 3000, paint: '#c0392b' }, { model: MUSCLE_MONSTER, price: 3000, paint: '#1d1d22' }, { model: SOFT_MONSTER, price: 3000, paint: '#2e6fd8' }, { model: WIDE_MONSTER, price: 3000, paint: '#7a4a2a' }], parts: stock('monster', 'power', 'grip', 'springs', 'brakes', 'strength', 'skids') },
 ];

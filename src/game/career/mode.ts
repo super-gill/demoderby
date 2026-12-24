@@ -1,19 +1,25 @@
 import { Car } from '../../sim/car';
 import { BUGGY, PAINTS } from '../../sim/data';
+import { kindOf } from '../../sim/garage';
 import { Bay, SpotId, roomArena, solidIn } from '../../sim/room';
 import { World } from '../../sim/world';
 import type { Renderer } from '../../render/renderer';
 import { BangerNight, Home, Host } from '../banger';
 import type { Controller, Keyboard } from '../controllers';
 import { MEDALS } from '../events/challenges';
-import type { Results, Run, Series } from '../events/event';
-import { lastStandingResults, rankLcs } from '../events/results';
+import type { EventDef, Regular, Results, Run, Series } from '../events/event';
+import { Mark, judgedTable, othersAt, ranked } from '../events/judged';
+import { heatAgainst } from '../events/sprint';
+import type { Sprint } from '../../sim/events';
+import type { Damage } from '../../sim/damage';
+import { Rng } from '../../sim/vec';
+import { MINE, head, lastStandingResults, rankLcs, row } from '../events/results';
 import { field } from '../events/start';
 import { assistPanel, helps, padPanel } from '../assists';
 import type { Pad } from '../pad';
 import type { TunePanel } from '../tune';
 import type { MouseLook } from '../mouse';
-import { Career, Owned, Report, homeJobs, isBanger } from './career';
+import { Career, Owned, Report, crewFix, homeJobs, isBanger } from './career';
 import { DISCIPLINES, DUELS, LEAGUES, NAMES, Poster, ROUNDS, SUITS, SeasonEnd, TIERS, YOU, standings } from './leagues';
 import { FAMILIES, Part, SHOPS, Shop, driven, familyOf, fits, partById } from './parts';
 import { refit } from './save';
@@ -27,6 +33,9 @@ const pct = (v: number) => `${Math.round(Math.max(0, v) * 100)}%`;
 const WALK = 3.1, RUN = 5.4, EYES = 1.68, WIDE = 0.32;
 /** how near something has to be to be used, m */
 const REACH = 2.1;
+
+/** how far off the floor it stands. A monster truck is up there already, and would not go under the top of the lift */
+const liftOf = ({ o, bay }: { o: Owned; bay: Bay }) => (kindOf(o.model) === 'monster' ? 0 : bay.up ?? 0);
 
 export interface Around extends Host { tune: TunePanel; renderer: Renderer; kb: Keyboard; pad: Pad; mouse: MouseLook; hide(): void }
 type Panel = 'choose' | 'board' | 'work' | 'yard' | 'papers' | 'help' | 'leagues' | 'news';
@@ -47,22 +56,91 @@ function takings(r: Report): string {
 /** One event for the career, in the player's own car with whatever is still wrong with it, or in a borrowed one */
 export class Outing implements Series {
   readonly career = true;
-  constructor(private mode: Pick<CareerMode, 'career' | 'garage'>, private poster: Poster, private car: Owned | null, private drives: Owned, private tuned: Host['tuned'] = () => undefined) {}
+  /** for something done one at a time: what the others got, and the state it is in for another go */
+  private others: Mark[] = [];
+  protected worn?: Damage;
+  constructor(protected mode: Pick<CareerMode, 'career' | 'garage'>, protected poster: Poster, private car: Owned | null, private drives: Owned, private tuned: Host['tuned'] = () => undefined) {}
   get laps() { return this.poster.def!.laps; }
   field(run: Omit<Run, 'me'>, driver: (c: Car) => Controller): Car {
-    const { model, paint, loadout, damage } = this.drives, me = field(run, { model, paint, loadout, tuned: (m) => ({ ...driven(m, loadout), ...this.tuned(m) }), driver });
+    const { model, paint, loadout } = this.drives, damage = this.worn ?? this.drives.damage, me = field(run, { model, paint, loadout, tuned: (m) => ({ ...driven(m, loadout), ...this.tuned(m) }), driver });
     // a copy: the one in the garage changes once this is over
     me.damage = refit(damage, loadout);
     me.updateExtents(); me.applyHandling();
+    const { career } = this.mode, j = run.def.judged;
+    if (j && !this.others.length) this.others = othersAt(j, career!.crew(this.poster), career!.levelOf(this.poster) ?? 1, run.rng);
     return me;
   }
-  intro({ say }: Run) { say.push(`${this.poster.title}: £${this.poster.purse} TO WIN`, '#ffd23a'); }
-  results(run: Run): Results {
-    const res = (run.def.results ?? lastStandingResults)(run) as Results, { w, me } = run, order = w.raceLaps ? w.standings() : rankLcs(w);
-    const r = this.mode.career!.finish(this.poster, this.car?.key ?? null, run.def.medal?.(run) ?? order.indexOf(me) + 1, me.damage, order.map((c) => c.name));
+  intro({ say, def }: Run) {
+    say.push(`${this.poster.title}: £${this.poster.purse} TO WIN`, '#ffd23a');
+    if (def.judged && this.others[0]) say.push(`BEST SO FAR: ${this.others[0].name}, ${def.judged.say(this.others[0].score)}`);
+  }
+  results(run: Run): Results | 'again' {
+    const res = (run.def.results ?? lastStandingResults)(run), { w, me } = run, j = run.def.judged;
+    // the same truck again, as it landed
+    if (res === 'again') { this.wear(me); return res; }
+    if (j) {
+      const marks = ranked(j, run, this.others), place = marks.findIndex((m) => m.mine) + 1;
+      return { title: me.left ? 'PULLED OUT' : place === 1 ? 'NOBODY DID BETTER!' : `${nth(place).toUpperCase()} PLACE`, table: takings(this.over(place, me.damage, marks.map((m) => m.name))) + judgedTable(j, marks), again: 'TO THE GARAGE' };
+    }
+    const order = w.raceLaps ? w.standings() : rankLcs(w);
+    const r = this.over(run.def.medal?.(run) ?? order.indexOf(me) + 1, me.damage, order.map((c) => c.name));
     return { title: me.left ? 'PULLED OUT' : res.title, table: takings(r) + res.table, again: 'TO THE GARAGE' };
   }
+  /** what it goes out in next time: the crew has a minute with it, and no more */
+  protected wear(me: Car) { this.worn = me.damage; crewFix(me.damage); }
+  protected over(place: number, d: Damage, order: string[]) { return this.mode.career!.finish(this.poster, this.car?.key ?? null, place, d, order); }
   next() { this.mode.garage(); }
+}
+
+const STAGES = ['QUARTER FINAL', 'SEMI FINAL', 'FINAL'];
+/** Eight of them, side by side, two at a time. The other pairs are settled out of sight, and mostly by who is better */
+export class Knockout extends Outing {
+  private stage = 0;
+  private left: string[];
+  /** who went out in each */
+  private gone: string[][] = [];
+  private winner = '';
+  private crew: Regular[];
+  private rng: Rng;
+  constructor(mode: Pick<CareerMode, 'career' | 'garage'>, poster: Poster, car: Owned | null, drives: Owned, private launch: (def: EventDef, series: Series) => void, seed: number, tuned?: Host['tuned']) {
+    super(mode, poster, car, drives, tuned);
+    this.rng = new Rng(seed);
+    this.crew = mode.career!.crew(poster);
+    this.left = [YOU, ...this.crew.map((r) => r.name)].map((n) => ({ n, k: this.rng.next() })).sort((a, b) => a.k - b.k).map((q) => q.n);
+  }
+  private who(name: string) { return this.crew.find((r) => r.name === name)!; }
+  private get pairs() { return Array.from({ length: this.left.length / 2 }, (_, i) => this.left.slice(i * 2, i * 2 + 2)); }
+  /** the heat the player is in */
+  get def(): EventDef { const them = this.pairs.find((p) => p.includes(YOU))!.find((n) => n !== YOU)!; return heatAgainst(this.who(them), this.mode.career!.levelOf(this.poster) ?? 1, `${STAGES[this.stage]}: out, right around the tyres, and back over the line`); }
+  go() { this.launch(this.def, this); }
+  intro({ say }: Run) { if (!this.stage) say.push(`${this.poster.title}: £${this.poster.purse} TO WIN`, '#ffd23a'); }
+
+  /** one round of it, given whether the player won theirs */
+  private settle(won: boolean) {
+    const through = this.pairs.map(([a, b]) => { if (a === YOU || b === YOU) return (a === YOU) === won ? a : b; return this.who(a).pers.skill + this.rng.next() * 0.5 > this.who(b).pers.skill + this.rng.next() * 0.5 ? a : b; });
+    this.gone.push(this.left.filter((n) => !through.includes(n)).sort((a, b) => +(b === YOU) - +(a === YOU)));
+    this.left = through;
+    this.stage++;
+  }
+  results(run: Run): Results {
+    const { w, me } = run, race = w.event as Sprint, won = !me.left && race.winner === me, them = w.racers.find((c) => c !== me)!, was = STAGES[this.stage];
+    const time = (c: Car) => (race.times.has(c.id) ? `${race.times.get(c.id)!.toFixed(2)}s` : 'Did not finish');
+    const heat = head('Driver', 'Truck', 'Time') + [me, them].sort((a, b) => (race.times.get(a.id) ?? 999) - (race.times.get(b.id) ?? 999)).map((c) => row(c === me ? MINE : '', c.name, c.model.name, time(c))).join('');
+    this.settle(won);
+    if (won) this.wear(me);
+    if (won && this.left.length > 1) {
+      const next = STAGES[this.stage];
+      return { title: `THROUGH TO THE ${next}`, again: `ON TO THE ${next}`, menu: 'PULL OUT', table: heat + head(next, '', '') + this.pairs.map(([a, b]) => row(a === YOU || b === YOU ? MINE : '', a, 'against', b)).join('') };
+    }
+    while (this.left.length > 1) this.settle(false);
+    this.winner = this.left[0];
+    const order = [this.winner, ...this.gone.reverse().flat()], place = order.indexOf(YOU) + 1;
+    return {
+      title: won ? 'LAST TRUCK STANDING!' : me.left ? 'PULLED OUT' : `OUT IN THE ${was}`, again: 'TO THE GARAGE',
+      table: takings(this.over(place, me.damage, order)) + heat + head('Pos', 'Driver', 'Truck') + order.map((n, i) => row(n === YOU ? MINE : '', i + 1, n, n === YOU ? me.model.name : this.who(n).model.name)).join(''),
+    };
+  }
+  next() { if (this.left.length > 1) this.go(); else super.next(); }
 }
 
 /**
@@ -176,7 +254,7 @@ export class CareerMode {
       w.cars.push(v);
     }
     w.stand();
-    this.parked.forEach(({ bay }, i) => { if (bay.up) w.cars[i].rig.body.p[2] += bay.up; });
+    this.parked.forEach((q, i) => { w.cars[i].rig.body.p[2] += liftOf(q); });
     const c = this.career!;
     $('cash').textContent = `£${c.cash}`;
     $('standing').textContent = `${c.rank} · WEEK ${c.week}`;
@@ -279,7 +357,7 @@ export class CareerMode {
       ctx.globalAlpha = 1;
     };
     if (!c.choosing) for (const s of c.room.spots) name(s.label, '', s.at);
-    this.parked.forEach(({ o, bay }) => { const m = o.model; name(m.name.toUpperCase(), o.damage.chassis <= 0 ? 'folded' : `frame ${pct(o.damage.chassis)}`, [bay.p.x, bay.p.y, (bay.up ?? 0) + m.rideHeight + m.bodyHeight + m.cabinHeight + 0.45]); });
+    this.parked.forEach(({ o, bay }) => { const m = o.model; name(m.name.toUpperCase(), o.damage.chassis <= 0 ? 'folded' : `frame ${pct(o.damage.chassis)}`, [bay.p.x, bay.p.y, liftOf({ o, bay }) + m.rideHeight + m.bodyHeight + m.cabinHeight + 0.45]); });
   }
 
   // --- things to do ---
@@ -300,8 +378,14 @@ export class CareerMode {
   private season() {
     const c = this.career!, ends = c.ended!;
     c.ended = undefined; c.save();
-    const said = (e: SeasonEnd) => (e.up ? `<b style="color:#ffd23a">${nth(e.place)}, so you go up. It is the ${TIERS[e.tier + 1]} league from now on: better drivers, better parts, and more money.</b>` : e.place <= 3 && e.rows.some(([n, pts]) => n === YOU && pts) ? `${nth(e.place)}. There is nothing above the ${TIERS[e.tier]} league. ${e.place === 1 && !c.medals[DUELS[e.disc].id] ? `You are the champion, and ${DUELS[e.disc].against!.name} wants a word: look for ${DUELS[e.disc].title} on the board.` : 'Win it, and the champion will want a word.'}` : `${nth(e.place)}. The top three go up, and there is always next season.`);
+    const said = (e: SeasonEnd) => (e.up ? `<b style="color:#ffd23a">${nth(e.place)}, so you go up. It is the ${TIERS[e.tier + 1]} league from now on: better drivers, better parts, and more money.</b>` : e.place <= 3 && e.rows.some(([n, pts]) => n === YOU && pts) ? `${nth(e.place)}. There is nothing above the ${TIERS[e.tier]} league${e.tier + 1 < TIERS.length ? ' yet' : ''}. ${this.next(e)}` : `${nth(e.place)}. The top three go up, and there is always next season.`);
     this.tell('THE SEASON IS OVER', ends.map((e) => `<h3>${TIERS[e.tier]} ${NAMES[e.disc]}</h3><p>${said(e)}</p>${this.tableOf(e.rows)}`).join(''));
+  }
+  /** what there is to do for somebody who is at the top of one of them */
+  private next(e: SeasonEnd) {
+    const duel = DUELS[e.disc];
+    if (!duel) return e.place === 1 ? 'You are the champion, for now.' : 'There is always the title.';
+    return e.place === 1 && !this.career!.medals[duel.id] ? `You are the champion, and ${duel.against!.name} wants a word: look for ${duel.title} on the board.` : 'Win it, and the champion will want a word.';
   }
   private tableOf(rows: [string, number][]) { return `<table>${rows.map(([n, pts], i) => `<tr class="${n === YOU ? 'mine' : ''}"><td>${i + 1}</td><td>${n}</td><td>${pts}</td></tr>`).join('')}</table>`; }
   private leaguesHtml() {
@@ -309,7 +393,7 @@ export class CareerMode {
     return `<h2>SEASON ${c.season}</h2><p>Six weeks, one event a week, and every league scores whether you turn up or not. The last week is the championships, for double points. The top three go up. In a race the leaders start at the back.${c.log.length ? ` This is week ${c.round + 1} of ${ROUNDS}.` : ' It starts next week.'}</p>`
       + DISCIPLINES.map((d) => {
         const t = c.tables[d];
-        if (!t) return `<div class="card"><h3>${NAMES[d]}</h3><small>Get hold of a buggy and you are in. There is one for your first win at a banger night.</small></div>`;
+        if (!t) return `<div class="card"><h3>${NAMES[d]}</h3><small>${d === 'monsters' ? 'Open to anybody who has seen a whole season out, or turns up with a truck of their own. They will lend you one.' : 'Get hold of a buggy and you are in. There is one for your first win at a banger night.'}</small></div>`;
         return `<div class="card top"><h3>${TIERS[t.tier]} ${NAMES[d]}${c.crowns.includes(d) ? ' &#9733;' : ''}<small>For ${SUITS[LEAGUES[d][t.tier].final.wants].name}</small></h3>${this.tableOf(standings(t, d))}</div>`;
       }).join('');
   }
@@ -380,7 +464,8 @@ export class CareerMode {
     const c = this.career!, { car } = this.going(p), drives = car ?? c.loan(p);
     c.enter(p, car);
     this.leave();
-    if (p.def) this.at.launch(c.eventOf(p), new Outing(this, p, car, drives, this.at.tuned));
+    if (p.knockout) new Knockout(this, p, car, drives, this.at.launch, Math.random() * 1e9, this.at.tuned).go();
+    else if (p.def) { const def = c.eventOf(p); def.fresh?.(); this.at.launch(def, new Outing(this, p, car, drives, this.at.tuned)); }
     else this.evening().go();
   }
   /** what is being taken to it: the last one asked for, or the best there is, or else a borrowed one */

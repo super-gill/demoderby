@@ -1,10 +1,14 @@
 import type { Car } from '../../sim/car';
 import { TANK } from '../../sim/data';
-import type { EventRules } from '../../sim/events';
+import { bigJump } from '../../sim/arena';
+import type { EventRules, JumpTry } from '../../sim/events';
+import { poseOf } from '../../sim/pose';
 import type { World } from '../../sim/world';
 import { DERBY } from './derby';
 import { EventDef, RED, Run, WHITE, YELLOW } from './event';
-import { EIGHT, LOOP, PIT_BOWL, Place, RATTLESNAKE } from './places';
+import { drive } from './drive';
+import { BIG_JUMP, jumpOver } from './jump';
+import { CRUSH, EIGHT, JUMP, LOOP, PIT_BOWL, Place, RATTLESNAKE } from './places';
 import { race } from './race';
 import { fmtLap, headline, row } from './results';
 
@@ -91,6 +95,21 @@ class Hunt extends Challenge {
   outcome(): [string, string] { return ['Best section', this.best || 'None']; }
 }
 
+/** up on two side wheels, all at once: the longest go is the one that counts */
+class OnEdge extends Challenge {
+  private best = 0; private now = 0; private gap = 0;
+  constructor(w: World, me: Car, private marks: Marks, private secs: number) { super(w, me); }
+  step(dt: number) {
+    const { me, w, marks } = this, [fl, fr, rl, rr] = poseOf(me).load, up = me.air === 0 && me.speed > 1 && Math.abs(me.roll) > 0.35 && !poseOf(me).settled && fl + fr + rl + rr > 0 && (fl + rl === 0 || fr + rr === 0);
+    if (up) { this.now += dt; this.gap = 0; } else if ((this.gap += dt) > 0.3) this.now = 0;
+    this.best = Math.max(this.best, this.now);
+    this.won(NONE - marks.filter((m) => this.best >= m).length);
+    this.done = me.wrecked || this.medal === 1 || (w.time >= this.secs && !up);
+  }
+  board() { return { title: `${this.now.toFixed(1)}s`, right: `${Math.max(0, Math.ceil(this.secs - this.w.time))} left`, rows: [`Best ${this.best.toFixed(1)}s`, ...this.marks.map((m, i) => `${MEDALS[i]} for ${m} seconds`)] }; }
+  outcome(): [string, string] { return ['Longest on two wheels', `${this.best.toFixed(1)}s`]; }
+}
+
 const rules = (run: Run) => run.w.event as Challenge;
 /** what they all have in common. `takes` is what has to be done, on the board and as it starts */
 const challenge = (base: EventDef, id: string, label: string, takes: string, make: (w: World, me: Car) => Challenge): EventDef => ({
@@ -128,6 +147,27 @@ export const BERYLS_COMING = challenge({ ...DERBY, arena: PIT_BOWL.arena, id: ''
 /** Rattlesnake Run, once round */
 export const RATTLE_TRIAL = challenge(alone(RATTLESNAKE, 1), 'rattletrial', 'SNAKE CHARMER', 'ONE LAP OF RATTLESNAKE RUN AGAINST THE CLOCK', (w, me) => new Beat(w, me, [130, 138, 155]));
 
+/** The Crush Yard, on two of the four wheels */
+export const ON_EDGE = challenge({ ...drive(CRUSH, true), reset: 'start' }, 'onedge', 'HALF A TRUCK', 'ONE SIDE UP A RAMP, THEN KEEP YOUR FOOT DOWN AND THE WHEEL STRAIGHT', (w, me) => new OnEdge(w, me, [10, 6, 3], 90));
+
+const TRIES = 3;
+/** how many have been and gone, and which one this is */
+let tries = 0, nth = 1;
+/** The big jump, eight cars, and three goes at it. The sooner the better */
+export const CLEAR_EIGHT: EventDef = {
+  ...BIG_JUMP, id: 'cleareight', label: 'CLEAR EIGHT', arena: () => bigJump(8, 1, 1), judged: undefined,
+  fresh: () => { tries = 0; },
+  setup: ({ w, me }) => { nth = tries + 1; w.event = jumpOver(w, me, 8); w.countdown = 1; },
+  intro: ({ say }) => say.push(`8 CARS. ${tries ? `${TRIES - tries} ${TRIES - tries === 1 ? 'GO' : 'GOES'} LEFT` : 'THREE GOES AT IT, GOLD FOR DOING IT FIRST TIME'}`, YELLOW),
+  medal: ({ w, me }) => (!me.left && (w.event as JumpTry).result?.clear ? nth : NONE),
+  results: (run) => {
+    const { w, me } = run, r = (w.event as JumpTry).result, m = MEDALS[CLEAR_EIGHT.medal!(run) - 1];
+    if (!r?.clear && !me.left && !me.wrecked && nth < TRIES) { tries++; return 'again'; }
+    tries = 0;
+    return { title: m ? `${m}!` : me.wrecked ? 'BROKE IT' : 'NO MEDAL THIS TIME', table: headline(m ? 'Cleared on go' : 'Goes', nth) + (r ? row('', 'Last jump', `${r.dist.toFixed(0)} m`) : ''), again: nth === 1 && m ? 'DO IT AGAIN' : 'TRY AGAIN' };
+  },
+};
+
 /** and where each is held */
 export const CHALLENGES: { def: EventDef; at: Place; blurb: string }[] = [
   { def: TWO_MINUTES, at: PIT_BOWL, blurb: 'Stay running that long with everybody after you' },
@@ -135,5 +175,7 @@ export const CHALLENGES: { def: EventDef; at: Place; blurb: string }[] = [
   { def: EGG_TIMER, at: LOOP, blurb: 'Two laps against the clock, on your own' },
   { def: SECTION_HUNTER, at: RATTLESNAKE, blurb: 'One lap, and only your best section counts' },
   { def: BERYLS_COMING, at: PIT_BOWL, blurb: 'Two tanks want a word. Stay running' },
+  { def: CLEAR_EIGHT, at: JUMP, blurb: 'Eight cars, three goes' },
+  { def: ON_EDGE, at: CRUSH, blurb: 'Stay up on two side wheels' },
   { def: RATTLE_TRIAL, at: RATTLESNAKE, blurb: 'One lap against the clock, on your own' },
 ];

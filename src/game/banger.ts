@@ -3,18 +3,24 @@ import { CAR_MODELS, CarModel, modelHandling } from '../sim/data';
 import { DEFAULT_LOADOUT, Loadout } from '../sim/damage';
 import type { Handling } from '../sim/types';
 import { Rng } from '../sim/vec';
+import type { World } from '../sim/world';
 import { AIDriver, LEVEL } from './ai/driver';
 import type { Controller } from './controllers';
+import { CRUSH_SHOW, DOME_SHOW, showFor } from './events/freestyle';
+import { Mark, judgedTable, othersAt, ranked } from './events/judged';
+import { BIG_JUMP } from './events/jump';
 import { DERBY, PIT } from './events/derby';
 import { EventDef, Results, Run, Series, Store, YELLOW } from './events/event';
-import { CIRCUIT, CLOVER, LOOP, PROVING, QUARRY, QUARRY_PIT, RALLY, RATTLESNAKE, SHORT } from './events/places';
+import { heatAgainst, SPRINT_RACE } from './events/sprint';
+import { CIRCUIT, CLOVER, CRUSH, DOME, LOOP, PROVING, QUARRY, QUARRY_PIT, RALLY, RATTLESNAKE, SHORT } from './events/places';
 import { CARAVAN_OVAL, FIGURE8, OVAL, race } from './events/race';
 import { MINE, OUT, caravanOf, driver, head, rankLcs, row } from './events/results';
 import { bring, handlingOf, lineUp, makeRoom } from './events/start';
 import { Job, Night, NightVenue, jobsFor, restBetweenEvents } from './night';
 import { PREP_BUDGET, prepCost, prepSlots, prepSummary, setPrep } from './prep';
 
-export const VENUES: Record<NightVenue, EventDef> = { oval: OVAL, figure8: FIGURE8, caravans: CARAVAN_OVAL, pit: PIT, rallycross: race(RALLY), circuit: race(CIRCUIT), desert: race(LOOP), cloverleaf: race(CLOVER), quarry: race(QUARRY), shortcourse: race(SHORT), rattlesnake: race(RATTLESNAKE), proving: race(PROVING), quarrypit: { ...DERBY, id: 'quarrypit', label: 'QUARRY PIT: LAST CAR STANDING', arena: QUARRY_PIT.arena } };
+export const VENUES: Record<NightVenue, EventDef> = { oval: OVAL, figure8: FIGURE8, caravans: CARAVAN_OVAL, pit: PIT, rallycross: race(RALLY), circuit: race(CIRCUIT), desert: race(LOOP), cloverleaf: race(CLOVER), quarry: race(QUARRY), shortcourse: race(SHORT), rattlesnake: race(RATTLESNAKE), proving: race(PROVING), quarrypit: { ...DERBY, id: 'quarrypit', label: 'QUARRY PIT: LAST CAR STANDING', arena: QUARRY_PIT.arena },
+  crushshow: showFor(CRUSH, 60, CRUSH_SHOW), domeshow: showFor(DOME, 60, DOME_SHOW), lanes: SPRINT_RACE, bigjump: BIG_JUMP };
 const $ = (id: string) => document.getElementById(id)!;
 
 /** What a night needs from the game around it */
@@ -41,13 +47,19 @@ export interface Home {
 export class BangerNight implements Series {
   /** which entrant each car in the current event is */
   private entrant = new Map<number, number>();
+  /** for something done one at a time: what the others got */
+  private others: Mark[] = [];
+  /** and which event that was for */
+  private rolled = -1;
 
   constructor(private host: Host, private night: Night, private home?: Home) {}
   static fresh(host: Host, model: CarModel, color: string) { return new BangerNight(host, new Night({ model, color, loadout: DEFAULT_LOADOUT }, (Math.random() * 1e9) | 0)); }
   get career() { return !!this.home; }
 
   /** out for the next one. In the career that is all there is to the first: the car comes as it stands in the garage */
-  go() { this.home?.keep(true); this.host.launch(VENUES[this.night.event.venue], this); }
+  go() { this.home?.keep(true); const def = this.def; def.fresh?.(); this.host.launch(def, this); }
+  /** what is next. In the sprint that is a heat against whoever is doing best */
+  get def(): EventDef { const { event, level = LEVEL } = this.night, best = this.night.standings().find((e) => !e.isPlayer)!; return event.venue === 'lanes' ? heatAgainst(best, level, 'OUT, RIGHT AROUND THE TYRES, AND HOME. THE TIME IS WHAT COUNTS') : VENUES[event.venue]; }
   next() { if (!this.night.done) { if (this.night.pitting) this.pits(); else this.go(); } else if (this.home) this.home.back(); else this.host.another(); }
   get laps() { return this.night.event.laps; }
 
@@ -55,6 +67,7 @@ export class BangerNight implements Series {
   field({ def, w, rng, seed, controllers }: Omit<Run, 'me'>, drive: (c: Car) => Controller): Car {
     const { night, host } = this, { arena } = w;
     this.entrant.clear();
+    if (def.judged) return this.alone(def, w, rng, drive, controllers);
     const order = night.idx === 0 ? night.entrants.map((_, i) => i).sort(() => rng.next() - 0.5) : night.standings().reverse().map((e) => night.entrants.indexOf(e));
     const long = order.findIndex((ei) => night.entrants[ei].model.bus);
     if (night.entrants.some((e) => !e.model.bus && !CAR_MODELS.includes(e.model))) lineUp(arena, order.map((ei) => night.entrants[ei].model), def);
@@ -83,23 +96,58 @@ export class BangerNight implements Series {
     return player!;
   }
 
-  intro({ say }: Run) { say.push(`${this.night.program.name} ${this.night.idx + 1}/${this.night.program.events.length}: ${this.night.event.title}`, YELLOW); }
+  /** one at a time: only the player is out there, and the others have had their go */
+  private alone(def: EventDef, w: World, rng: Rng, drive: (c: Car) => Controller, controllers: Controller[]) {
+    const { night, host } = this, e = night.player, sp = w.arena.spawns[0], c = new Car(e.model, e.name, e.color, e.number, sp.p, sp.angle, e.loadout, { ...modelHandling(e.model), ...host.tuned(e.model) });
+    restBetweenEvents(e.damage);
+    c.damage = e.damage; c.isPlayer = true;
+    c.updateExtents(); c.applyHandling();
+    w.cars.push(c); controllers.push(drive(c));
+    // (another go at the same thing does not give them one)
+    if (this.rolled !== night.idx) { this.rolled = night.idx; this.others = othersAt(def.judged!, night.entrants.filter((q) => !q.isPlayer), night.level ?? LEVEL, rng); }
+    return c;
+  }
 
-  results({ w, me }: Run): Results {
-    const n = this.night, ev = n.event, order = w.raceLaps ? w.standings() : rankLcs(w), who = (c: Car) => this.entrant.get(c.id)!;
+  intro({ say, def }: Run) {
+    const best = this.others[0];
+    if (def.judged && best && def.judged !== SPRINT_RACE.judged) say.push(`BEST SO FAR: ${best.name}, ${def.judged.say(best.score)}`);
+    say.push(`${this.night.program.name} ${this.night.idx + 1}/${this.night.program.events.length}: ${this.night.event.title}`, YELLOW);
+  }
+
+  results(run: Run): Results | 'again' {
+    const { w, me, def } = run, n = this.night, ev = n.event;
+    if (def.judged) return this.judged(run);
+    const order = w.raceLaps ? w.standings() : rankLcs(w), who = (c: Car) => this.entrant.get(c.id)!;
     const before = new Map(n.entrants.map((e) => [e, e.points]));
     n.record(order.map(who), new Set(order.filter((c) => c.wrecked).map(who)));
-    const champ = n.standings()[0], end = n.done ? this.home?.over() : this.home?.keep(false);
-    if (n.done) return {
-      title: end?.title ? end.title : champ.isPlayer ? 'YOU WON THE NIGHT!' : `${champ.name.toUpperCase()} TAKES THE NIGHT`, again: end ? 'TO THE GARAGE' : 'NEW NIGHT',
-      table: (end?.rows ?? '') + head('#', 'Driver', 'Car', n.program.events.map((e) => e.name).join(' · '), '', 'Points') + n.standings().map((e, i) => row(e.isPlayer ? MINE : '', i + 1, e.name, e.model.name, e.places.join(' · '), '', e.points)).join(''),
-    };
-    return {
+    return this.after() ?? {
       title: `${ev.title.split(':')[0]}: P${order.indexOf(me) + 1}`, again: n.pitting ? 'TO THE PITS' : 'NO PITS: ON TO THE NEXT', menu: this.home ? 'MENU: IT WILL KEEP' : 'QUIT NIGHT',
       table: head('Pos', 'Driver', 'Car', w.mustTow ? 'Caravan' : 'Status', 'Pts', 'Total') + order.map((c, i) => {
         const e = n.entrants[who(c)];
         return row(c.isPlayer ? MINE : c.wrecked ? OUT : '', i + 1, driver(c), c.model.name, c.left ? 'Pulled out' : c.wrecked ? 'Wrecked' : w.mustTow ? caravanOf(w, c) : c.finished || !w.raceLaps ? 'Finished' : 'Running', `+${e.points - before.get(e)!}`, e.points);
       }).join(''),
+    };
+  }
+
+  /** it has been written down. If that was the last of it, the results are of the whole thing */
+  private after(): Results | null {
+    const n = this.night, champ = n.standings()[0], end = n.done ? this.home?.over() : this.home?.keep(false);
+    if (n.done) return {
+      title: end?.title ? end.title : champ.isPlayer ? 'YOU WON THE NIGHT!' : `${champ.name.toUpperCase()} TAKES THE NIGHT`, again: end ? 'TO THE GARAGE' : 'NEW NIGHT',
+      table: (end?.rows ?? '') + head('#', 'Driver', 'Car', n.program.events.map((e) => e.name).join(' · '), '', 'Points') + n.standings().map((e, i) => row(e.isPlayer ? MINE : '', i + 1, e.name, e.model.name, e.places.join(' · '), '', e.points)).join(''),
+    };
+    return null;
+  }
+  /** where the player came among people who are not there */
+  private judged(run: Run): Results | 'again' {
+    const { def, me } = run, j = def.judged!, n = this.night, ev = n.event, own = def.results!(run);
+    if (own === 'again') return own;
+    const order = ranked(j, run, this.others), who = order.map((m) => n.entrants.findIndex((e) => (m.mine ? e.isPlayer : e.name === m.name)));
+    const had = n.entrants.map((e) => e.points);
+    n.record(who, new Set(me.wrecked ? [0] : []));
+    return this.after() ?? {
+      title: `${ev.title.split(':')[0]}: P${order.findIndex((m) => m.mine) + 1}`, again: n.pitting ? 'TO THE PITS' : 'NO PITS: ON TO THE NEXT', menu: this.home ? 'MENU: IT WILL KEEP' : 'QUIT NIGHT',
+      table: judgedTable(j, order, ['Pts', (_, i) => `+${n.entrants[who[i]].points - had[who[i]]}`]),
     };
   }
 

@@ -38,6 +38,19 @@ export interface Rivals {
   playerSlot?: number;
 }
 
+/** Something done one at a time, for a score. The others have been before the player, so nobody has to watch them */
+export interface Judged {
+  /** what is being counted */
+  what: string;
+  /** what the player got. More is better, so a time counts down from nothing, and not getting there at all is -Infinity */
+  mine(run: Run): number;
+  /** what a driver that good (0 to 1) gets on the day */
+  theirs(skill: number, rng: Rng): number;
+  /** if one of them was out there with the player, what they really got */
+  seen?(run: Run, name: string): number | undefined;
+  say(score: number): string;
+}
+
 export interface Results { title: string; /** rows of the table */ table: string; /** the big button, RUN IT BACK unless it says so */ again?: string; menu?: string }
 
 /** One go at an event, from the grid to the results */
@@ -108,6 +121,8 @@ export interface EventDef {
   ended?(run: Run): void;
   /** for something done alone: 1 gold, 2 silver, 3 bronze, 4 none */
   medal?(run: Run): number;
+  /** in a league, how it is decided who came where, if they are not all in it together */
+  judged?: Judged;
   /** the results, or `again` to go straight into another go. Left out, whoever is still running by points, then the wrecked */
   results?(run: Run): Results | 'again';
 }
@@ -121,7 +136,7 @@ export interface Series {
   /** puts everybody on the grid, and says which is the player */
   field(run: Omit<Run, 'me'>, driver: (c: Car) => Controller): Car;
   intro(run: Run): void;
-  results(run: Run): Results;
+  results(run: Run): Results | 'again';
   /** the big button on the results */
   next(): void;
 }

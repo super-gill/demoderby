@@ -215,7 +215,7 @@ function toMenu() {
 function showResults(r: Run) {
   paused = true;
   const res = r.series ? r.series.results(r) : (r.def.results ?? lastStandingResults)(r);
-  if (res === 'again') return launch(r.def);
+  if (res === 'again') return launch(r.def, r.series);
   $('resTitle').textContent = res.title;
   $('resTable').innerHTML = res.table;
   $('again').textContent = res.again ?? 'RUN IT BACK';

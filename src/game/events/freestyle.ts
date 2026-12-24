@@ -1,5 +1,5 @@
 import { RaceProfile } from '../ai/race';
-import { EventDef, Run, Results, WHITE, YELLOW, scrapNews } from './event';
+import { EventDef, Judged, Run, Results, WHITE, YELLOW, scrapNews } from './event';
 import { DOME, Place } from './places';
 import { head, headline, row } from './results';
 
@@ -19,6 +19,17 @@ function card({ w, me, store }: Run, counts: boolean): Results {
       + (top.length ? head('Best moments', '') : '') + top.map((t) => row('', `${t.name}${t.mult > 1 ? ` <small style="opacity:.6">x${t.mult} combo</small>` : ''}`, `+${n(t.pts)}`)).join(''),
   };
 }
+
+/** what a middling driver gets for a minute of showing off, in either place */
+export const CRUSH_SHOW = 3200, DOME_SHOW = 5000;
+/** what a crowd gives: a middling driver gets `usual` for a run, the best about twice that, and nobody gets the same twice */
+const crowd = (usual: number): Judged => ({
+  what: 'Score', mine: ({ w }) => w.show!.score, say: (n) => n.toLocaleString('en-GB'),
+  theirs: (skill, rng) => Math.round((usual * (0.3 + 1.4 * skill * skill + 0.45 * (rng.next() + rng.next() - 1))) / 10) * 10,
+});
+
+/** the same for a league, where everybody gets as long as each other */
+export const showFor = (at: Place, secs: number, usual: number): EventDef => ({ ...show(at, true, false), id: `show-${at.id}`, label: 'STUNT SHOW', timeLimit: () => secs, judged: crowd(usual), hint: 'R rights it once it stops, or back to the start if stuck · Z/X zoom · Esc out', intro: ({ say }) => say.push(`${secs} SECONDS. PUT ON A SHOW`, YELLOW) });
 
 /** Tricks for points, anywhere: ramps are better, but wheelies, two wheels and donuts need nothing but ground */
 export const show = (at: Place, scrap: boolean, counts = true): EventDef => ({
