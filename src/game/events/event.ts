@@ -24,6 +24,8 @@ export interface Rivals {
   models?: CarModel[];
   /** what is fixed about the driver of the nth, quickest first; the rest of them is rolled */
   driver?(i: number): Partial<Personality>;
+  /** how good they all are, 0 to 1. Left out, LEVEL in ai/driver.ts */
+  level?: number;
   /** parked until somebody wakes them */
   parked?: boolean;
   /** where the player starts among them, counted from the front */

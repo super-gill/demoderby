@@ -174,7 +174,7 @@ export const RoughProfile: AIProfile = {
     if (m.lying > 0.9 + (1 - p.skill) * 1.5) { setUpright(me, w.arena, w.cars); m.lying = m.over = 0; }
     m.lost = distToLine(line, me.pos).d > w.arena.trackWidth! * 1.4 ? (m.lost ?? 0) + dt : 0;
     if (ahead(m.mark ?? i, i, n) > 6 && ahead(m.mark ?? i, i, n) < n) { m.mark = i; m.idle = 0; } else { m.mark ??= i; m.idle = (m.idle ?? 0) + dt; }
-    if (m.over > 7 || m.lost > 2.5 || m.idle > (me.putBackAt.goes ? 5 : 9)) { w.putBack(me); m.over = m.lost = m.idle = m.back = 0; m.mark = me.trackIdx; return idle; }
+    if (m.over > 7 || m.lost > 2.5 || m.idle > (me.putBackAt.goes ? 5 : 9)) { if (!w.raceLaps || me.finished) w.putBack(me); else if (!w.fetch(me)) return idle; m.over = m.lost = m.idle = m.back = 0; m.mark = me.trackIdx; return idle; }
     if (over) return idle;
 
     const tracks = !!me.model.monster?.tracks, t = mannerOf(me, w.arena);

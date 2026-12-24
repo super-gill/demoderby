@@ -20,11 +20,11 @@ for (const at of ALL_PLACES) for (const model of EVERYTHING) {
       { seed, show: { secs: 120, size: 1 }, store: { get: () => null, set: () => {} }, say: { push: () => {}, flash: () => {} } });
     // a race is judged on its first lap or two
     if (w.raceLaps) w.raceLaps = at.chase ? 1 : 2;
-    const back = w.putBack.bind(w); let fetched = 0, over = 0, hits = 0; w.putBack = (c) => { fetched++; back(c); };
-    const idle = new Map<number, number>(), was = new Set<number>(); let still = 0, wrong = 0;
+    const back = w.putBack.bind(w); let fetched = 0, over = 0, hits = 0; w.putBack = (c, onward) => { fetched++; back(c, onward); };
+    const idle = new Map<number, number>(), was = new Set<number>(); const why: string[] = []; let still = 0, wrong = 0;
     while (!w.finished && w.time < (w.raceLaps ? 420 : 300)) {
       w.step(1 / 60, new Map(controllers.map((c) => [c.carId, c.update(w, 1 / 60)])));
-      for (const e of w.events.splice(0)) { if (e.t === 'impact' && e.b >= 0) hits++; if (e.t === 'wreck' && e.why) wrong++; }
+      for (const e of w.events.splice(0)) { if (e.t === 'impact' && e.b >= 0) hits++; if (e.t === 'wreck') { why.push(`${e.why ?? 'smashed'} ${w.time.toFixed(0)} s`); if (e.why) wrong++; } }
       for (const c of w.racers) {
         if (c.rig.over && !was.has(c.id)) over++;
         if (c.rig.over) was.add(c.id); else was.delete(c.id);
@@ -33,6 +33,6 @@ for (const at of ALL_PLACES) for (const model of EVERYTHING) {
     }
     const n = w.racers.length, out = w.racers.filter((c) => c.wrecked).length, bests = w.racers.map((c) => c.bestLap).filter(Boolean).sort((a, b) => a - b);
     console.log(`${at.id.padEnd(12)}${model.name.padEnd(11)}` + (w.raceLaps ? `${w.finishOrder.length}/${n} home, laps ${bests.length ? `${bests[0].toFixed(0)} to ${bests[bests.length - 1].toFixed(0)}` : 'none'} s, ` : `${w.alive.length}/${n} left after ${w.time.toFixed(0)} s, ${wrong} of them ruled out, `)
-      + `${out} wrecked, ${over} over, ${fetched} fetched, ${hits} knocks, longest standstill ${still.toFixed(0)} s`);
+      + `${out} wrecked, ${over} over, ${fetched} fetched, ${hits} knocks, longest standstill ${still.toFixed(0)} s${why.length && w.raceLaps ? `, out: ${why.join(', ')}` : ''}`);
   }
 }

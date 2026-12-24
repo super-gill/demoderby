@@ -3,7 +3,7 @@ import { CarModel, modelHandling } from '../sim/data';
 import { DEFAULT_LOADOUT, Loadout } from '../sim/damage';
 import type { Handling } from '../sim/types';
 import { Rng } from '../sim/vec';
-import { AIDriver } from './ai/driver';
+import { AIDriver, LEVEL } from './ai/driver';
 import type { Controller } from './controllers';
 import { PIT } from './events/derby';
 import { EventDef, Results, Run, Series, Store, YELLOW } from './events/event';
@@ -71,7 +71,10 @@ export class BangerNight implements Series {
       this.entrant.set(c.id, ei);
       if (def.tow) bring(w, c, def.tow);
       if (e.isPlayer) player = c;
-      controllers.push(e.isPlayer ? drive(c) : new AIDriver(c.id, seed + slot * 77, e.pers!, def.ai));
+      if (e.isPlayer) { controllers.push(drive(c)); return; }
+      const ai = new AIDriver(c.id, seed + slot * 77, e.pers!, def.ai);
+      ai.level = def.rivals?.level ?? LEVEL;
+      controllers.push(ai);
     });
     return player!;
   }

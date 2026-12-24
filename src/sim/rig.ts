@@ -48,11 +48,12 @@ export class Rig implements Solid {
   /** seconds spent over on its side or roof, and lying still like that */
   overFor = 0;
   still = 0;
-  /** in a race: seconds spent off the course, seconds since it last got anywhere and from where, and how often it has been fetched from there */
+  /** in a race: seconds spent off the course, seconds since it last got anywhere and from where, how often it has been fetched, and how far round it was the first time */
   lost = 0;
   idle = 0;
   mark = { x: 0, y: 0 };
-  fetched = 0;
+  helped = 0;
+  helpedAt = -1e9;
   /** touching anything at all, and resting on some of its bodywork */
   touching = false;
   scraping = false;

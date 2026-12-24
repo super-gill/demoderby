@@ -77,10 +77,15 @@ export class Night {
       let mins = PIT_MINUTES;
       const done: string[] = [];
       const jobs = jobsFor(e.damage).sort((a, b) => b.urgency - a.urgency);
-      for (const j of jobs) {
+      // whatever would stop it running comes first, and nobody spends so long on one of those that the next has to be left
+      const must = (j: Job) => (j.id === 'engine' && e.damage.engine <= 0.15) || (j.id === 'chassis' && e.damage.chassis <= 0.15) || (j.id.startsWith('wheel') && e.damage.wheelOff[+j.id.slice(5)]);
+      const vital = jobs.filter(must), least = (j: Job) => Math.min(j.fix!.mins, j.bodge?.mins ?? Infinity);
+      let kept = vital.reduce((s, j) => s + least(j), 0);
+      for (const j of [...vital, ...jobs.filter((q) => !vital.includes(q))]) {
+        if (vital.includes(j)) kept -= least(j);
         // careful crews fix properly, scrappy ones bodge to get more done
         const careful = (e.pers?.caution ?? 0.5) > rng.next();
-        const pick = careful && j.fix && j.fix.mins <= mins ? j.fix : j.bodge && j.bodge.mins <= mins ? j.bodge : j.fix && j.fix.mins <= mins ? j.fix : null;
+        const pick = careful && j.fix && j.fix.mins <= mins - kept ? j.fix : j.bodge && j.bodge.mins <= mins - kept ? j.bodge : j.fix && j.fix.mins <= mins - kept ? j.fix : null;
         if (!pick) continue;
         pick.apply(e.damage);
         mins -= pick.mins;

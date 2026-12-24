@@ -11,10 +11,15 @@ export interface AIProfile {
   drive(d: AIDriver, w: World, me: Car, dt: number): ControlInput;
 }
 
+/** what a local crowd is like. There is room above it for better leagues, and below it for a gentler start */
+export const LEVEL = 0.7;
+
 /** Wraps a personality and a profile into a Controller. Swap the profile to change event type. */
 export class AIDriver implements Controller {
   rng: Rng;
   passive = false;
+  /** how good the field is, 0 to 1. What an event does not say is LEVEL */
+  level = LEVEL;
   /** scratch state for profiles (stuck timers, targets, lane choice) */
   mem: Record<string, number> = {};
   constructor(public carId: number, seed: number, public p: Personality, public profile: AIProfile) {
