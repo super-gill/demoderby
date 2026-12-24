@@ -50,7 +50,7 @@ if (how === 'play') {
   for (const m of EVERYTHING) {
     const rng = new Rng(9), d = new Damage(DEFAULT_LOADOUT, m), { base, inward } = d.deform;
     for (let i = 0; i < 6; i++) { const k = rng.int(0, base.length - 1); d.dentSkin(8, base[k].x, base[k].y, inward[k].x, inward[k].y); }
-    d.engine = 0.4; d.chassis = 0.3; d.wheelOff[1] = true; d.wheels[1] = 0; d.panel.bonnet = 0; d.steerPull = -1; d.updateCrush();
+    d.engine = 0.4; d.chassis = 0.3; if (d.wheels.length > 1) { d.wheelOff[1] = true; d.wheels[1] = 0; } d.panel.bonnet = 0; d.steerPull = -1; d.updateCrush();
     const c = Career.begin(shelf(), 3);
     c.cars.push({ key: 5, model: m, paint: '#123456', loadout: DEFAULT_LOADOUT, damage: d, worth: 100 });
     c.log.push({ week: 1, what: 'x', place: 1, prize: 0 });
