@@ -8,6 +8,8 @@ import type { Controller, Keyboard } from '../controllers';
 import type { Results, Run, Series } from '../events/event';
 import { lastStandingResults, rankLcs } from '../events/results';
 import { field } from '../events/start';
+import { assistPanel, helps } from '../assists';
+import type { TunePanel } from '../tune';
 import type { MouseLook } from '../mouse';
 import { Career, Owned, Poster, Report, homeJobs, isBanger } from './career';
 import { refit } from './save';
@@ -21,8 +23,8 @@ const WALK = 3.1, RUN = 5.4, EYES = 1.68, WIDE = 0.32;
 /** how near something has to be to be used, m */
 const REACH = 2.1;
 
-export interface Around extends Host { renderer: Renderer; kb: Keyboard; mouse: MouseLook; hide(): void }
-type Panel = 'choose' | 'board' | 'work' | 'yard' | 'papers' | 'news';
+export interface Around extends Host { tune: TunePanel; renderer: Renderer; kb: Keyboard; mouse: MouseLook; hide(): void }
+type Panel = 'choose' | 'board' | 'work' | 'yard' | 'papers' | 'help' | 'news';
 interface Pose { x: number; y: number; yaw: number; pitch: number }
 
 /** rows on top of the results: what it paid, and what became of the car */
@@ -37,10 +39,10 @@ function takings(r: Report): string {
 /** One event for the career, in the player's own car with whatever is still wrong with it, or in a borrowed one */
 export class Outing implements Series {
   readonly career = true;
-  constructor(private mode: Pick<CareerMode, 'career' | 'garage'>, private poster: Poster, private car: Owned | null, private drives: Owned) {}
+  constructor(private mode: Pick<CareerMode, 'career' | 'garage'>, private poster: Poster, private car: Owned | null, private drives: Owned, private tuned: Host['tuned'] = () => undefined) {}
   get laps() { return this.poster.def!.laps; }
   field(run: Omit<Run, 'me'>, driver: (c: Car) => Controller): Car {
-    const { model, paint, loadout, damage } = this.drives, me = field(run, { model, paint, loadout, tuned: () => undefined, driver });
+    const { model, paint, loadout, damage } = this.drives, me = field(run, { model, paint, loadout, tuned: this.tuned, driver });
     // a copy: the one in the garage changes once this is over
     me.damage = refit(damage, loadout);
     me.updateExtents(); me.applyHandling();
@@ -86,6 +88,10 @@ export class CareerMode {
   /** what the menu says of it */
   label() { const c = Career.saved(this.at.store) ? Career.load({ get: this.at.store.get, set: () => {} }) : null; return c ? `CAREER: WEEK ${c.week}, £${c.cash}` : 'CAREER'; }
 
+  get any() { return Career.saved(this.at.store); }
+  /** a new one. The driving help is kept somewhere else, and stays as it was */
+  wipe() { this.career = Career.begin(this.at.store); this.career.save(); }
+
   /** from the menu: to wherever it was left */
   open() {
     this.career = Career.load(this.at.store) ?? Career.begin(this.at.store);
@@ -109,7 +115,7 @@ export class CareerMode {
       over: () => { const r = c.finishNight(); return { title: r.place === 1 ? 'YOU WON THE NIGHT!' : undefined, rows: takings(r) }; },
       back: () => this.garage(),
     };
-    return new BangerNight({ ...this.at, tuned: () => undefined }, night, home);
+    return new BangerNight(this.at, night, home);
   }
 
   // --- being there ---
@@ -211,7 +217,8 @@ export class CareerMode {
       if (kb.hit('Escape')) { if (this.panel && !fresh) this.shut(); else return this.at.menu(); }
       if (kb.hit('KeyE') && !this.panel) this.near?.use();
       if (kb.hit('Enter') && document.activeElement?.tagName !== 'BUTTON') { if (this.panel) $('desk').querySelector<HTMLButtonElement>('button.go:not(:disabled)')?.click(); else this.near?.use(); }
-      ['board', 'work', 'yard', 'papers'].forEach((p, i) => { if (kb.hit('Digit' + (i + 1)) && !fresh) this.toggle(p as Panel); });
+      if (kb.hit('KeyT') && !fresh) this.toggle('help');
+      ['board', 'work', 'yard', 'papers', 'help'].forEach((p, i) => { if (kb.hit('Digit' + (i + 1)) && !fresh) this.toggle(p as Panel); });
     }
     if (!this.here) return;
     renderer.render(this.world, dt, time);
@@ -262,7 +269,7 @@ export class CareerMode {
     if (p === 'board') this.goTo(this.spotAt('board'));
     else if (p === 'yard') this.goTo(this.spotAt('computer'));
     else if (p === 'papers') this.goTo(this.spotAt('papers'));
-    else if (p === 'work' && c.picked) this.goTo(this.beside(c.picked));
+    else if ((p === 'work' || p === 'help') && c.picked) this.goTo(this.beside(c.picked));
     this.draw();
   }
   private toggle(p: Panel) { if (this.panel === p) this.shut(); else this.show(p); }
@@ -274,16 +281,18 @@ export class CareerMode {
     $('garage').classList.toggle('desked', !!this.panel);
     const c = this.career!, all: [string, string, () => void, boolean][] = c.choosing ? [] : [
       ['1', "WHAT'S ON", () => this.toggle('board'), this.panel === 'board'], ['2', 'REPAIRS', () => this.toggle('work'), this.panel === 'work'],
-      ['3', 'SCRAPYARD', () => this.toggle('yard'), this.panel === 'yard'], ['4', 'PAPERWORK', () => this.toggle('papers'), this.panel === 'papers']];
+      ['3', 'SCRAPYARD', () => this.toggle('yard'), this.panel === 'yard'], ['4', 'PAPERWORK', () => this.toggle('papers'), this.panel === 'papers'], ['5', 'DRIVING HELP', () => this.toggle('help'), this.panel === 'help']];
     all.push(['Esc', 'MENU', () => this.at.menu(), false]);
     $('jobs').replaceChildren(...all.map(([key, text, go, on]) => { const b = document.createElement('button'); b.className = on ? 'hot' : ''; b.innerHTML = `<kbd>${key}</kbd>${text}`; b.onclick = () => { b.blur(); go(); }; return b; }));
   }
 
   private draw() {
-    const html = { choose: () => this.chooseHtml(), board: () => this.boardHtml(), work: () => this.workHtml(), yard: () => this.yardHtml(), papers: () => this.papersHtml(), news: () => this.news }[this.panel!]();
+    const html = { choose: () => this.chooseHtml(), board: () => this.boardHtml(), work: () => this.workHtml(), yard: () => this.yardHtml(), papers: () => this.papersHtml(), help: () => this.helpHtml(), news: () => this.news }[this.panel!]();
     const d = $('desk'), was = d.scrollTop;
     d.innerHTML = (this.career!.choosing ? '' : '<button class="shut" data-do="shut" aria-label="Close">X</button>') + html + (this.note ? `<p style="color:#ff8a6a">${this.note}</p>` : '');
     d.classList.remove('hidden');
+    const m = this.career!.picked?.model;
+    if (this.panel === 'help' && m) assistPanel($('helps'), this.at.tune, m, () => {});
     d.scrollTop = was;
     this.buttons();
   }
@@ -298,7 +307,7 @@ export class CareerMode {
     if (what === 'with') this.choice.set(a, +b);
     if (what === 'yard') return this.show('yard');
     if (what === 'enter') return this.enter(c.posters().find((p) => p.id === a)!);
-    if (what === 'pick' && o) return this.workOn(o);
+    if (what === 'pick' && o) { c.pick = +a; return this.show(b === 'help' ? 'help' : 'work'); }
     if (what === 'job' && o) { const [id, how] = b.split('|'); if (!c.work(o, id, how as 'fix' | 'bodge')) this.note = 'Not enough money for that.'; }
     if (what === 'all' && o && !c.fixAll(o)) this.note = 'Not enough money for that.';
     if (what === 'paint' && o) c.repaint(o, b);
@@ -312,7 +321,7 @@ export class CareerMode {
       else if (sure('load')) { this.career = got; got.save(); return got.night ? (this.leave(), this.at.hide(), this.resume()) : this.garage(); }
       else { this.note = 'Press it again to swap this career for that one.'; $('desk').querySelector('p:last-child')?.remove(); const p = document.createElement('p'); p.style.color = '#ff8a6a'; p.textContent = this.note; $('desk').append(p); return; }
     }
-    if (what === 'again' && sure('again')) { this.career = Career.begin(this.at.store); this.career.save(); return this.garage(); }
+    if (what === 'again' && sure('again')) { this.wipe(); return this.garage(); }
     this.stock();
     this.draw();
   }
@@ -321,7 +330,7 @@ export class CareerMode {
     const c = this.career!, { car } = this.going(p), drives = car ?? c.loan(p);
     c.enter(p, car);
     this.leave();
-    if (p.def) this.at.launch(p.def, new Outing(this, p, car, drives));
+    if (p.def) this.at.launch(p.def, new Outing(this, p, car, drives, this.at.tuned));
     else this.evening().prep();
   }
   /** what is being taken to it: the last one asked for, or the best there is, or else a borrowed one */
@@ -352,6 +361,12 @@ export class CareerMode {
       + `<div class="card"><h3>Paint<small>On the house</small></h3><div class="row">${PAINTS.map((p) => `<button class="swatch ${p === o.paint ? 'on' : ''}" style="background:${p}" aria-label="Paint ${p}" data-do="paint" data-a="${o.key}" data-b="${p}"></button>`).join('')}</div></div>`
       + `<div class="row"><button data-do="scrap" data-a="${o.key}">${this.sure === 'scrap' + o.key ? `SURE? ${name} GOES FOR GOOD` : `SELL FOR SCRAP · £${c.scrapValue(o)}`}</button></div>`;
   }
+  private helpHtml() {
+    const c = this.career!, o = c.picked;
+    if (!o) return '<h2>DRIVING HELP</h2><p>Nothing in the garage to set up. In an event, press T.</p>';
+    const row = c.cars.filter((q) => helps(q.model)).map((q) => `<button class="${q === o ? 'on' : ''}" data-do="pick" data-a="${q.key}" data-b="help">${q.model.name.toUpperCase()}</button>`).join('');
+    return `<h2>DRIVING HELP</h2><div class="row" style="margin-bottom:10px">${row}</div><div id="helps"></div><p>Press T in the middle of an event to change it there.</p>`;
+  }
   private yardHtml() {
     const c = this.career!;
     return `<h2>SCRAPYARD</h2><p>New stock every week. Sold as seen, no refunds, mind the dog.${c.full ? '<br><b style="color:#ff8a6a">Your garage is full. Something has to go before anything comes in.</b>' : ''}</p>`
@@ -362,6 +377,6 @@ export class CareerMode {
     return `<h2>${c.rank}</h2><p>${c.nights ? 'Winner of a Local championship.' : 'Win a banger night to be taken seriously.'} ${c.wins} ${c.wins === 1 ? 'win' : 'wins'} from ${c.log.length} ${c.log.length === 1 ? 'event' : 'events'}.</p>`
       + (c.log.length ? `<table>${[...c.log].reverse().slice(0, 8).map((l) => `<tr><td>Week ${l.week}</td><td>${l.what}</td><td>${nth(l.place)}</td><td>£${l.prize}</td></tr>`).join('')}</table>` : '')
       + `<div class="card"><h3>Your save</h3><small>${this.kept ? 'It saves itself after everything you do, in this browser. For safe keeping, or to move it to another one, copy this text. To bring one back, paste it in here and press LOAD.' : '<b style="color:#ff8a6a">This browser is not keeping saves, so copy this before you close the page.</b>'}</small><textarea id="saveText" spellcheck="false" aria-label="Save">${c.text().replace(/&/g, '&amp;')}</textarea><div class="row"><button data-do="copy">COPY</button>${window.top === window ? '<button data-do="file">KEEP A FILE</button>' : ''}<button data-do="load">LOAD</button></div></div>`
-      + `<div class="row"><button data-do="again">${this.sure === 'again' ? 'SURE? EVERYTHING GOES' : 'START AGAIN'}</button></div>`;
+      + `<div class="card"><h3>Reset career</h3><small>Back to week 1 with three bangers to choose from. Your driving help stays as you set it.</small><div class="row"><button class="${this.sure === 'again' ? 'go' : ''}" data-do="again">${this.sure === 'again' ? 'SURE? IT ALL GOES' : 'RESET CAREER'}</button></div></div>`;
   }
 }

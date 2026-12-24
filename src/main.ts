@@ -19,7 +19,9 @@ import { EventDef, GREEN, RED, Run, Series, WHITE, YELLOW } from './game/events/
 import { fmtLap, lastStandingResults } from './game/events/results';
 import { ALL_PLACES, PLACES, Place, YARD } from './game/events/places';
 import { freshCars, startEvent } from './game/events/start';
+import { store } from './game/store';
 import { TunePanel } from './game/tune';
+import { assistPanel, assistsOnly } from './game/assists';
 import { Renderer } from './render/renderer';
 import { Hud } from './render/hud';
 
@@ -32,17 +34,13 @@ const tune = new TunePanel();
 const mouse = new MouseLook(canvas, () => career.here || (!paused && !tune.visible && renderer.chase));
 
 const $ = (id: string) => document.getElementById(id)!;
-const store = {
-  get(k: string): string | null { try { return localStorage.getItem(k); } catch { return null; } },
-  set(k: string, v: string) { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } },
-};
 /** what they are driving. It used to be kept as a place in the list of cars */
 let model: CarModel = EVERYTHING.find((m) => m.id === store.get('demoderby.vehicle')) ?? PLAYER_MODELS[+(store.get('demoderby.model') ?? 1)] ?? PLAYER_MODELS[1];
 let paint = store.get('demoderby.paint') ?? PAINTS[0];
 const loadLoadout = (): Loadout => { try { return { ...DEFAULT_LOADOUT, ...JSON.parse(store.get('demoderby.loadout.v1') || '{}') }; } catch { return DEFAULT_LOADOUT; } };
 
 const host: Host = { store, launch: (def, series) => launch(def, series), menu: () => toMenu(), another: () => startNight(), tuned: (m) => tune.saved(m) };
-const career: CareerMode = new CareerMode({ ...host, renderer, kb, mouse, hide: () => { paused = true; run = null; mouse.release(); audio.hush(); hideScreens(); } });
+const career: CareerMode = new CareerMode({ ...host, tuned: (m) => assistsOnly(tune.saved(m)), tune, renderer, kb, mouse, hide: () => { paused = true; run = null; mouse.release(); audio.hush(); hideScreens(); } });
 /** the event being driven, if there is one */
 let run: Run | null = null;
 let paused = true;
@@ -79,6 +77,7 @@ function choose() {
 /** The arcade: the games on top, and under them a vehicle, a map and what to do there, in any combination. All of it is read from the lists of each */
 function buildMenu() {
   $('career').textContent = career.label();
+  $('wipe').classList.toggle('hidden', !career.any); $('wipe').textContent = 'RESET CAREER'; delete $('wipe').dataset.sure;
   const now = choice(), title = (s: string) => el('h4', '', s);
   $('games').replaceChildren(...[{ id: 'night', title: 'BANGER NIGHT', who: model, go: startNight }, ...SETUPS.map((s) => ({ ...s, who: fill(s, model).model, go: () => { ({ model, at, game, towing } = fill(s, model)); crowd = null; choose(); go(); } }))].map((g) => {
     const b = el('button', 'game', `${g.title}<small>in ${g.who.name}</small>`);
@@ -110,7 +109,7 @@ const hideScreens = () => SCREENS.forEach((s) => $(s).classList.add('hidden'));
 /** into an event, on its own or as part of a series */
 function launch(def: EventDef, series: Series | null = null) {
   audio.init();
-  const r = run = startEvent(def, { model, paint, loadout: loadLoadout(), tuned: host.tuned, driver: (c) => new PlayerController(c.id, kb) },
+  const r = run = startEvent(def, { model, paint, loadout: loadLoadout(), tuned: series?.career ? (m) => assistsOnly(tune.saved(m)) : host.tuned, driver: (c) => new PlayerController(c.id, kb) },
     { seed: (Math.random() * 1e9) | 0, show: tune.show, dirt: tune.dirt, store, say: hud, series });
   const { w, me } = r, { arena } = w;
   timer = arena.sections ? new LapTimer(w, me, store) : null;
@@ -132,7 +131,20 @@ function launch(def: EventDef, series: Series | null = null) {
   series?.intro(r);
 }
 
+/** the help the driver gets, in the middle of something that counts. Everything waits while it is open */
+let helping = false;
+function showHelp(on: boolean) {
+  helping = paused = on;
+  $('helpBox').classList.toggle('hidden', !on);
+  if (!on || !run) return;
+  mouse.release();
+  const { me } = run;
+  assistPanel($('helpBody'), tune, me.model, (k, v) => { me.handling[k] = v; });
+}
+$('helpDone').onclick = () => showHelp(false);
+
 function toMenu() {
+  if (helping) showHelp(false);
   career.leave();
   audio.hush();
   mouse.release();
@@ -157,6 +169,9 @@ function showResults(r: Run) {
 
 const startNight = () => BangerNight.fresh(host, model, paint).prep();
 $('career').onclick = () => career.open();
+// asked twice, since there is no getting it back
+$('wipe').onclick = () => { if ($('wipe').dataset.sure) { career.wipe(); buildMenu(); } else { $('wipe').dataset.sure = '1'; $('wipe').textContent = 'SURE? IT ALL GOES'; } };
+$('wipe').onblur = () => buildMenu();
 $('again').onclick = () => { if (run!.series) run!.series.next(); else launch(run!.def); };
 $('toMenu').onclick = toMenu;
 buildMenu();
@@ -283,13 +298,14 @@ function frame(now: number) {
   const r = run, { def, w, me } = r;
 
   const counts = !!r.series?.career;
+  if (helping && (kb.hit('Escape') || kb.hit('KeyT') || kb.hit('Enter'))) { showHelp(false); kb.endFrame(); }
   if (kb.hit('Escape')) {
     if (!counts || paused) { toMenu(); kb.endFrame(); return; }
     // out of it already, or home: nothing left to wait for. Otherwise walking away is coming last
     if (me.wrecked || me.finished || (pullOut && time - pullOut < 4)) { me.left = !me.wrecked && !me.finished; w.finished = true; ended = 2.5; }
     else { pullOut = time; hud.flash('ESC AGAIN TO PULL OUT', 2, RED); hud.push('Pulling out counts as last', WHITE); }
   }
-  if (kb.hit('KeyT') && !counts) tune.toggle();
+  if (kb.hit('KeyT')) { if (!counts) tune.toggle(); else if (!paused) showHelp(true); }
   if (kb.hit('KeyM')) audio.toggleMute();
   if (kb.hit('KeyZ')) renderer.zoomView(1 / 1.2);
   if (kb.hit('KeyX')) renderer.zoomView(1.2);
@@ -299,7 +315,7 @@ function frame(now: number) {
   if (m.wheel) renderer.zoomView(Math.pow(1.12, m.wheel));
   if (paused || tune.visible || !renderer.chase) mouse.release();
   if (kb.hit('KeyR')) pressR(r);
-  if (kb.hit('KeyL')) nextDiff(me);
+  if (kb.hit('KeyL') && !counts) nextDiff(me);
   if (kb.hit('KeyC')) toggleRearSteer(me);
   for (const c of r.controllers) if (c instanceof PlayerController) c.frontOnly = frontOnly;
   if (kb.hit('Digit1')) pressOne(r);
@@ -337,7 +353,7 @@ function frame(now: number) {
   audio.update(w.car(renderer.followId), renderer.excitement);
   const hint = typeof def.hint === 'string' ? def.hint : def.hint(me);
   const views = 'V camera' + (renderer.chase ? ' · Mouse look, click to hold it' : ' · Q/E turn view') + ' · ';
-  hud.draw(renderer.ctx, renderer.W, renderer.H, w, me, paused ? 0 : dt, time, views + (steersAllRound(me.model) ? 'C four-wheel steering · ' : '') + (counts ? hint.replace(' · T tune', '').replace('Esc menu', me.wrecked || me.finished ? 'Esc skip to the results' : 'Esc pull out').replace('Esc for menu', 'Esc skip to the results') : hint), tune.visible ? 300 : 0, timer);
+  hud.draw(renderer.ctx, renderer.W, renderer.H, w, me, paused ? 0 : dt, time, views + (steersAllRound(me.model) ? 'C four-wheel steering · ' : '') + (counts ? hint.replace(' · T tune', '').replace('Esc', 'T driving help · Esc').replace('Esc menu', me.wrecked || me.finished ? 'Esc skip to the results' : 'Esc pull out').replace('Esc for menu', 'Esc skip to the results') : hint), tune.visible ? 300 : 0, timer);
   tune.telemetry(me);
 
   def.tick?.(r);

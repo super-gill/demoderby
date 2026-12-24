@@ -37,16 +37,16 @@
   .jobs button.hot { background: #b8342a; }
   .jobs button:hover { background: #d8453a; }
   .jobs kbd { font-family: "Trebuchet MS", sans-serif; margin-right: 7px; }
-  #desk { position: fixed; right: 0; top: 0; bottom: 0; width: min(500px, 100vw); box-sizing: border-box; padding: 18px 20px 24px; overflow-y: auto; background: rgba(14,14,17,0.94); border-left: 4px solid #ffd23a; scrollbar-width: thin; scrollbar-color: #666 transparent; }
-  #desk h2 { font: 34px Impact, sans-serif; letter-spacing: 1px; color: #ffd23a; margin: 0 50px 2px 0; }
-  #desk p { font-size: 14px; line-height: 1.45; margin: 4px 0 12px; opacity: 0.88; }
-  #desk .shut { position: absolute; right: 14px; top: 14px; font-size: 16px; padding: 6px 11px; background: #3b3b44; }
-  #desk button { font-size: 16px; padding: 7px 12px; }
-  #desk .row { gap: 6px; margin: 8px 0 0; }
-  #desk .row button { background: #3b3b44; }
-  #desk .row button.on { background: #2f8a3e; }
-  #desk .row button.go { background: #b8342a; }
-  #desk .row button:disabled { background: #2b2b30; }
+  .desk { position: fixed; right: 0; top: 0; bottom: 0; width: min(500px, 100vw); box-sizing: border-box; padding: 18px 20px 24px; overflow-y: auto; background: rgba(14,14,17,0.94); border-left: 4px solid #ffd23a; scrollbar-width: thin; scrollbar-color: #666 transparent; }
+  .desk h2 { font: 34px Impact, sans-serif; letter-spacing: 1px; color: #ffd23a; margin: 0 50px 2px 0; }
+  .desk p { font-size: 14px; line-height: 1.45; margin: 4px 0 12px; opacity: 0.88; }
+  .desk .shut { position: absolute; right: 14px; top: 14px; font-size: 16px; padding: 6px 11px; background: #3b3b44; }
+  .desk button { font-size: 16px; padding: 7px 12px; }
+  .desk .row { gap: 6px; margin: 8px 0 0; }
+  .desk .row button { background: #3b3b44; }
+  .desk .row button.on { background: #2f8a3e; }
+  .desk .row button.go { background: #b8342a; }
+  .desk .row button:disabled { background: #2b2b30; }
   .card { background: rgba(255,255,255,0.06); border-left: 3px solid #666; padding: 10px 12px; margin-bottom: 10px; }
   .card.top { border-color: #ffd23a; }
   .card h3 { font: 21px Impact, sans-serif; letter-spacing: 1px; margin: 0; color: #e8e2d0; display: flex; justify-content: space-between; gap: 10px; }
@@ -54,13 +54,15 @@
   .card small { font-size: 12.5px; line-height: 1.4; opacity: 0.8; display: block; }
   .card .swatch { width: 22px; height: 22px; padding: 0 !important; border-radius: 50%; border: 3px solid transparent; }
   .card .swatch.on { border-color: #fff; }
-  #desk textarea { width: 100%; height: 70px; box-sizing: border-box; background: #1b1b1f; color: #e8e2d0; border: 1px solid #555; font: 11px monospace; }
+  .desk textarea { width: 100%; height: 70px; box-sizing: border-box; background: #1b1b1f; color: #e8e2d0; border: 1px solid #555; font: 11px monospace; }
   .takings td { color: #58d16a; font: 20px Impact, sans-serif; letter-spacing: 0.5px; }
   .takings.bad td { color: #ff8a6a; font: 15px "Trebuchet MS", sans-serif; letter-spacing: 0; }
   .tabs { display: flex; gap: 4px; border-bottom: 2px solid #ffd23a; margin-bottom: 10px; }
   #menu .tabs button { background: #2b2b30; border-radius: 3px 3px 0 0; color: #8a8578; }
   #menu .tabs button.sel { background: #ffd23a; color: #1a1408; cursor: default; }
   #menu .tabs #career { color: #ffd23a; }
+  #menu .tabs #wipe { background: none; font-size: 13px; }
+  #menu .tabs #wipe[data-sure] { background: #b8342a; color: #fff; }
   #build { margin: 0 134px 0 auto; align-self: center; font-size: 13px; color: #ffd23a; }
   #games { display: grid; grid-template-columns: repeat(auto-fit, minmax(122px, 1fr)); gap: 8px; margin-bottom: 12px; }
   #menu .game { background: #c9881a; text-align: left; font-size: 16px; }
@@ -108,6 +110,7 @@
   button.pj { font-size: 13px; padding: 6px 9px; background: #3b3b44; white-space: nowrap; }
   button.pj.on { background: #2f8a3e; }
   td, th { padding: 6px 10px; text-align: left; border-bottom: 1px solid rgba(255,255,255,0.1); }
+  .desk input[type=range] { width: 100%; margin: 8px 0 0; accent-color: #ffd23a; }
 </style>
 </head>
 <body>
@@ -134,7 +137,7 @@
         </g>
       </svg>
     </div>
-    <div class="tabs"><button id="arcade" class="sel">ARCADE</button><button id="career">CAREER</button><span id="build"></span></div>
+    <div class="tabs"><button id="arcade" class="sel">ARCADE</button><button id="career">CAREER</button><button id="wipe" class="hidden">RESET CAREER</button><span id="build"></span></div>
     <div id="games"></div>
     <div class="cols">
       <section><h3>VEHICLE</h3><div class="list" id="cars"></div></section>
@@ -165,7 +168,7 @@
   <button id="use" class="hidden"></button>
   <div class="jobs" id="jobs"></div>
 </div>
-<div id="desk" class="hidden"></div>
+<div id="desk" class="desk hidden"></div>
 
 <div id="results" class="overlay hidden">
   <div class="menu">
@@ -204,6 +207,7 @@
   </div>
 </div>
 
+<div id="helpBox" class="desk hidden"><h2>DRIVING HELP</h2><div id="helpBody"></div><div class="row"><button class="go" id="helpDone">BACK TO IT</button></div></div>
 <div id="tune" class="hidden"></div>
 <script>"use strict";
 (() => {
@@ -9311,6 +9315,45 @@
     };
   }
 
+  // src/game/assists.ts
+  var pct2 = (v) => `${Math.round(v * 100)}%`;
+  var ASSISTS = [
+    { key: "counterSteer", label: "Counter steer", hint: "Turns the wheels into a slide for you. Less, and the tail is yours to catch. More, and it fights you when you want it sideways.", lo: 0, hi: 1, step: 0.05, say: (v) => v ? pct2(v) : "Off" },
+    { key: "steerSpeed", label: "Steering quickness", hint: "How fast the wheels turn when you press a key. Lower is calmer, higher is sharper.", lo: 0.8, hi: 8, step: 0.1, say: (v) => v.toFixed(1) },
+    { key: "steerHighSpeed", label: "Steering at speed", hint: "How much of the steering is left flat out. Lower is steadier on the straights, higher turns in harder and spins sooner.", lo: 0.15, hi: 1, step: 0.05, say: pct2 }
+  ];
+  var helps = (m) => !m.monster?.tracks && modelHandling(m).steerMax > 0;
+  function assistsOnly(h) {
+    return h && Object.fromEntries(ASSISTS.filter((a) => h[a.key] !== void 0).map((a) => [a.key, h[a.key]]));
+  }
+  function assistPanel(el2, tune2, m, changed) {
+    const own = modelHandling(m), now = { ...own, ...tune2.saved(m) };
+    if (!helps(m)) {
+      el2.innerHTML = `<p>${m.name} steers in its own way, so there is nothing to set here.</p>`;
+      return;
+    }
+    el2.innerHTML = `<p>How much help you get with ${m.name}. It costs nothing, changes at once and is remembered.</p>` + ASSISTS.map((a) => `<div class="card"><h3>${a.label}<i id="as_${a.key}">${a.say(now[a.key])}</i></h3><small>${a.hint} As standard: ${a.say(own[a.key])}.</small><input type="range" data-as="${a.key}" aria-label="${a.label}" min="${a.lo}" max="${a.hi}" step="${a.step}" value="${now[a.key]}"></div>`).join("") + '<div class="row"><button data-as-all>SAME COUNTER STEER ON EVERYTHING</button><button data-as-own>ALL AS STANDARD</button></div>';
+    const set = (a, v) => {
+      tune2.keep(m, { [a.key]: v });
+      changed(a.key, v);
+      el2.querySelector(`#as_${a.key}`).textContent = a.say(v);
+    };
+    el2.querySelectorAll("input[data-as]").forEach((i) => {
+      i.oninput = () => set(ASSISTS.find((a) => a.key === i.dataset.as), +i.value);
+      i.onchange = () => i.blur();
+    });
+    const all = el2.querySelector("[data-as-all]");
+    all.onclick = () => {
+      all.blur();
+      tune2.keepAll("counterSteer", { ...own, ...tune2.saved(m) }.counterSteer);
+      all.textContent = "DONE";
+    };
+    el2.querySelector("[data-as-own]").onclick = () => {
+      for (const a of ASSISTS) set(a, own[a.key]);
+      assistPanel(el2, tune2, m, changed);
+    };
+  }
+
   // src/game/career/save.ts
   var r3 = (v) => Math.round(v * 1e3) / 1e3 || 0;
   var pairs = (ps) => ps.flatMap((p) => [r3(p.x), r3(p.y)]);
@@ -9693,7 +9736,7 @@
   var $2 = (id) => document.getElementById(id);
   var NTH = ["1st", "2nd", "3rd"];
   var nth = (n) => NTH[n - 1] ?? `${n}th`;
-  var pct2 = (v) => `${Math.round(Math.max(0, v) * 100)}%`;
+  var pct3 = (v) => `${Math.round(Math.max(0, v) * 100)}%`;
   var WALK = 3.1;
   var RUN = 5.4;
   var EYES = 1.68;
@@ -9704,18 +9747,19 @@
     return line2(`${nth(r.place)} PLACE PAYS \xA3${r.prize}${r.borrowed ? " (HALF, FOR A BORROWED CAR)" : ""}`) + (r.won ? line2("AND A BUGGY: THE GNAT IS YOURS") : "") + (r.rank ? line2(`YOU ARE NOW A ${r.rank}`) : "") + (r.lost ? line2(`${r.lost.name}'s frame has gone, and with it ${r.lost.name}. The scrapyard gave you \xA3${r.lost.back}.`, true) : "") + (r.folded ? line2(`${r.folded} came home folded. It needs rebuilding before it goes anywhere.`, true) : "");
   }
   var Outing = class {
-    constructor(mode, poster, car, drives) {
+    constructor(mode, poster, car, drives, tuned = () => void 0) {
       this.mode = mode;
       this.poster = poster;
       this.car = car;
       this.drives = drives;
+      this.tuned = tuned;
       this.career = true;
     }
     get laps() {
       return this.poster.def.laps;
     }
     field(run3, driver2) {
-      const { model: model2, paint: paint2, loadout, damage } = this.drives, me = field(run3, { model: model2, paint: paint2, loadout, tuned: () => void 0, driver: driver2 });
+      const { model: model2, paint: paint2, loadout, damage } = this.drives, me = field(run3, { model: model2, paint: paint2, loadout, tuned: this.tuned, driver: driver2 });
       me.damage = refit(damage, loadout);
       me.updateExtents();
       me.applyHandling();
@@ -9767,6 +9811,14 @@
       } }) : null;
       return c2 ? `CAREER: WEEK ${c2.week}, \xA3${c2.cash}` : "CAREER";
     }
+    get any() {
+      return Career.saved(this.at.store);
+    }
+    /** a new one. The driving help is kept somewhere else, and stays as it was */
+    wipe() {
+      this.career = Career.begin(this.at.store);
+      this.career.save();
+    }
     /** from the menu: to wherever it was left */
     open() {
       this.career = Career.load(this.at.store) ?? Career.begin(this.at.store);
@@ -9800,7 +9852,7 @@
         },
         back: () => this.garage()
       };
-      return new BangerNight({ ...this.at, tuned: () => void 0 }, night, home);
+      return new BangerNight(this.at, night, home);
     }
     // --- being there ---
     garage() {
@@ -9919,7 +9971,8 @@
           if (this.panel) $2("desk").querySelector("button.go:not(:disabled)")?.click();
           else this.near?.use();
         }
-        ["board", "work", "yard", "papers"].forEach((p, i) => {
+        if (kb2.hit("KeyT") && !fresh) this.toggle("help");
+        ["board", "work", "yard", "papers", "help"].forEach((p, i) => {
           if (kb2.hit("Digit" + (i + 1)) && !fresh) this.toggle(p);
         });
       }
@@ -9977,7 +10030,7 @@
       if (!c2.choosing) for (const s of c2.room.spots) name(s.label, "", s.at);
       this.parked.forEach(({ o, bay: bay2 }) => {
         const m = o.model;
-        name(m.name.toUpperCase(), o.damage.chassis <= 0 ? "folded" : `frame ${pct2(o.damage.chassis)}`, [bay2.p.x, bay2.p.y, (bay2.up ?? 0) + m.rideHeight + m.bodyHeight + m.cabinHeight + 0.45]);
+        name(m.name.toUpperCase(), o.damage.chassis <= 0 ? "folded" : `frame ${pct3(o.damage.chassis)}`, [bay2.p.x, bay2.p.y, (bay2.up ?? 0) + m.rideHeight + m.bodyHeight + m.cabinHeight + 0.45]);
       });
     }
     // --- things to do ---
@@ -9991,7 +10044,7 @@
       if (p === "board") this.goTo(this.spotAt("board"));
       else if (p === "yard") this.goTo(this.spotAt("computer"));
       else if (p === "papers") this.goTo(this.spotAt("papers"));
-      else if (p === "work" && c2.picked) this.goTo(this.beside(c2.picked));
+      else if ((p === "work" || p === "help") && c2.picked) this.goTo(this.beside(c2.picked));
       this.draw();
     }
     toggle(p) {
@@ -10018,7 +10071,8 @@
         ["1", "WHAT'S ON", () => this.toggle("board"), this.panel === "board"],
         ["2", "REPAIRS", () => this.toggle("work"), this.panel === "work"],
         ["3", "SCRAPYARD", () => this.toggle("yard"), this.panel === "yard"],
-        ["4", "PAPERWORK", () => this.toggle("papers"), this.panel === "papers"]
+        ["4", "PAPERWORK", () => this.toggle("papers"), this.panel === "papers"],
+        ["5", "DRIVING HELP", () => this.toggle("help"), this.panel === "help"]
       ];
       all.push(["Esc", "MENU", () => this.at.menu(), false]);
       $2("jobs").replaceChildren(...all.map(([key, text, go2, on2]) => {
@@ -10033,10 +10087,13 @@
       }));
     }
     draw() {
-      const html = { choose: () => this.chooseHtml(), board: () => this.boardHtml(), work: () => this.workHtml(), yard: () => this.yardHtml(), papers: () => this.papersHtml(), news: () => this.news }[this.panel]();
+      const html = { choose: () => this.chooseHtml(), board: () => this.boardHtml(), work: () => this.workHtml(), yard: () => this.yardHtml(), papers: () => this.papersHtml(), help: () => this.helpHtml(), news: () => this.news }[this.panel]();
       const d = $2("desk"), was = d.scrollTop;
       d.innerHTML = (this.career.choosing ? "" : '<button class="shut" data-do="shut" aria-label="Close">X</button>') + html + (this.note ? `<p style="color:#ff8a6a">${this.note}</p>` : "");
       d.classList.remove("hidden");
+      const m = this.career.picked?.model;
+      if (this.panel === "help" && m) assistPanel($2("helps"), this.at.tune, m, () => {
+      });
       d.scrollTop = was;
       this.buttons();
     }
@@ -10061,7 +10118,10 @@
       if (what === "with") this.choice.set(a, +b);
       if (what === "yard") return this.show("yard");
       if (what === "enter") return this.enter(c2.posters().find((p) => p.id === a));
-      if (what === "pick" && o) return this.workOn(o);
+      if (what === "pick" && o) {
+        c2.pick = +a;
+        return this.show(b === "help" ? "help" : "work");
+      }
       if (what === "job" && o) {
         const [id, how] = b.split("|");
         if (!c2.work(o, id, how)) this.note = "Not enough money for that.";
@@ -10108,8 +10168,7 @@
         }
       }
       if (what === "again" && sure("again")) {
-        this.career = Career.begin(this.at.store);
-        this.career.save();
+        this.wipe();
         return this.garage();
       }
       this.stock();
@@ -10119,7 +10178,7 @@
       const c2 = this.career, { car } = this.going(p), drives = car ?? c2.loan(p);
       c2.enter(p, car);
       this.leave();
-      if (p.def) this.at.launch(p.def, new Outing(this, p, car, drives));
+      if (p.def) this.at.launch(p.def, new Outing(this, p, car, drives, this.at.tuned));
       else this.evening().prep();
     }
     /** what is being taken to it: the last one asked for, or the best there is, or else a borrowed one */
@@ -10128,13 +10187,13 @@
       return { fit, car: key === 0 ? null : fit.find((o) => o.key === key) ?? fit[0] ?? null };
     }
     chooseHtml() {
-      return `<h2>THREE IN THE YARD</h2><p>Your uncle has left you the keys to a lock-up, \xA3${this.career.cash} in a biscuit tin and three old bangers. One of them is yours. The scrapyard wants the other two.</p><p>Walk round them if you like: W A S D and the mouse, or the arrow keys. What you see is what you get, dents and all.</p>` + this.career.first().map((o, i) => `<div class="card top"><h3>${o.model.name.toUpperCase()}</h3><small>${o.model.blurb}<br>Frame ${pct2(o.damage.chassis)}</small><div class="row"><button class="go" data-do="choose" data-a="${i}">TAKE ${o.model.name.toUpperCase()}</button></div></div>`).join("");
+      return `<h2>THREE IN THE YARD</h2><p>Your uncle has left you the keys to a lock-up, \xA3${this.career.cash} in a biscuit tin and three old bangers. One of them is yours. The scrapyard wants the other two.</p><p>Walk round them if you like: W A S D and the mouse, or the arrow keys. What you see is what you get, dents and all.</p>` + this.career.first().map((o, i) => `<div class="card top"><h3>${o.model.name.toUpperCase()}</h3><small>${o.model.blurb}<br>Frame ${pct3(o.damage.chassis)}</small><div class="row"><button class="go" data-do="choose" data-a="${i}">TAKE ${o.model.name.toUpperCase()}</button></div></div>`).join("");
     }
     boardHtml() {
       const c2 = this.career;
       return `<h2>WEEK ${c2.week}</h2><p>${c2.log.length ? "One event a week, so pick. What you do not go to, you miss." : "One short race to start with. No need to win it, but it pays better if you do."}</p>` + c2.posters().map((p, i) => {
         const { fit, car } = this.going(p), pay = [1, 2, 3, 4].map((n) => `\xA3${c2.prize(p, n, !car)}`), win = p.id === "night" && !c2.nights;
-        const who = [...fit.map((o) => `<button class="${o === car ? "on" : ""}" data-do="with" data-a="${p.id}" data-b="${o.key}">${o.model.name.toUpperCase()} \xB7 FRAME ${pct2(o.damage.chassis)}</button>`), `<button class="${car ? "" : "on"}" data-do="with" data-a="${p.id}" data-b="0">BORROW ${c2.loan(p).model.name.toUpperCase()} \xB7 HALF PAY</button>`].join("");
+        const who = [...fit.map((o) => `<button class="${o === car ? "on" : ""}" data-do="with" data-a="${p.id}" data-b="${o.key}">${o.model.name.toUpperCase()} \xB7 FRAME ${pct3(o.damage.chassis)}</button>`), `<button class="${car ? "" : "on"}" data-do="with" data-a="${p.id}" data-b="0">BORROW ${c2.loan(p).model.name.toUpperCase()} \xB7 HALF PAY</button>`].join("");
         return `<div class="card${i ? "" : " top"}"><h3>${p.title}<i>\xA3${p.purse}</i></h3><small>${p.league} \xB7 ${p.blurb}<br>Pays ${pay[0]}, ${pay[1]}, ${pay[2]}, and ${pay[3]} for turning up.${win ? ' <b style="color:#ffd23a">Win it and take home a Gnat buggy.</b>' : ""}</small><div class="row">${who}</div><div class="row"><button class="go" data-do="enter" data-a="${p.id}">GO</button></div></div>`;
       }).join("") + "<p><small>A banger with a broken frame is gone for good, for half its price. You always come home with something running, or somebody lends you a car.</small></p>";
     }
@@ -10146,13 +10205,19 @@
       const btn = (id, how, f) => f ? `<button data-do="job" data-a="${o.key}" data-b="${id}|${how}" ${f.cost > c2.cash ? "disabled" : ""}>${f.label} \xB7 \xA3${f.cost}</button>` : "";
       return `<h2>${name}</h2>${tabs}<p>${folded2 ? "Folded. It is not going anywhere like this." : `The crew has it running and driving straight, for nothing. What is left makes it easier to wreck, never slower.${isBanger(o.model) ? " Break the frame and it is gone." : ""}`}</p>` + (jobs.length > 1 ? `<div class="row" style="margin-bottom:10px"><button class="go" data-do="all" data-a="${o.key}" ${bill > c2.cash ? "disabled" : ""}>MAKE IT AS NEW \xB7 \xA3${bill}</button></div>` : "") + (jobs.length ? jobs.map((j) => `<div class="card"><h3>${j.label}<small>${j.state}</small></h3><small>${j.hint}</small><div class="row">${btn(j.id, "fix", j.fix)}${btn(j.id, "bodge", j.bodge)}</div></div>`).join("") : '<div class="card"><h3>As good as new</h3></div>') + `<div class="card"><h3>Paint<small>On the house</small></h3><div class="row">${PAINTS.map((p) => `<button class="swatch ${p === o.paint ? "on" : ""}" style="background:${p}" aria-label="Paint ${p}" data-do="paint" data-a="${o.key}" data-b="${p}"></button>`).join("")}</div></div><div class="row"><button data-do="scrap" data-a="${o.key}">${this.sure === "scrap" + o.key ? `SURE? ${name} GOES FOR GOOD` : `SELL FOR SCRAP \xB7 \xA3${c2.scrapValue(o)}`}</button></div>`;
     }
+    helpHtml() {
+      const c2 = this.career, o = c2.picked;
+      if (!o) return "<h2>DRIVING HELP</h2><p>Nothing in the garage to set up. In an event, press T.</p>";
+      const row3 = c2.cars.filter((q) => helps(q.model)).map((q) => `<button class="${q === o ? "on" : ""}" data-do="pick" data-a="${q.key}" data-b="help">${q.model.name.toUpperCase()}</button>`).join("");
+      return `<h2>DRIVING HELP</h2><div class="row" style="margin-bottom:10px">${row3}</div><div id="helps"></div><p>Press T in the middle of an event to change it there.</p>`;
+    }
     yardHtml() {
       const c2 = this.career;
-      return `<h2>SCRAPYARD</h2><p>New stock every week. Sold as seen, no refunds, mind the dog.${c2.full ? '<br><b style="color:#ff8a6a">Your garage is full. Something has to go before anything comes in.</b>' : ""}</p>` + c2.lot().map(({ car: o, sold }, i) => `<div class="card"><h3><span><span style="color:${o.paint}">&#9632;</span> ${o.model.name.toUpperCase()}</span><i>\xA3${o.worth}</i></h3><small>${o.model.blurb}<br>Frame ${pct2(o.damage.chassis)} \xB7 making it as new would be \xA3${c2.billFor(o)} more</small><div class="row"><button class="go" data-do="buy" data-a="${i}" ${sold || c2.full || o.worth > c2.cash ? "disabled" : ""}>${sold ? "SOLD" : "BUY"}</button></div></div>`).join("");
+      return `<h2>SCRAPYARD</h2><p>New stock every week. Sold as seen, no refunds, mind the dog.${c2.full ? '<br><b style="color:#ff8a6a">Your garage is full. Something has to go before anything comes in.</b>' : ""}</p>` + c2.lot().map(({ car: o, sold }, i) => `<div class="card"><h3><span><span style="color:${o.paint}">&#9632;</span> ${o.model.name.toUpperCase()}</span><i>\xA3${o.worth}</i></h3><small>${o.model.blurb}<br>Frame ${pct3(o.damage.chassis)} \xB7 making it as new would be \xA3${c2.billFor(o)} more</small><div class="row"><button class="go" data-do="buy" data-a="${i}" ${sold || c2.full || o.worth > c2.cash ? "disabled" : ""}>${sold ? "SOLD" : "BUY"}</button></div></div>`).join("");
     }
     papersHtml() {
       const c2 = this.career;
-      return `<h2>${c2.rank}</h2><p>${c2.nights ? "Winner of a Local championship." : "Win a banger night to be taken seriously."} ${c2.wins} ${c2.wins === 1 ? "win" : "wins"} from ${c2.log.length} ${c2.log.length === 1 ? "event" : "events"}.</p>` + (c2.log.length ? `<table>${[...c2.log].reverse().slice(0, 8).map((l) => `<tr><td>Week ${l.week}</td><td>${l.what}</td><td>${nth(l.place)}</td><td>\xA3${l.prize}</td></tr>`).join("")}</table>` : "") + `<div class="card"><h3>Your save</h3><small>${this.kept ? "It saves itself after everything you do, in this browser. For safe keeping, or to move it to another one, copy this text. To bring one back, paste it in here and press LOAD." : '<b style="color:#ff8a6a">This browser is not keeping saves, so copy this before you close the page.</b>'}</small><textarea id="saveText" spellcheck="false" aria-label="Save">${c2.text().replace(/&/g, "&amp;")}</textarea><div class="row"><button data-do="copy">COPY</button>${window.top === window ? '<button data-do="file">KEEP A FILE</button>' : ""}<button data-do="load">LOAD</button></div></div><div class="row"><button data-do="again">${this.sure === "again" ? "SURE? EVERYTHING GOES" : "START AGAIN"}</button></div>`;
+      return `<h2>${c2.rank}</h2><p>${c2.nights ? "Winner of a Local championship." : "Win a banger night to be taken seriously."} ${c2.wins} ${c2.wins === 1 ? "win" : "wins"} from ${c2.log.length} ${c2.log.length === 1 ? "event" : "events"}.</p>` + (c2.log.length ? `<table>${[...c2.log].reverse().slice(0, 8).map((l) => `<tr><td>Week ${l.week}</td><td>${l.what}</td><td>${nth(l.place)}</td><td>\xA3${l.prize}</td></tr>`).join("")}</table>` : "") + `<div class="card"><h3>Your save</h3><small>${this.kept ? "It saves itself after everything you do, in this browser. For safe keeping, or to move it to another one, copy this text. To bring one back, paste it in here and press LOAD." : '<b style="color:#ff8a6a">This browser is not keeping saves, so copy this before you close the page.</b>'}</small><textarea id="saveText" spellcheck="false" aria-label="Save">${c2.text().replace(/&/g, "&amp;")}</textarea><div class="row"><button data-do="copy">COPY</button>${window.top === window ? '<button data-do="file">KEEP A FILE</button>' : ""}<button data-do="load">LOAD</button></div></div><div class="card"><h3>Reset career</h3><small>Back to week 1 with three bangers to choose from. Your driving help stays as you set it.</small><div class="row"><button class="${this.sure === "again" ? "go" : ""}" data-do="again">${this.sure === "again" ? "SURE? IT ALL GOES" : "RESET CAREER"}</button></div></div>`;
     }
   };
 
@@ -10528,6 +10593,30 @@
     return { model: model2, at: s.at, game: s.game, crowd: usualCrowd(model2), towing: !!s.towing };
   };
 
+  // src/game/store.ts
+  var store = {
+    get(k) {
+      try {
+        return localStorage.getItem(k);
+      } catch {
+        return null;
+      }
+    },
+    set(k, v) {
+      try {
+        localStorage.setItem(k, v);
+      } catch {
+      }
+    }
+  };
+  function read(k, or) {
+    try {
+      return JSON.parse(store.get(k) || "null") ?? or;
+    } catch {
+      return or;
+    }
+  }
+
   // src/game/tune.ts
   var GROUPS = [
     ["Weight", [
@@ -10602,22 +10691,10 @@
       this.others = [];
       this.invincible = false;
       /** freestyle set-up: how long a run is and how big the ramps are */
-      this.show = { secs: 120, size: 1, ...(() => {
-        try {
-          return JSON.parse(localStorage.getItem("demoderby.show.v1") || "{}");
-        } catch {
-          return {};
-        }
-      })() };
+      this.show = { secs: 120, size: 1, ...read("demoderby.show.v1", {}) };
       this.inShow = false;
       /** what the dirt is like. One object for good: the ground reads it as it is driven on */
-      this.dirt = { ...DIRT, ...(() => {
-        try {
-          return JSON.parse(localStorage.getItem(DIRT_STORE) || "{}");
-        } catch {
-          return {};
-        }
-      })() };
+      this.dirt = { ...DIRT, ...read(DIRT_STORE, {}) };
       /** on ground that can rut */
       this.inDirt = false;
     }
@@ -10630,12 +10707,8 @@
     }
     /** what the player has changed on a car; anything they left alone follows the car's own defaults */
     saved(model2) {
-      try {
-        const all = JSON.parse(localStorage.getItem(STORE) || "{}")[model2.id];
-        return all && this.changed(model2, all);
-      } catch {
-        return void 0;
-      }
+      const all = read(STORE, {})[model2.id];
+      return all && this.changed(model2, all);
     }
     changed(model2, h) {
       const olds = [modelHandling(model2), ...PAST[model2.id] ?? []];
@@ -10643,16 +10716,19 @@
     }
     save() {
       if (!this.car) return;
-      let all = {};
-      try {
-        all = JSON.parse(localStorage.getItem(STORE) || "{}");
-      } catch {
-      }
-      all[this.car.model.id] = this.changed(this.car.model, this.car.handling);
-      try {
-        localStorage.setItem(STORE, JSON.stringify(all));
-      } catch {
-      }
+      this.write(this.car.model, this.car.handling);
+    }
+    write(...of) {
+      const all = read(STORE, {});
+      for (const [m, h] of of.length === 1 ? of[0] : [of]) all[m.id] = this.changed(m, h);
+      store.set(STORE, JSON.stringify(all));
+    }
+    /** one or two things changed from somewhere else, on a vehicle or on everything with wheels to steer */
+    keep(m, h) {
+      this.write(m, { ...this.saved(m), ...h });
+    }
+    keepAll(k, v) {
+      this.write(EVERYTHING.filter(helps).map((m) => [m, { ...this.saved(m), [k]: v }]));
     }
     attach(car, others) {
       this.car = car;
@@ -10712,17 +10788,11 @@
         inp.oninput = () => {
           this.show[inp.dataset.show] = parseFloat(inp.value);
           inp.nextElementSibling.textContent = inp.value;
-          try {
-            localStorage.setItem("demoderby.show.v1", JSON.stringify(this.show));
-          } catch {
-          }
+          store.set("demoderby.show.v1", JSON.stringify(this.show));
         };
       });
       const keepDirt = () => {
-        try {
-          localStorage.setItem(DIRT_STORE, JSON.stringify(Object.fromEntries(Object.entries(this.dirt).filter(([k, v]) => v !== DIRT[k]))));
-        } catch {
-        }
+        store.set(DIRT_STORE, JSON.stringify(Object.fromEntries(Object.entries(this.dirt).filter(([k, v]) => v !== DIRT[k]))));
       };
       this.el.querySelectorAll("input[data-dirt]").forEach((inp) => {
         inp.oninput = () => {
@@ -10753,10 +10823,7 @@
           c2.damage.loadout = { ...c2.damage.loadout, [k]: v };
           c2.applyHandling();
           c2.rig.fit();
-          try {
-            localStorage.setItem("demoderby.loadout.v1", JSON.stringify(c2.damage.loadout));
-          } catch {
-          }
+          store.set("demoderby.loadout.v1", JSON.stringify(c2.damage.loadout));
         };
       });
       const drive2 = document.getElementById("tDrive");
@@ -15920,21 +15987,6 @@ void main() {
   var tune = new TunePanel();
   var mouse = new MouseLook(canvas, () => career.here || !paused && !tune.visible && renderer.chase);
   var $3 = (id) => document.getElementById(id);
-  var store = {
-    get(k) {
-      try {
-        return localStorage.getItem(k);
-      } catch {
-        return null;
-      }
-    },
-    set(k, v) {
-      try {
-        localStorage.setItem(k, v);
-      } catch {
-      }
-    }
-  };
   var model = EVERYTHING.find((m) => m.id === store.get("demoderby.vehicle")) ?? PLAYER_MODELS[+(store.get("demoderby.model") ?? 1)] ?? PLAYER_MODELS[1];
   var paint = store.get("demoderby.paint") ?? PAINTS[0];
   var loadLoadout = () => {
@@ -15945,7 +15997,7 @@ void main() {
     }
   };
   var host = { store, launch: (def, series) => launch(def, series), menu: () => toMenu(), another: () => startNight(), tuned: (m) => tune.saved(m) };
-  var career = new CareerMode({ ...host, renderer, kb, mouse, hide: () => {
+  var career = new CareerMode({ ...host, tuned: (m) => assistsOnly(tune.saved(m)), tune, renderer, kb, mouse, hide: () => {
     paused = true;
     run2 = null;
     mouse.release();
@@ -15994,6 +16046,9 @@ void main() {
   }
   function buildMenu() {
     $3("career").textContent = career.label();
+    $3("wipe").classList.toggle("hidden", !career.any);
+    $3("wipe").textContent = "RESET CAREER";
+    delete $3("wipe").dataset.sure;
     const now = choice(), title = (s) => el("h4", "", s);
     $3("games").replaceChildren(...[{ id: "night", title: "BANGER NIGHT", who: model, go: startNight }, ...SETUPS.map((s) => ({ ...s, who: fill(s, model).model, go: () => {
       ({ model, at, game, towing } = fill(s, model));
@@ -16071,7 +16126,7 @@ void main() {
     audio.init();
     const r = run2 = startEvent(
       def,
-      { model, paint, loadout: loadLoadout(), tuned: host.tuned, driver: (c2) => new PlayerController(c2.id, kb) },
+      { model, paint, loadout: loadLoadout(), tuned: series?.career ? (m) => assistsOnly(tune.saved(m)) : host.tuned, driver: (c2) => new PlayerController(c2.id, kb) },
       { seed: Math.random() * 1e9 | 0, show: tune.show, dirt: tune.dirt, store, say: hud, series }
     );
     const { w, me } = r, { arena } = w;
@@ -16093,7 +16148,20 @@ void main() {
     if (model.tip && !series) hud.push(model.tip, GREEN);
     series?.intro(r);
   }
+  var helping = false;
+  function showHelp(on2) {
+    helping = paused = on2;
+    $3("helpBox").classList.toggle("hidden", !on2);
+    if (!on2 || !run2) return;
+    mouse.release();
+    const { me } = run2;
+    assistPanel($3("helpBody"), tune, me.model, (k, v) => {
+      me.handling[k] = v;
+    });
+  }
+  $3("helpDone").onclick = () => showHelp(false);
   function toMenu() {
+    if (helping) showHelp(false);
     career.leave();
     audio.hush();
     mouse.release();
@@ -16116,6 +16184,16 @@ void main() {
   }
   var startNight = () => BangerNight.fresh(host, model, paint).prep();
   $3("career").onclick = () => career.open();
+  $3("wipe").onclick = () => {
+    if ($3("wipe").dataset.sure) {
+      career.wipe();
+      buildMenu();
+    } else {
+      $3("wipe").dataset.sure = "1";
+      $3("wipe").textContent = "SURE? IT ALL GOES";
+    }
+  };
+  $3("wipe").onblur = () => buildMenu();
   $3("again").onclick = () => {
     if (run2.series) run2.series.next();
     else launch(run2.def);
@@ -16246,6 +16324,10 @@ void main() {
     if (!run2) return;
     const r = run2, { def, w, me } = r;
     const counts = !!r.series?.career;
+    if (helping && (kb.hit("Escape") || kb.hit("KeyT") || kb.hit("Enter"))) {
+      showHelp(false);
+      kb.endFrame();
+    }
     if (kb.hit("Escape")) {
       if (!counts || paused) {
         toMenu();
@@ -16262,7 +16344,10 @@ void main() {
         hud.push("Pulling out counts as last", WHITE);
       }
     }
-    if (kb.hit("KeyT") && !counts) tune.toggle();
+    if (kb.hit("KeyT")) {
+      if (!counts) tune.toggle();
+      else if (!paused) showHelp(true);
+    }
     if (kb.hit("KeyM")) audio.toggleMute();
     if (kb.hit("KeyZ")) renderer.zoomView(1 / 1.2);
     if (kb.hit("KeyX")) renderer.zoomView(1.2);
@@ -16277,7 +16362,7 @@ void main() {
     if (m.wheel) renderer.zoomView(Math.pow(1.12, m.wheel));
     if (paused || tune.visible || !renderer.chase) mouse.release();
     if (kb.hit("KeyR")) pressR(r);
-    if (kb.hit("KeyL")) nextDiff(me);
+    if (kb.hit("KeyL") && !counts) nextDiff(me);
     if (kb.hit("KeyC")) toggleRearSteer(me);
     for (const c2 of r.controllers) if (c2 instanceof PlayerController) c2.frontOnly = frontOnly;
     if (kb.hit("Digit1")) pressOne(r);
@@ -16316,7 +16401,7 @@ void main() {
     audio.update(w.car(renderer.followId), renderer.excitement);
     const hint = typeof def.hint === "string" ? def.hint : def.hint(me);
     const views = "V camera" + (renderer.chase ? " \xB7 Mouse look, click to hold it" : " \xB7 Q/E turn view") + " \xB7 ";
-    hud.draw(renderer.ctx, renderer.W, renderer.H, w, me, paused ? 0 : dt, time, views + (steersAllRound(me.model) ? "C four-wheel steering \xB7 " : "") + (counts ? hint.replace(" \xB7 T tune", "").replace("Esc menu", me.wrecked || me.finished ? "Esc skip to the results" : "Esc pull out").replace("Esc for menu", "Esc skip to the results") : hint), tune.visible ? 300 : 0, timer);
+    hud.draw(renderer.ctx, renderer.W, renderer.H, w, me, paused ? 0 : dt, time, views + (steersAllRound(me.model) ? "C four-wheel steering \xB7 " : "") + (counts ? hint.replace(" \xB7 T tune", "").replace("Esc", "T driving help \xB7 Esc").replace("Esc menu", me.wrecked || me.finished ? "Esc skip to the results" : "Esc pull out").replace("Esc for menu", "Esc skip to the results") : hint), tune.visible ? 300 : 0, timer);
     tune.telemetry(me);
     def.tick?.(r);
     if (w.finished && !paused) {

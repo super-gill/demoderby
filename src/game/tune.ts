@@ -2,7 +2,10 @@ import { Car } from '../sim/car';
 import { CarModel, HANDLING_PRESETS, modelHandling } from '../sim/data';
 import { Loadout } from '../sim/damage';
 import { DIRT, DirtFeel } from '../sim/dirt';
+import { EVERYTHING } from '../sim/garage';
 import { DriveType, Handling } from '../sim/types';
+import { helps } from './assists';
+import { read, store } from './store';
 
 type Range = [keyof Handling, string, number, number, number, string];
 
@@ -86,10 +89,10 @@ export class TunePanel {
   invincible = false;
 
   /** freestyle set-up: how long a run is and how big the ramps are */
-  show = { secs: 120, size: 1, ...(() => { try { return JSON.parse(localStorage.getItem('demoderby.show.v1') || '{}'); } catch { return {}; } })() };
+  show = { secs: 120, size: 1, ...read('demoderby.show.v1', {}) };
   inShow = false;
   /** what the dirt is like. One object for good: the ground reads it as it is driven on */
-  readonly dirt: DirtFeel = { ...DIRT, ...(() => { try { return JSON.parse(localStorage.getItem(DIRT_STORE) || '{}'); } catch { return {}; } })() };
+  readonly dirt: DirtFeel = { ...DIRT, ...read(DIRT_STORE, {}) };
   /** on ground that can rut */
   inDirt = false;
 
@@ -98,10 +101,8 @@ export class TunePanel {
 
   /** what the player has changed on a car; anything they left alone follows the car's own defaults */
   saved(model: CarModel): Partial<Handling> | undefined {
-    try {
-      const all = JSON.parse(localStorage.getItem(STORE) || '{}')[model.id];
-      return all && this.changed(model, all);
-    } catch { return undefined; }
+    const all = read<Record<string, Partial<Handling>>>(STORE, {})[model.id];
+    return all && this.changed(model, all);
   }
   private changed(model: CarModel, h: Partial<Handling>): Partial<Handling> {
     const olds = [modelHandling(model), ...(PAST[model.id] ?? [])];
@@ -109,11 +110,16 @@ export class TunePanel {
   }
   private save() {
     if (!this.car) return;
-    let all: Record<string, Partial<Handling>> = {};
-    try { all = JSON.parse(localStorage.getItem(STORE) || '{}'); } catch { /* ignore */ }
-    all[this.car.model.id] = this.changed(this.car.model, this.car.handling);
-    try { localStorage.setItem(STORE, JSON.stringify(all)); } catch { /* ignore */ }
+    this.write(this.car.model, this.car.handling);
   }
+  private write(...of: [CarModel, Partial<Handling>] | [[CarModel, Partial<Handling>][]]) {
+    const all = read<Record<string, Partial<Handling>>>(STORE, {});
+    for (const [m, h] of (of.length === 1 ? of[0] : [of])) all[m.id] = this.changed(m, h);
+    store.set(STORE, JSON.stringify(all));
+  }
+  /** one or two things changed from somewhere else, on a vehicle or on everything with wheels to steer */
+  keep(m: CarModel, h: Partial<Handling>) { this.write(m, { ...this.saved(m), ...h }); }
+  keepAll(k: 'counterSteer', v: number) { this.write(EVERYTHING.filter(helps).map((m) => [m, { ...this.saved(m), [k]: v }])); }
 
   attach(car: Car, others: Car[]) { this.car = car; this.others = others; if (this.visible) this.build(); }
 
@@ -170,11 +176,11 @@ export class TunePanel {
       inp.oninput = () => {
         this.show[inp.dataset.show as 'secs' | 'size'] = parseFloat(inp.value);
         inp.nextElementSibling!.textContent = inp.value;
-        try { localStorage.setItem('demoderby.show.v1', JSON.stringify(this.show)); } catch { /* ignore */ }
+        store.set('demoderby.show.v1', JSON.stringify(this.show));
       };
     });
     // only what was changed is kept, so that the rest follows the game's own defaults
-    const keepDirt = () => { try { localStorage.setItem(DIRT_STORE, JSON.stringify(Object.fromEntries(Object.entries(this.dirt).filter(([k, v]) => v !== DIRT[k as keyof DirtFeel])))); } catch { /* ignore */ } };
+    const keepDirt = () => { store.set(DIRT_STORE, JSON.stringify(Object.fromEntries(Object.entries(this.dirt).filter(([k, v]) => v !== DIRT[k as keyof DirtFeel])))); };
     this.el.querySelectorAll<HTMLInputElement>('input[data-dirt]').forEach((inp) => {
       inp.oninput = () => { this.dirt[inp.dataset.dirt as keyof DirtFeel] = parseFloat(inp.value); inp.nextElementSibling!.textContent = inp.value; keepDirt(); };
     });
@@ -195,7 +201,7 @@ export class TunePanel {
         const v = s.value === 'true' ? true : s.value === 'false' ? false : s.value;
         c.damage.loadout = { ...c.damage.loadout, [k]: v } as Loadout;
         c.applyHandling(); c.rig.fit();
-        try { localStorage.setItem('demoderby.loadout.v1', JSON.stringify(c.damage.loadout)); } catch { /* ignore */ }
+        store.set('demoderby.loadout.v1', JSON.stringify(c.damage.loadout));
       };
     });
     const drive = document.getElementById('tDrive') as HTMLSelectElement | null;

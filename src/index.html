@@ -37,16 +37,16 @@
   .jobs button.hot { background: #b8342a; }
   .jobs button:hover { background: #d8453a; }
   .jobs kbd { font-family: "Trebuchet MS", sans-serif; margin-right: 7px; }
-  #desk { position: fixed; right: 0; top: 0; bottom: 0; width: min(500px, 100vw); box-sizing: border-box; padding: 18px 20px 24px; overflow-y: auto; background: rgba(14,14,17,0.94); border-left: 4px solid #ffd23a; scrollbar-width: thin; scrollbar-color: #666 transparent; }
-  #desk h2 { font: 34px Impact, sans-serif; letter-spacing: 1px; color: #ffd23a; margin: 0 50px 2px 0; }
-  #desk p { font-size: 14px; line-height: 1.45; margin: 4px 0 12px; opacity: 0.88; }
-  #desk .shut { position: absolute; right: 14px; top: 14px; font-size: 16px; padding: 6px 11px; background: #3b3b44; }
-  #desk button { font-size: 16px; padding: 7px 12px; }
-  #desk .row { gap: 6px; margin: 8px 0 0; }
-  #desk .row button { background: #3b3b44; }
-  #desk .row button.on { background: #2f8a3e; }
-  #desk .row button.go { background: #b8342a; }
-  #desk .row button:disabled { background: #2b2b30; }
+  .desk { position: fixed; right: 0; top: 0; bottom: 0; width: min(500px, 100vw); box-sizing: border-box; padding: 18px 20px 24px; overflow-y: auto; background: rgba(14,14,17,0.94); border-left: 4px solid #ffd23a; scrollbar-width: thin; scrollbar-color: #666 transparent; }
+  .desk h2 { font: 34px Impact, sans-serif; letter-spacing: 1px; color: #ffd23a; margin: 0 50px 2px 0; }
+  .desk p { font-size: 14px; line-height: 1.45; margin: 4px 0 12px; opacity: 0.88; }
+  .desk .shut { position: absolute; right: 14px; top: 14px; font-size: 16px; padding: 6px 11px; background: #3b3b44; }
+  .desk button { font-size: 16px; padding: 7px 12px; }
+  .desk .row { gap: 6px; margin: 8px 0 0; }
+  .desk .row button { background: #3b3b44; }
+  .desk .row button.on { background: #2f8a3e; }
+  .desk .row button.go { background: #b8342a; }
+  .desk .row button:disabled { background: #2b2b30; }
   .card { background: rgba(255,255,255,0.06); border-left: 3px solid #666; padding: 10px 12px; margin-bottom: 10px; }
   .card.top { border-color: #ffd23a; }
   .card h3 { font: 21px Impact, sans-serif; letter-spacing: 1px; margin: 0; color: #e8e2d0; display: flex; justify-content: space-between; gap: 10px; }
@@ -54,13 +54,15 @@
   .card small { font-size: 12.5px; line-height: 1.4; opacity: 0.8; display: block; }
   .card .swatch { width: 22px; height: 22px; padding: 0 !important; border-radius: 50%; border: 3px solid transparent; }
   .card .swatch.on { border-color: #fff; }
-  #desk textarea { width: 100%; height: 70px; box-sizing: border-box; background: #1b1b1f; color: #e8e2d0; border: 1px solid #555; font: 11px monospace; }
+  .desk textarea { width: 100%; height: 70px; box-sizing: border-box; background: #1b1b1f; color: #e8e2d0; border: 1px solid #555; font: 11px monospace; }
   .takings td { color: #58d16a; font: 20px Impact, sans-serif; letter-spacing: 0.5px; }
   .takings.bad td { color: #ff8a6a; font: 15px "Trebuchet MS", sans-serif; letter-spacing: 0; }
   .tabs { display: flex; gap: 4px; border-bottom: 2px solid #ffd23a; margin-bottom: 10px; }
   #menu .tabs button { background: #2b2b30; border-radius: 3px 3px 0 0; color: #8a8578; }
   #menu .tabs button.sel { background: #ffd23a; color: #1a1408; cursor: default; }
   #menu .tabs #career { color: #ffd23a; }
+  #menu .tabs #wipe { background: none; font-size: 13px; }
+  #menu .tabs #wipe[data-sure] { background: #b8342a; color: #fff; }
   #build { margin: 0 134px 0 auto; align-self: center; font-size: 13px; color: #ffd23a; }
   #games { display: grid; grid-template-columns: repeat(auto-fit, minmax(122px, 1fr)); gap: 8px; margin-bottom: 12px; }
   #menu .game { background: #c9881a; text-align: left; font-size: 16px; }
@@ -108,6 +110,7 @@
   button.pj { font-size: 13px; padding: 6px 9px; background: #3b3b44; white-space: nowrap; }
   button.pj.on { background: #2f8a3e; }
   td, th { padding: 6px 10px; text-align: left; border-bottom: 1px solid rgba(255,255,255,0.1); }
+  .desk input[type=range] { width: 100%; margin: 8px 0 0; accent-color: #ffd23a; }
 </style>
 </head>
 <body>
@@ -134,7 +137,7 @@
         </g>
       </svg>
     </div>
-    <div class="tabs"><button id="arcade" class="sel">ARCADE</button><button id="career">CAREER</button><span id="build">__BUILD__</span></div>
+    <div class="tabs"><button id="arcade" class="sel">ARCADE</button><button id="career">CAREER</button><button id="wipe" class="hidden">RESET CAREER</button><span id="build">__BUILD__</span></div>
     <div id="games"></div>
     <div class="cols">
       <section><h3>VEHICLE</h3><div class="list" id="cars"></div></section>
@@ -165,7 +168,7 @@
   <button id="use" class="hidden"></button>
   <div class="jobs" id="jobs"></div>
 </div>
-<div id="desk" class="hidden"></div>
+<div id="desk" class="desk hidden"></div>
 
 <div id="results" class="overlay hidden">
   <div class="menu">
@@ -204,6 +207,7 @@
   </div>
 </div>
 
+<div id="helpBox" class="desk hidden"><h2>DRIVING HELP</h2><div id="helpBody"></div><div class="row"><button class="go" id="helpDone">BACK TO IT</button></div></div>
 <div id="tune" class="hidden"></div>
 <script>__SCRIPT__</script>
 </body>
