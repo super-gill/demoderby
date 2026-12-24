@@ -44,7 +44,8 @@ in vec3 aPos; in vec4 aCol; in vec3 aAux;
 uniform mat4 uVP; uniform sampler2D uHeights, uBase; uniform vec4 uGrid; uniform vec3 uPlot;
 out vec3 vPos; out vec4 vCol; out vec3 vAux; out vec2 vCell; out vec3 vBase;
 void main() {
-  vec2 c = clamp(aPos.xy * vec2(uPlot.z, 1.0) + uPlot.xy, vec2(0), vec2(textureSize(uHeights, 0) - 1));
+  // squares side by side are drawn in one go
+  vec2 c = clamp(aPos.xy * vec2(uPlot.z, 1.0) + uPlot.xy + vec2(gl_InstanceID * ${PLOT}, 0), vec2(0), vec2(textureSize(uHeights, 0) - 1));
   // the hill it lies on, if there is one: height and brightness, on a grid uGrid.w times as coarse
   vec2 lie = vec2(0.0, 1.0);
   if (uGrid.w > 0.0) {
@@ -129,6 +130,11 @@ void main() {
 /** how many of its cells go into one of the hill it lies on */
 const ratio = (g: SoftGround) => Math.round(g.base!.cell / g.cell);
 
+/** more than any hill goes up or down across one square of soft ground, m */
+const LEDGE = 6;
+/** a tank this far out of the picture has none of its tracks in it, nor their shadow, m */
+const ROOMY = 7;
+
 /** `eyes`: where its driver looks out from, if anybody is looking */
 type Models = { body: Mesh; look: number; eyes?: P3 | null };
 
@@ -175,6 +181,8 @@ export class Renderer extends Scene {
   /** where in the ground mesh each square of rolling soft ground starts */
   private squares: number[] = [];
   private plot!: Mesh;
+  /** how far up or down from its middle a square of it can reach, m */
+  private rise = 0;
   private puffs!: Program;
   private pools!: Pools;
   private tris = new Tris();
@@ -341,6 +349,7 @@ export class Renderer extends Scene {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, land.nx, land.ny, 0, gl.RED, gl.FLOAT, land.h);
     this.clampTex(gl.LINEAR);
     land.changes();
+    this.rise = g ? LEDGE : 0;
     if (g) {
       const shade = shadeTerrain(g), both = new Float32Array(g.nx * g.ny * 2);
       for (let i = 0; i < shade.length; i++) { both[i * 2] = g.h[i]; both[i * 2 + 1] = shade[i]; }
@@ -367,15 +376,27 @@ export class Renderer extends Scene {
     gl.activeTexture(gl.TEXTURE0);
     set(u);
     gl.uniform1i(u.uHeights, 4); gl.uniform1i(u.uBase, 5); gl.uniform4f(u.uGrid, land.x0, land.y0, land.cell, land.base ? ratio(land) : 0);
+    const side = PLOT * land.cell, seen = (i: number, j: number) => {
+      const x = land.x0 + (i + 0.5) * side, y = land.y0 + (j + 0.5) * side;
+      return this.inView(x, y, land.laid(x, y), this.rise + side);
+    };
     for (let j = 0; j < h; j++) for (let i = 0; i < w;) {
       const mark = land.worked[j * w + i];
       let n = 1;
+      if (mark) {
+        // as many as there are in a row that are in the picture
+        if (!seen(i, j)) { i++; continue; }
+        while (i + n < w && land.worked[j * w + i + n] && seen(i + n, j)) n++;
+        gl.uniform3f(u.uPlot, i * PLOT, j * PLOT, 1);
+        this.plot.draw(0, whole, n);
+        i += n;
+        continue;
+      }
       // a row of untouched squares is one flat strip
-      if (!mark) while (i + n < w && !land.worked[j * w + i + n]) n++;
+      while (i + n < w && !land.worked[j * w + i + n]) n++;
       gl.uniform3f(u.uPlot, i * PLOT, j * PLOT, n);
       // (on a hill, the untouched ones have been drawn with it)
-      if (!mark && land.base) { i += n; continue; }
-      if (mark) this.plot.draw(0, whole); else this.plot.draw(whole, 6);
+      if (!land.base) this.plot.draw(whole, 6);
       i += n;
     }
   }
@@ -607,8 +628,8 @@ export class Renderer extends Scene {
         }));
         continue;
       }
+      if (c.model.monster!.tracks) { if (this.inView(c.pos.x, c.pos.y, c.z, ROOMY)) drawTracks(bits, c, at); continue; }
       const W = (x: number, y: number, z: number) => [0, 1, 2].map((k) => at[k] * x + at[4 + k] * y + at[8 + k] * z + at[12 + k]);
-      if (c.model.monster!.tracks) { drawTracks(bits, c, W); continue; }
       const axles = c.model.monster!.light ? this.hubs(c, W) : this.axles(c, W);
       this.undercarriage(c, W, axles);
       const rate = this.rigs.get(c.id)!.rate;
@@ -690,6 +711,16 @@ export class Renderer extends Scene {
     gl.uniformMatrix4fv(this.puffs.use().uVP, false, this.view);
     this.air.set(t).draw();
     gl.depthMask(true); gl.disable(gl.BLEND);
+  }
+
+  /** could anything within `r` of a point be in the picture? For leaving out what cannot */
+  private inView(x: number, y: number, z: number, r: number) {
+    const m = this.view, w = m[3] * x + m[7] * y + m[11] * z + m[15];
+    for (let k = 0; k < 2; k++) {
+      const q = m[k] * x + m[4 + k] * y + m[8 + k] * z + m[12 + k];
+      for (let s = -1; s < 2; s += 2) if (w + s * q < -r * Math.hypot(m[3] + s * m[k], m[7] + s * m[4 + k], m[11] + s * m[8 + k])) return false;
+    }
+    return true;
   }
 
   /** where something in the world is on the page as last drawn, px, or null if it is behind the camera */

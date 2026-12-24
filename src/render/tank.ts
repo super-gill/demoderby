@@ -1,6 +1,6 @@
 import type { Car } from '../sim/car';
 import { mix, rgb, RGB } from './color';
-import { GLOW, NONE, P3, Tris } from './gl';
+import { GLOW, Mat, NONE, P3, Tris } from './gl';
 import { GEAR } from './pairs';
 
 const pack = Tris.pack;
@@ -10,6 +10,9 @@ export type Put = (x: number, y: number, z: number) => P3;
 const LINK = 0.17, PLATE = 0.82;
 /** how high the plates over the tracks are, and the sides hung from them reach down to, m */
 const GUARD = 1.2, SKIRT = 0.74;
+
+/** points of whichever wheel or link is being drawn, and the way each spoke of the wheel lies */
+const P = new Float64Array(36 * 3), COS = new Float64Array(12), SIN = new Float64Array(12);
 
 /** service paint: whatever colour was asked for, with some mud in it. A racing one is kept clean */
 const paintOf = (c: Car): RGB => (c.model.open ? rgb(c.color) : mix(rgb(c.color), [92, 88, 62], 0.42));
@@ -136,9 +139,15 @@ export function buildTank(T: Tris, c: Car, W: Put, cab: number) {
 
 /**
  * The running gear: every wheel where its springs have it, and each track laid round them link by link, as far along as it has
- * run. `W` takes a point of the hull to the world; `T` is drawn as it is.
+ * run. `M` takes a point of the hull to the world; `T` is drawn as it is. All of it is made again every frame, for every tank there
+ * is, so it is worked out in numbers and not in little arrays.
  */
-export function drawTracks(T: Tris, c: Car, W: Put) {
+export function drawTracks(T: Tris, c: Car, M: Mat) {
+  const W: Put = (x, y, z) => [M[0] * x + M[4] * y + M[8] * z + M[12], M[1] * x + M[5] * y + M[9] * z + M[13], M[2] * x + M[6] * y + M[10] * z + M[14]];
+  /** put a point of the hull in the list, as number `i` */
+  const put = (i: number, x: number, y: number, z: number) => {
+    P[i * 3] = M[0] * x + M[4] * y + M[8] * z + M[12]; P[i * 3 + 1] = M[1] * x + M[5] * y + M[9] * z + M[13]; P[i * 3 + 2] = M[2] * x + M[6] * y + M[10] * z + M[14];
+  };
   const { gear } = c.rig, { axles } = gear.spec, o = c.model.monster!, half = o.tyreWidth / 2, wreck = c.wrecked, last = axles.length - 1;
   const link = pack(wreck ? [40, 37, 35] : [82, 78, 74]), edge = pack(wreck ? [30, 28, 26] : [52, 49, 47]), cleat = pack(wreck ? [48, 44, 42] : [112, 106, 100]), inner = pack([34, 32, 31]);
   const rubber = pack([32, 32, 34]), face = pack(mix(paintOf(c), [28, 25, 22], wreck ? 0.7 : 0.25)), hub = pack(wreck ? [54, 50, 48] : [132, 130, 126]);
@@ -149,10 +158,15 @@ export function drawTracks(T: Tris, c: Car, W: Put) {
     // --- wheels, with a bar across to show them turning ---
     for (const q of at) {
       const end = q === at[0] || q === at[at.length - 1], r = q.r - 0.05, t = -gear.run[side] / q.r, C = Math.cos(t), S = Math.sin(t), w = half * 0.62;
-      const ring = (yy: number, R: number) => Array.from({ length: 12 }, (_, k) => { const a = k * 0.5236 + t; return W(q.x + Math.cos(a) * R, y + yy, q.z + Math.sin(a) * R); });
-      T.loft(ring(-w, r), ring(w, r), () => (end ? hub : rubber));
-      const outer = ring(s * w, r), rim = ring(s * w, r * 0.78), dish = ring(s * (w - 0.07), r * 0.34);
-      T.loft(outer, rim, () => (end ? hub : rubber)); T.loft(rim, dish, (k) => (end && k % 2 ? inner : face)); T.fan(ring(s * (w - 0.02), r * 0.3), hub);
+      for (let k = 0; k < 12; k++) { const a = k * 0.5236 + t; COS[k] = Math.cos(a); SIN[k] = Math.sin(a); }
+      /** twelve points round it, from number `i`, and the band of faces between two lots of them */
+      const ring = (i: number, yy: number, R: number) => { for (let k = 0; k < 12; k++) put(i + k, q.x + COS[k] * R, y + yy, q.z + SIN[k] * R); };
+      const band = (i: number, j: number, even: number, odd: number) => { for (let k = 0; k < 12; k++) { const n = (k + 1) % 12; T.face(P, i + k, i + n, j + n, j + k, k % 2 ? odd : even); } };
+      const tread = end ? hub : rubber;
+      ring(0, -w, r); ring(12, w, r); band(0, 12, tread, tread);
+      ring(0, s * w, r); ring(12, s * w, r * 0.78); ring(24, s * (w - 0.07), r * 0.34);
+      band(0, 12, tread, tread); band(12, 24, face, end ? inner : face);
+      T.fan(Array.from({ length: 12 }, (_, k) => W(q.x + COS[k] * r * 0.3, y + s * (w - 0.02), q.z + SIN[k] * r * 0.3)), hub);
       if (end) for (let k = 0; k < 12; k += 2) { const a = k * 0.5236 + t, p = (R: number) => W(q.x + Math.cos(a) * R, y + s * w, q.z + Math.sin(a) * R); T.rod(p(r * 0.85), p(r + 0.07), 0.07, hub); }
       else if (look?.spokes) for (let k = 0; k < look.spokes; k++) { const a = (k * 2 * Math.PI) / look.spokes + t, p = (R: number) => W(q.x + Math.cos(a) * R, y + s * w, q.z + Math.sin(a) * R); T.rod(p(r * 0.24), p(r * 0.8), 0.085, face); }
       else T.rod(W(q.x - C * r * 0.62, y + s * (w - 0.02), q.z - S * r * 0.62), W(q.x + C * r * 0.62, y + s * (w - 0.02), q.z + S * r * 0.62), 0.05, hub);
@@ -186,14 +200,16 @@ export function drawTracks(T: Tris, c: Car, W: Put) {
     for (let k = 0; k < count; k++) {
       const a = point(run + k * step), b = point(run + (k + PLATE) * step), l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
       // out from the belt
-      const nx = -(b[1] - a[1]) / l, nz = (b[0] - a[0]) / l, on = (p: [number, number], yy: number, h: number) => W(p[0] + nx * h, y + yy, p[1] + nz * h), t = 0.05, dull = (k - odd) % 2 !== 0;
-      const A = on(a, -half, 0), A2 = on(a, half, 0), Bb = on(b, -half, 0), B2 = on(b, half, 0), Ai = on(a, -half, -t), Ai2 = on(a, half, -t), Bi = on(b, -half, -t), Bi2 = on(b, half, -t);
-      T.quad(A, A2, B2, Bb, link); T.quad(Ai, Ai2, Bi2, Bi, inner);
-      T.quad(A, Bb, Bi, Ai, edge); T.quad(A2, B2, Bi2, Ai2, edge); T.quad(A, A2, Ai2, Ai, edge); T.quad(Bb, B2, Bi2, Bi, edge);
+      const nx = -(b[1] - a[1]) / l, nz = (b[0] - a[0]) / l, t = 0.05, dull = (k - odd) % 2 !== 0;
+      /** a pair of points across it, `h` out from the belt */
+      const pair = (i: number, px: number, pz: number, wide: number, h: number) => { const x = px + nx * h, z = pz + nz * h; put(i, x, y - wide, z); put(i + 1, x, y + wide, z); };
+      pair(0, a[0], a[1], half, 0); pair(2, b[0], b[1], half, 0); pair(4, a[0], a[1], half, -t); pair(6, b[0], b[1], half, -t);
+      T.face(P, 0, 1, 3, 2, link); T.face(P, 4, 5, 7, 6, inner);
+      T.face(P, 0, 2, 6, 4, edge); T.face(P, 1, 3, 7, 5, edge); T.face(P, 0, 1, 5, 4, edge); T.face(P, 2, 3, 7, 6, edge);
       // a raised bar across each, which is what bites
-      const m0: [number, number] = [a[0] + (b[0] - a[0]) * 0.35, a[1] + (b[1] - a[1]) * 0.35], m1: [number, number] = [a[0] + (b[0] - a[0]) * 0.65, a[1] + (b[1] - a[1]) * 0.65], g = 0.03, e = half * (dull ? 0.96 : 0.9);
-      const c0 = on(m0, -e, g), c1 = on(m0, e, g), c2 = on(m1, e, g), c3 = on(m1, -e, g);
-      T.quad(c0, c1, c2, c3, cleat); T.quad(on(m0, -e, 0), on(m0, e, 0), c1, c0, edge); T.quad(on(m1, -e, 0), on(m1, e, 0), c2, c3, edge);
+      const g = 0.03, e = half * (dull ? 0.96 : 0.9), m0x = a[0] + (b[0] - a[0]) * 0.35, m0z = a[1] + (b[1] - a[1]) * 0.35, m1x = a[0] + (b[0] - a[0]) * 0.65, m1z = a[1] + (b[1] - a[1]) * 0.65;
+      pair(8, m0x, m0z, e, g); pair(10, m1x, m1z, e, g); pair(12, m0x, m0z, e, 0); pair(14, m1x, m1z, e, 0);
+      T.face(P, 8, 9, 11, 10, cleat); T.face(P, 12, 13, 9, 8, edge); T.face(P, 14, 15, 11, 10, edge);
     }
   }
 }

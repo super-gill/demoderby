@@ -10,6 +10,9 @@ export const PLAIN = -1, CROWD = -2, GLOW = -3;
 export const NONE = -1;
 const STRIDE = 7;
 
+/** the corners of a bar with six sides, and room for the points of the one being drawn */
+const HEX = Array.from({ length: 6 }, (_, k) => [Math.cos(k * 1.0472), Math.sin(k * 1.0472)]).flat(), ENDS = new Float64Array(14 * 3);
+
 /** A growing list of coloured triangles. No normals: faces are lit flat, from their own slope, on the graphics card. */
 export class Tris {
   f = new Float32Array(STRIDE * 3 * 256);
@@ -20,17 +23,31 @@ export class Tris {
 
   vert(p: P3, col: number, ax = PLAIN, ay = 0, az = 0) {
     let o = this.n * STRIDE;
-    if (o + STRIDE > this.f.length) {
-      const f = new Float32Array(this.f.length * 2);
-      f.set(this.f);
-      this.f = f;
-      this.u = new Uint32Array(f.buffer);
-    }
+    if (o + STRIDE > this.f.length) this.grow();
     const f = this.f;
     f[o++] = p[0]; f[o++] = p[1]; f[o++] = p[2];
     this.u[o++] = col;
     f[o++] = ax; f[o++] = ay; f[o] = az;
     this.n++;
+  }
+  /** the same as `quad`, between four of the points in `P`, which holds x, y, z of one after another. For what is made afresh every frame, by the thousand */
+  face(P: Float64Array, a: number, b: number, c: number, d: number, col: number) {
+    const at = [a, b, c, a, c, d];
+    while ((this.n + 6) * STRIDE > this.f.length) this.grow();
+    const { f, u } = this;
+    let o = this.n * STRIDE;
+    for (let i = 0; i < 6; i++) {
+      const p = at[i] * 3;
+      f[o] = P[p]; f[o + 1] = P[p + 1]; f[o + 2] = P[p + 2]; u[o + 3] = col; f[o + 4] = PLAIN; f[o + 5] = 0; f[o + 6] = 0;
+      o += STRIDE;
+    }
+    this.n += 6;
+  }
+  private grow() {
+    const f = new Float32Array(this.f.length * 2);
+    f.set(this.f);
+    this.f = f;
+    this.u = new Uint32Array(f.buffer);
   }
   static pack(c: RGB, k = 1, a = 1) {
     const q = (x: number) => Math.max(0, Math.min(255, x)) | 0;
@@ -65,19 +82,25 @@ export class Tris {
   /** a six-sided bar; one with no length is a lump of that width */
   rod(a: P3, b: P3, width: number, col: number) {
     const r = width / 2;
-    let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-    let l = Math.hypot(d[0], d[1], d[2]);
-    if (l < 0.01) { a = [a[0], a[1], a[2] - r * 0.8]; b = [b[0], b[1], b[2] + r * 0.8]; d = [0, 0, 1]; l = 1; }
-    d = d.map((q) => q / l);
-    const s = Math.abs(d[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
-    let u = [d[1] * s[2] - d[2] * s[1], d[2] * s[0] - d[0] * s[2], d[0] * s[1] - d[1] * s[0]];
-    const ul = Math.hypot(u[0], u[1], u[2]);
-    u = u.map((q) => q / ul);
-    const v = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]];
-    const ring = (p: P3) => Array.from({ length: 6 }, (_, k) => { const c = Math.cos(k * 1.0472) * r, q = Math.sin(k * 1.0472) * r; return [0, 1, 2].map((i) => p[i] + u[i] * c + v[i] * q); });
-    const A = ring(a), B = ring(b);
-    this.loft(A, B, () => col);
-    this.fan(A, col); this.fan(B, col);
+    let ax = a[0], ay = a[1], az = a[2], bx = b[0], by = b[1], bz = b[2], dx = bx - ax, dy = by - ay, dz = bz - az, l = Math.hypot(dx, dy, dz);
+    if (l < 0.01) { az -= r * 0.8; bz += r * 0.8; dx = dy = 0; dz = l = 1; }
+    dx /= l; dy /= l; dz /= l;
+    // two ways across it, square to each other
+    const s0 = Math.abs(dz) < 0.9 ? 0 : 1, s2 = 1 - s0;
+    let ux = dy * s2, uy = dz * s0 - dx * s2, uz = -dy * s0;
+    const ul = Math.hypot(ux, uy, uz);
+    ux /= ul; uy /= ul; uz /= ul;
+    const vx = dy * uz - dz * uy, vy = dz * ux - dx * uz, vz = dx * uy - dy * ux, P = ENDS;
+    // six points round each end, and the middle of each
+    for (let k = 0; k < 6; k++) {
+      const c = HEX[k * 2] * r, q = HEX[k * 2 + 1] * r, i = k * 3;
+      P[i] = ax + ux * c + vx * q; P[i + 1] = ay + uy * c + vy * q; P[i + 2] = az + uz * c + vz * q;
+      P[i + 18] = bx + ux * c + vx * q; P[i + 19] = by + uy * c + vy * q; P[i + 20] = bz + uz * c + vz * q;
+    }
+    P[36] = ax; P[37] = ay; P[38] = az; P[39] = bx; P[40] = by; P[41] = bz;
+    for (let k = 0; k < 6; k++) { const n = (k + 1) % 6; this.face(P, k, n, n + 6, k + 6, col); }
+    // (each end is three faces of two triangles, all from its middle)
+    for (const e of [0, 6]) for (let k = 0; k < 6; k += 2) this.face(P, 12 + e / 6, e + k, e + k + 1, e + ((k + 2) % 6), col);
   }
 }
 
@@ -105,10 +128,11 @@ export class Mesh {
     this.n = t.n;
     return this;
   }
-  draw(from = 0, n = this.n) {
+  /** `times`: over and over in one go, for a shader that puts each one somewhere else */
+  draw(from = 0, n = this.n, times = 1) {
     if (!n) return;
     this.gl.bindVertexArray(this.vao);
-    this.gl.drawArrays(this.gl.TRIANGLES, from, n);
+    if (times > 1) this.gl.drawArraysInstanced(this.gl.TRIANGLES, from, n, times); else this.gl.drawArrays(this.gl.TRIANGLES, from, n);
   }
   free() { this.gl.deleteBuffer(this.buf); this.gl.deleteVertexArray(this.vao); }
 }
