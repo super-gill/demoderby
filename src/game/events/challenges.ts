@@ -1,7 +1,9 @@
 import { FREE, PITCHES, pitchAt } from '../../sim/campsite';
 import { Car } from '../../sim/car';
+import type { Rng } from '../../sim/vec';
 import { BIG_CARAVAN, CARAVANS, TANK, CARAVAN } from '../../sim/data';
 import { bigJump } from '../../sim/arena';
+import { inPool } from '../../sim/pool';
 import type { EventRules, JumpTry } from '../../sim/events';
 import { poseOf } from '../../sim/pose';
 import type { World } from '../../sim/world';
@@ -9,7 +11,7 @@ import { DERBY } from './derby';
 import { EventDef, RED, Run, WHITE, YELLOW } from './event';
 import { drive } from './drive';
 import { BIG_JUMP, jumpOver } from './jump';
-import { CAMPSITE, CRUSH, EIGHT, JUMP, LOOP, PIT_BOWL, Place, RALLY, RATTLESNAKE } from './places';
+import { CAMPSITE, CRUSH, EIGHT, JUMP, LOOP, PIT_BOWL, PROVING, Place, QUARRY, RALLY, RATTLESNAKE } from './places';
 import { race } from './race';
 import { fmtLap, headline, row } from './results';
 import { bring } from './start';
@@ -148,6 +150,42 @@ class Pitched extends Challenge {
 /** s for driving into somebody else's caravan */
 const RUDE = 5;
 
+/** cars flattened: all there are against the clock, or as many as there is time for */
+export class Flatten extends Challenge {
+  private stopped = 0;
+  /** with no `marks` it goes on for `secs`. With them, until the last one is flat or it is too late for a medal */
+  constructor(w: World, me: Car, private marks: Marks | [], private secs: number) { super(w, me); }
+  private get scrap() { return this.w.cars.filter((c) => c.scrap); }
+  get flat() { return this.scrap.filter((c) => c.damage.squash?.flat).length; }
+  private get left() { return this.scrap.length - this.flat; }
+  step() {
+    const { w, me, marks, secs } = this;
+    if (!this.left) { this.stopped = w.time; if (marks.length) this.won(under(w.time, marks as Marks)); }
+    this.done = me.wrecked || !this.left || w.time >= secs;
+    if (this.done && marks.length && this.left) this.news.push([`${this.left} STILL STANDING`, RED]);
+  }
+  board() {
+    const { w, marks, secs } = this;
+    return { title: `${this.flat} flat`, right: marks.length ? short(this.stopped || w.time) : `${Math.max(0, Math.ceil(secs - w.time))} left`, rows: marks.length ? [`${this.left} to go`, ...marks.map((m, i) => `${w.time > m ? 'gone: ' : ''}${MEDALS[i]} ${short(m)}`)] : [`${this.left} still standing`] };
+  }
+  outcome(): [string, string] { return this.marks.length && this.stopped ? ['Time', short(this.stopped)] : ['Flattened', `${this.flat} of ${this.scrap.length}`]; }
+}
+
+/** the first water on the course, and how fast it was crossed. There is a line at each side and nobody minds about the rest */
+export class Skim extends Challenge {
+  best = 0; private inIt = false;
+  constructor(w: World, me: Car, private marks: Marks | []) { super(w, me); }
+  step() {
+    const { w, me, marks } = this, q = w.arena.pools!.find((p) => p.of === 'water')!, wet = inPool(q, me.pos.x, me.pos.y), kmh = me.speed * 3.6;
+    // what it leaves with is what it gets: going in fast and stopping is only getting wet
+    if (this.inIt && !wet) { this.best = kmh; if (marks.length) this.won(NONE - marks.filter((m) => kmh >= m).length); this.done = true; }
+    this.inIt = wet;
+    if (me.wrecked || w.time > 60) this.done = true;
+  }
+  board() { return { title: `${Math.round(this.best || this.me.speed * 3.6)} km/h`, right: this.best ? 'ACROSS' : this.inIt ? 'IN IT' : '', rows: this.marks.map((m, i) => `${MEDALS[i]} at ${m} km/h`) }; }
+  outcome(): [string, string] { return ['Out the other side at', this.best ? `${Math.round(this.best)} km/h` : 'Still in there']; }
+}
+
 const rules = (run: Run) => run.w.event as Challenge;
 /** what they all have in common. `takes` is what has to be done, on the board and as it starts */
 const challenge = (base: EventDef, id: string, label: string, takes: string, make: (w: World, me: Car) => Challenge): EventDef => ({
@@ -220,6 +258,26 @@ export const PITCHED: EventDef = {
 /** Two laps of the rallycross with the long one on, and a boat that will not wait */
 export const FERRY = challenge({ ...alone(RALLY, 2), tow: BIG_CARAVAN }, 'ferry', 'THE LAST FERRY', 'TWO LAPS WITH SIX METRES OF CARAVAN, AND IT SAILS ON TIME', (w, me) => new Beat(w, me, [74, 81, 95]));
 
+/** what they have in common, done one at a time with everybody's scores beside each other */
+const inTurn = (def: EventDef, what: string, mine: (c: Challenge) => number, say: (n: number) => string, theirs: (skill: number, rng: Rng) => number): EventDef => ({
+  ...def, medal: undefined, judged: { what, mine: (run) => mine(rules(run)), say, theirs },
+  results: (run) => { const c = rules(run); return { title: run.me.wrecked ? 'BROKE IT' : "THAT'S IT", table: headline(...c.outcome()) }; },
+});
+/** two throws of a dice, from -1 to 1 and mostly in the middle */
+const luck = (rng: Rng) => rng.next() + rng.next() - 1;
+
+/** The Crush Yard, and everything in it flat */
+export const UP_AND_OVER = challenge(EDGE_YARD, 'upandover', 'UP AND OVER', 'NINETEEN CARS. LEAVE NONE OF THEM STANDING', (w, me) => new Flatten(w, me, [75, 95, 130], 130));
+/** the same for a league: so long, and as many as you can */
+export const SCRAP_METAL = inTurn(challenge(EDGE_YARD, 'scrapmetal', 'SCRAP METAL', 'FORTY SECONDS. FLATTEN AS MANY AS YOU CAN', (w, me) => new Flatten(w, me, [], 40)), 'Flattened', (c) => (c as Flatten).flat, (n) => String(n), (skill, rng) => Math.round(Math.max(1, Math.min(19, 3 + 8 * skill * skill + 2 * luck(rng)))));
+
+const POND: EventDef = { ...drive(PROVING, true), one: undefined, reset: 'start', wreckedHint: undefined, hint: 'R back to the start if stuck · T tune · Z/X zoom · Esc menu' };
+/** Straight across the Mill Pond, and how fast it comes out is what counts */
+export const MILL_POND = challenge(POND, 'millpond', 'FLAT OUT ACROSS THE MILL POND', 'STRAIGHT AHEAD AND DO NOT LIFT. YOUR SPEED AS YOU LEAVE THE WATER IS WHAT COUNTS', (w, me) => new Skim(w, me, [72, 66, 55]));
+export const SKIMMING = inTurn(challenge(POND, 'skimming', 'SKIMMING STONES', 'STRAIGHT ACROSS THE POND. YOUR SPEED AS YOU LEAVE THE WATER IS WHAT COUNTS', (w, me) => new Skim(w, me, [])), 'Off the water at', (c) => (c as Skim).best, (n) => `${n.toFixed(1)} km/h`, (skill, rng) => 50 + 22 * skill + 4 * luck(rng));
+/** Two laps of the sand quarry in something on tracks */
+export const TRACK_RECORD = challenge(alone(QUARRY, 2), 'trackrecord', 'TRACK RECORD', 'TWO LAPS OF THE SAND QUARRY AGAINST THE CLOCK', (w, me) => new Beat(w, me, [82, 88, 100]));
+
 const TRIES = 3;
 /** how many have been and gone, and which one this is */
 let tries = 0, nth = 1;
@@ -250,5 +308,8 @@ export const CHALLENGES: { def: EventDef; at: Place; blurb: string }[] = [
   { def: RATTLE_TRIAL, at: RATTLESNAKE, blurb: 'One lap against the clock, on your own' },
   { def: CROCKERY, at: EIGHT, blurb: 'Two laps with a caravan on. Keep the furniture in it' },
   { def: PITCHED, at: CAMPSITE, blurb: 'Back a caravan on to the last pitch' },
+  { def: UP_AND_OVER, at: CRUSH, blurb: 'Nineteen cars, and none of them left standing' },
+  { def: MILL_POND, at: PROVING, blurb: 'How fast can you leave the water at the far side?' },
+  { def: TRACK_RECORD, at: QUARRY, blurb: 'Two laps against the clock, on your own' },
   { def: FERRY, at: RALLY, blurb: 'Two laps against the clock with six metres of caravan' },
 ];

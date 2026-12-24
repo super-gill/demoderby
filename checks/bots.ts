@@ -2,6 +2,7 @@ import { AIDriver } from '../src/game/ai/driver';
 import type { Personality } from '../src/game/ai/personality';
 import { TruckRacer } from '../src/game/ai/truck';
 import type { Controller } from '../src/game/controllers';
+import { Flatten, Skim } from '../src/game/events/challenges';
 import type { EventDef } from '../src/game/events/event';
 import { JUMP_LIP } from '../src/sim/arena';
 import type { Car } from '../src/sim/car';
@@ -54,6 +55,29 @@ class ShowOff implements Controller {
   }
 }
 
+/** always at whichever is nearest and still standing, with a preference for what is ahead */
+class Flattener implements Controller {
+  private back = 0; private slow = 0; private at = -1; private since = 0;
+  constructor(readonly carId: number, private rng: Rng, private skill: number) {}
+  update(w: World, dt: number) {
+    const c = w.car(this.carId)!, up = w.cars.filter((o) => o.scrap && !o.damage.squash?.flat), cost = (o: (typeof up)[0]) => Math.hypot(o.pos.x - c.pos.x, o.pos.y - c.pos.y) * (1.6 - 0.6 * Math.cos(wrapAngle(Math.atan2(o.pos.y - c.pos.y, o.pos.x - c.pos.x) - c.angle)));
+    this.since += dt;
+    let to = up.find((o) => o.id === this.at);
+    if (!to || this.since > 6) { to = [...up].sort((a, b) => cost(a) - cost(b))[this.since > 6 ? this.rng.int(0, Math.min(3, up.length - 1)) : 0]; this.at = to?.id ?? -1; this.since = 0; }
+    if (!to) return NO_INPUT;
+    if (this.back > 0) { this.back -= dt; return { ...NO_INPUT, brake: 1 }; }
+    this.slow = c.speed < 0.6 && w.time > 1 ? this.slow + dt : 0;
+    if (this.slow > 1.2) { this.back = 1.2; this.slow = 0; }
+    const off = wrapAngle(Math.atan2(to.pos.y - c.pos.y, to.pos.x - c.pos.x) - c.angle), go = Math.abs(off) > 0.8 ? 3 : 6 + 8 * this.skill;
+    return { ...NO_INPUT, throttle: clamp((go - c.speed) * 0.7, 0, 1), brake: c.speed > go + 2 ? 0.5 : 0, steer: clamp(off * 2.5, -1, 1) };
+  }
+}
+/** straight on and flat out */
+class Straight implements Controller {
+  constructor(readonly carId: number) {}
+  update(w: World) { const c = w.car(this.carId)!, s = w.arena.spawns[0]; return { ...NO_INPUT, throttle: 1, steer: clamp(wrapAngle(s.angle - c.angle) * 2 - (c.pos.y - s.p.y) * 0.05, -1, 1) }; }
+}
+
 /** whoever would know what to do there */
 export function botFor(def: EventDef, c: Car, pers: Personality, seed: number): Controller {
   const drive = new AIDriver(c.id, seed, pers, def.aiFor?.(c.model) ?? def.ai);
@@ -61,7 +85,7 @@ export function botFor(def: EventDef, c: Car, pers: Personality, seed: number): 
   return {
     carId: c.id,
     update(w, dt) {
-      real ??= w.event instanceof Sprint ? new TruckRacer(c.id, seed, pers.skill, Math.sign(w.arena.spawns[0].p.y)) : w.event instanceof JumpTry ? new Jumper(c.id, seed, pers.skill) : w.show ? new ShowOff(c.id, seed, pers.skill) : def.id === 'tiptoe' ? new ShowOff(c.id, seed, pers.skill, true) : drive;
+      real ??= w.event instanceof Flatten ? new Flattener(c.id, new Rng(seed), pers.skill) : w.event instanceof Skim ? new Straight(c.id) : w.event instanceof Sprint ? new TruckRacer(c.id, seed, pers.skill, Math.sign(w.arena.spawns[0].p.y)) : w.event instanceof JumpTry ? new Jumper(c.id, seed, pers.skill) : w.show ? new ShowOff(c.id, seed, pers.skill) : def.id === 'tiptoe' ? new ShowOff(c.id, seed, pers.skill, true) : drive;
       return real.update(w, dt);
     },
   };

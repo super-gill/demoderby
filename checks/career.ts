@@ -22,7 +22,7 @@ import { Rng } from '../src/sim/vec';
  *   node checks/go.mjs career            the rules, a few seconds
  *   node checks/go.mjs career play 3 1   three weeks, seed 1
  *   node checks/go.mjs career night 3 1  three weeks of nothing but banger nights, spending what it earns on parts
- *   node checks/go.mjs career season 1 1  one whole season, always at the banger event (or `offroad`, `monsters` or `caravans` as a fourth word), and the table each week
+ *   node checks/go.mjs career season 1 1  one whole season, always at the banger event (or `offroad`, `monsters`, `caravans` or `tanks` as a fourth word), and the table each week
  *   node checks/go.mjs career duels 3 monsters  each duel of a discipline three times
  *   node checks/go.mjs career parts      what each better part does to a Longhorn and a Gnat on the flat
  */
@@ -129,13 +129,14 @@ if (how === 'parts') {
   if (+from) c.tables.bangers!.tier = +from;
   if (d === 'offroad') { c.cash += 5000; c.scrap(c.cars[0]); c.buyNew(+from > 1 ? 'dustdevil' : +from ? 'magpie' : 'gnat'); c.tables.offroad!.tier = +from; }
   if (d === 'monsters') { c.cash += 5000; c.scrap(c.cars[0]); c.buyNew('ethel'); c.tables.monsters!.tier = +from; }
+  if (d === 'tanks') { c.cash += 9000; c.scrap(c.cars[0]); c.move(); c.buyNew('mabel'); c.buyNew('maisie'); c.tables.tanks = { tier: +from, points: {} }; }
   if (d === 'caravans') { c.cash += 5000; c.tables.caravans = { tier: +from, points: {} }; }
   c.cash = 600 * (1 + +from);
   for (let i = 0; i < +weeks * ROUNDS; i++) {
     const p = c.leagueEvent(d)!, cars = c.cars.filter((o) => SUITS[p.wants].models.includes(o.model));
     if (!cars.length && (p.wants === 'banger' || p.wants === 'tower')) { const l = c.lot().findIndex((q) => q.car.worth <= c.cash); if (l >= 0) c.buy(l); }
     const o = c.entries(p)[0]; if (o && c.billFor(o) < c.cash) c.fixAll(o);
-    for (const id of ['strength.1', 'power.1', 'grip.1']) { const q = PARTS.find((x) => x.id === `${{ bangers: 'banger', offroad: 'buggy', monsters: 'monster', caravans: 'banger' }[d]}.${id}`)!; if (o && !c.on(o, q.slot) && c.cash > q.cost + 200) c.buyPart(q, o); }
+    for (const id of ['strength.1', 'power.1', 'grip.1']) { const q = PARTS.find((x) => x.id === `${{ bangers: 'banger', offroad: 'buggy', monsters: 'monster', caravans: 'banger', tanks: 'tank' }[d]}.${id}`)!; if (o && !c.on(o, q.slot) && c.cash > q.cost + 200) c.buyPart(q, o); }
     const t = c.tables[d]!, name = `${TIERS[t.tier]} ${p.title}`, r = p.program ? wholeNight(c, p).report : drive(c, c.posters().indexOf(p)).out!;
     const rows = c.ended ? c.ended.find((e) => e.disc === d)!.rows : standings(c.tables[d]!, d);
     console.log(`${name}: P${r.place}, £${r.prize}${r.lost ? `, lost ${r.lost.name}` : ''}, £${c.cash} in hand, ${r.points} points, ${nth(r.standing!)}. ${rows.map(([n, q]) => `${n.split(' ')[0]} ${q}`).join(', ')}`);
@@ -147,8 +148,9 @@ if (how === 'parts') {
     const out: string[] = [];
     for (let k = 1; k <= +weeks; k++) {
       const c = Career.begin(shelf(), k); c.choose(1); c.cash = 1e5; c.move(); c.week = 10 + k;
-      const o = p.wants === 'tower' ? c.cars[0] : c.buyNew(p.wants === 'monster' ? 'doris' : p.wants === 'trophy' ? 'dustdevil' : 'gnat') ?? c.cars[0];
+      const o = p.wants === 'tank' ? c.buyNew('mabel')! : p.wants === 'tower' ? c.cars[0] : c.buyNew(p.wants === 'monster' ? 'doris' : p.wants === 'trophy' ? 'dustdevil' : 'gnat') ?? c.cars[0];
       if (p.wants === 'tower') for (const s of ['power', 'grip', 'strength']) c.buyPart(PARTS.find((q) => q.id === `banger.${s}.2`)!, o);
+      if (p.wants === 'tank') for (const s of ['power', 'grip']) c.buyPart(PARTS.find((q) => q.id === `tank.${s}.2`)!, o);
       if (p.wants === 'monster') for (const s of ['power', 'grip', 'strength']) c.buyPart(PARTS.find((q) => q.id === `monster.${s}.2`)!, o);
       if (p.program) { const r = wholeNight(c, p, k); out.push(`${r.places}`); } else out.push('not a night');
     }

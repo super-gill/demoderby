@@ -8,9 +8,9 @@ import { AIDriver, LEVEL } from './ai/driver';
 import type { Controller } from './controllers';
 import { CRUSH_SHOW, DOME_SHOW, showFor } from './events/freestyle';
 import { Mark, judgedTable, othersAt, ranked } from './events/judged';
-import { TIPTOE } from './events/challenges';
+import { SCRAP_METAL, SKIMMING, TIPTOE } from './events/challenges';
 import { BIG_JUMP, jumpFrom } from './events/jump';
-import { DERBY, PIT, caravanDerby } from './events/derby';
+import { DERBY, PIT, TANK_DERBY, caravanDerby } from './events/derby';
 import { EventDef, Results, Run, Series, Store, YELLOW } from './events/event';
 import { heatAgainst, SPRINT_RACE } from './events/sprint';
 import { CIRCUIT, CLOVER, CRUSH, DOME, EIGHT, LOOP, OVAL_TRACK, PIT_BOWL, PROVING, QUARRY, QUARRY_PIT, RALLY, RATTLESNAKE, SHORT } from './events/places';
@@ -23,7 +23,8 @@ import { PREP_BUDGET, prepCost, prepSlots, prepSummary, setPrep } from './prep';
 export const VENUES: Record<NightVenue, EventDef> = { oval: OVAL, figure8: FIGURE8, caravans: CARAVAN_OVAL, pit: PIT, rallycross: race(RALLY), circuit: race(CIRCUIT), desert: race(LOOP), cloverleaf: race(CLOVER), quarry: race(QUARRY), shortcourse: race(SHORT), rattlesnake: race(RATTLESNAKE), proving: race(PROVING), quarrypit: { ...DERBY, id: 'quarrypit', label: 'QUARRY PIT: LAST CAR STANDING', arena: QUARRY_PIT.arena },
   crushshow: showFor(CRUSH, 60, CRUSH_SHOW), domeshow: showFor(DOME, 60, DOME_SHOW), lanes: SPRINT_RACE, bigjump: BIG_JUMP, biggerjump: jumpFrom(10), tiptoe: TIPTOE,
   toweight: caravanRace(EIGHT), towpit: caravanDerby(PIT_BOWL), layrally: caravanRace(RALLY, SMALL_CARAVAN, FINE), laycircuit: caravanRace(CIRCUIT, SMALL_CARAVAN, FINE), layquarrypit: caravanDerby(QUARRY_PIT, SMALL_CARAVAN),
-  bigoval: caravanRace(OVAL_TRACK, BIG_CARAVAN), bigeight: caravanRace(EIGHT, BIG_CARAVAN), bigpit: caravanDerby(PIT_BOWL, BIG_CARAVAN), bigrally: caravanRace(RALLY, BIG_CARAVAN, FINE) };
+  bigoval: caravanRace(OVAL_TRACK, BIG_CARAVAN), bigeight: caravanRace(EIGHT, BIG_CARAVAN), bigpit: caravanDerby(PIT_BOWL, BIG_CARAVAN), bigrally: caravanRace(RALLY, BIG_CARAVAN, FINE),
+  scrapmetal: SCRAP_METAL, tankpit: TANK_DERBY, skimming: SKIMMING };
 const $ = (id: string) => document.getElementById(id)!;
 
 /** What a night needs from the game around it */

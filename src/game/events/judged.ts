@@ -21,4 +21,4 @@ export const said = (j: Judged, m: Mark) => (Number.isFinite(m.score) ? j.say(m.
 
 /** `more` is another column on the end */
 export const judgedTable = (j: Judged, order: Mark[], more?: [title: string, of: (m: Mark, i: number) => string | number]) =>
-  head('Pos', 'Driver', 'Truck', j.what, ...(more ? [more[0]] : [])) + order.map((m, i) => row(m.mine ? MINE : '', i + 1, m.tag ? `${m.name} <small style="opacity:.6">${m.tag}</small>` : m.name, m.model.name, said(j, m), ...(more ? [more[1](m, i)] : []))).join('');
+  head('Pos', 'Driver', 'Vehicle', j.what, ...(more ? [more[0]] : [])) + order.map((m, i) => row(m.mine ? MINE : '', i + 1, m.tag ? `${m.name} <small style="opacity:.6">${m.tag}</small>` : m.name, m.model.name, said(j, m), ...(more ? [more[1](m, i)] : []))).join('');

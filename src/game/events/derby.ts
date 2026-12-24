@@ -24,3 +24,9 @@ export const caravanDerby = (at: Place, tow: CarModel = CARAVAN): EventDef => ({
   intro: ({ say }) => { say.push('LAST ONE STILL TOWING WINS', YELLOW); say.push('Lose your caravan and you are out. Go for theirs', WHITE); },
   results: (run) => { const r = lastStandingResults(run), won = rankLcs(run.w)[0].isPlayer; return won ? { ...r, title: 'LAST ONE TOWING!' } : r; },
 });
+
+/** For things that do not break: two minutes of it, and whoever has hit hardest wins */
+export const TANK_DERBY: EventDef = {
+  ...PIT, id: 'tankpit', label: 'THE PIT: TWO MINUTES', timeLimit: () => 120,
+  intro: ({ say }) => { say.push('TWO MINUTES. POINTS FOR HITTING PEOPLE', YELLOW); say.push('Go a minute without hitting anybody and you are out', WHITE); },
+};

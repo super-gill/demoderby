@@ -394,7 +394,7 @@ export class CareerMode {
     return `<h2>SEASON ${c.season}</h2><p>Six weeks, one event a week, and every league scores whether you turn up or not. The last week is the championships, for double points. The top three go up. In a race the leaders start at the back.${c.log.length ? ` This is week ${c.round + 1} of ${ROUNDS}.` : ' It starts next week.'}</p>`
       + DISCIPLINES.map((d) => {
         const t = c.tables[d];
-        if (!t) return `<div class="card"><h3>${NAMES[d]}</h3><small>${d === 'caravans' ? 'Get a caravan round a track once, at the Bank Holiday Getaway or a banger night, and they will be in touch. Bangers welcome, caravans provided.' : d === 'monsters' ? 'Open to anybody who has seen a whole season out, or turns up with a truck of their own. They will lend you one.' : 'Get hold of a buggy and you are in. There is one for your first win at a banger night.'}</small></div>`;
+        if (!t) return `<div class="card"><h3>${NAMES[d]}</h3><small>${d === 'caravans' ? 'Get a caravan round a track once, at the Bank Holiday Getaway or a banger night, and they will be in touch. Bangers welcome, caravans provided.' : d === 'tanks' ? 'Get up to a Regional league in anything, or turn up in a tank. They will lend you one, and they will want it back.' : d === 'monsters' ? 'Open to anybody who has seen a whole season out, or turns up with a truck of their own. They will lend you one.' : 'Get hold of a buggy and you are in. There is one for your first win at a banger night.'}</small></div>`;
         return `<div class="card top"><h3>${TIERS[t.tier]} ${NAMES[d]}${c.crowns.includes(d) ? ' &#9733;' : ''}<small>For ${SUITS[LEAGUES[d][t.tier].final.wants].name}</small></h3>${this.tableOf(standings(t, d))}</div>`;
       }).join('');
   }

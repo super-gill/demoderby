@@ -12,7 +12,9 @@ import { Personality, rollPersonality, describe } from './ai/personality';
  */
 export type NightVenue = 'oval' | 'figure8' | 'caravans' | 'pit' | 'rallycross' | 'circuit' | 'desert' | 'cloverleaf' | 'quarry' | 'shortcourse' | 'quarrypit' | 'rattlesnake' | 'proving' | 'crushshow' | 'domeshow' | 'lanes' | 'bigjump' | 'biggerjump' | 'tiptoe'
   // with something on the back, which of the three it is after the place
-  | 'toweight' | 'towpit' | 'layrally' | 'laycircuit' | 'layquarrypit' | 'bigoval' | 'bigeight' | 'bigpit' | 'bigrally';
+  | 'toweight' | 'towpit' | 'layrally' | 'laycircuit' | 'layquarrypit' | 'bigoval' | 'bigeight' | 'bigpit' | 'bigrally'
+  // for tanks
+  | 'scrapmetal' | 'tankpit' | 'skimming';
 export interface NightEvent { venue: NightVenue; title: string; /** what the results call it */ name: string; laps: number; mul: number }
 export const NIGHT_EVENTS: NightEvent[] = [
   { venue: 'oval', title: 'HEAT: SPEEDWAY OVAL', name: 'Heat', laps: 4, mul: 1 },

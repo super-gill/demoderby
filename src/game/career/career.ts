@@ -66,6 +66,7 @@ const [PIP, LONGHORN, OLD_MULE] = ['pip', 'longhorn', 'mule'].map((id) => CAR_MO
 const NIGHT: Poster = { id: 'night', title: 'BANGER NIGHT', wants: 'banger', purse: NIGHT_PURSE, tier: 0, program: BANGER_NIGHT, buggy: true, blurb: 'One car, four events, thirty minutes in the pits between them. It races as it stands in your garage, and the other crews have all been at theirs with a welder.' };
 const FIRST: Poster = { id: 'first', title: 'THE SATURDAY HEAT', wants: 'banger', purse: FIRST_PURSE, tier: 0, blurb: 'Four laps of the oval. First over the line.', def: { ...OVAL, id: 'career-first', label: 'THE SATURDAY HEAT', laps: 4 } };
 const POSTERS = [NIGHT, FIRST, ...LEAGUE_POSTERS, ...DISCIPLINES.flatMap((d) => [...CHALLENGES[d], ...DUELS[d]])];
+const TRACKED = [...SUITS.tank.models, ...SUITS.racer.models];
 const OFFROAD = [...SUITS.buggy.models, ...SUITS.truggy.models, ...SUITS.trophy.models];
 
 export const RANKS = ['SUNDAY DRIVER', 'PUDDLE JUMPER', 'LOCAL NUISANCE', 'REGIONAL MENACE', 'NATIONAL DISGRACE', 'MINISTRY APPROVED'];
@@ -231,6 +232,8 @@ export class Career {
     if (!this.tables.offroad && this.cars.some((c) => OFFROAD.includes(c.model))) this.tables.offroad = { tier: 0, points: {} };
     // anybody who has had a caravan on once is known to the caravan people
     if (!this.tables.caravans && this.towed) this.tables.caravans = { tier: 0, points: {} };
+    // tanks are for people somebody has heard of, or who have turned up in one
+    if (!this.tables.tanks && (this.best > 0 || this.cars.some((c) => TRACKED.includes(c.model)))) this.tables.tanks = { tier: 0, points: {} };
     // the monster trucks take anybody who has seen a season out, in something borrowed if need be
     if (!this.tables.monsters && (this.season > 1 || this.cars.some((c) => BIG_MONSTERS.includes(c.model)))) this.tables.monsters = { tier: 0, points: {} };
   }
