@@ -115,6 +115,62 @@ export const OLD_MONSTER: CarModel = {
   },
 };
 
+/** Four more the size of Big Doris. Each is better than her at something and worse at something else, so that they race each other */
+/** Less of everything, so she stops and turns sooner. */
+export const FARM_MONSTER: CarModel = {
+  id: 'gertie', cls: 'monster', name: 'Dirty Gertie', blurb: 'Monster farm truck with the bales still on. The lightest of the big ones: less engine, but she turns while the others are still thinking about it.',
+  length: 4.7, width: 1.95, rideHeight: 1.56, bodyHeight: 0.58, shoulder: 0.12, noseDrop: 0.1, tailDrop: 0, bed: true,
+  cabinFront: 0.95, cabinRear: -0.5, cabinInset: 0.1, cabinHeight: 0.7, rakeFront: 0.28, rakeRear: 0.06, tumble: 0.08, wheelRadius: 0.86,
+  doorFrom: 0.12, grille: 0.6, bumper: 'black',
+  build: 'monster', layout: 'middle', tip: 'Leave the braking late. She stops and turns sooner than any of them',
+  monster: { wheelY: 1.17, tyreWidth: 0.8, halfL: 2.6, halfW: 1.57, spread: [2.6, 1.18], rearSteer: 0.6, round: 0.3 },
+  handling: {
+    ...GIANT, mass: 4150, wheelbase: 3.4, enginePower: 640, maxDriveForce: 41000, drag: 19, rolling: 640, brakeForce: 43000, reverseForce: 22000,
+    cgFront: 0.52, cgHeight: 1.12, gripFront: 1.32, gripRear: 1.29, inertiaScale: 0.96, steerMax: 0.57, steerSpeed: 2.7, pitchFreq: 1.2, pitchDamping: 0.25, relaxLength: 1.3,
+  },
+};
+/** More of everything, but it takes her longer to come round. */
+export const MUSCLE_MONSTER: CarModel = {
+  id: 'maureen', cls: 'monster', name: 'Mean Maureen', blurb: 'Monster muscle car with a blower through the bonnet. Fastest of them down a straight, and in no hurry at all to turn.',
+  length: 5.3, width: 2.0, rideHeight: 1.6, bodyHeight: 0.56, shoulder: 0.12, noseDrop: 0.06, tailDrop: 0.06,
+  cabinFront: 0.35, cabinRear: -1.55, cabinInset: 0.13, cabinHeight: 0.52, rakeFront: 0.62, rakeRear: 0.8, tumble: 0.13, wheelRadius: 0.9,
+  doorFrom: 0.3, grille: 0.85, bumper: 'chrome',
+  build: 'monster', layout: 'middle', tip: 'Win it on the straights, and get the turning started early',
+  monster: { wheelY: 1.22, tyreWidth: 0.88, halfL: 2.85, halfW: 1.66, spread: [3.15, 1.3], rearSteer: 0.5, round: 0.3 },
+  handling: {
+    ...GIANT, mass: 5000, wheelbase: 3.75, enginePower: 850, maxDriveForce: 50500, drag: 20, rolling: 760, brakeForce: 47500, reverseForce: 26000,
+    cgFront: 0.52, cgHeight: 1.14, gripFront: 1.3, gripRear: 1.29, inertiaScale: 1.03, steerMax: 0.54, steerSpeed: 2.15, pitchFreq: 1.14, pitchDamping: 0.24, relaxLength: 1.5,
+  },
+};
+/** Softest springs of the lot: big air, big wallow, and she lands on anything. */
+export const SOFT_MONSTER: CarModel = {
+  id: 'ethel', cls: 'monster', name: 'Bouncy Ethel', blurb: 'Monster tea van with the pot still warm. Long soft springs that swallow any landing, then hand some of it back.',
+  length: 4.8, width: 2.0, rideHeight: 1.68, bodyHeight: 0.62, shoulder: 0.14, noseDrop: 0.12, tailDrop: 0.02,
+  cabinFront: 1.05, cabinRear: -2.1, cabinInset: 0.1, cabinHeight: 0.72, rakeFront: 0.45, rakeRear: 0.1, tumble: 0.08, dome: 0.05, wheelRadius: 0.88,
+  pillars: [0.5, -0.8], doorFrom: 0.2, grille: 0.5, bumper: 'chrome',
+  build: 'monster', layout: 'middle', tip: 'Jump off everything. She lands softer than the rest, but let her settle before you turn',
+  monster: { wheelY: 1.2, tyreWidth: 0.86, halfL: 2.65, halfW: 1.63, droop: 0.46, travel: 0.8, spread: [2.75, 1.28], bounce: 0.25, round: 0.3 },
+  handling: {
+    ...GIANT, mass: 4500, wheelbase: 3.55, enginePower: 720, maxDriveForce: 45500, drag: 20, rolling: 690, brakeForce: 45000, reverseForce: 24000,
+    cgFront: 0.52, cgHeight: 1.18, gripFront: 1.31, gripRear: 1.29, steerMax: 0.55, pitchFreq: 0.98, pitchDamping: 0.22,
+  },
+};
+/** Low and wide. Hard to put over, which is not always what is wanted. */
+export const WIDE_MONSTER: CarModel = {
+  id: 'hilda', cls: 'monster', name: 'Horrid Hilda', blurb: 'Monster longship, shields and all. Lowest and widest of them, so she corners flat and stays the right way up. Less shove than the rest.',
+  length: 5.1, width: 2.15, rideHeight: 1.44, bodyHeight: 0.58, shoulder: 0.1, noseDrop: 0.04, tailDrop: 0, bed: true,
+  cabinFront: 0.7, cabinRear: -0.75, cabinInset: 0.16, cabinHeight: 0.52, rakeFront: 0.42, rakeRear: 0.2, tumble: 0.12, wheelRadius: 0.86,
+  doorFrom: 0.05, grille: 0.5, bumper: 'bar',
+  build: 'monster', layout: 'middle', tip: 'Keep your foot in round the corners. She will not go over as easily as the others',
+  monster: { wheelY: 1.36, tyreWidth: 0.9, halfL: 2.75, halfW: 1.81, spread: [2.9, 1.45], round: 0.3 },
+  handling: {
+    ...GIANT, mass: 4700, wheelbase: 3.6, enginePower: 690, maxDriveForce: 43500, drag: 20, rolling: 710, brakeForce: 46000, reverseForce: 24000,
+    cgFront: 0.52, cgHeight: 1.05, gripFront: 1.32, gripRear: 1.3, steerMax: 0.55, steerSpeed: 2.4, pitchFreq: 1.22, pitchDamping: 0.27, relaxLength: 1.35,
+  },
+};
+/** the ones that race each other */
+export const BIG_MONSTERS = [MONSTER_TRUCK, FARM_MONSTER, MUSCLE_MONSTER, SOFT_MONSTER, WIDE_MONSTER];
+
 /** Desert racer. Like the monster truck it has its own menu button and is kept out of CAR_MODELS. */
 export const TROPHY_TRUCK: CarModel = {
   id: 'dustdevil', cls: 'trophy', name: 'Dust Devil', blurb: 'Trophy truck. Light, very fast, and floats over ground that would break anything else.',
