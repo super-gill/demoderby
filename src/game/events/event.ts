@@ -137,6 +137,8 @@ export interface Series {
   field(run: Omit<Run, 'me'>, driver: (c: Car) => Controller): Car;
   intro(run: Run): void;
   results(run: Run): Results | 'again';
+  /** once a frame while it is on, with everything that has happened since the last time */
+  watch?(run: Run, events: Run['w']['events']): void;
   /** the big button on the results */
   next(): void;
 }

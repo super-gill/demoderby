@@ -11,6 +11,7 @@ import { buildPair } from './pairs';
 import { bolted, buildTrim } from './offroad';
 import { buildRacingTank } from './racingtank';
 import { buildTank } from './tank';
+import { decorate, liveryLook } from './livery';
 
 const pack = Tris.pack;
 type Fn = (x: number, y: number) => number;
@@ -48,6 +49,7 @@ export function bodyLook(c: Car) {
   if (d.structure.hollow) { for (const v of Object.values(d.panel)) add(Math.round(v * 8)); add(d.spilt); }
   add(Math.round(clamp(d.chassis, 0, 1) * 40)); add(Math.round(clamp(d.engine, 0, 1) * 20)); add(Math.round(d.radiator * 10));
   const L = d.loadout; add(L.cage === 'full' ? 2 : L.cage === 'half' ? 1 : 0); add(L.stripped ? 1 : 0); add(L.fuelCell ? 1 : 0); add(L.radiator === 'relocated' ? 1 : 0); add(L.bullBar ? 1 : 0); add(L.plating === 'full' ? 2 : L.plating === 'doors' ? 1 : 0);
+  if (c.livery) add(liveryLook(c.livery));
   add(d.fire > 0 ? 3 : 0); add(c.wrecked ? 5 : 0); add(c.controls.brake > 0 ? 9 : 0);
   return h;
 }
@@ -186,6 +188,11 @@ export function buildBigTyre(T: Tris, c: Car, smear: number, axle = 0) {
  * missing panel and flattened patch it has.
  */
 export function buildBody(T: Tris, c: Car) {
+  const from = T.n;
+  bodywork(T, c);
+  if (c.livery) decorate(T, c, from, bodywork);
+}
+function bodywork(T: Tris, c: Car) {
   if (c.model.trailer) {
     const m = c.model, sq = c.damage.squash;
     return buildCaravan(T, c, (x, y, z) => [x, y, sq ? sq.warp(x, y, z, m.rideHeight + m.bodyHeight) : z]);

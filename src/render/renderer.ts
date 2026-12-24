@@ -8,6 +8,7 @@ import { PIT_HOLE } from '../sim/room';
 import { Rng, Vec } from '../sim/vec';
 import type { CarModel } from '../sim/data';
 import { World } from '../sim/world';
+import { DIGITS, SHEET, freshStickers, paintStickers } from './livery';
 import { bodyLook, buildBigTyre, buildBody, buildWheel } from './carmesh';
 import { mix, rgb, RGB } from './color';
 import { LEVEL, buildCliff, buildRock, buildScenery, buildTerrain, shadeTerrain } from './desert';
@@ -76,9 +77,13 @@ void main() {
   float k = floor(vAux.x + 0.5);
   vec2 g = (vPos.xy - uArea.xy) / uArea.zw;
   if (vAux.x >= 0.0) {
-    float ink = smoothstep(0.08, 0.5, texture(uDigits, vAux.xy, -0.8).r);
-    if (ink < 0.05) discard;
-    c = mix(vec3(vAux.z), c, ink); // over the disc behind it, so edges stay smooth
+    vec4 p = texture(uDigits, vAux.xy * (vAux.z < 0.0 ? vec2(1.0) : vec2(${(DIGITS.w / SHEET.w).toFixed(6)}, ${(DIGITS.h / SHEET.h).toFixed(6)})), -0.8);
+    if (vAux.z < 0.0) c = p.rgb * -vAux.z; // a sticker, in its own colours
+    else {
+      float ink = smoothstep(0.08, 0.5, p.r);
+      if (ink < 0.05) discard;
+      c = mix(vec3(vAux.z), c, ink); // over the disc behind it, so edges stay smooth
+    }
   }
   else {
     if (k == ${FLOOR}.0) c *= texture(uFloor, g).rgb;
@@ -256,11 +261,13 @@ export class Renderer extends Scene {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   }
 
+  /** the figures for numbers, with every sticker anybody has on underneath */
   private buildDigits() {
     const c = document.createElement('canvas'), gl = this.gl;
-    c.width = 512; c.height = 80;
+    c.width = SHEET.w; c.height = SHEET.h;
     const g = c.getContext('2d')!;
-    g.fillStyle = '#000'; g.fillRect(0, 0, 512, 80);
+    g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
+    paintStickers(g);
     g.fillStyle = '#fff'; g.font = 'bold 76px Impact, "Arial Black", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     for (let i = 0; i < 10; i++) g.fillText(String(i), (i + 0.5) * 51.2, 43, 46);
     gl.bindTexture(gl.TEXTURE_2D, this.digits);
@@ -560,7 +567,7 @@ export class Renderer extends Scene {
     let m = this.models.get(c.id);
     if (!m) this.models.set(c.id, m = { body: new Mesh(this.gl), look: NaN });
     const look = bodyLook(c), t = this.tris;
-    if (look !== m.look) { m.look = look; t.reset(); buildBody(t, c); m.body.set(t); m.eyes = undefined; }
+    if (look !== m.look) { m.look = look; t.reset(); buildBody(t, c); m.body.set(t); m.eyes = undefined; if (freshStickers()) this.buildDigits(); }
     return m;
   }
 
