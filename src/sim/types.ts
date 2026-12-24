@@ -23,6 +23,7 @@ export interface Handling {
   enginePower: number; // kW-ish, sets force curve
   maxDriveForce: number; // N, low speed traction cap of the engine
   drag: number; // aero drag coefficient
+  windy: number; // how far up from the road to the middle of its weight that is felt, 0..1. At 0 the faster it goes the more weight it tips off the back wheels
   rolling: number; // rolling resistance N
   brakeForce: number; // N
   reverseForce: number; // N
@@ -65,6 +66,7 @@ export const DEFAULT_HANDLING: Handling = {
   enginePower: 170,
   maxDriveForce: 9500,
   drag: 2.9,
+  windy: 0,
   rolling: 180,
   brakeForce: 15000,
   reverseForce: 6000,

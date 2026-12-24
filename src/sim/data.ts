@@ -66,14 +66,14 @@ export const MONSTER_TRUCK: CarModel = {
   build: 'monster', layout: 'middle',
   monster: { wheelY: 1.2, tyreWidth: 0.86, halfL: 2.75, halfW: 1.63, round: 0.3 },
   handling: {
-    mass: 4600, wheelbase: 3.6, enginePower: 730, maxDriveForce: 46000, drag: 20, rolling: 700, brakeForce: 46000, reverseForce: 24000, drive: 'AWD',
-    cgFront: 0.52, cgHeight: 1.15, gripFront: 1.31, gripRear: 1.29, peakSlip: 0.24, slideGrip: 0.86, inertiaScale: 1.0, steerMax: 0.55, steerSpeed: 2.4, steerHighSpeed: 0.6,
-    pitchFreq: 1.15, pitchDamping: 0.24, relaxLength: 1.4, restitution: 0.15, steady: 1,
+    mass: 4600, wheelbase: 3.6, enginePower: 730, maxDriveForce: 46000, drag: 20, windy: 0.7, rolling: 700, brakeForce: 46000, reverseForce: 24000, drive: 'AWD',
+    cgFront: 0.52, cgHeight: 1.15, gripFront: 1.31, gripRear: 1.29, peakSlip: 0.24, slideGrip: 0.86, inertiaScale: 1.0, steerMax: 0.55, steerSpeed: 3.2, steerHighSpeed: 0.6,
+    counterSteer: 0.5, pitchFreq: 1.15, pitchDamping: 0.24, relaxLength: 1.4, restitution: 0.15, steady: 1,
   },
 };
 
 /** what every monster truck has in common */
-const GIANT = { drive: 'AWD', peakSlip: 0.24, slideGrip: 0.86, steerSpeed: 2.4, steerHighSpeed: 0.6, relaxLength: 1.4, restitution: 0.15, steady: 1 } satisfies Partial<Handling>;
+const GIANT = { drive: 'AWD', peakSlip: 0.24, slideGrip: 0.86, steerSpeed: 3.2, steerHighSpeed: 0.6, counterSteer: 0.5, windy: 0.7, relaxLength: 1.4, restitution: 0.15, steady: 1 } satisfies Partial<Handling>;
 
 /** The small one: two thirds of the weight and nearly all of the engine. */
 export const LIGHT_MONSTER: CarModel = {
@@ -85,7 +85,7 @@ export const LIGHT_MONSTER: CarModel = {
   monster: { wheelY: 1.1, tyreWidth: 0.72, halfL: 2.3, halfW: 1.46, droop: 0.36, travel: 0.6, spread: [2.05, 1.05], rearSteer: 0.6, round: 0.3 },
   handling: {
     ...GIANT, mass: 3200, wheelbase: 3.0, enginePower: 640, maxDriveForce: 35500, drag: 15, rolling: 500, brakeForce: 32000, reverseForce: 17000,
-    cgFront: 0.52, cgHeight: 1.03, gripFront: 1.3, gripRear: 1.26, inertiaScale: 0.95, steerMax: 0.56, steerSpeed: 2.8, pitchFreq: 1.25, pitchDamping: 0.26, relaxLength: 1.2,
+    cgFront: 0.52, cgHeight: 1.03, gripFront: 1.3, gripRear: 1.26, inertiaScale: 0.95, steerMax: 0.56, steerSpeed: 3.6, pitchFreq: 1.25, pitchDamping: 0.26, relaxLength: 1.2,
   },
 };
 /** The big one: nothing about it happens quickly. */
@@ -98,7 +98,7 @@ export const HEAVY_MONSTER: CarModel = {
   monster: { wheelY: 1.38, tyreWidth: 0.98, halfL: 3.0, halfW: 1.87, droop: 0.4, travel: 0.68, spread: [3.6, 1.65], rearSteer: 0.5, round: 0.3 },
   handling: {
     ...GIANT, mass: 7500, wheelbase: 4.0, enginePower: 880, maxDriveForce: 60000, drag: 30, rolling: 1300, brakeForce: 66000, reverseForce: 36000,
-    cgFront: 0.51, cgHeight: 1.36, gripFront: 1.24, gripRear: 1.24, inertiaScale: 1.15, steerMax: 0.52, steerSpeed: 1.8, pitchFreq: 1.02, pitchDamping: 0.24, relaxLength: 1.7,
+    cgFront: 0.51, cgHeight: 1.36, gripFront: 1.24, gripRear: 1.24, inertiaScale: 1.15, steerMax: 0.52, steerSpeed: 2.4, pitchFreq: 1.02, pitchDamping: 0.24, relaxLength: 1.7,
   },
 };
 /** The old one: cart springs, narrow tyres and no steering at the back. */
@@ -111,7 +111,7 @@ export const OLD_MONSTER: CarModel = {
   monster: { wheelY: 1.14, tyreWidth: 0.62, halfL: 2.65, halfW: 1.45, droop: 0.22, travel: 0.42, spread: [2.8, 1.2], rearSteer: 0, bounce: 0.5, bar: 0.05, round: 0.2 },
   handling: {
     ...GIANT, mass: 5100, wheelbase: 3.5, enginePower: 560, maxDriveForce: 42000, drag: 21, rolling: 800, brakeForce: 40000, reverseForce: 24000,
-    cgFront: 0.53, cgHeight: 1.12, gripFront: 1.24, gripRear: 1.1, slideGrip: 0.84, steerMax: 0.6, steerSpeed: 2.2, counterSteer: 0.4, pitchFreq: 1.5, pitchDamping: 0.15, relaxLength: 1.2,
+    cgFront: 0.53, cgHeight: 1.12, gripFront: 1.24, gripRear: 1.1, slideGrip: 0.84, steerMax: 0.6, steerSpeed: 2.9, counterSteer: 0.55, pitchFreq: 1.5, pitchDamping: 0.15, relaxLength: 1.2,
   },
 };
 
@@ -126,7 +126,7 @@ export const FARM_MONSTER: CarModel = {
   monster: { wheelY: 1.17, tyreWidth: 0.8, halfL: 2.6, halfW: 1.57, spread: [2.6, 1.18], rearSteer: 0.6, round: 0.3 },
   handling: {
     ...GIANT, mass: 4150, wheelbase: 3.4, enginePower: 640, maxDriveForce: 41000, drag: 19, rolling: 640, brakeForce: 43000, reverseForce: 22000,
-    cgFront: 0.52, cgHeight: 1.12, gripFront: 1.32, gripRear: 1.29, inertiaScale: 0.96, steerMax: 0.57, steerSpeed: 2.7, pitchFreq: 1.2, pitchDamping: 0.25, relaxLength: 1.3,
+    cgFront: 0.52, cgHeight: 1.12, gripFront: 1.32, gripRear: 1.29, inertiaScale: 0.96, steerMax: 0.57, steerSpeed: 3.5, pitchFreq: 1.2, pitchDamping: 0.25, relaxLength: 1.3,
   },
 };
 /** More of everything, but it takes her longer to come round. */
@@ -139,7 +139,7 @@ export const MUSCLE_MONSTER: CarModel = {
   monster: { wheelY: 1.22, tyreWidth: 0.88, halfL: 2.85, halfW: 1.66, spread: [3.15, 1.3], rearSteer: 0.5, round: 0.3 },
   handling: {
     ...GIANT, mass: 5000, wheelbase: 3.75, enginePower: 850, maxDriveForce: 50500, drag: 20, rolling: 760, brakeForce: 47500, reverseForce: 26000,
-    cgFront: 0.52, cgHeight: 1.14, gripFront: 1.3, gripRear: 1.29, inertiaScale: 1.03, steerMax: 0.54, steerSpeed: 2.15, pitchFreq: 1.14, pitchDamping: 0.24, relaxLength: 1.5,
+    cgFront: 0.52, cgHeight: 1.14, gripFront: 1.3, gripRear: 1.29, inertiaScale: 1.03, steerMax: 0.54, steerSpeed: 2.85, pitchFreq: 1.14, pitchDamping: 0.24, relaxLength: 1.5,
   },
 };
 /** Softest springs of the lot: big air, big wallow, and she lands on anything. */
@@ -165,7 +165,7 @@ export const WIDE_MONSTER: CarModel = {
   monster: { wheelY: 1.36, tyreWidth: 0.9, halfL: 2.75, halfW: 1.81, spread: [2.9, 1.45], round: 0.3 },
   handling: {
     ...GIANT, mass: 4700, wheelbase: 3.6, enginePower: 690, maxDriveForce: 43500, drag: 20, rolling: 710, brakeForce: 46000, reverseForce: 24000,
-    cgFront: 0.52, cgHeight: 1.05, gripFront: 1.32, gripRear: 1.3, steerMax: 0.55, steerSpeed: 2.4, pitchFreq: 1.22, pitchDamping: 0.27, relaxLength: 1.35,
+    cgFront: 0.52, cgHeight: 1.05, gripFront: 1.32, gripRear: 1.3, steerMax: 0.55, steerSpeed: 3.2, pitchFreq: 1.22, pitchDamping: 0.27, relaxLength: 1.35,
   },
 };
 /** the ones that race each other */
@@ -179,7 +179,7 @@ export const STATE_CAR: CarModel = {
   monster: { wheelY: 1.28, tyreWidth: 0.92, halfL: 3.3, halfW: 1.74, spread: [3.7, 1.4], rearSteer: 0.6, round: 0.3 },
   handling: {
     ...GIANT, mass: 6000, wheelbase: 4.4, enginePower: 1020, maxDriveForce: 62000, drag: 22, rolling: 850, brakeForce: 60000, reverseForce: 31000,
-    cgFront: 0.51, cgHeight: 1.16, gripFront: 1.33, gripRear: 1.32, inertiaScale: 1.0, steerMax: 0.56, steerSpeed: 2.2, pitchFreq: 1.12, pitchDamping: 0.27, relaxLength: 1.5,
+    cgFront: 0.51, cgHeight: 1.16, gripFront: 1.33, gripRear: 1.32, inertiaScale: 1.0, steerMax: 0.56, steerSpeed: 2.9, pitchFreq: 1.12, pitchDamping: 0.27, relaxLength: 1.5,
   },
 };
 export const BIG_MONSTERS = [MONSTER_TRUCK, FARM_MONSTER, MUSCLE_MONSTER, SOFT_MONSTER, WIDE_MONSTER];

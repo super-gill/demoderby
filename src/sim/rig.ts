@@ -23,6 +23,8 @@ const LYING = 0.85;
 const RIM = 0.2;
 /** lean past which it is not being driven any more, and how level it has to be again before it is, rad */
 const TIP_ROLL = 0.6, TIP_PITCH = 0.78, LEVEL = 0.42;
+/** the lean, as a sine, past which the wind is felt lower down, and at the road from twice that on: up on two wheels it is balanced from there */
+const UPRIGHT = 0.15;
 const NONE: Set<Block> = new Set();
 /** least work done on water in throwing it about for anybody to notice, W */
 const SPLASH = 40000;
@@ -259,9 +261,11 @@ export class Rig implements Solid {
     if (speed > 0.05) {
       // off the ground its driver has nothing to fight but the wind on its nose, and tumbling not even that
       const free = this.poise && !this.gear.down && !this.touching, up = free ? 0 : 1, on = free && this.tipped ? 0 : 1;
-      const j = -on * Math.min(c.mass, (h.drag * speed + (this.gear.down ? h.rolling / speed : 0)) * dt);
-      // felt at the road, so holding a car at speed against the wind does not lift its nose
-      b.push([b.v[0] * j, b.v[1] * j, b.v[2] * j * up], this.gear.down ? [-b.Z[0] * h.cgHeight, -b.Z[1] * h.cgHeight, -b.Z[2] * h.cgHeight] : [0, 0, 0]);
+      const wind = h.drag * speed, held = wind + (this.gear.down ? h.rolling / speed : 0), j = -on * Math.min(c.mass, held * dt);
+      // Rolling is felt at the road, and the wind further up (`windy`). Felt down there as well, it tips weight off the back wheels,
+      // more of it the faster it goes, until something tall with a lot of drag swaps ends in any corner it takes at speed
+      const higher = held ? (h.windy * wind * (1 - clamp((Math.abs(b.Y[2]) - UPRIGHT) / UPRIGHT, 0, 1))) / held : 0, low = this.gear.down ? -h.cgHeight * (1 - higher) : 0;
+      b.push([b.v[0] * j, b.v[1] * j, b.v[2] * j * up], [b.Z[0] * low, b.Z[1] * low, b.Z[2] * low]);
     }
     c.aLong = ((b.v[0] - was[0]) * b.F[0] + (b.v[1] - was[1]) * b.F[1]) / dt;
     c.aLat = ((b.v[0] - was[0]) * b.Y[0] + (b.v[1] - was[1]) * b.Y[1]) / dt;

@@ -206,6 +206,8 @@ Nothing in it may depend on the game mode or the venue. Put differences in the v
 
 `npm run check` makes sure the engine still knows nothing about the game, then drives every vehicle through scripted key presses and says if anything drives differently from `checks/recorded`. `npm run check -- --record` keeps a deliberate change. The rest:
 
+- `node checks/go.mjs catch [vehicle ids] [bumpy] [front] [number=value]` how it lets go in a corner at speed, on and off the power, and whether letting go of the wheel or steering into it brings it back. `bumpy` is on the Proving Ground.
+- `node checks/go.mjs spins [vehicle ids] [goes] [hard] [dry] [flat] [front] [why]` laps of the Proving Ground on keys: spins and rolls a km, and what came before each. Counts vary by a few either way, so give it 20 goes or more.
 - `node checks/go.mjs push [vehicle ids] [how far over the stick is] [grip] [soft]` whether the front runs wide under power: full steer holding a speed and then flat out, on front wheels only and on all four.
 - `node checks/go.mjs engine` the engine reaches into nothing of the game, compiles without a browser, and runs `examples/farm`.
 - `node checks/go.mjs balance` grip and balance as a keyboard drives: full lock, pedals all or nothing, on dirt and tarmac. Fails if a car corners, turns or slides differently from `checks/recorded/balance.json`, grips differently beside a wall, or tips itself over. Run it after any change to `wheels.ts` or the handling numbers (`balance longhorn all` lists every test, `balance all --record` keeps a deliberate change).
