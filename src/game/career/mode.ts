@@ -268,7 +268,7 @@ export class CareerMode {
   }
   /** in front of one of them, looking at it, with room beside it for a list of jobs */
   private beside(o: Owned): Pose {
-    const { bay } = this.parked.find((q) => q.o === o) ?? this.parked[0], f = { x: Math.cos(bay.angle), y: Math.sin(bay.angle) }, x = bay.p.x + f.x * 5.4 + f.y * 1, y = bay.p.y + f.y * 5.4 - f.x * 1;
+    const { bay } = this.parked.find((q) => q.o === o) ?? this.parked[0], f = { x: Math.cos(bay.angle), y: Math.sin(bay.angle) }, back = kindOf(o.model) === 'monster' ? 7.2 : 5.4, x = bay.p.x + f.x * back + f.y * 1, y = bay.p.y + f.y * back - f.x * 1;
     // (the list covers the right of the page, so look a little to the right of it)
     return { x: Math.min(x, this.career!.room.w - 0.5), y, yaw: Math.atan2(bay.p.y + f.y * 0.6 - y, bay.p.x + f.x * 0.6 - x) + (innerWidth > 900 ? 0.3 : 0), pitch: -0.2 };
   }
