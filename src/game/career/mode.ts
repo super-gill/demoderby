@@ -5,6 +5,7 @@ import { World } from '../../sim/world';
 import type { Renderer } from '../../render/renderer';
 import { BangerNight, Home, Host } from '../banger';
 import type { Controller, Keyboard } from '../controllers';
+import { MEDALS } from '../events/challenges';
 import type { Results, Run, Series } from '../events/event';
 import { lastStandingResults, rankLcs } from '../events/results';
 import { field } from '../events/start';
@@ -19,6 +20,7 @@ import { refit } from './save';
 
 const $ = (id: string) => document.getElementById(id)!;
 const NTH = ['1st', '2nd', '3rd'], nth = (n: number) => NTH[n - 1] ?? `${n}th`;
+const medalOf = (n: number) => { const m = MEDALS[n - 1]; return m ? m[0] + m.slice(1).toLowerCase() : 'No medal'; };
 const pct = (v: number) => `${Math.round(Math.max(0, v) * 100)}%`;
 
 /** m/s on foot, and in a hurry; how high the eyes are and how wide somebody is, m */
@@ -35,7 +37,7 @@ interface Pose { x: number; y: number; yaw: number; pitch: number }
 /** rows on top of the results: what it paid, and what became of the car */
 function takings(r: Report): string {
   const line = (text: string, bad = false) => `<tr class="takings${bad ? ' bad' : ''}"><td colspan="6">${text}</td></tr>`;
-  return line(`${nth(r.place)} PLACE PAYS £${r.prize}${r.borrowed ? ' (HALF, FOR A BORROWED CAR)' : ''}`)
+  return line(`${r.medal ? medalOf(r.place).toUpperCase() : `${nth(r.place)} PLACE`} PAYS £${r.prize}${r.borrowed ? ' (HALF, FOR A BORROWED CAR)' : ''}`)
     + (r.points !== undefined ? line(`${r.points} LEAGUE POINTS: ${nth(r.standing!).toUpperCase()} IN THE TABLE`) : '')
     + (r.won ? line('AND A BUGGY: THE GNAT IS YOURS') : '') + (r.rank ? line(`YOU ARE NOW A ${r.rank}`) : '')
     + (r.lost ? line(`${r.lost.name}'s frame has gone, and with it ${r.lost.name}. The scrapyard gave you £${r.lost.back}${r.lost.saved ? `, and the crew got ${r.lost.saved === 1 ? 'one part' : `${r.lost.saved} parts`} off first` : ''}.`, true) : '')
@@ -57,7 +59,7 @@ export class Outing implements Series {
   intro({ say }: Run) { say.push(`${this.poster.title}: £${this.poster.purse} TO WIN`, '#ffd23a'); }
   results(run: Run): Results {
     const res = (run.def.results ?? lastStandingResults)(run) as Results, { w, me } = run, order = w.raceLaps ? w.standings() : rankLcs(w);
-    const r = this.mode.career!.finish(this.poster, this.car?.key ?? null, order.indexOf(me) + 1, me.damage, order.map((c) => c.name));
+    const r = this.mode.career!.finish(this.poster, this.car?.key ?? null, run.def.medal?.(run) ?? order.indexOf(me) + 1, me.damage, order.map((c) => c.name));
     return { title: me.left ? 'PULLED OUT' : res.title, table: takings(r) + res.table, again: 'TO THE GARAGE' };
   }
   next() { this.mode.garage(); }
@@ -139,7 +141,7 @@ export class CareerMode {
     const m = c.missed, won = c.cars.find((o) => o.model === BUGGY);
     c.missed = undefined;
     if (c.choosing) this.show('choose');
-    else if (m) this.tell('YOU LEFT EARLY', `<p>You walked out of ${m.title}, so it counts as last.</p><table>${takings(m)}</table>`);
+    else if (m) this.tell('YOU LEFT EARLY', `<p>You walked out of ${m.title}, so ${m.medal ? 'there is no medal' : 'it counts as last'}.</p><table>${takings(m)}</table>`);
     else if (won && c.log[c.log.length - 1]?.what === 'BANGER NIGHT' && c.nights === 1 && c.log[c.log.length - 1].place === 1) {
       this.tell('SHE\'S ALL YOURS', '<p>The Gnat: a seat, an engine and some scaffolding. The off-road league is open to you from now on, with something for buggies every week.</p><p>She is no banger, so if you fold her she comes home and can be rebuilt.</p>');
       this.goTo(this.beside(won));
@@ -388,9 +390,9 @@ export class CareerMode {
     return `<h2>WEEK ${c.week}</h2><p>${c.log.length ? `${c.round === ROUNDS - 1 ? 'Championship week, for double points.' : `Week ${c.round + 1} of ${ROUNDS} in the season.`} One event a week, so pick. What you do not go to, you miss.` : 'One short race to start with. No need to win it, but it pays better if you do.'}</p>`
       + c.posters().map((p, i) => {
         const { fit, car } = this.going(p), pay = [1, 2, 3, 4, 99].map((n) => `£${c.prize(p, n, !car)}`), win = p.buggy && !c.nights, t = p.disc && c.tables[p.disc], me = t && standings(t, p.disc!).findIndex(([n]) => n === YOU) + 1, scored = t && t.points[YOU];
-        const league = !p.disc ? (c.log.length ? 'OPEN EVENT, NO LEAGUE POINTS' : 'LOCAL') : `${TIERS[p.tier]} ${NAMES[p.disc]}${p.program ? ' CHAMPIONSHIP, DOUBLE POINTS' : ''}${scored ? `, YOU ARE ${nth(me as number).toUpperCase()}` : ''}`;
+        const league = !p.disc ? (p.medals ? 'CHALLENGE FOR A MEDAL, NO LEAGUE POINTS' : c.log.length ? 'OPEN EVENT, NO LEAGUE POINTS' : 'LOCAL') : `${TIERS[p.tier]} ${NAMES[p.disc]}${p.program ? ' CHAMPIONSHIP, DOUBLE POINTS' : ''}${scored ? `, YOU ARE ${nth(me as number).toUpperCase()}` : ''}`;
         const who = [...fit.map((o) => `<button class="${o === car ? 'on' : ''}" data-do="with" data-a="${p.id}" data-b="${o.key}">${o.model.name.toUpperCase()} · FRAME ${pct(o.damage.chassis)}</button>`), `<button class="${car ? '' : 'on'}" data-do="with" data-a="${p.id}" data-b="0">BORROW ${c.loan(p).model.name.toUpperCase()} · HALF PAY</button>`].join('');
-        return `<div class="card${i ? '' : ' top'}"><h3>${p.title}<i>£${p.purse}</i></h3><small>${league} · ${p.blurb}<br>Pays ${pay[0]}, ${pay[1]}, ${pay[2]}, ${pay[3]}, down to ${pay[4]} for turning up.${win ? ' <b style="color:#ffd23a">Win it and take home a Gnat buggy.</b>' : ''}</small><div class="row">${who}</div><div class="row"><button class="go" data-do="enter" data-a="${p.id}">GO</button></div></div>`;
+        return `<div class="card${i ? '' : ' top'}"><h3>${p.title}<i>£${p.purse}</i></h3><small>${league} · ${p.blurb}<br>${p.medals ? `Gold pays ${pay[0]}, silver ${pay[1]}, bronze ${pay[2]}, and ${pay[4]} for turning up.${c.medals[p.id] ? ` Your best is ${medalOf(c.medals[p.id]).toLowerCase()}.` : ''}` : `Pays ${pay[0]}, ${pay[1]}, ${pay[2]}, ${pay[3]}, down to ${pay[4]} for turning up.`}${win ? ' <b style="color:#ffd23a">Win it and take home a Gnat buggy.</b>' : ''}</small><div class="row">${who}</div><div class="row"><button class="go" data-do="enter" data-a="${p.id}">GO</button></div></div>`;
       }).join('') + '<p><small>A banger with a broken frame is gone for good, for half its price. You always come home with something running, or somebody lends you a car.</small></p>';
   }
   private workHtml() {
@@ -454,7 +456,7 @@ export class CareerMode {
   private papersHtml() {
     const c = this.career!;
     return `<h2>${c.rank}</h2><p>${c.nights ? 'Winner of a banger night.' : 'Win a banger night to be taken seriously.'} ${c.wins} ${c.wins === 1 ? 'win' : 'wins'} from ${c.log.length} ${c.log.length === 1 ? 'event' : 'events'}.</p>`
-      + (c.log.length ? `<table>${[...c.log].reverse().slice(0, 8).map((l) => `<tr><td>Week ${l.week}</td><td>${l.what}</td><td>${nth(l.place)}</td><td>£${l.prize}</td></tr>`).join('')}</table>` : '')
+      + (c.log.length ? `<table>${[...c.log].reverse().slice(0, 8).map((l) => `<tr><td>Week ${l.week}</td><td>${l.what}</td><td>${l.medal ? medalOf(l.place) : nth(l.place)}</td><td>£${l.prize}</td></tr>`).join('')}</table>` : '')
       + `<div class="card"><h3>Your save</h3><small>${this.kept ? 'It saves itself after everything you do, in this browser. For safe keeping, or to move it to another one, copy this text. To bring one back, paste it in here and press LOAD.' : '<b style="color:#ff8a6a">This browser is not keeping saves, so copy this before you close the page.</b>'}</small><textarea id="saveText" spellcheck="false" aria-label="Save">${c.text().replace(/&/g, '&amp;')}</textarea><div class="row"><button data-do="copy">COPY</button>${window.top === window ? '<button data-do="file">KEEP A FILE</button>' : ''}<button data-do="load">LOAD</button></div></div>`
       + `<div class="card"><h3>Reset career</h3><small>Back to week 1 with three bangers to choose from. Your driving help stays as you set it.</small><div class="row"><button class="${this.sure === 'again' ? 'go' : ''}" data-do="again">${this.sure === 'again' ? 'SURE? IT ALL GOES' : 'RESET CAREER'}</button></div></div>`;
   }

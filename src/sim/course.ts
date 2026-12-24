@@ -96,6 +96,8 @@ export interface Course {
   /** half the size of the place, and how its corners are rounded */
   half: [number, number]; round: number;
   width: number;
+  /** how high the land away from the course stands above it, if it is not to be dunes */
+  open?: (x: number, y: number) => number;
   /** water or mud away from the course, for whoever goes looking for it */
   lakes?: Lake[];
 }
@@ -103,7 +105,7 @@ export interface Course {
 export interface Lake { of: Pool['of']; x: number; y: number; rx: number; ry: number; deep: number; bank: number }
 
 /** Rolling country with a course laid through it, the fence round it on the level */
-export function layCourse({ corners, start, half: [X, Y], round, width, lakes = [] }: Course) {
+export function layCourse({ corners, start, half: [X, Y], round, width, open, lakes = [] }: Course) {
   const marks = survey(corners, start), n = marks.length, few = marks.filter((_, i) => i % 6 === 0);
   const depth = (x: number, y: number) => { const qx = Math.abs(x) - (X - round), qy = Math.abs(y) - (Y - round); return round - (Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0)); };
   const height = (x: number, y: number) => {
@@ -125,7 +127,7 @@ export function layCourse({ corners, start, half: [X, Y], round, width, lakes = 
     const out = side * (q.out || next.out), up = clamp(out + 8, 0, 18), rise = bank * up * (0.1 + 0.0105 * up) * (1 - ease((out - 10) / 14));
     // the open desert: broad dunes that never quite repeat, higher in some places than others
     const dunes = (0.55 + 0.45 * Math.sin(x * 0.021 + 1.3) * Math.cos(y * 0.027)) * hills(x + 14 * Math.sin(y * 0.031), y + 11 * Math.sin(x * 0.037));
-    const wild = sum / weight + Math.max(1.5 * dunes, brim(leg, u));
+    const wild = sum / weight + Math.max(open ? open(x, y) : 1.5 * dunes, brim(leg, u));
     return land * (LAID + lerp(wild, track, Math.max(on, out > 0 ? Math.min(1, bank * 2) * (1 - ease((d - 14) / 12)) : 0)) + rise);
   };
   // a lake stands a little above the land, with a low bank thrown up round it to hold it in

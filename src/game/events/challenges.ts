@@ -1,0 +1,129 @@
+import type { Car } from '../../sim/car';
+import type { EventRules } from '../../sim/events';
+import type { World } from '../../sim/world';
+import { DERBY } from './derby';
+import { EventDef, RED, Run, WHITE, YELLOW } from './event';
+import { EIGHT, LOOP, PIT_BOWL, Place, RATTLESNAKE } from './places';
+import { race } from './race';
+import { fmtLap, headline, row } from './results';
+
+/** 1 to 3, as places are. Anything after that goes home without */
+export const MEDALS = ['GOLD', 'SILVER', 'BRONZE'], NONE = 4;
+/** what it takes: gold, silver, bronze */
+type Marks = [gold: number, silver: number, bronze: number];
+const COLOR = [YELLOW, '#d8dde2', '#d08a4e'], short = (t: number) => (t < 60 ? `${t.toFixed(1)}s` : fmtLap(t).slice(0, -1));
+/** the best medal that `t` is quick enough for */
+const under = (t: number, marks: Marks) => { const i = marks.findIndex((m) => t <= m); return i < 0 ? NONE : i + 1; };
+
+/** You against a clock. The world steps it, and what it is worth so far is always there to be asked for */
+abstract class Challenge implements EventRules {
+  done = false;
+  medal = NONE;
+  /** what to say next, and in what colour */
+  news: [text: string, color: string][] = [];
+  constructor(protected w: World, protected me: Car) {}
+  abstract step(dt: number): void;
+  abstract board(): { title: string; right: string; rows: string[] };
+  /** for the results: what was measured, and how it came out */
+  abstract outcome(): [string, string];
+  protected won(m: number, how = '') { if (m >= this.medal) return; this.medal = m; this.news.push([`${MEDALS[m - 1]}${how}`, COLOR[m - 1]]); }
+}
+
+/** still running after so many seconds, with everybody else trying to stop it */
+class Survive extends Challenge {
+  private marks: Marks;
+  constructor(w: World, me: Car, marks: Marks) { super(w, me); this.marks = marks; }
+  step() {
+    const { w, me, marks } = this;
+    // nobody left to be afraid of
+    if (!me.wrecked) this.won(w.alive.length < 2 ? 1 : NONE - marks.filter((m) => w.time >= m).length);
+    this.done = me.wrecked || this.medal === 1;
+  }
+  private get lasted() { return this.me.wrecked ? this.me.wreckedAt : this.w.time; }
+  board() { return { title: short(this.lasted), right: this.medal < NONE ? MEDALS[this.medal - 1] : '', rows: this.marks.map((m, i) => `${MEDALS[i]} at ${m} seconds`) }; }
+  outcome(): [string, string] { return ['Lasted', short(this.lasted)]; }
+}
+
+/** round and home before the clock says so */
+class Beat extends Challenge {
+  constructor(w: World, me: Car, private marks: Marks) { super(w, me); }
+  step() {
+    const { me, w, marks } = this;
+    if (me.finished) { this.won(under(me.finishTime, marks)); this.done = true; }
+    else if (me.wrecked) this.done = true;
+    else if (w.time > marks[2]) { this.done = true; this.news.push(['OUT OF TIME', RED]); }
+  }
+  private get time() { return this.me.finished ? this.me.finishTime : this.w.time; }
+  board() { return { title: short(this.time), right: this.me.finished ? 'HOME' : `LAP ${Math.min(this.me.laps + 1, this.w.raceLaps)}/${this.w.raceLaps}`, rows: this.marks.map((m, i) => `${this.time > m ? 'gone: ' : ''}${MEDALS[i]} ${short(m)}`) }; }
+  outcome(): [string, string] { return ['Time', this.me.finished ? fmtLap(this.me.finishTime) : 'Not home']; }
+}
+
+/** one lap of somewhere in sections, of which the best is what counts */
+class Hunt extends Challenge {
+  private now = -1; private began = 0;
+  private times: (number | null)[]; private best = '';
+  /** `gold`: what each section has to be done in, s. Silver and bronze are so much slower */
+  constructor(w: World, me: Car, private gold: number[], private slack: [number, number]) { super(w, me); this.times = gold.map(() => null); }
+  private marks(i: number): Marks { return [this.gold[i], this.gold[i] * this.slack[0], this.gold[i] * this.slack[1]]; }
+  step() {
+    const { w, me, times } = this, s = w.arena.sections!, n = w.arena.centerline!.length;
+    if (me.wrecked) { this.done = true; return; }
+    let at = 0;
+    s.forEach((q, j) => { if (me.trackIdx >= q.from) at = j; });
+    if (this.now < 0) { if (at === 0 && me.trackIdx < n * 0.1 && w.progress(me) >= 0) { this.now = 0; this.began = w.time; } return; }
+    // (still on it, or gone backwards)
+    if (at !== (this.now + 1) % s.length) return;
+    const time = (times[this.now] = w.time - this.began), m = under(time, this.marks(this.now)), { name } = s[this.now];
+    if (m < this.medal) this.best = name;
+    this.won(m, `: ${name}`);
+    if (m === NONE) this.news.push([`${name} ${short(time)}: ${short(time - this.marks(this.now)[2])} too slow`, WHITE]);
+    this.now = at; this.began = w.time;
+    if (at === 0 || this.medal === 1) this.done = true;
+  }
+  board() {
+    const i = Math.max(0, this.now), m = this.marks(i);
+    return { title: this.now < 0 ? 'READY' : short(this.w.time - this.began), right: this.medal < NONE ? MEDALS[this.medal - 1] : '',
+      rows: [`${this.w.arena.sections![i].name}: gold ${short(m[0])}, bronze ${short(m[2])}`, ...this.times.flatMap((t, j) => (t === null ? [] : `${this.w.arena.sections![j].name} ${short(t)}${under(t, this.marks(j)) < NONE ? ' ' + MEDALS[under(t, this.marks(j)) - 1] : ''}`))] };
+  }
+  outcome(): [string, string] { return ['Best section', this.best || 'None']; }
+}
+
+const rules = (run: Run) => run.w.event as Challenge;
+/** what they all have in common. `takes` is what has to be done, on the board and as it starts */
+const challenge = (base: EventDef, id: string, label: string, takes: string, make: (w: World, me: Car) => Challenge): EventDef => ({
+  ...base, id, label, spectate: false,
+  setup: ({ w, me }) => { w.event = make(w, me); },
+  intro: ({ say }) => say.push(takes, YELLOW),
+  // there is no winning it, only being good enough
+  news: (e) => e.t === 'finish',
+  tick: (run) => { const c = rules(run); for (const [text, color] of c.news.splice(0)) { run.say.push(text, color); if (color !== WHITE) run.say.flash(text.split(':')[0], 1.6, color); } },
+  medal: (run) => (run.me.left ? NONE : rules(run).medal),
+  results: (run) => {
+    const c = rules(run), won = MEDALS[c.medal - 1], [what, much] = c.outcome();
+    return { title: won ? `${won}!` : run.me.wrecked ? 'WRECKED OUT' : 'NO MEDAL THIS TIME', table: headline(what, much) + c.board().rows.map((r) => row('', r, '')).join(''), again: c.medal === 1 ? 'DO IT AGAIN' : 'TRY AGAIN' };
+  },
+});
+/** a course to yourself */
+const alone = (at: Place, laps: number): EventDef => ({ ...race(at), laps, rivals: undefined, hint: 'R back on track · T tune · Esc menu' });
+
+/** Two minutes in The Pit */
+export const TWO_MINUTES = challenge({ ...DERBY, arena: PIT_BOWL.arena } as EventDef, 'twominutes', 'TWO MINUTES', 'STAY RUNNING FOR TWO MINUTES. HIDING DOES NOT WORK', (w, me) => new Survive(w, me, [120, 75, 40]));
+
+const three = challenge(alone(EIGHT, 2), 'getmehome', 'GET ME HOME', 'TWO LAPS ON THREE WHEELS. THE FOURTH IS IN THE BOOT', (w, me) => new Beat(w, me, [60, 67, 80]));
+/** Round the figure 8 with a front wheel missing */
+export const GET_ME_HOME: EventDef = {
+  ...three,
+  setup: (run) => { const { damage } = run.me; if (damage.wheels.length > 2) { damage.wheelOff[1] = true; damage.updateCrush(); run.me.applyHandling(); } three.setup!(run); },
+};
+/** The desert loop, with nobody in the way */
+export const EGG_TIMER = challenge(alone(LOOP, 2), 'eggtimer', 'EGG TIMER', 'TWO LAPS OF THE DESERT AGAINST THE CLOCK', (w, me) => new Beat(w, me, [98, 107, 120]));
+/** Any one section of Rattlesnake Run */
+export const SECTION_HUNTER = challenge(alone(RATTLESNAKE, 1), 'sectionhunter', 'SECTION HUNTER', 'ONE LAP, SIX SECTIONS. YOUR BEST ONE IS THE ONE THAT COUNTS', (w, me) => new Hunt(w, me, [19.8, 16.4, 24, 20.4, 20.8, 25.8], [1.05, 1.15]));
+
+/** and where each is held */
+export const CHALLENGES: { def: EventDef; at: Place; blurb: string }[] = [
+  { def: TWO_MINUTES, at: PIT_BOWL, blurb: 'Stay running that long with everybody after you' },
+  { def: GET_ME_HOME, at: EIGHT, blurb: 'Two laps against the clock with a front wheel missing' },
+  { def: EGG_TIMER, at: LOOP, blurb: 'Two laps against the clock, on your own' },
+  { def: SECTION_HUNTER, at: RATTLESNAKE, blurb: 'One lap, and only your best section counts' },
+];

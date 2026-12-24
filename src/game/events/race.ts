@@ -11,7 +11,7 @@ const SKILL = [0.95, 0.8, 0.6, 0.4, 0.2];
 /** First home over so many laps. Laps aim for two to three minutes on a track, about five on a long course */
 export function race(at: Place): EventDef {
   const track: EventDef = {
-    id: 'race', label: `RACE: ${at.title}`, mode: 'track', arena: at.arena, laps: at.laps, rivals: { count: 7 }, ai: at === EIGHT ? Figure8Profile : RaceProfile, aiFor: (m) => (m.monster?.tracks ? RoughProfile : undefined), reset: 'track', spectate: true,
+    id: 'race', label: `RACE: ${at.title}`, mode: 'track', arena: at.arena, laps: at.laps, rivals: { count: 7 }, ai: at.crosses ? Figure8Profile : RaceProfile, aiFor: (m) => (m.monster?.tracks ? RoughProfile : undefined), reset: 'track', spectate: true,
     hint: 'R back on track · T tune · Z/X zoom · Esc menu',
     intro: ({ w, say }) => say.push(`${w.arena.name.toUpperCase()}: ${w.raceLaps} LAPS. GO ON GREEN`, WHITE),
     results: raceResults,

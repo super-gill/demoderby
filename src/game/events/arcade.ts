@@ -1,5 +1,6 @@
 import { CARAVAN, CarModel, DOT, MONSTER_TRUCK, PLAYER_MODELS, RACING_DOT, RACING_TANK, RACING_TANKS, TANKS, TROPHY_TRUCK } from '../../sim/data';
 import { EVERYTHING, Kind, kindOf } from '../../sim/garage';
+import { CHALLENGES } from './challenges';
 import { DERBY } from './derby';
 import { drive } from './drive';
 import type { EventDef } from './event';
@@ -36,7 +37,7 @@ export const LAST: Game = { id: 'derby', title: 'DERBY', blurb: 'Last one runnin
 export const SHOW: Game = { id: 'show', title: 'STUNT SHOW', blurb: 'Air, flips and wheelies for points, against the clock', alone: true, tows: true, event: (at) => show(at, scrap(at)) };
 export const LEAP: Game = { id: 'jump', title: 'BIG JUMP', blurb: 'Clear the cars and more go in. Three misses and you are out', ...only(JUMP), alone: true, event: () => BIG_JUMP };
 export const DASH: Game = { id: 'sprint', title: 'SPRINT', blurb: 'Side by side, three rounds to the title', ...only(SPRINT_LANES), event: () => SPRINT_RACE };
-export const GAMES: Game[] = [DRIVE, RACE, LAST, SHOW, LEAP, DASH];
+export const GAMES: Game[] = [DRIVE, RACE, LAST, SHOW, LEAP, DASH, ...CHALLENGES.map(({ def, at, blurb }): Game => ({ id: def.id, title: def.label, blurb, ...only(at), alone: !def.rivals, event: () => def }))];
 
 export interface Choice { model: CarModel; at: Place; game: Game; crowd: Crowd; towing: boolean }
 

@@ -106,8 +106,9 @@ export function buildScenery(t: Tris, a: Arena) {
     t.rod([p.x, p.y, z - 0.2], [p.x, p.y, z + 2], 0.07, pack([232, 228, 218]));
     t.quad([p.x, p.y, z + 2], [p.x - 0.8, p.y + 0.12, z + 1.88], [p.x - 0.8, p.y + 0.12, z + 1.42], [p.x, p.y, z + 1.36], col);
   });
-  if (a.sections) buildGate(t, a);
-  for (let n = 0; n < (b.maxX - b.minX > 420 ? 1100 : 420); n++) {
+  if (a.sections || a.dug) buildGate(t, a);
+  if (a.dug) buildDigger(t, a, a.dug);
+  for (let n = 0; n < (b.maxX - b.minX > 420 ? 1100 : a.dug ? 150 : 420); n++) {
     const p = { x: b.minX + rng.next() * (b.maxX - b.minX), y: b.minY + rng.next() * (b.maxY - b.minY) };
     if (!a.inside(p, 2) || distToLine(a.centerline!, p).d < a.trackWidth! / 2 + 2.5) continue;
     const z = groundAt(a, p), r = 0.3 + rng.next() * 0.55, green: RGB = a.moor ? mix([82, 98, 44], [116, 88, 92], rng.next()) : mix([112, 116, 62], [150, 128, 78], rng.next());
@@ -129,7 +130,7 @@ function buildGate(t: Tris, a: Arena) {
 }
 
 /** A stack of red rock standing on its own: bands of different stone, each set back a little and worn out of round */
-export function buildRock(t: Tris, p: Vec, r: number, z: number, moor = false) {
+export function buildRock(t: Tris, p: Vec, r: number, z: number, moor = false, dug = false) {
   const n = r > 6 ? 18 : 9, tall = (moor ? 0.42 : 1) * (r > 6 ? 17 + r * 0.4 : r * (2 + 1.4 * Math.abs(Math.sin(p.x * 3.1 + p.y))));
   // the lowest band leans in a little from the edge of what is solid, so nothing drives through what it can see
   const bands: [number, number, RGB][] = [[1, -0.12, [0, 0, 0]], [0.95, 0.14, [150, 84, 52]], [0.86, 0.2, [190, 116, 72]], [0.84, 0.5, [164, 92, 56]], [0.78, 0.55, [204, 132, 84]], [0.8, 0.82, [172, 98, 60]], [0.7, 0.86, [196, 126, 80]], [0.62, 1, [180, 106, 66]]];
@@ -140,17 +141,41 @@ export function buildRock(t: Tris, p: Vec, r: number, z: number, moor = false) {
   let last = ring(0);
   for (let k = 1; k < bands.length; k++) {
     const next = ring(k), under = last;
-    for (let i = 0; i < n; i++) { const j = (i + 1) % n, lit = 0.82 + 0.26 * Math.cos((i / n) * Math.PI * 2 - 2.4); t.quad(under[i], under[j], next[j], next[i], pack(moor ? granite(bands[k][2]) : bands[k][2], lit), PLAIN); }
+    for (let i = 0; i < n; i++) { const j = (i + 1) % n, lit = 0.82 + 0.26 * Math.cos((i / n) * Math.PI * 2 - 2.4); t.quad(under[i], under[j], next[j], next[i], pack(moor ? granite(bands[k][2]) : dug ? sandstone(bands[k][2]) : bands[k][2], lit), PLAIN); }
     last = next;
   }
-  t.fan(last, pack(moor ? [140, 142, 130] : [206, 142, 96]), PLAIN);
+  t.fan(last, pack(moor ? [140, 142, 130] : dug ? [226, 198, 146] : [206, 142, 96]), PLAIN);
+}
+
+/** the side of a quarry, step by step: how far back, how high, m, and the colour of what is under it */
+const CUT: [number, number, RGB][] = [[0.6, 0, [0, 0, 0]], [0.9, 1.9, [198, 160, 104]], [1, 2.3, [150, 112, 70]], [1.3, 4.4, [216, 182, 126]], [5, 4.5, [204, 172, 118]], [5.3, 6.6, [186, 148, 96]], [5.4, 7, [146, 108, 68]], [5.7, 9, [222, 190, 136]], [9.5, 9.1, [204, 172, 118]], [9.8, 11.4, [196, 158, 102]], [10.1, 13.4, [226, 196, 142]], [18, 13.8, [150, 146, 92]]];
+/** red desert stone, as pale stone out of a quarry */
+const sandstone = (c: RGB): RGB => { const k = (c[0] + c[1] + c[2]) / 3; return [k * 1.62, k * 1.36, k * 0.96]; };
+
+/** a digger, parked where it stopped being worth it */
+function buildDigger(t: Tris, a: Arena, at: Vec) {
+  const z = groundAt(a, at), turn = 0.5, c = Math.cos(turn), s = Math.sin(turn), W = (x: number, y: number, h: number): P3 => [at.x + x * c - y * s, at.y + x * s + y * c, z + h];
+  const yellow = pack([236, 176, 32]), shade = pack([200, 144, 24]), dark = pack([40, 40, 42]), glass = pack([70, 88, 96]), steel = pack([120, 118, 112]);
+  for (const y of [-1.25, 1.25]) { t.box(W, -2.1, 2.1, y - 0.35, y + 0.35, -0.2, 0.75, dark); t.box(W, -1.7, 1.7, y - 0.37, y + 0.37, 0.15, 0.45, steel); }
+  t.box(W, -2.4, 1.5, -1.35, 1.35, 0.9, 1.7, yellow); t.box(W, -2.45, -1, -1.3, 1.3, 1.7, 2.3, shade);
+  t.box(W, 0.1, 1.55, 0.35, 1.35, 1.7, 3.1, glass); t.box(W, 0, 1.6, 0.3, 1.4, 3.1, 3.22, yellow);
+  t.rod(W(1.2, -0.3, 1.5), W(3.6, -0.3, 4.6), 0.42, yellow); t.rod(W(3.6, -0.3, 4.6), W(5.7, -0.3, 3.9), 0.4, yellow); t.rod(W(5.7, -0.3, 3.9), W(6.3, -0.3, 1.4), 0.32, shade);
+  t.rod(W(2, -0.3, 1.8), W(3.9, -0.3, 4), 0.14, steel); t.rod(W(4.2, -0.3, 4.75), W(5.9, -0.3, 3.4), 0.13, steel);
+  t.box(W, 5.7, 6.7, -0.85, 0.25, 0.5, 1.5, dark);
 }
 
 /** Red rock standing behind one length of wall, `deep` metres back. Its shape comes from where it is, so neighbours meet. */
-export function buildCliff(t: Tris, back: (d: number, u: number) => Vec, long: number, z: number, deep: number, moor = false) {
+export function buildCliff(t: Tris, back: (d: number, u: number) => Vec, long: number, z: number, deep: number, moor = false, dug = false) {
   const n = Math.max(1, Math.round(long / 5)), seed = (p: Vec, k: number) => { const q = Math.sin(p.x * 12.9898 + p.y * 78.233 + k * 37.719) * 43758.5453; return q - Math.floor(q); };
   // level by level: how far back, how high, and what colour the band below it is
-  const bands: [number, number, RGB][] = [[0.6, 0, [0, 0, 0]], [1.1, 0.32, [150, 84, 52]], [2, 0.42, [186, 112, 70]], [2.4, 0.72, [164, 92, 56]], [3.4, 0.8, [200, 128, 82]], [3.8, 1, [172, 98, 60]], [16, 1.04, [190, 124, 80]]];
+  const bands: [number, number, RGB][] = dug ? CUT : [[0.6, 0, [0, 0, 0]], [1.1, 0.32, [150, 84, 52]], [2, 0.42, [186, 112, 70]], [2.4, 0.72, [164, 92, 56]], [3.4, 0.8, [200, 128, 82]], [3.8, 1, [172, 98, 60]], [16, 1.04, [190, 124, 80]]];
+  if (dug) {
+    // cut by machine: the same height all along, and level on top of every step
+    const face = (i: number) => bands.map(([d, h], k): P3 => { const p = back(deep + d + (k ? (seed(back(deep, i / n), k) - 0.5) * 0.5 : 0), i / n); return [p.x, p.y, z - 0.1 + h]; });
+    let a = face(0);
+    for (let i = 1; i <= n; i++) { const b = face(i); for (let k = 1; k < bands.length; k++) t.quad(a[k - 1], b[k - 1], b[k], a[k], pack(bands[k][2], 0.94 + 0.12 * seed(back(deep, (i - 0.5) / n), k)), PLAIN); a = b; }
+    return;
+  }
   const column = (i: number): P3[] => {
     const root = back(deep, i / n), tall = 5.5 + 5 * Math.pow(0.5 + 0.5 * Math.sin(root.x * 0.045 + 1.7 * Math.sin(root.y * 0.05)), 1.5) + seed(root, 9) * 2.2;
     return bands.map(([d, h], k) => { const p = back(deep + d + (k && k < 6 ? (seed(root, k) - 0.5) * 1.5 : 0), i / n); return [p.x, p.y, z - 0.1 + tall * h]; });

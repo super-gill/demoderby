@@ -185,6 +185,13 @@ export function softDirt(b: ReturnType<typeof boundsOf>, jumps: Jump[], soft: nu
     return soft * Math.max(0, c);
   });
 }
+/** soft dirt over ground with a shape of its own, on a grid that fits inside that one's, clear of the ramps */
+export function softOver(base: Terrain, jumps: Jump[], soft: number, clear: (x: number, y: number) => number): Terrain {
+  if (!soft) return base;
+  const { x0, y0, nx, ny, cell } = base, fine = 2;
+  const foot = (j: Jump, x: number, y: number) => { const s = (x - j.p.x) * j.dir.x + (y - j.p.y) * j.dir.y, q = Math.abs((y - j.p.y) * j.dir.x - (x - j.p.x) * j.dir.y) - j.width / 2, end = (j.flat ?? 0) + j.down; return Math.hypot(Math.max(0, -j.up - s, s - end), Math.max(0, q - (j.side ? j.height / j.side : 0))) - 0.2; };
+  return new SoftGround(x0, y0, (nx - 1) * fine + 1, (ny - 1) * fine + 1, cell / fine, (x, y) => soft * Math.max(0, jumps.reduce((c, j) => Math.min(c, foot(j, x, y)), Math.min(1, clear(x, y)))), base);
+}
 /** how far off the course the sand is at its softest, m, and how soft the course itself is beside that, being driven on all the time */
 const VERGE = 3, PACKED = 0.5;
 /** Soft sand laid over ground with a shape of its own, on a grid that fits inside that one's so that both have the same corners. `clear`: how far in from anything hard, m */

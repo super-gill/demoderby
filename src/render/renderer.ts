@@ -323,7 +323,7 @@ export class Renderer extends Scene {
     t.reset();
     for (const { wall, pts } of this.walls) { const c = rgb(wall.color); t.prism(pts, 0, wall.height, pack(c), pack(mix(c, [255, 255, 255], 0.15))); }
     this.buildBanks(t);
-    for (const p of arena.posts) if (p.kind === 'rock') buildRock(t, p.p, p.r, groundAt(arena, p.p), arena.moor); else this.buildPost(t, p.p, p.r, p.kind);
+    for (const p of arena.posts) if (p.kind === 'rock') buildRock(t, p.p, p.r, groundAt(arena, p.p), arena.moor, !!arena.dug); else this.buildPost(t, p.p, p.r, p.kind);
     for (const j of arena.jumps ?? []) this.buildHump(t, j);
     if (arena.desert) buildScenery(t, arena);
     if (arena.room) buildFittings(t, arena);
@@ -456,7 +456,7 @@ export class Renderer extends Scene {
       };
       if (this.arena.desert) {
         const a = (d: number) => back(w.a, before, d), b = (d: number) => back(w.b, after, d);
-        buildCliff(t, (d, u) => { const p = a(d), q = b(d); return { x: p.x + (q.x - p.x) * u, y: p.y + (q.y - p.y) * u }; }, Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y), bank!.height, deep, this.arena.moor);
+        buildCliff(t, (d, u) => { const p = a(d), q = b(d); return { x: p.x + (q.x - p.x) * u, y: p.y + (q.y - p.y) * u }; }, Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y), bank!.height, deep, this.arena.moor, !!this.arena.dug);
         this.seatRuns.push({ from, n: t.n - from, a: w.a, dir: w.n });
         continue;
       }

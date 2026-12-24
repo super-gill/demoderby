@@ -1,4 +1,4 @@
-import { BAJA_BUG, BEACH_BUGGY, BUGGY, CAR_MODELS, CarModel, STADIUM_TRUCK, TRUGGY, modelHandling } from '../../sim/data';
+import { BAJA_BUG, BEACH_BUGGY, BUGGIES, BUGGY, CAR_MODELS, CarModel, LIGHT_BUGGY, LONG_BUG, SHORT_TRUGGY, STADIUM_TRUCK, STIFF_STADIUM, TRUGGIES, TRUGGY, modelHandling } from '../../sim/data';
 import { DEFAULT_LOADOUT, Loadout, PartSlot } from '../../sim/damage';
 import type { Handling } from '../../sim/types';
 import { PREP_SLOTS } from '../prep';
@@ -62,7 +62,7 @@ export const FAMILIES: Record<Family, { name: string; slots: Slot[] }> = {
   buggy: { name: 'buggies and truggies', slots: RANGES.buggy.map(([id, label]) => ({ id, label, graded: true })) },
 };
 /** null: nobody makes anything for it yet */
-export const familyOf = (m: CarModel): Family | null => (CAR_MODELS.includes(m) ? 'banger' : [BUGGY, BAJA_BUG, BEACH_BUGGY, TRUGGY, STADIUM_TRUCK].includes(m) ? 'buggy' : null);
+export const familyOf = (m: CarModel): Family | null => (CAR_MODELS.includes(m) ? 'banger' : [...BUGGIES, ...TRUGGIES].includes(m) ? 'buggy' : null);
 export const fits = (p: Part, m: CarModel) => p.family === familyOf(m);
 
 /** what is in a slot now, or nothing if it is as it left the factory */
@@ -110,6 +110,6 @@ export const SHOPS: Shop[] = [
   { id: 'halfpenny', name: 'Halfpenny Speed Shop', address: 'halfpenny-speed.mud/GO-FASTER', line: '*** WE PUT THE BANG IN BANGER ***', look: 'flames', sells: [car('jackal', 600, '#1d1d22')], parts: [...stock('banger', 'power', 'cooling'), ...stock('prep', 'engineTune', 'radiator')] },
   { id: 'grubb', name: 'Grubb & Daughters', address: 'grubb-and-daughters.mud/trade-counter', line: 'Trade counter. Steel by the yard, advice by the hour.', look: 'trade', sells: [car('ox', 720, '#e8e2d0'), car('bison', 760, '#3fa34d'), car('hauler', 620, '#e8e2d0')], parts: [...stock('banger', 'strength'), ...stock('prep', 'plating', 'cage', 'bullBar', 'fuelCell', 'stripped')] },
   { id: 'plumley', name: 'Plumley Motors', address: 'plumleymotors.mud/family', line: 'Sensible motoring for sensible people since 1961.', look: 'brochure', sells: [car('pip', 450, '#2e6fd8'), car('longhorn', 560, '#e8e2d0'), car('mule', 580, '#1aa3a3')], parts: [...stock('banger', 'grip', 'springs', 'brakes'), ...stock('prep', 'tyres')] },
-  { id: 'goblin', name: 'Dune Goblin', address: 'dunegoblin.mud/shed', line: 'back in 10 mins (gone surfing)', look: 'surf', sells: [{ model: BUGGY, price: 1500, paint: '#e8b21c' }, { model: BAJA_BUG, price: 1500, paint: '#3fa34d' }, { model: BEACH_BUGGY, price: 1500, paint: '#c94f8a' }], parts: stock('buggy', 'grip', 'springs', 'skids') },
-  { id: 'badpenny', name: 'Bad Penny Racing', address: 'badpennyracing.mud/results', line: 'Second is a word for people without excuses.', look: 'trade', sells: [{ model: TRUGGY, price: 2000, paint: '#c0392b' }, { model: STADIUM_TRUCK, price: 2000, paint: '#e8b21c' }], parts: stock('buggy', 'power', 'brakes', 'strength') },
+  { id: 'goblin', name: 'Dune Goblin', address: 'dunegoblin.mud/shed', line: 'back in 10 mins (gone surfing)', look: 'surf', sells: [{ model: BUGGY, price: 1500, paint: '#e8b21c' }, { model: BAJA_BUG, price: 1500, paint: '#3fa34d' }, { model: BEACH_BUGGY, price: 1500, paint: '#c94f8a' }, { model: LIGHT_BUGGY, price: 1500, paint: '#2e6fd8' }, { model: LONG_BUG, price: 1500, paint: '#7a4a2a' }], parts: stock('buggy', 'grip', 'springs', 'skids') },
+  { id: 'badpenny', name: 'Bad Penny Racing', address: 'badpennyracing.mud/results', line: 'Second is a word for people without excuses.', look: 'trade', sells: [{ model: TRUGGY, price: 2000, paint: '#c0392b' }, { model: STADIUM_TRUCK, price: 2000, paint: '#e8b21c' }, { model: SHORT_TRUGGY, price: 2000, paint: '#4a4f5c' }, { model: STIFF_STADIUM, price: 2000, paint: '#1aa3a3' }], parts: stock('buggy', 'power', 'brakes', 'strength') },
 ];

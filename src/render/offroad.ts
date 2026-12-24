@@ -301,8 +301,78 @@ function hotrodTrim(k: Kit) {
   for (const s of [-1, 1]) T.box(W, -hl - 0.03, -hl + 0.03, s * 0.36 - 0.06, s * 0.36 + 0.06, zt - 0.34, zt - 0.22, wreck ? black : pack([220, 30, 26]));
 }
 
+/** the small one: a pointed nose, a panel each side of the seat and a flat roof on stalks with a fin down the back of it */
+function midgeTrim(k: Kit) {
+  const { T, W, m, hl, hw, zs, zt, zr, tube, black, body, white, c } = k, cf = m.cabinFront, cr = m.cabinRear;
+  skidPlate(k, 0.24);
+  arches(k, 0.1, [0.38, 0.46], { band: false, from: 0.2, to: 0.8, out: 0.13 });
+  for (const s of [-1, 1]) {
+    // pods down the sides, cut off square in front of the back wheels
+    T.box(W, cr + 0.1, cf - 0.1, s * (hw + 0.06) - 0.14, s * (hw + 0.06) + 0.14, zs - 0.02, zs + 0.26, body);
+    T.quad(W(cf - 0.12, s * (hw + 0.21), zs + 0.06), W(cr + 0.12, s * (hw + 0.21), zs + 0.06), W(cr + 0.12, s * (hw + 0.21), zs + 0.14), W(cf - 0.12, s * (hw + 0.21), zs + 0.14), white);
+    T.rod(W(cr + 0.05, s * (hw - 0.22), zr - 0.08), W(-hl + 0.05, s * 0.3, zs + 0.18), 0.06, tube);
+  }
+  T.rod(W(-hl + 0.05, -0.3, zs + 0.18), W(-hl + 0.05, 0.3, zs + 0.18), 0.06, tube);
+  T.quad(W(cf - 0.28, -0.36, zr + 0.07), W(cf - 0.28, 0.36, zr + 0.07), W(cr - 0.22, 0.42, zr + 0.13), W(cr - 0.22, -0.42, zr + 0.13), body);
+  T.quad(W(cf - 0.5, -0.12, zr + 0.095), W(cf - 0.5, 0.12, zr + 0.095), W(cr - 0.2, 0.12, zr + 0.145), W(cr - 0.2, -0.12, zr + 0.145), white);
+  T.box(W, cr - 0.42, cr + 0.16, -0.02, 0.02, zr + 0.12, zr + 0.38, body);
+  for (const y of [-0.15, 0.15]) lamp(k, hl - 0.18, y, zt - 0.1, 0.07);
+  if (c.damage.engine > 0) T.box(W, -hl + 0.02, -hl + 0.08, -0.16, 0.16, zs + 0.24, zs + 0.34, black);
+}
+/** a bug with a longer back: a rack on the roof, a board down each side, and two pipes curling in behind like pincers */
+function earwigTrim(k: Kit) {
+  const { T, W, m, hl, hw, zs, zt, zr, tube, white, black, alloy, wreck, c } = k, front = c.wheelBase(0).x, cf = m.cabinFront, cr = m.cabinRear;
+  arches(k, 0.15, [0.4, 0.46], { band: false, from: 0.12, to: 0.9, out: 0.15 });
+  if (c.damage.attached('bumperF')) for (const z of [zs + 0.05, zs + 0.24]) T.rod(W(hl + 0.13, -0.5, z), W(hl + 0.13, 0.5, z), 0.07, tube);
+  if (c.damage.attached('bonnet')) for (const s of [-1, 1]) { const x = front + 0.46, y = s * 0.4, z = zt - 0.06; drum(T, W(x, y, z), [0, 1, 0], [0, 0, 1], [1, 0, 0], 0.13, 0.07, black, wreck ? black : pack([255, 244, 196]), wreck ? black : pack([255, 250, 224]), 12); }
+  tailEngine(k);
+  for (const s of [-1, 1]) {
+    const p = [[-hl + 0.3, 0.5, zs + 0.12], [-hl - 0.1, 0.62, zs + 0.2], [-hl - 0.42, 0.5, zs + 0.34], [-hl - 0.6, 0.2, zs + 0.46]];
+    for (let q = 0; q < 3; q++) T.rod(W(p[q][0], s * p[q][1], p[q][2]), W(p[q + 1][0], s * p[q + 1][1], p[q + 1][2]), 0.13 - q * 0.025, alloy);
+    T.box(W, cr + 0.3, cf + 0.05, s * (hw + 0.09) - 0.1, s * (hw + 0.09) + 0.1, zs - 0.03, zs + 0.03, black);
+  }
+  if (c.damage.attached('roof')) {
+    for (const s of [-1, 1]) T.rod(W(cf - 0.45, s * 0.46, zr + 0.12), W(cr + 0.35, s * 0.46, zr + 0.12), 0.045, tube);
+    for (let q = 0; q < 5; q++) { const x = cf - 0.5 - q * ((cf - cr - 0.9) / 4); T.rod(W(x, -0.46, zr + 0.12), W(x, 0.46, zr + 0.12), 0.035, tube); }
+    lightBar(k, 3);
+  }
+  band(k, 0.12, 0.19, white); band(k, 0.23, 0.26, white);
+}
+/** no wing and no lights: a fin of a bonnet, bare front wheels, and two stacks standing up out of the back */
+function jackdawTrim(k: Kit) {
+  const { T, W, m, hl, hw, zs, zt, zr, tube, alloy, black, white, body } = k, cr = m.cabinRear, cf = m.cabinFront;
+  skidPlate(k, 0.36);
+  arches(k, 0.24, [0.5, 0.58], { band: false, from: 0.35, to: 0.9, only: [0] });
+  for (const s of [-1, 1]) {
+    T.rod(W(cr, s * 0.5, zr - 0.05), W(-hl + 0.42, s * 0.52, zr - 0.2), 0.075, tube); T.rod(W(-hl + 0.42, s * 0.52, zr - 0.2), W(-hl + 0.02, s * 0.42, zs + 0.14), 0.075, tube);
+    T.rod(W(cr - 0.3, s * 0.3, zt - 0.02), W(cr - 0.52, s * 0.34, zr + 0.3), 0.13, alloy); T.rod(W(cr - 0.52, s * 0.34, zr + 0.3), W(cr - 0.7, s * 0.34, zr + 0.36), 0.13, black);
+    // a wedge behind each door, dark, like a folded wing
+    T.tri(W(cr + 0.5, s * (hw + 0.02), zt - 0.02), W(cr - 0.75, s * (hw + 0.12), zt + 0.12), W(cr - 0.3, s * (hw + 0.05), zs + 0.06), black);
+    T.tri(W(cr + 0.38, s * (hw + 0.03), zt - 0.05), W(cr - 0.55, s * (hw + 0.13), zt + 0.05), W(cr - 0.24, s * (hw + 0.07), zs + 0.18), body);
+  }
+  T.rod(W(-hl + 0.42, -0.52, zr - 0.2), W(-hl + 0.42, 0.52, zr - 0.2), 0.075, tube);
+  if (k.c.damage.attached('bonnet')) for (const s of [-1, 1]) lamp(k, hl - 0.16, s * 0.34, zt - 0.27, 0.075);
+  if (k.c.damage.attached('roof')) T.box(W, cr + 0.12, cf - m.rakeFront - 0.1, -0.05, 0.05, zr + 0.02, zr + 0.16, white);
+  slash(k, 0.5, 0.1, 0.24, white);
+}
+/** put together out of what there was: a wing off something green, a door off something else, planks for a bed and a spare on the roof */
+function bodgerTrim(k: Kit) {
+  const { T, W, m, c, hl, hw, zs, zt, zr, R, tube, white, black, alloy, wreck } = k, cr = m.cabinRear, cf = m.cabinFront, d = c.damage;
+  const odd = (q: RGB) => pack(mix(q, [40, 36, 32], wreck ? 0.65 : 0.12)), green = odd([92, 132, 84]), rust = odd([150, 82, 48]), wood = odd([158, 112, 66]);
+  arches({ ...k, body: green }, 0.18, [0.5, 0.54], { band: false, out: 0.18, only: [0] }); arches({ ...k, body: rust }, 0.18, [0.5, 0.54], { band: false, out: 0.18, only: [1] });
+  skidPlate(k, 0.5);
+  if (door(c, 1)) T.quad(W(cf - 0.04, hw + 0.014, zs + 0.04), W(cr + 0.1, hw + 0.014, zs + 0.04), W(cr + 0.1, hw + 0.014, zt - 0.04), W(cf - 0.04, hw + 0.014, zt - 0.04), odd([210, 206, 190]));
+  // crosses of tape, and a number nobody finished painting
+  for (const s of [-1, 1]) if (door(c, s)) for (const e of [-1, 1]) T.quad(W(0.18, s * (hw + 0.02), zs + 0.24 - e * 0.14), W(0.12, s * (hw + 0.02), zs + 0.24 - e * 0.14), W(-0.24, s * (hw + 0.02), zs + 0.24 + e * 0.14), W(-0.18, s * (hw + 0.02), zs + 0.24 + e * 0.14), black);
+  if (d.attached('boot')) for (const s of [-1, 1]) for (const z of [0.02, 0.17]) T.box(W, -hl + 0.12, cr - 0.12, s * (hw - 0.05) - 0.025, s * (hw - 0.05) + 0.025, zt + z, zt + z + 0.11, wood);
+  T.rod(W(cr - 0.08, -0.56, zt - 0.1), W(cr - 0.08, -0.56, zr + 0.04), 0.08, tube); T.rod(W(cr - 0.08, 0.56, zt - 0.1), W(cr - 0.08, 0.56, zr + 0.04), 0.08, tube); T.rod(W(cr - 0.08, -0.56, zr + 0.04), W(cr - 0.08, 0.56, zr + 0.04), 0.08, tube);
+  if (d.attached('roof')) drum(T, W(cr + 0.42, 0.04, zr + 0.1), [1, 0, 0], [0, 1, 0], [0, 0, 1], R * 0.92, 0.12, black, pack([38, 38, 40]), alloy, 14);
+  T.rod(W(cr - 0.16, -0.5, zt - 0.2), W(cr - 0.16, -0.5, zr + 0.3), 0.12, rust);
+  if (d.attached('bonnet')) { lamp(k, hl - 0.02, 0.5, zs + 0.36, 0.1); T.box(W, hl - 0.34, hl + 0.02, -0.62, -0.38, zs + 0.27, zs + 0.45, black); T.quad(W(hl - 0.45, -0.09, zt + 0.012), W(hl - 0.45, 0.09, zt + 0.012), W(cf + 0.12, 0.09, zt + 0.02), W(cf + 0.12, -0.09, zt + 0.02), white); }
+}
+
 /** by its own name if it has something of its own, otherwise by what sort of thing it is */
-const TRIMS: Record<string, (k: Kit) => void> = { nora: noraTrim, barry: barryTrim, grandad: grandadTrim, raid: raidTrim, trike: trikeTrim, hotrod: hotrodTrim, trophy: trophyTrim, buggy: buggyTrim, truggy: truggyTrim, bug: bugTrim, beach: beachTrim, stadium: stadiumTrim };
+const TRIMS: Record<string, (k: Kit) => void> = { midge: midgeTrim, earwig: earwigTrim, jackdaw: jackdawTrim, bodger: bodgerTrim, nora: noraTrim, barry: barryTrim, grandad: grandadTrim, raid: raidTrim, trike: trikeTrim, hotrod: hotrodTrim, trophy: trophyTrim, buggy: buggyTrim, truggy: truggyTrim, bug: bugTrim, beach: beachTrim, stadium: stadiumTrim };
 
 /** whatever is bolted on over the plain body of this kind of vehicle. False if there is nothing here for it */
 export function buildTrim(T: Tris, c: Car, V: Put, zr: number) {
