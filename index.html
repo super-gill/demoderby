@@ -5217,12 +5217,121 @@
     }
   };
 
-  // src/sim/solid.ts
+  // src/sim/squash.ts
+  var NX = 13;
+  var NY = 5;
+  var MIN_CABIN = 0.1;
+  var MIN_BODY = 0.42;
+  var Squash = class {
+    constructor(hl, hw) {
+      this.hl = hl;
+      this.hw = hw;
+      this.cabin = new Array(NX * NY).fill(1);
+      this.body = new Array(NX * NY).fill(1);
+      /** set once the car has been reported as flattened */
+      this.flat = false;
+    }
+    sample(g, x, y) {
+      const u = clamp((x / this.hl + 1) / 2, 0, 1) * (NX - 1), v = clamp((y / this.hw + 1) / 2, 0, 1) * (NY - 1);
+      const i = Math.min(NX - 2, Math.floor(u)), j = Math.min(NY - 2, Math.floor(v)), fu = u - i, fv = v - j;
+      const at2 = (a, b) => g[b * NX + a];
+      return (at2(i, j) * (1 - fu) + at2(i + 1, j) * fu) * (1 - fv) + (at2(i, j + 1) * (1 - fu) + at2(i + 1, j + 1) * fu) * fv;
+    }
+    cabinAt(x, y) {
+      return this.sample(this.cabin, x, y);
+    }
+    bodyAt(x, y) {
+      return this.sample(this.body, x, y);
+    }
+    /** height of a point on the car once squashed; waist is the shoulder line where the cabin starts */
+    warp(x, y, z, waist) {
+      const b = this.bodyAt(x, y);
+      return z <= waist ? z * b : waist * b + (z - waist) * this.cabinAt(x, y);
+    }
+    /** push the metal down around a point by up to `dc` of the cabin and `db` of the body; returns the average lost */
+    press(x, y, dc, db) {
+      let c = 0, b = 0;
+      for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+        const gx = (i / (NX - 1) * 2 - 1) * this.hl, gy = (j / (NY - 1) * 2 - 1) * this.hw;
+        const w = Math.min(1, 1.6 * Math.exp(-((gx - x) ** 2) / 0.8 - (gy - y) ** 2 / 0.8));
+        if (w < 0.04) continue;
+        const k = j * NX + i;
+        const c1 = Math.max(MIN_CABIN, this.cabin[k] - dc * w), b1 = Math.max(MIN_BODY, this.body[k] - db * w);
+        c += this.cabin[k] - c1;
+        b += this.body[k] - b1;
+        this.cabin[k] = c1;
+        this.body[k] = b1;
+      }
+      return { cabin: c / (NX * NY), body: b / (NX * NY) };
+    }
+    /** 0 = untouched, 1 = pancake */
+    get amount() {
+      let c = 0, b = 0;
+      for (let k = 0; k < NX * NY; k++) {
+        c += 1 - this.cabin[k];
+        b += 1 - this.body[k];
+      }
+      return clamp((c / (1 - MIN_CABIN) * 0.55 + b / (1 - MIN_BODY) * 0.45) / (NX * NY), 0, 1);
+    }
+  };
   var SHELL = 0.6;
+  var CLEAR = 0.15;
+  var PACKED2 = 0.15;
+  var frameTop = (m, b) => Math.max(m.rideHeight + PACKED2, (m.rideHeight + m.bodyHeight) * Math.min(1, b / SHELL));
+  var folded = (b) => clamp((1 - b) / (1 - SHELL), 0, 1);
+  function settled(c, x, y, z) {
+    const m = c.model, sq = c.damage.squash, waist = m.rideHeight + m.bodyHeight;
+    if (!sq) return z;
+    if (!c.damage.structure.tubes) return sq.warp(x, y, z, waist);
+    const b = sq.bodyAt(x, y), top = frameTop(m, b) - CLEAR * folded(b);
+    return z > waist ? top + (z - waist) * sq.cabinAt(x, y) : z > m.rideHeight ? m.rideHeight + (z - m.rideHeight) * (top - m.rideHeight) / m.bodyHeight : z;
+  }
+  function jointAt(c, x, y, z) {
+    const m = c.model, sq = c.damage.squash, waist = m.rideHeight + m.bodyHeight;
+    if (!sq || z <= m.rideHeight) return z;
+    const b = sq.bodyAt(x, y), top = Math.max(m.rideHeight + PACKED2, frameTop(m, b) - 0.07 * folded(b));
+    return z > waist ? top + (z - waist) * sq.cabinAt(x, y) : m.rideHeight + (z - m.rideHeight) * (top - m.rideHeight) / m.bodyHeight;
+  }
+  var ease = (t) => {
+    const k = clamp(t, 0, 1);
+    return k * k * (3 - 2 * k);
+  };
+  function cabinShare(c, x, y) {
+    const m = c.model;
+    const f = (m.cabinFront - x) / Math.max(0.15, m.cabinRear < m.cabinFront ? m.rakeFront : 1);
+    const r = (x - m.cabinRear) / Math.max(0.15, m.rakeRear);
+    const s = (m.width / 2 - m.cabinInset - Math.abs(y)) / 0.2;
+    return ease(Math.min(f, r, s));
+  }
+  function carTop(c, x, y) {
+    const e = c.ext;
+    const edge = Math.min(e.front - x, x + e.rear, e.right - y, y + e.left);
+    if (edge <= 0) return 0;
+    const m = c.model, sq = c.damage.squash;
+    const waist = m.rideHeight + m.bodyHeight;
+    const b = sq ? sq.bodyAt(x, y) : 1, k = sq ? sq.cabinAt(x, y) : 1;
+    return c.z + waist * b * ease(0.35 + edge / 0.2) + m.cabinHeight * k * c.damage.stands * cabinShare(c, x, y);
+  }
+  var GIVE = 3.5;
+  var QUICKEST = 10;
+  var INTO = 0.18;
+  var sinkOf = (N, v, holds, dt) => N <= holds ? 0 : v > 1 ? Math.min(0.15, N * dt * v * INTO / (2 * holds)) : Math.min(QUICKEST, (N / holds - 1) ** 2 * GIVE) * dt;
+  function crush(u, l, N, dt, v = 0) {
+    var _a;
+    const sq = u.damage.squash, st = u.damage.structure;
+    const left = sq ? sq.cabinAt(l.x, l.y) : 1, inCab = cabinShare(u, l.x, l.y) > 0.08 && left > 0.16;
+    if (st.hollow && (!inCab || !u.damage.stands)) return null;
+    const sink = sinkOf(N, v, inCab ? st.cabHolds * (1 + 1.2 * (1 - left)) : st.bodyHolds * (1 + 2.4 * (1 - (sq ? sq.bodyAt(l.x, l.y) : 1))), dt);
+    if (!sink) return null;
+    const lost = ((_a = u.damage).squash ?? (_a.squash = new Squash(u.model.length / 2, u.model.width / 2))).press(l.x, l.y, inCab ? sink / u.model.cabinHeight : sink * 0.4, inCab ? 0 : sink / (u.model.rideHeight + u.model.bodyHeight));
+    return lost.cabin + lost.body > 0 ? { ...lost, x: l.x, y: l.y } : null;
+  }
+
+  // src/sim/solid.ts
   function boxesOf(c) {
     const m = c.model, H = c.handling.cgHeight, e = c.truck ? c.damage.deform.extents() : c.ext, sq = c.damage.squash, sill = m.rideHeight + m.bodyHeight;
-    const slack = c.damage.structure.tubes ? SHELL : 1;
-    const waist = Math.max(m.rideHeight + 0.15, sill * (sq ? Math.min(1, Math.max(...[-0.6, -0.2, 0.2, 0.6].flatMap((x) => [-0.4, 0.4].map((y2) => sq.bodyAt(x * e.front, y2 * e.right)))) / slack) : 1));
+    const left = sq ? Math.max(...[-0.6, -0.2, 0.2, 0.6].flatMap((x) => [-0.4, 0.4].map((y2) => sq.bodyAt(x * e.front, y2 * e.right)))) : 1;
+    const waist = c.damage.structure.tubes ? frameTop(m, left) : Math.max(m.rideHeight + 0.15, sill * left);
     const crushed = (x) => sq ? Math.max(0.12, Math.min(sq.cabinAt(x, -0.3), sq.cabinAt(x, 0.3))) : 1;
     const rf = m.cabinFront - m.rakeFront * 0.6, rr = m.cabinRear + m.rakeRear * 0.6, y = m.width / 2 - m.shoulder - m.cabinInset - m.tumble * 0.6;
     const t = m.trailer, out = [
@@ -5757,98 +5866,6 @@
     return soak;
   }
   var slick = (s) => s ? 1 + (LIQUIDS[s.pool.of].slick - 1) * clamp(s.deep / 0.15, 0, 1) : 1;
-
-  // src/sim/squash.ts
-  var NX = 13;
-  var NY = 5;
-  var MIN_CABIN = 0.1;
-  var MIN_BODY = 0.42;
-  var Squash = class {
-    constructor(hl, hw) {
-      this.hl = hl;
-      this.hw = hw;
-      this.cabin = new Array(NX * NY).fill(1);
-      this.body = new Array(NX * NY).fill(1);
-      /** set once the car has been reported as flattened */
-      this.flat = false;
-    }
-    sample(g, x, y) {
-      const u = clamp((x / this.hl + 1) / 2, 0, 1) * (NX - 1), v = clamp((y / this.hw + 1) / 2, 0, 1) * (NY - 1);
-      const i = Math.min(NX - 2, Math.floor(u)), j = Math.min(NY - 2, Math.floor(v)), fu = u - i, fv = v - j;
-      const at2 = (a, b) => g[b * NX + a];
-      return (at2(i, j) * (1 - fu) + at2(i + 1, j) * fu) * (1 - fv) + (at2(i, j + 1) * (1 - fu) + at2(i + 1, j + 1) * fu) * fv;
-    }
-    cabinAt(x, y) {
-      return this.sample(this.cabin, x, y);
-    }
-    bodyAt(x, y) {
-      return this.sample(this.body, x, y);
-    }
-    /** height of a point on the car once squashed; waist is the shoulder line where the cabin starts */
-    warp(x, y, z, waist) {
-      const b = this.bodyAt(x, y);
-      return z <= waist ? z * b : waist * b + (z - waist) * this.cabinAt(x, y);
-    }
-    /** push the metal down around a point by up to `dc` of the cabin and `db` of the body; returns the average lost */
-    press(x, y, dc, db) {
-      let c = 0, b = 0;
-      for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
-        const gx = (i / (NX - 1) * 2 - 1) * this.hl, gy = (j / (NY - 1) * 2 - 1) * this.hw;
-        const w = Math.min(1, 1.6 * Math.exp(-((gx - x) ** 2) / 0.8 - (gy - y) ** 2 / 0.8));
-        if (w < 0.04) continue;
-        const k = j * NX + i;
-        const c1 = Math.max(MIN_CABIN, this.cabin[k] - dc * w), b1 = Math.max(MIN_BODY, this.body[k] - db * w);
-        c += this.cabin[k] - c1;
-        b += this.body[k] - b1;
-        this.cabin[k] = c1;
-        this.body[k] = b1;
-      }
-      return { cabin: c / (NX * NY), body: b / (NX * NY) };
-    }
-    /** 0 = untouched, 1 = pancake */
-    get amount() {
-      let c = 0, b = 0;
-      for (let k = 0; k < NX * NY; k++) {
-        c += 1 - this.cabin[k];
-        b += 1 - this.body[k];
-      }
-      return clamp((c / (1 - MIN_CABIN) * 0.55 + b / (1 - MIN_BODY) * 0.45) / (NX * NY), 0, 1);
-    }
-  };
-  var ease = (t) => {
-    const k = clamp(t, 0, 1);
-    return k * k * (3 - 2 * k);
-  };
-  function cabinShare(c, x, y) {
-    const m = c.model;
-    const f = (m.cabinFront - x) / Math.max(0.15, m.cabinRear < m.cabinFront ? m.rakeFront : 1);
-    const r = (x - m.cabinRear) / Math.max(0.15, m.rakeRear);
-    const s = (m.width / 2 - m.cabinInset - Math.abs(y)) / 0.2;
-    return ease(Math.min(f, r, s));
-  }
-  function carTop(c, x, y) {
-    const e = c.ext;
-    const edge = Math.min(e.front - x, x + e.rear, e.right - y, y + e.left);
-    if (edge <= 0) return 0;
-    const m = c.model, sq = c.damage.squash;
-    const waist = m.rideHeight + m.bodyHeight;
-    const b = sq ? sq.bodyAt(x, y) : 1, k = sq ? sq.cabinAt(x, y) : 1;
-    return c.z + waist * b * ease(0.35 + edge / 0.2) + m.cabinHeight * k * c.damage.stands * cabinShare(c, x, y);
-  }
-  var GIVE = 3.5;
-  var QUICKEST = 10;
-  var INTO = 0.18;
-  var sinkOf = (N, v, holds, dt) => N <= holds ? 0 : v > 1 ? Math.min(0.15, N * dt * v * INTO / (2 * holds)) : Math.min(QUICKEST, (N / holds - 1) ** 2 * GIVE) * dt;
-  function crush(u, l, N, dt, v = 0) {
-    var _a;
-    const sq = u.damage.squash, st = u.damage.structure;
-    const left = sq ? sq.cabinAt(l.x, l.y) : 1, inCab = cabinShare(u, l.x, l.y) > 0.08 && left > 0.16;
-    if (st.hollow && (!inCab || !u.damage.stands)) return null;
-    const sink = sinkOf(N, v, inCab ? st.cabHolds * (1 + 1.2 * (1 - left)) : st.bodyHolds * (1 + 2.4 * (1 - (sq ? sq.bodyAt(l.x, l.y) : 1))), dt);
-    if (!sink) return null;
-    const lost = ((_a = u.damage).squash ?? (_a.squash = new Squash(u.model.length / 2, u.model.width / 2))).press(l.x, l.y, inCab ? sink / u.model.cabinHeight : sink * 0.4, inCab ? 0 : sink / (u.model.rideHeight + u.model.bodyHeight));
-    return lost.cabin + lost.body > 0 ? { ...lost, x: l.x, y: l.y } : null;
-  }
 
   // src/sim/rig.ts
   var G3 = 9.81;
@@ -8594,7 +8611,7 @@
   }
   var TOWING2 = 7;
   var lengthOf = (m, tow) => (m?.length ?? 5) + (tow ? tow.length + tow.trailer.bar : 0);
-  var CLEAR = 3;
+  var CLEAR2 = 3;
   var ELBOW = 5;
   function lineUp(arena, all, { tow, lineUp: way, mode }) {
     const n = all.length, line2 = arena.centerline, long = Math.max(...all.map((m) => lengthOf(m, tow))), plain = all.every((m) => !m || CAR_MODELS.includes(m));
@@ -8606,13 +8623,13 @@
       }
       if (plain) makeRoom(arena, void 0, !!tow);
       else if (n === 1 || all.filter((m) => m?.bus).length === 1 && all.every((m) => !m || m.bus || CAR_MODELS.includes(m))) makeRoom(arena, all.findIndex((m) => m?.bus), !!tow);
-      else arena.spawns = grid(line2, arena.trackWidth, Infinity, Math.max(4, Math.ceil((long + CLEAR) / 2)), 5.5);
+      else arena.spawns = grid(line2, arena.trackWidth, Infinity, Math.max(4, Math.ceil((long + CLEAR2) / 2)), 5.5);
       return;
     }
     if (arena.spawns.length < n || n > 1 && (tow || !plain)) arena.spawns = spread(arena, n, long, mode === "lcs");
   }
   function joust(line2, n, long) {
-    const m = line2.length, gap2 = Math.ceil((long + CLEAR) / 2);
+    const m = line2.length, gap2 = Math.ceil((long + CLEAR2) / 2);
     return Array.from({ length: n }, (_, i) => {
       const back = i % 2 ? 1 : -1, k = (m + back * (5 + (i >> 1) * gap2)) % m, p = line2[k], q = line2[(k + 1) % m];
       return { p: { ...p }, angle: Math.atan2(q.y - p.y, q.x - p.x) + (back > 0 ? Math.PI : 0) };
@@ -10156,6 +10173,21 @@ mass    ${c.mass.toFixed(0)} kg`;
     const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 0.45)), at2 = (t) => W(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t);
     for (let i = 0; i < n; i++) T.rod(at2(i / n), at2((i + 1) / n), width, col);
   }
+  function tube(T, c, W, a, b, width, col, light = false) {
+    const A = W(a[0], a[1], a[2]), B = W(b[0], b[1], b[2]), long = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), now = Math.hypot(B[0] - A[0], B[1] - A[1], B[2] - A[2]), r = now / long;
+    const sq = c.damage.squash, fold = light && sq ? folded(Math.min(sq.bodyAt(a[0], a[1]), sq.bodyAt(b[0], b[1]))) : 0;
+    const at2 = (t, dy, dz) => [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t + dy, A[2] + (B[2] - A[2]) * t + dz];
+    const side = Math.sign(A[1] + B[1]) * (Math.abs(b[1] - a[1]) > Math.abs(a[1]) ? 0 : 1);
+    if (r < 0.55 || r > 1.3 || fold * (1 - clamp(c.damage.chassis, 0, 1)) > 0.3) {
+      const out = Math.min(0.09, long * 0.12);
+      T.rod(A, at2(0.36, side * out, -out), width, col);
+      T.rod(B, at2(0.7, side * out * 0.3, -out * 0.4), width, col);
+    } else if (r < 0.92 || fold > 0.8) {
+      const out = Math.min(0.13, Math.max(0.05, Math.sqrt(Math.max(0, long * long - now * now)) * 0.4)), M = at2(0.5, side * out, side ? 0 : -out);
+      T.rod(A, M, width, col);
+      T.rod(M, B, width, col);
+    } else T.rod(A, B, width, col);
+  }
   function buildInside(T, c, W, roof) {
     const m = c.model, d = c.damage, L = d.loadout, wreck = c.wrecked, tubes = !!d.structure.tubes;
     const shade = (q) => wreck ? mix(q, [22, 20, 18], 0.65) : q;
@@ -10195,22 +10227,23 @@ mass    ${c.mass.toFixed(0)} kg`;
     }
     const paint2 = pack2(shade(tubes ? middle ? [214, 176, 52] : [228, 226, 220] : [186, 186, 182])), full = tubes || L.cage === "full";
     if (full || L.cage === "half") {
+      const rod = (a, b, width, col) => tubes ? tube(T, c, W, a, b, width, col) : bar(T, W, a, b, width, col);
       const thick = tubes ? 0.085 : 0.06, rw = w - m.tumble, zr = top + 0.02, xr = Math.max(cr + m.rakeRear + 0.08, sx - 0.42), xf = Math.max(xr + 0.25, cf - m.rakeFront - 0.06), foot = cf - 0.16;
       for (const s of [-1, 1]) {
-        bar(T, W, [xr, s * w, zs], [xr, s * w, zt], thick, paint2);
-        bar(T, W, [xr, s * w, zt], [xr, s * rw, zr], thick, paint2);
+        rod([xr, s * w, zs], [xr, s * w, zt], thick, paint2);
+        rod([xr, s * w, zt], [xr, s * rw, zr], thick, paint2);
         if (full) {
-          bar(T, W, [foot, s * w, zs], [foot, s * w, zt - 0.04], thick, paint2);
-          bar(T, W, [foot, s * w, zt - 0.04], [xf, s * rw, zr], thick, paint2);
-          bar(T, W, [xf, s * rw, zr], [xr, s * rw, zr], thick, paint2);
-          bar(T, W, [foot, s * w, zs + 0.12], [xr, s * w, zt - 0.1], thick * 0.85, paint2);
-          bar(T, W, [foot, s * w, zt - 0.1], [xr, s * w, zs + 0.12], thick * 0.85, paint2);
+          rod([foot, s * w, zs], [foot, s * w, zt - 0.04], thick, paint2);
+          rod([foot, s * w, zt - 0.04], [xf, s * rw, zr], thick, paint2);
+          rod([xf, s * rw, zr], [xr, s * rw, zr], thick, paint2);
+          rod([foot, s * w, zs + 0.12], [xr, s * w, zt - 0.1], thick * 0.85, paint2);
+          rod([foot, s * w, zt - 0.1], [xr, s * w, zs + 0.12], thick * 0.85, paint2);
         }
-        if (xr - cr > 0.5) bar(T, W, [xr, s * rw, zr], [cr + 0.2, s * w, zt - 0.06], thick * 0.9, paint2);
+        if (xr - cr > 0.5) rod([xr, s * rw, zr], [cr + 0.2, s * w, zt - 0.06], thick * 0.9, paint2);
       }
-      bar(T, W, [xr, -rw, zr], [xr, rw, zr], thick, paint2);
-      bar(T, W, [xr, -w, zs + 0.05], [xr, rw, zr], thick * 0.85, paint2);
-      if (full) bar(T, W, [xf, -rw, zr], [xf, rw, zr], thick, paint2);
+      rod([xr, -rw, zr], [xr, rw, zr], thick, paint2);
+      rod([xr, -w, zs + 0.05], [xr, rw, zr], thick * 0.85, paint2);
+      if (full) rod([xf, -rw, zr], [xf, rw, zr], thick, paint2);
     }
     if (tubes) skeleton(T, c, W, paint2, shade, middle);
   }
@@ -10219,20 +10252,21 @@ mass    ${c.mass.toFixed(0)} kg`;
     const wl = m.width / 2 - 0.36, wu = m.width / 2 - 0.3, nose = hl - 0.28, tail = -hl + 0.24;
     const run3 = (from2, to, bays, dropTo) => {
       const x2 = (k) => from2 + (to - from2) * k / bays, z = (k) => zu + (dropTo - zu) * k / bays;
-      for (const s of [-1, 1]) {
-        bar(T, W, [from2, s * wl, zl], [to, s * wl, zl], 0.08, paint2);
-        bar(T, W, [from2, s * wu, zu], [to, s * wu, dropTo], 0.08, paint2);
-        for (let k = 0; k <= bays; k++) {
-          bar(T, W, [x2(k), s * wl, zl], [x2(k), s * wu, z(k)], 0.065, paint2);
-          if (k) bar(T, W, [x2(k - 1), s * wl, zl], [x2(k), s * wu, z(k)], 0.06, paint2);
-        }
+      for (const s of [-1, 1]) for (let k = 0; k <= bays; k++) {
+        const low = [x2(k), s * wl, zl], high = [x2(k), s * wu, z(k)];
+        tube(T, c, W, low, high, 0.065, paint2);
+        if (!k) continue;
+        const was = [x2(k - 1), s * wl, zl];
+        tube(T, c, W, was, low, 0.08, paint2);
+        tube(T, c, W, [x2(k - 1), s * wu, z(k - 1)], high, 0.08, paint2);
+        tube(T, c, W, was, high, 0.06, paint2, true);
       }
-      for (let k = 0; k <= bays; k++) bar(T, W, [x2(k), -wu, z(k)], [x2(k), wu, z(k)], 0.065, paint2);
-      bar(T, W, [to, -wl, zl], [to, wl, zl], 0.08, paint2);
+      for (let k = 0; k <= bays; k++) tube(T, c, W, [x2(k), -wu, z(k)], [x2(k), wu, z(k)], 0.065, paint2);
+      tube(T, c, W, [to, -wl, zl], [to, wl, zl], 0.08, paint2);
     };
     run3(cf - 0.1, nose, 2, zu - m.noseDrop * 0.8);
     if (!d.attached("boot")) run3(cr + 0.1, tail, 3, zu);
-    for (const s of [-1, 1]) bar(T, W, [cf, s * wl, zl], [cr, s * wl, zl], 0.09, paint2);
+    for (const s of [-1, 1]) tube(T, c, W, [cf, s * wl, zl], [cr, s * wl, zl], 0.09, paint2);
     const hot = (q, health) => shade(d.fire > 0 ? [200, 96, 30] : mix([46, 34, 28], q, clamp(health, 0, 1)));
     const part = d.components(), block = pack2(hot([146, 146, 150], d.engine)), blower = pack2(hot([206, 208, 214], d.engine)), core = pack2(hot([92, 116, 134], d.radiator)), cell = pack2(hot([196, 40, 32], d.fuelTank));
     if (d.layout === "tail") {
@@ -10555,16 +10589,16 @@ mass    ${c.mass.toFixed(0)} kg`;
       T.rod(W(xb + 0.02, -w, zt + 0.43), W(xb + 0.02, w, zt + 0.43), 0.05, cream);
     }
   }
-  function cage(T, c, W, { P, cream, tube }, cab, back) {
+  function cage(T, c, W, { P, cream, tube: tube2 }, cab, back) {
     const m = c.model, hw = m.width / 2, zt = m.rideHeight + m.bodyHeight, cr = m.cabinRear + 0.05, w = hw - m.shoulder - m.cabinInset, rw = w - m.tumble, zr = cab - 0.05, xr = m.cabinRear + m.rakeRear, xf = m.cabinFront - m.rakeFront, foot = m.cabinFront - 0.06, tk = 0.085;
     for (const s of [-1, 1]) {
-      bar(T, W, [cr - 0.02, s * w, zt], [xr, s * rw, zr], tk, tube);
-      bar(T, W, [foot, s * w, zt], [xf, s * rw, zr], tk, tube);
-      bar(T, W, [xf, s * rw, zr], [xr, s * rw, zr], tk, tube);
-      bar(T, W, [xr, s * rw, zr - 0.04], [back, s * (hw - 0.1), zt], tk * 0.85, tube);
-      bar(T, W, [cr - 0.02, -s * w, zt + 0.04], [xr, s * rw, zr], tk * 0.75, tube);
+      bar(T, W, [cr - 0.02, s * w, zt], [xr, s * rw, zr], tk, tube2);
+      bar(T, W, [foot, s * w, zt], [xf, s * rw, zr], tk, tube2);
+      bar(T, W, [xf, s * rw, zr], [xr, s * rw, zr], tk, tube2);
+      bar(T, W, [xr, s * rw, zr - 0.04], [back, s * (hw - 0.1), zt], tk * 0.85, tube2);
+      bar(T, W, [cr - 0.02, -s * w, zt + 0.04], [xr, s * rw, zr], tk * 0.75, tube2);
     }
-    for (const x of [xr, xf]) bar(T, W, [x, -rw, zr], [x, rw, zr], tk, tube);
+    for (const x of [xr, xf]) bar(T, W, [x, -rw, zr], [x, rw, zr], tk, tube2);
     const mid = (xr + xf) / 2, half = (xf - xr) / 2 - 0.02, zp = zr + 0.045;
     T.box(W, mid - half, mid + half, -rw + 0.03, rw - 0.03, zp - 0.02, zp, P(1.04));
     T.fan(Array.from({ length: 16 }, (_, k) => W(mid + Math.cos(k * 0.3927) * half * 0.92, Math.sin(k * 0.3927) * half * 0.92, zp + 8e-3)), cream);
@@ -10573,7 +10607,7 @@ mass    ${c.mass.toFixed(0)} kg`;
   }
   function buildRacingTank(T, c, W, cab) {
     const m = c.model, d = c.damage, o = m.monster, wreck = c.wrecked, hl = m.length / 2, hw = m.width / 2, zs = m.rideHeight - 0.06, zt = m.rideHeight + m.bodyHeight, { rise, run: run3 } = o.bow;
-    const k = racingPaint(c), { P, dark, solid, cream, black, steel, tube, pit } = k;
+    const k = racingPaint(c), { P, dark, solid, cream, black, steel, tube: tube2, pit } = k;
     const nose = zs + rise, deck = hl - 0.5, cf = m.cabinFront - 0.12, cr = m.cabinRear + 0.05, well = hw - 0.17;
     const n = 5, along2 = (a, b) => Array.from({ length: n }, (_, k2) => [a[0] + (b[0] - a[0]) * k2 / n, a[1] + (b[1] - a[1]) * k2 / n]);
     const line2 = [...along2([hl - run3, zs], [-hl + run3, zs]), [-hl, nose - 0.06], [-hl, zt - 0.03], ...along2([-hl + 0.08, zt], [deck, zt]), [hl, nose], [hl, nose - 0.05]];
@@ -10590,17 +10624,17 @@ mass    ${c.mass.toFixed(0)} kg`;
       T.box(W, cf + 0.14, deck - 0.04, -hw + 0.14, hw - 0.14, zt, zt + 0.045, P(1.06));
       for (const y of [-0.17, 0.17]) T.box(W, cf + 0.14, deck - 0.03, y - 0.085, y + 0.085, zt + 0.045, zt + 0.052, cream);
       for (const s of [-1, 1]) for (let x = cf + 0.28; x < deck - 0.1; x += 0.2) T.fan(Array.from({ length: 8 }, (_, k2) => W(x + Math.cos(k2 * 0.7854) * 0.055, s * (hw - 0.24) + Math.sin(k2 * 0.7854) * 0.055, zt + 0.05)), black);
-    } else for (let x = cf + 0.25; x < deck; x += 0.3) T.rod(W(x, -hw + 0.12, zt + 0.02), W(x, hw - 0.12, zt + 0.02), 0.06, tube);
+    } else for (let x = cf + 0.25; x < deck; x += 0.3) T.rod(W(x, -hw + 0.12, zt + 0.02), W(x, hw - 0.12, zt + 0.02), 0.06, tube2);
     const screen = (z, lean) => [-1, -0.6, 0.6, 1].map((q) => W(cf + (Math.abs(q) > 0.8 ? -0.18 : 0.08) - lean, q * (well + 0.05), z));
     T.loft(screen(zt, 0), screen(zt + 0.2, 0.12), () => P(0.94), false);
     if (d.attached("bumperF")) {
       const z = nose - 0.06, x = hl + 0.17;
-      T.rod(W(x, -0.52, z), W(x, 0.52, z), 0.1, tube);
-      T.rod(W(x - 0.03, -0.4, z - 0.24), W(x - 0.03, 0.4, z - 0.24), 0.08, tube);
+      T.rod(W(x, -0.52, z), W(x, 0.52, z), 0.1, tube2);
+      T.rod(W(x - 0.03, -0.4, z - 0.24), W(x - 0.03, 0.4, z - 0.24), 0.08, tube2);
       for (const s of [-1, 1]) {
-        T.rod(W(x, s * 0.52, z), W(hl - 0.1, s * 0.66, z + 0.02), 0.09, tube);
-        T.rod(W(x, s * 0.4, z), W(x - 0.03, s * 0.4, z - 0.24), 0.07, tube);
-        T.rod(W(x - 0.03, s * 0.4, z - 0.24), W(hl - 0.35, s * 0.44, z - 0.2), 0.07, tube);
+        T.rod(W(x, s * 0.52, z), W(hl - 0.1, s * 0.66, z + 0.02), 0.09, tube2);
+        T.rod(W(x, s * 0.4, z), W(x - 0.03, s * 0.4, z - 0.24), 0.07, tube2);
+        T.rod(W(x - 0.03, s * 0.4, z - 0.24), W(hl - 0.35, s * 0.44, z - 0.2), 0.07, tube2);
       }
     }
     if (!wreck && d.crush.front < 45) for (const y of [-0.52, 0.52]) {
@@ -10633,8 +10667,8 @@ mass    ${c.mass.toFixed(0)} kg`;
     }
     if (d.attached("bumperR")) {
       const x = -hl - 0.15, z = nose - 0.1;
-      T.rod(W(x, -0.42, z), W(x, 0.42, z), 0.09, tube);
-      for (const s of [-1, 1]) T.rod(W(x, s * 0.42, z), W(-hl + 0.05, s * 0.5, z + 0.02), 0.08, tube);
+      T.rod(W(x, -0.42, z), W(x, 0.42, z), 0.09, tube2);
+      for (const s of [-1, 1]) T.rod(W(x, s * 0.42, z), W(-hl + 0.05, s * 0.5, z + 0.02), 0.08, tube2);
       T.rod(W(x - 0.03, 0, z), W(x - 0.03, 0, z - 0.12), 0.12, steel);
     }
     cage(T, c, W, k, cab, xe - 0.02);
@@ -10776,19 +10810,19 @@ mass    ${c.mass.toFixed(0)} kg`;
       T.rod(W(x, -half * 0.7, zt + 0.05), W(x, half * 0.7, zt + 0.05), 0.07, steel);
     }
   }
-  function nudge({ T, W, tube, hl }, way, half, z, low) {
+  function nudge({ T, W, tube: tube2, hl }, way, half, z, low) {
     const x = way * (hl + 0.16), i = way * (hl - 0.25);
-    T.rod(W(x, -half, z), W(x, half, z), 0.09, tube);
-    if (low) T.rod(W(x, -half * 0.8, z - low), W(x, half * 0.8, z - low), 0.08, tube);
+    T.rod(W(x, -half, z), W(x, half, z), 0.09, tube2);
+    if (low) T.rod(W(x, -half * 0.8, z - low), W(x, half * 0.8, z - low), 0.08, tube2);
     for (const s of [-1, 1]) {
-      T.rod(W(x, s * half, z), W(i, s * half * 1.05, z + 0.03), 0.08, tube);
-      if (low) T.rod(W(x, s * half * 0.8, z), W(x, s * half * 0.8, z - low), 0.07, tube);
+      T.rod(W(x, s * half, z), W(i, s * half * 1.05, z + 0.03), 0.08, tube2);
+      if (low) T.rod(W(x, s * half * 0.8, z), W(x, s * half * 0.8, z - low), 0.07, tube2);
     }
   }
-  function stripes({ T, W, cream, tube, d, hw }, x0, x1, up) {
+  function stripes({ T, W, cream, tube: tube2, d, hw }, x0, x1, up) {
     const half = hw - 0.24, n = Math.max(2, Math.ceil((x1 - x0) / 0.25)), at2 = (i) => x0 + (x1 - x0) * i / n;
     if (!d.attached("bonnet")) {
-      for (let i = 0; i <= n; i++) T.rod(W(at2(i), -half, up(at2(i)) + 0.02), W(at2(i), half, up(at2(i)) + 0.02), 0.06, tube);
+      for (let i = 0; i <= n; i++) T.rod(W(at2(i), -half, up(at2(i)) + 0.02), W(at2(i), half, up(at2(i)) + 0.02), 0.06, tube2);
       return;
     }
     for (let i = 0; i < n; i++) {
@@ -11326,10 +11360,10 @@ mass    ${c.mass.toFixed(0)} kg`;
       T.loft(arc(y1, 0, 0.03), arc(y1, -0.05, 0.12), () => body, false);
     }
   }
-  function skidPlate({ T, W, hl, zs, alloy, tube }, half) {
+  function skidPlate({ T, W, hl, zs, alloy, tube: tube2 }, half) {
     T.quad(W(hl - 0.5, -half, zs - 0.1), W(hl - 0.5, half, zs - 0.1), W(hl + 0.22, half * 0.84, zs + 0.24), W(hl + 0.22, -half * 0.84, zs + 0.24), alloy);
-    T.rod(W(hl + 0.2, -half, zs + 0.22), W(hl + 0.2, half, zs + 0.22), 0.08, tube);
-    for (const y of [-half, half]) T.rod(W(hl + 0.2, y, zs + 0.22), W(hl - 0.1, y, zs + 0.42), 0.08, tube);
+    T.rod(W(hl + 0.2, -half, zs + 0.22), W(hl + 0.2, half, zs + 0.22), 0.08, tube2);
+    for (const y of [-half, half]) T.rod(W(hl + 0.2, y, zs + 0.22), W(hl - 0.1, y, zs + 0.42), 0.08, tube2);
   }
   function lightBar({ T, W, m, c, zr, black, wreck }, lamps2, at2 = m.cabinFront - m.rakeFront - 0.05) {
     const sq = c.damage.squash, half = lamps2 * 0.1;
@@ -11343,8 +11377,8 @@ mass    ${c.mass.toFixed(0)} kg`;
   function lamp({ T, W, black, wreck }, x, y, z, r) {
     T.box(W, x - 0.04, x + 0.09, y - r, y + r, z - r, z + r, wreck ? black : pack6([255, 240, 170]), wreck ? void 0 : GLOW);
   }
-  function whip({ T, W, zt, tube, wreck, c }, x, y, tall) {
-    T.rod(W(x, y, zt), W(x - 0.18, y, zt + tall), 0.025, tube);
+  function whip({ T, W, zt, tube: tube2, wreck, c }, x, y, tall) {
+    T.rod(W(x, y, zt), W(x - 0.18, y, zt + tall), 0.025, tube2);
     if (!wreck) T.tri(W(x - 0.18, y, zt + tall), W(x - 0.16, y, zt + tall - 0.24), W(x - 0.56, y + 0.05, zt + tall - 0.14), pack6(mix(rgb(c.color), [255, 120, 20], 0.7)));
   }
   var door = (c, side) => c.damage.attached(side < 0 ? "doorL" : "doorR");
@@ -11361,55 +11395,55 @@ mass    ${c.mass.toFixed(0)} kg`;
     T.rod(W(x - 0.42, 0, zs + 0.06), W(x - 0.62, 0, zt + 0.12), 0.12, pipe);
   }
   function trophyTrim(k) {
-    const { T, c, m, W, wreck, hl, hw, zs, zt, zr, R, white, tube, alloy, black } = k;
+    const { T, c, m, W, wreck, hl, hw, zs, zt, zr, R, white, tube: tube2, alloy, black } = k;
     arches(k, 0.36, [0.62, 0.72]);
     skidPlate(k, 0.5);
     lightBar(k, 6);
     const xa = m.cabinRear - 0.05, xb = -hl + 0.2, zc = zr - 0.06;
     for (const y of [-0.6, 0.6]) {
-      T.rod(W(xa, y, zt - 0.1), W(xa, y, zc), 0.08, tube);
-      T.rod(W(xa, y, zc), W(xb, y, zt + 0.12), 0.08, tube);
-      T.rod(W(xb, y, zt + 0.12), W(xb, y, zs + 0.2), 0.08, tube);
-      T.rod(W((xa + xb) / 2, y, (zc + zt + 0.12) / 2), W((xa + xb) / 2 + 0.1, y, zt - 0.1), 0.07, tube);
+      T.rod(W(xa, y, zt - 0.1), W(xa, y, zc), 0.08, tube2);
+      T.rod(W(xa, y, zc), W(xb, y, zt + 0.12), 0.08, tube2);
+      T.rod(W(xb, y, zt + 0.12), W(xb, y, zs + 0.2), 0.08, tube2);
+      T.rod(W((xa + xb) / 2, y, (zc + zt + 0.12) / 2), W((xa + xb) / 2 + 0.1, y, zt - 0.1), 0.07, tube2);
     }
-    T.rod(W(xa, -0.6, zc), W(xa, 0.6, zc), 0.08, tube);
-    T.rod(W(xb, -0.6, zt + 0.12), W(xb, 0.6, zt + 0.12), 0.08, tube);
-    T.rod(W(xa, -0.6, zc), W((xa + xb) / 2, 0.6, (zc + zt + 0.12) / 2), 0.06, tube);
+    T.rod(W(xa, -0.6, zc), W(xa, 0.6, zc), 0.08, tube2);
+    T.rod(W(xb, -0.6, zt + 0.12), W(xb, 0.6, zt + 0.12), 0.08, tube2);
+    T.rod(W(xa, -0.6, zc), W((xa + xb) / 2, 0.6, (zc + zt + 0.12) / 2), 0.06, tube2);
     for (const n of [0, 1]) drum(T, W(-1.62 - n * 0.12, 0, zt + 0.02 + n * 0.26), [1, 0, 0.12], [0, 1, 0], [-0.12, 0, 1], R * 0.94, 0.13, black, pack6([38, 38, 40]), alloy, 14);
     for (const s of [-1, 1]) for (const [d, col] of [[0, white], [0.3, pack6(wreck ? [50, 46, 42] : [30, 30, 34])]])
       T.quad(W(0.55 - d, s * (hw + 0.015), zt - 0.12), W(0.35 - d, s * (hw + 0.015), zt - 0.12), W(-0.05 - d, s * (hw + 0.015), zs + 0.12), W(0.15 - d, s * (hw + 0.015), zs + 0.12), col);
   }
   function buggyTrim(k) {
-    const { T, W, m, hl, hw, zs, zt, zr, tube, black, body, c } = k, cf = m.cabinFront, cr = m.cabinRear;
+    const { T, W, m, hl, hw, zs, zt, zr, tube: tube2, black, body, c } = k, cf = m.cabinFront, cr = m.cabinRear;
     skidPlate(k, 0.34);
     for (const s of [-1, 1]) {
-      T.rod(W(cf + 0.1, s * (hw - 0.1), zs + 0.1), W(cf - 0.25, s * (hw + 0.14), zs + 0.12), 0.06, tube);
-      T.rod(W(cf - 0.25, s * (hw + 0.14), zs + 0.12), W(cr + 0.05, s * (hw + 0.14), zs + 0.12), 0.06, tube);
-      T.rod(W(cr + 0.05, s * (hw + 0.14), zs + 0.12), W(cr - 0.25, s * (hw - 0.14), zs + 0.16), 0.06, tube);
+      T.rod(W(cf + 0.1, s * (hw - 0.1), zs + 0.1), W(cf - 0.25, s * (hw + 0.14), zs + 0.12), 0.06, tube2);
+      T.rod(W(cf - 0.25, s * (hw + 0.14), zs + 0.12), W(cr + 0.05, s * (hw + 0.14), zs + 0.12), 0.06, tube2);
+      T.rod(W(cr + 0.05, s * (hw + 0.14), zs + 0.12), W(cr - 0.25, s * (hw - 0.14), zs + 0.16), 0.06, tube2);
       T.quad(W(cf - 0.02, s * (hw - 0.09), zs + 0.02), W(cr + 0.12, s * (hw - 0.09), zs + 0.02), W(cr + 0.12, s * (hw - 0.09), zt - 0.06), W(cf - 0.02, s * (hw - 0.09), zt - 0.14), body);
-      T.rod(W(cr + 0.1, s * (hw - 0.24), zr - 0.12), W(-hl + 0.1, s * (hw - 0.3), zt + 0.08), 0.06, tube);
-      T.rod(W(-hl + 0.1, s * (hw - 0.3), zt + 0.08), W(-hl - 0.02, s * (hw - 0.3), zs + 0.1), 0.06, tube);
+      T.rod(W(cr + 0.1, s * (hw - 0.24), zr - 0.12), W(-hl + 0.1, s * (hw - 0.3), zt + 0.08), 0.06, tube2);
+      T.rod(W(-hl + 0.1, s * (hw - 0.3), zt + 0.08), W(-hl - 0.02, s * (hw - 0.3), zs + 0.1), 0.06, tube2);
     }
-    T.rod(W(-hl + 0.1, 0.3 - hw, zt + 0.08), W(-hl + 0.1, hw - 0.3, zt + 0.08), 0.06, tube);
-    T.rod(W(-hl - 0.02, 0.3 - hw, zs + 0.1), W(-hl - 0.02, hw - 0.3, zs + 0.1), 0.06, tube);
+    T.rod(W(-hl + 0.1, 0.3 - hw, zt + 0.08), W(-hl + 0.1, hw - 0.3, zt + 0.08), 0.06, tube2);
+    T.rod(W(-hl - 0.02, 0.3 - hw, zs + 0.1), W(-hl - 0.02, hw - 0.3, zs + 0.1), 0.06, tube2);
     T.quad(W(cr + 0.5, -0.3, zr + 0.02), W(cr + 0.5, 0.3, zr + 0.02), W(cr + 0.14, 0.3, zr + 0.05), W(cr + 0.14, -0.3, zr + 0.05), body);
     if (c.damage.chassis > 0.35) for (const y of [-0.17, 0.17]) lamp(k, cf - m.rakeFront - 0.02, y, zr + 0.07, 0.08);
     T.box(W, hl - 0.06, hl + 0.02, -0.2, 0.2, zs + 0.16, zs + 0.28, black);
     whip(k, cr, hw - 0.2, 1.75);
   }
   function truggyTrim(k) {
-    const { T, W, m, hl, hw, zs, zt, zr, tube, alloy, black, white, body, R } = k, cr = m.cabinRear;
+    const { T, W, m, hl, hw, zs, zt, zr, tube: tube2, alloy, black, white, body, R } = k, cr = m.cabinRear;
     skidPlate(k, 0.42);
     arches(k, 0.3, [0.5, 0.6], { band: false, from: 0.3, to: 0.95, only: [0] });
     lightBar(k, 4);
     for (const s of [-1, 1]) {
-      T.rod(W(cr - 0.02, s * 0.52, zr - 0.05), W(-hl + 0.12, s * 0.5, zt + 0.16), 0.075, tube);
-      T.rod(W(-hl + 0.12, s * 0.5, zt + 0.16), W(-hl + 0.04, s * 0.42, zs + 0.12), 0.075, tube);
+      T.rod(W(cr - 0.02, s * 0.52, zr - 0.05), W(-hl + 0.12, s * 0.5, zt + 0.16), 0.075, tube2);
+      T.rod(W(-hl + 0.12, s * 0.5, zt + 0.16), W(-hl + 0.04, s * 0.42, zs + 0.12), 0.075, tube2);
       T.quad(W(cr + 0.35, s * (hw + 0.02), zs + 0.1), W(cr + 0.35, s * (hw + 0.02), zt - 0.06), W(cr - 0.35, s * (hw + 0.13), zt + 0.04), W(cr - 0.35, s * (hw + 0.13), zs + 0.16), body);
       T.quad(W(cr - 0.35, s * (hw + 0.13), zt + 0.04), W(cr - 0.35, s * (hw + 0.13), zs + 0.16), W(cr - 0.35, s * (hw - 0.12), zs + 0.16), W(cr - 0.35, s * (hw - 0.12), zt + 0.04), black);
-      T.rod(W(-hl + 0.2, s * 0.44, zt + 0.14), W(-hl + 0.02, s * 0.5, zr + 0.06), 0.05, tube);
+      T.rod(W(-hl + 0.2, s * 0.44, zt + 0.14), W(-hl + 0.02, s * 0.5, zr + 0.06), 0.05, tube2);
     }
-    T.rod(W(-hl + 0.12, -0.5, zt + 0.16), W(-hl + 0.12, 0.5, zt + 0.16), 0.075, tube);
+    T.rod(W(-hl + 0.12, -0.5, zt + 0.16), W(-hl + 0.12, 0.5, zt + 0.16), 0.075, tube2);
     T.box(W, -hl - 0.18, -hl + 0.2, -0.78, 0.78, zr + 0.06, zr + 0.1, white);
     for (const s of [-1, 1]) T.box(W, -hl - 0.22, -hl + 0.24, s * 0.79 - 0.02, s * 0.79 + 0.02, zr - 0.06, zr + 0.2, body);
     drum(T, W(cr - 0.36, 0, zt + 0.34), [0, 1, 0], [0.3, 0, 1], [1, 0, -0.3], R * 0.92, 0.12, black, pack6([38, 38, 40]), alloy, 14);
@@ -11417,14 +11451,14 @@ mass    ${c.mass.toFixed(0)} kg`;
     slash(k, 0.42, 0.06, 0.3, white);
   }
   function bugTrim(k) {
-    const { T, W, m, hl, hw, zs, zt, tube, white, black, wreck, c } = k, front = c.wheelBase(0).x;
+    const { T, W, m, hl, hw, zs, zt, tube: tube2, white, black, wreck, c } = k, front = c.wheelBase(0).x;
     arches(k, 0.17, [0.42, 0.5], { band: false, from: 0.16, to: 0.86, out: 0.14 });
     if (c.damage.attached("bumperF")) {
-      T.rod(W(hl + 0.16, -0.42, zs + 0.06), W(hl + 0.16, 0.42, zs + 0.06), 0.06, tube);
-      T.rod(W(hl + 0.13, -0.3, zs + 0.34), W(hl + 0.13, 0.3, zs + 0.34), 0.06, tube);
+      T.rod(W(hl + 0.16, -0.42, zs + 0.06), W(hl + 0.16, 0.42, zs + 0.06), 0.06, tube2);
+      T.rod(W(hl + 0.13, -0.3, zs + 0.34), W(hl + 0.13, 0.3, zs + 0.34), 0.06, tube2);
       for (const y of [-0.3, 0.3]) {
-        T.rod(W(hl + 0.16, y, zs + 0.06), W(hl + 0.13, y, zs + 0.34), 0.06, tube);
-        T.rod(W(hl + 0.13, y, zs + 0.34), W(hl - 0.3, y, zt - 0.2), 0.06, tube);
+        T.rod(W(hl + 0.16, y, zs + 0.06), W(hl + 0.13, y, zs + 0.34), 0.06, tube2);
+        T.rod(W(hl + 0.13, y, zs + 0.34), W(hl - 0.3, y, zt - 0.2), 0.06, tube2);
       }
     }
     if (c.damage.attached("bonnet")) for (const s of [-1, 1]) {
@@ -11435,11 +11469,11 @@ mass    ${c.mass.toFixed(0)} kg`;
     tailEngine(k);
     const x = -hl - 0.12;
     for (const s of [-1, 1]) {
-      T.rod(W(-hl + 0.42, s * 0.56, zt - 0.14), W(x, s * 0.5, zt - 0.04), 0.06, tube);
-      T.rod(W(x, s * 0.5, zt - 0.04), W(x, s * 0.5, zs - 0.02), 0.06, tube);
-      T.rod(W(x, s * 0.5, zs - 0.02), W(-hl + 0.4, s * 0.52, zs + 0.02), 0.06, tube);
+      T.rod(W(-hl + 0.42, s * 0.56, zt - 0.14), W(x, s * 0.5, zt - 0.04), 0.06, tube2);
+      T.rod(W(x, s * 0.5, zt - 0.04), W(x, s * 0.5, zs - 0.02), 0.06, tube2);
+      T.rod(W(x, s * 0.5, zs - 0.02), W(-hl + 0.4, s * 0.52, zs + 0.02), 0.06, tube2);
     }
-    for (const z of [zt - 0.04, zs - 0.02]) T.rod(W(x, -0.5, z), W(x, 0.5, z), 0.06, tube);
+    for (const z of [zt - 0.04, zs - 0.02]) T.rod(W(x, -0.5, z), W(x, 0.5, z), 0.06, tube2);
     for (const s of [-1, 1]) if (door(c, s)) T.quad(W(m.cabinFront, s * (hw + 0.012), zs + 0.1), W(m.cabinRear + 0.2, s * (hw + 0.012), zs + 0.1), W(m.cabinRear + 0.2, s * (hw + 0.012), zs + 0.17), W(m.cabinFront, s * (hw + 0.012), zs + 0.17), white);
   }
   function beachTrim(k) {
@@ -11469,14 +11503,14 @@ mass    ${c.mass.toFixed(0)} kg`;
     T.box(W, -1.1, 0.75, -0.03, 0.03, zr + 0.12, zr + 0.13, pack6(mix(k.paint, [0, 0, 0], 0.1)));
   }
   function stadiumTrim(k) {
-    const { T, W, m, hl, hw, zs, zt, zr, tube, white, black, alloy } = k, cr = m.cabinRear;
+    const { T, W, m, hl, hw, zs, zt, zr, tube: tube2, white, black, alloy } = k, cr = m.cabinRear;
     arches(k, 0.2, [0.48, 0.54], { band: false, out: 0.19 });
     skidPlate(k, 0.44);
     for (const s of [-1, 1]) {
-      T.rod(W(cr - 0.08, s * 0.6, zt - 0.1), W(cr - 0.08, s * 0.54, zr + 0.02), 0.08, tube);
-      T.rod(W(cr - 0.08, s * 0.54, zr + 0.02), W(-hl + 0.3, s * 0.6, zt - 0.02), 0.07, tube);
+      T.rod(W(cr - 0.08, s * 0.6, zt - 0.1), W(cr - 0.08, s * 0.54, zr + 0.02), 0.08, tube2);
+      T.rod(W(cr - 0.08, s * 0.54, zr + 0.02), W(-hl + 0.3, s * 0.6, zt - 0.02), 0.07, tube2);
     }
-    T.rod(W(cr - 0.08, -0.54, zr + 0.02), W(cr - 0.08, 0.54, zr + 0.02), 0.08, tube);
+    T.rod(W(cr - 0.08, -0.54, zr + 0.02), W(cr - 0.08, 0.54, zr + 0.02), 0.08, tube2);
     T.box(W, -hl - 0.04, -hl + 0.24, -hw + 0.02, hw - 0.02, zt + 0.16, zt + 0.2, white);
     for (const s of [-1, 1]) T.rod(W(-hl + 0.12, s * (hw - 0.2), zt - 0.06), W(-hl + 0.1, s * (hw - 0.2), zt + 0.18), 0.05, black);
     for (const s of [-1, 1]) if (door(k.c, s)) for (let i = 0; i < 9; i++) for (let j = 0; j < 3; j++) {
@@ -11568,7 +11602,7 @@ mass    ${c.mass.toFixed(0)} kg`;
     for (const z of [0.08, 0.24, 0.4]) T.box(W, xb - 0.03, xb + 0.01, -hw + 0.1, hw - 0.1, zt + z, zt + z + 0.1, wood);
   }
   function raidTrim(k) {
-    const { T, W, m, c, hl, hw, zs, zt, zr, R, white, black, alloy, dark, tube, wreck, paint: paint2 } = k, cr = m.cabinRear, d = c.damage;
+    const { T, W, m, c, hl, hw, zs, zt, zr, R, white, black, alloy, dark, tube: tube2, wreck, paint: paint2 } = k, cr = m.cabinRear, d = c.damage;
     skidPlate(k, 0.86);
     arches(k, 0.12, [0.42, 0.4], { band: false, from: 0.04, to: 0.96, out: 0.26 });
     if (d.attached("roof")) {
@@ -11596,7 +11630,7 @@ mass    ${c.mass.toFixed(0)} kg`;
       T.quad(W(-1.72, s * (y + 0.02), z), W(-1.86, s * (y + 0.02), z), W(-2.06, s * (y + 0.02), h), W(-1.92, s * (y + 0.02), h), k.body);
     }
     for (const s of [-1, 1]) drum(T, W(xb - 0.16, s * 0.56, zt + 0.42), [0, 1, 0], [0, 0, 1], [1, 0, 0], Math.min(R * 0.86, 0.54), 0.14, black, pack6([38, 38, 40]), alloy, 14);
-    T.rod(W(xb - 0.1, -y + 0.1, zs + 0.1), W(xb - 0.1, y - 0.1, zs + 0.1), 0.08, tube);
+    T.rod(W(xb - 0.1, -y + 0.1, zs + 0.1), W(xb - 0.1, y - 0.1, zs + 0.1), 0.08, tube2);
   }
   function trikeTrim(k) {
     const { T, W, m, c, hl, hw, zr, zt, alloy, white, black } = k;
@@ -11858,7 +11892,7 @@ mass    ${c.mass.toFixed(0)} kg`;
     const inner = wreck ? [26, 24, 22] : [62, 58, 54], cabinDark = [24, 23, 24], black = [0, 0, 0];
     const floor = wreck ? [20, 19, 18] : [52, 50, 49], trim = wreck ? [24, 22, 21] : [74, 70, 66], cwh = m.width / 2 - m.shoulder - m.cabinInset;
     const waist = m.rideHeight + m.bodyHeight;
-    const W = (x, y, z) => [x, y, sq ? sq.warp(x, y, z, waist) : z];
+    const W = (x, y, z) => [x, y, settled(c, x, y, z)];
     const cf = m.cabinFront, cr = m.cabinRear, zs = m.rideHeight, zt = waist, dome = m.dome ?? 0;
     const shape = df.cur, n = shape.length, nrm = df.inward, intr = shape.map((_, i) => df.intrusion(i));
     const drop = (x) => x > hl * 0.4 ? m.noseDrop * Math.pow((x - hl * 0.4) / (hl * 0.6), 1.4) : x < -hl * 0.5 ? m.tailDrop * Math.pow((-x - hl * 0.5) / (hl * 0.5), 1.4) : 0;
@@ -12107,7 +12141,10 @@ mass    ${c.mass.toFixed(0)} kg`;
       const c2 = glassCol(i);
       return c2 ? pack7(c2) : NONE2;
     });
-    buildInside(T, c, (x, y, z) => {
+    buildInside(T, c, tubes ? (x, y, z) => {
+      const q = shove({ x, y }), far = Math.hypot(q.x - x, q.y - y), k = far ? Math.max(0, far - 0.14) / far : 0;
+      return [x + (q.x - x) * k, y + (q.y - y) * k, jointAt(c, x, y, z)];
+    } : (x, y, z) => {
       const q = shove({ x, y });
       return W(q.x, q.y, z);
     }, zr);
@@ -13125,7 +13162,7 @@ void main() {
       if (c.model.monster.light) return this.linkage(c, W, axles);
       const wy = c.model.monster.wheelY;
       const on = (a, y) => axles[a].o.map((q, k2) => q + axles[a].L[k2] * y);
-      const tube = c.wrecked ? [40, 38, 36] : [214, 176, 52];
+      const tube2 = c.wrecked ? [40, 38, 36] : [214, 176, 52];
       const steel = [92, 92, 98];
       for (const a of [1, 0]) {
         this.bar(on(a, -wy), on(a, wy), [48, 48, 52], 0.3);
@@ -13133,9 +13170,9 @@ void main() {
       }
       const z0 = c.model.rideHeight, high = z0 - 0.1, low = z0 - 0.57, k = c.model.length / 5;
       for (const y of [-0.5, 0.5]) {
-        this.bar(W(2.1 * k, y, high), W(-2.2 * k, y, high), tube, 0.12);
-        this.bar(W(1.3 * k, y, low), W(-1.4 * k, y, low), tube, 0.12);
-        for (const x of [1.3 * k, 0, -1.4 * k]) this.bar(W(x, y, low), W(x + Math.sign(x) * 0.5 * k, y, high), tube, 0.1);
+        this.bar(W(2.1 * k, y, high), W(-2.2 * k, y, high), tube2, 0.12);
+        this.bar(W(1.3 * k, y, low), W(-1.4 * k, y, low), tube2, 0.12);
+        for (const x of [1.3 * k, 0, -1.4 * k]) this.bar(W(x, y, low), W(x + Math.sign(x) * 0.5 * k, y, high), tube2, 0.1);
       }
       for (let i = 0; i < 4; i++) {
         const s = i % 2 ? 1 : -1, a = i < 2 ? 0 : 1, h = on(a, s * wy * 0.55);
@@ -13150,8 +13187,8 @@ void main() {
       const keep = [];
       for (const p of this.parts) {
         p.life -= dt;
-        const settled = (p.k === "debris" || p.k === "glass") && p.z <= 0.02;
-        if (settled) {
+        const settled2 = (p.k === "debris" || p.k === "glass") && p.z <= 0.02;
+        if (settled2) {
           if (p.life > -14) keep.push(p);
           else this.chip(p, p.size, p.c);
           continue;
