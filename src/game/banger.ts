@@ -8,7 +8,8 @@ import { AIDriver, LEVEL } from './ai/driver';
 import type { Controller } from './controllers';
 import { CRUSH_SHOW, DOME_SHOW, showFor } from './events/freestyle';
 import { Mark, judgedTable, othersAt, ranked } from './events/judged';
-import { BIG_JUMP } from './events/jump';
+import { TIPTOE } from './events/challenges';
+import { BIG_JUMP, jumpFrom } from './events/jump';
 import { DERBY, PIT } from './events/derby';
 import { EventDef, Results, Run, Series, Store, YELLOW } from './events/event';
 import { heatAgainst, SPRINT_RACE } from './events/sprint';
@@ -20,7 +21,7 @@ import { Job, Night, NightVenue, jobsFor, restBetweenEvents } from './night';
 import { PREP_BUDGET, prepCost, prepSlots, prepSummary, setPrep } from './prep';
 
 export const VENUES: Record<NightVenue, EventDef> = { oval: OVAL, figure8: FIGURE8, caravans: CARAVAN_OVAL, pit: PIT, rallycross: race(RALLY), circuit: race(CIRCUIT), desert: race(LOOP), cloverleaf: race(CLOVER), quarry: race(QUARRY), shortcourse: race(SHORT), rattlesnake: race(RATTLESNAKE), proving: race(PROVING), quarrypit: { ...DERBY, id: 'quarrypit', label: 'QUARRY PIT: LAST CAR STANDING', arena: QUARRY_PIT.arena },
-  crushshow: showFor(CRUSH, 60, CRUSH_SHOW), domeshow: showFor(DOME, 60, DOME_SHOW), lanes: SPRINT_RACE, bigjump: BIG_JUMP };
+  crushshow: showFor(CRUSH, 60, CRUSH_SHOW), domeshow: showFor(DOME, 60, DOME_SHOW), lanes: SPRINT_RACE, bigjump: BIG_JUMP, biggerjump: jumpFrom(10), tiptoe: TIPTOE };
 const $ = (id: string) => document.getElementById(id)!;
 
 /** What a night needs from the game around it */

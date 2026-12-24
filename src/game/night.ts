@@ -10,7 +10,7 @@ import { Personality, rollPersonality, describe } from './ai/personality';
  * Between events there is only so much time in the pits, so every problem is a choice:
  * fix it properly, bodge it, or leave it and drive round it.
  */
-export type NightVenue = 'oval' | 'figure8' | 'caravans' | 'pit' | 'rallycross' | 'circuit' | 'desert' | 'cloverleaf' | 'quarry' | 'shortcourse' | 'quarrypit' | 'rattlesnake' | 'proving' | 'crushshow' | 'domeshow' | 'lanes' | 'bigjump';
+export type NightVenue = 'oval' | 'figure8' | 'caravans' | 'pit' | 'rallycross' | 'circuit' | 'desert' | 'cloverleaf' | 'quarry' | 'shortcourse' | 'quarrypit' | 'rattlesnake' | 'proving' | 'crushshow' | 'domeshow' | 'lanes' | 'bigjump' | 'biggerjump' | 'tiptoe';
 export interface NightEvent { venue: NightVenue; title: string; /** what the results call it */ name: string; laps: number; mul: number }
 export const NIGHT_EVENTS: NightEvent[] = [
   { venue: 'oval', title: 'HEAT: SPEEDWAY OVAL', name: 'Heat', laps: 4, mul: 1 },

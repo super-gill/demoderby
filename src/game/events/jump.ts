@@ -8,7 +8,7 @@ import { headline, row } from './results';
 
 const FIRST_CARS = 6, MISSES = 3;
 /** so far: how many cars are out there, misses, and the best cleared */
-const start = () => ({ cars: FIRST_CARS, misses: 0, best: 0, far: 0 });
+const start = (cars = FIRST_CARS) => ({ cars, misses: 0, best: 0, far: 0 });
 let jump = start();
 /** how the last one ended, for whoever is keeping score */
 let ended = start();
@@ -55,3 +55,9 @@ export const BIG_JUMP: EventDef = {
     };
   },
 };
+
+/** The same, for people who would only yawn at six. Whoever cannot clear the first lot has cleared nothing */
+export const jumpFrom = (cars: number): EventDef => ({
+  ...BIG_JUMP, id: `jump-${cars}`, fresh: () => { jump = start(cars); },
+  judged: { ...CARS, theirs: (skill, rng) => { const n = CARS.theirs(skill, rng); return n < cars ? 0 : n; } },
+});

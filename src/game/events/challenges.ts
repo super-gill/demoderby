@@ -97,13 +97,14 @@ class Hunt extends Challenge {
 
 /** up on two side wheels, all at once: the longest go is the one that counts */
 class OnEdge extends Challenge {
-  private best = 0; private now = 0; private gap = 0;
-  constructor(w: World, me: Car, private marks: Marks, private secs: number) { super(w, me); }
+  best = 0; private now = 0; private gap = 0;
+  /** with no `marks` there is no being good enough: it is the longest in the time there is */
+  constructor(w: World, me: Car, private marks: Marks | [], private secs: number) { super(w, me); }
   step(dt: number) {
     const { me, w, marks } = this, [fl, fr, rl, rr] = poseOf(me).load, up = me.air === 0 && me.speed > 1 && Math.abs(me.roll) > 0.35 && !poseOf(me).settled && fl + fr + rl + rr > 0 && (fl + rl === 0 || fr + rr === 0);
     if (up) { this.now += dt; this.gap = 0; } else if ((this.gap += dt) > 0.3) this.now = 0;
     this.best = Math.max(this.best, this.now);
-    this.won(NONE - marks.filter((m) => this.best >= m).length);
+    if (marks.length) this.won(NONE - marks.filter((m) => this.best >= m).length);
     this.done = me.wrecked || this.medal === 1 || (w.time >= this.secs && !up);
   }
   board() { return { title: `${this.now.toFixed(1)}s`, right: `${Math.max(0, Math.ceil(this.secs - this.w.time))} left`, rows: [`Best ${this.best.toFixed(1)}s`, ...this.marks.map((m, i) => `${MEDALS[i]} for ${m} seconds`)] }; }
@@ -149,6 +150,16 @@ export const RATTLE_TRIAL = challenge(alone(RATTLESNAKE, 1), 'rattletrial', 'SNA
 
 /** The Crush Yard, on two of the four wheels */
 export const ON_EDGE = challenge({ ...drive(CRUSH, true), reset: 'start' }, 'onedge', 'HALF A TRUCK', 'ONE SIDE UP A RAMP, THEN KEEP YOUR FOOT DOWN AND THE WHEEL STRAIGHT', (w, me) => new OnEdge(w, me, [10, 6, 3], 90));
+/** The same with somebody to beat: a minute of it, and the longest anybody stays up is what counts. Nobody is brought down by the bell */
+export const TIPTOE: EventDef = {
+  ...challenge({ ...drive(CRUSH, true), reset: 'start' }, 'tiptoe', 'ON TIPTOE', 'A MINUTE TO STAY UP ON TWO SIDE WHEELS FOR AS LONG AS YOU CAN', (w, me) => new OnEdge(w, me, [], 60)),
+  medal: undefined,
+  judged: {
+    what: 'On two wheels', mine: (run) => (rules(run) as OnEdge).best, say: (n) => `${n.toFixed(1)}s`,
+    theirs: (skill, rng) => Math.max(0, 1 + 9 * skill * skill + (rng.next() + rng.next() - 1) * 4),
+  },
+  results: (run) => { const c = rules(run); return { title: run.me.wrecked ? 'BROKE IT' : "TIME'S UP", table: headline(...c.outcome()) }; },
+};
 
 const TRIES = 3;
 /** how many have been and gone, and which one this is */

@@ -20,7 +20,7 @@ import type { Pad } from '../pad';
 import type { TunePanel } from '../tune';
 import type { MouseLook } from '../mouse';
 import { Career, Owned, Report, crewFix, homeJobs, isBanger } from './career';
-import { DISCIPLINES, DUELS, LEAGUES, NAMES, Poster, ROUNDS, SUITS, SeasonEnd, TIERS, YOU, standings } from './leagues';
+import { DISCIPLINES, Discipline, LEAGUES, NAMES, Poster, ROUNDS, SUITS, SeasonEnd, TIERS, YOU, standings } from './leagues';
 import { FAMILIES, Part, SHOPS, Shop, driven, familyOf, fits, partById } from './parts';
 import { refit } from './save';
 
@@ -378,14 +378,15 @@ export class CareerMode {
   private season() {
     const c = this.career!, ends = c.ended!;
     c.ended = undefined; c.save();
-    const said = (e: SeasonEnd) => (e.up ? `<b style="color:#ffd23a">${nth(e.place)}, so you go up. It is the ${TIERS[e.tier + 1]} league from now on: better drivers, better parts, and more money.</b>` : e.place <= 3 && e.rows.some(([n, pts]) => n === YOU && pts) ? `${nth(e.place)}. There is nothing above the ${TIERS[e.tier]} league${e.tier + 1 < TIERS.length ? ' yet' : ''}. ${this.next(e)}` : `${nth(e.place)}. The top three go up, and there is always next season.`);
+    const said = (e: SeasonEnd) => (e.up ? `<b style="color:#ffd23a">${nth(e.place)}, so you go up. It is the ${TIERS[e.tier + 1]} league from now on: better drivers, better parts, and more money.${this.wanted(e.disc) ? ` And ${this.wanted(e.disc)}.` : ''}</b>` : e.place <= 3 && e.rows.some(([n, pts]) => n === YOU && pts) ? `${nth(e.place)}. There is nothing above the ${TIERS[e.tier]} league${e.tier + 1 < TIERS.length ? ' yet' : ''}. ${this.next(e)}` : `${nth(e.place)}. The top three go up, and there is always next season.`);
     this.tell('THE SEASON IS OVER', ends.map((e) => `<h3>${TIERS[e.tier]} ${NAMES[e.disc]}</h3><p>${said(e)}</p>${this.tableOf(e.rows)}`).join(''));
   }
+  /** who is waiting for them there */
+  private wanted(d: Discipline) { const p = this.career!.duel(d); return p && `${p.against!.name} wants a word: look for ${p.title} on the board`; }
   /** what there is to do for somebody who is at the top of one of them */
   private next(e: SeasonEnd) {
-    const duel = DUELS[e.disc];
-    if (!duel) return e.place === 1 ? 'You are the champion, for now.' : 'There is always the title.';
-    return e.place === 1 && !this.career!.medals[duel.id] ? `You are the champion, and ${duel.against!.name} wants a word: look for ${duel.title} on the board.` : 'Win it, and the champion will want a word.';
+    const c = this.career!, word = this.wanted(e.disc);
+    return e.place === 1 ? `You are the champion${word ? `, and ${word}` : ', and there is nobody left to beat'}.` : c.crowns.includes(e.disc) ? 'There is always the title to get back.' : 'Win it, and the champion will want a word.';
   }
   private tableOf(rows: [string, number][]) { return `<table>${rows.map(([n, pts], i) => `<tr class="${n === YOU ? 'mine' : ''}"><td>${i + 1}</td><td>${n}</td><td>${pts}</td></tr>`).join('')}</table>`; }
   private leaguesHtml() {

@@ -63,9 +63,7 @@ const [PIP, LONGHORN, OLD_MULE] = ['pip', 'longhorn', 'mule'].map((id) => CAR_MO
 /** on every week but the last of a season, for the money. It is the championship then */
 const NIGHT: Poster = { id: 'night', title: 'BANGER NIGHT', wants: 'banger', purse: NIGHT_PURSE, tier: 0, program: BANGER_NIGHT, buggy: true, blurb: 'One car, four events, thirty minutes in the pits between them. It races as it stands in your garage, and the other crews have all been at theirs with a welder.' };
 const FIRST: Poster = { id: 'first', title: 'THE SATURDAY HEAT', wants: 'banger', purse: FIRST_PURSE, tier: 0, blurb: 'Four laps of the oval. First over the line.', def: { ...OVAL, id: 'career-first', label: 'THE SATURDAY HEAT', laps: 4 } };
-const POSTERS = [NIGHT, FIRST, ...LEAGUE_POSTERS, ...DISCIPLINES.flatMap((d) => [...CHALLENGES[d], ...(DUELS[d] ? [DUELS[d]!] : [])])];
-/** the ones with somebody at the top to beat */
-const CROWNED = DISCIPLINES.filter((d) => DUELS[d]);
+const POSTERS = [NIGHT, FIRST, ...LEAGUE_POSTERS, ...DISCIPLINES.flatMap((d) => [...CHALLENGES[d], ...DUELS[d]])];
 const OFFROAD = [...SUITS.buggy.models, ...SUITS.truggy.models, ...SUITS.trophy.models];
 
 export const RANKS = ['SUNDAY DRIVER', 'PUDDLE JUMPER', 'LOCAL NUISANCE', 'REGIONAL MENACE', 'NATIONAL DISGRACE', 'MINISTRY APPROVED'];
@@ -205,7 +203,7 @@ export class Career {
   /** false if the browser is not keeping it */
   save() { const t = this.text(); this.store.set(CAREER_KEY, t); return this.store.get(CAREER_KEY) === t; }
 
-  get rank() { return RANKS[CROWNED.every((d) => this.crowns.includes(d)) ? 5 : this.best ? this.best + 1 : this.nights ? 1 : 0]; }
+  get rank() { return RANKS[DISCIPLINES.every((d) => this.crowns.includes(d)) ? 5 : this.best ? this.best + 1 : this.nights ? 1 : 0]; }
   /** the highest league reached in anything */
   private get best() { return Math.max(...DISCIPLINES.map((d) => this.tables[d]?.tier ?? 0)); }
   car(key: number | null | undefined) { return this.cars.find((c) => c.key === key); }
@@ -232,7 +230,7 @@ export class Career {
     // the monster trucks take anybody who has seen a season out, in something borrowed if need be
     if (!this.tables.monsters && (this.season > 1 || this.cars.some((c) => BIG_MONSTERS.includes(c.model)))) this.tables.monsters = { tier: 0, points: {} };
   }
-  levelOf(p: Poster) { return p.disc && LEAGUES[p.disc][p.tier].level; }
+  levelOf(p: Poster) { return p.level ?? (p.disc && LEAGUES[p.disc][p.tier].level); }
   /** who turns up for one of them. There is not always room for all seven, and they take it in turns */
   crew(p: Poster) {
     if (p.against) return [p.against];
@@ -254,8 +252,10 @@ export class Career {
     if (!this.log.length) return [FIRST];
     return [...DISCIPLINES.flatMap((d) => this.leagueEvent(d) ?? []), ...(this.round < ROUNDS - 1 ? [NIGHT, this.challenge()] : [])];
   }
+  /** who wants a word with them in that discipline, if anybody does */
+  duel(d: Discipline) { const tier = this.tables[d]?.tier ?? 0; return DUELS[d].find((p) => !this.medals[p.id] && (p.from === undefined ? this.crowns.includes(d) : tier >= p.from)); }
   /** something to do alone, from one discipline and then the other, for whichever league the player is in */
-  private challenge(): Poster { const open = DISCIPLINES.filter((d) => this.tables[d]), d = open[this.week % open.length]; const { tier } = this.tables[d]!, duel = DUELS[d]; return duel && this.crowns.includes(d) && !this.medals[duel.id] ? duel : CHALLENGES[d][Math.min(tier, CHALLENGES[d].length - 1)]; }
+  private challenge(): Poster { const open = DISCIPLINES.filter((d) => this.tables[d]), d = open[this.week % open.length]; const { tier } = this.tables[d]!; return this.duel(d) ?? CHALLENGES[d][Math.min(tier, CHALLENGES[d].length - 1)]; }
   /** what could be taken to it, best first: the one last used, then the rest. Folded ones stay at home */
   entries(p: Poster) { return this.cars.filter((c) => suits(c.model, p) && c.damage.chassis > 0).sort((a, b) => +(b.key === this.pick) - +(a.key === this.pick)); }
   loan(p: Poster): Owned { const o = banger(0, SUITS[p.wants].loan, new Rng(this.seed + this.week)); o.paint = '#e8e2d0'; return o; }

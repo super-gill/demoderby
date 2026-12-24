@@ -29,11 +29,13 @@ const ROWS = [[16, 27, 1], [16, 27, -1], [-20, 27, 1], [-20, 27, -1], [3, 0, -1]
 /** From one ramp to the next, as fast as it dares, and a donut when there is nothing better to do. Steers into a roll, which is all it knows about balance */
 class ShowOff implements Controller {
   private rng: Rng; private at = -1; private lined = false; private t = 0; private want = 15; private stuck = 0; private back = 0;
-  constructor(public carId: number, seed: number, private skill: number) { this.rng = new Rng(seed); }
+  /** `edge`: only one side of it goes up the ramp, and then it is left up there */
+  constructor(public carId: number, seed: number, private skill: number, private edge = false) { this.rng = new Rng(seed); }
   update(w: World, dt: number): ControlInput {
-    const c = w.car(this.carId)!, js = [...(w.arena.jumps ?? []), ...(w.arena.id === 'crush' ? ROWS : [])], pose = poseOf(c);
+    const c = w.car(this.carId)!, js = this.edge ? (w.arena.jumps ?? []).map((j) => ({ ...j, p: { x: j.p.x - j.dir.y * (j.width / 2 + 0.2), y: j.p.y + j.dir.x * (j.width / 2 + 0.2) } })) : [...(w.arena.jumps ?? []), ...(w.arena.id === 'crush' ? ROWS : [])], pose = poseOf(c);
     this.t += dt;
     if (pose.settled) { setUpright(c, w.arena, w.cars); w.show?.helped(); return NO_INPUT; }
+    if (this.edge && c.air === 0 && Math.abs(c.roll) > 0.45) return { ...NO_INPUT, throttle: 1 };
     if (pose.tipped && Math.abs(c.roll) > 0.35) return { ...NO_INPUT, throttle: 1, steer: this.rng.next() < this.skill ? -Math.sign(c.roll) : 0 };
     if (c.air > 0) return { ...NO_INPUT, throttle: c.pitch < -0.12 ? 1 : 0, brake: c.pitch > 0.35 ? 1 : 0 };
     if (this.back > 0) { this.back -= dt; return { ...NO_INPUT, brake: 1, steer: 0.6 }; }
@@ -59,7 +61,7 @@ export function botFor(def: EventDef, c: Car, pers: Personality, seed: number): 
   return {
     carId: c.id,
     update(w, dt) {
-      real ??= w.event instanceof Sprint ? new TruckRacer(c.id, seed, pers.skill, Math.sign(w.arena.spawns[0].p.y)) : w.event instanceof JumpTry ? new Jumper(c.id, seed, pers.skill) : w.show ? new ShowOff(c.id, seed, pers.skill) : drive;
+      real ??= w.event instanceof Sprint ? new TruckRacer(c.id, seed, pers.skill, Math.sign(w.arena.spawns[0].p.y)) : w.event instanceof JumpTry ? new Jumper(c.id, seed, pers.skill) : w.show ? new ShowOff(c.id, seed, pers.skill) : def.id === 'tiptoe' ? new ShowOff(c.id, seed, pers.skill, true) : drive;
       return real.update(w, dt);
     },
   };

@@ -246,10 +246,9 @@ if (how === 'parts') {
   for (const d of DISCIPLINES) for (const tier of CHALLENGES[d].keys()) { const x = Career.begin(shelf(), 4); x.choose(1); x.finish(x.posters()[0], null, 1, null); x.tables.offroad = { tier: 0, points: {} }; x.tables[d] = { tier, points: {} }; while (DISCIPLINES.filter((q) => x.tables[q])[x.week % Object.keys(x.tables).length] !== d) x.week++; ok(`${d} ${tier} has its challenge`, x.posters().some((p) => p === CHALLENGES[d][tier])); }
 
   // the top: winning a Ministry league brings the champion out, and beating them brings home what they drive, for good
-  for (const d of DISCIPLINES) {
-    const p = DUELS[d];
-    if (!p) continue;
+  for (const d of DISCIPLINES) for (const p of DUELS[d]) {
     const x = Career.begin(shelf(), 4); x.choose(1); x.finish(x.posters()[0], null, 1, null); x.tables.offroad = { tier: 0, points: {} }; x.tables[d] = { tier: 3, points: {} };
+    for (const other of DUELS[d]) if (other !== p) x.medals[other.id] = 1;
     for (let k = 0; k < ROUNDS; k++) { const p = x.leagueEvent(d)!, who = x.crew(p); ok(`${p.id}: everybody has something to drive`, who.every((r) => SUITS[p.wants].models.includes(r.model))); x.finish(p, null, 1, null, ['You', ...who.map((r) => r.name)]); }
     ok(`${d}: champion of the Ministry league`, x.crowns.includes(d) && x.tables[d]!.tier === 3 && x.rank === 'NATIONAL DISGRACE', [x.crowns, x.rank]);
     // they take it in turns to have one
@@ -259,7 +258,7 @@ if (how === 'parts') {
     if (p.program) { const n = x.night!.night; n.record([0, 1], new Set()); ok('first to two', !n.done && n.pitting && n.entrants.length === 2); n.record([1, 0], new Set()); n.record([0, 1], new Set()); ok('and that is that', n.done); }
     const y = Career.load(shelf(), x.text())!, won = p.program ? y.finishNight() : x.finish(p, null, 1, null), z = p.program ? y : x;
     ok(`${d}: won for good`, won.won?.model === p.against!.model && z.cars.some((c) => c.model === p.against!.model) && !z.posters().includes(p) && (z.scrap(z.cars.find((c) => z.keeps(c))!), z.cars.some((c) => z.keeps(c))), won);
-    ok(`${d}: and it can be raced`, z.entries(d === 'bangers' ? NATIONAL : LEAGUES.offroad[2].rounds[0]).some((c) => z.keeps(c)));
+    ok(`${d}: and it can be raced`, z.entries(d === 'bangers' ? NATIONAL : LEAGUES[d][2].rounds[0]).some((c) => z.keeps(c)));
     z.cash = 5000; ok('a bigger place', z.move() && z.room.bays.length === 6 && !z.move() && Career.load(shelf(), z.text())!.room.bays.length === 6 && z.crowns.length === 1);
   }
   const shunt = new Night({ model: CAR_MODELS[0], color: '#fff', loadout: DEFAULT_LOADOUT }, 1, LEAGUES.bangers[3].final.program), stops: number[] = [];
