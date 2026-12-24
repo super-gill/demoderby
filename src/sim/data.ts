@@ -73,7 +73,7 @@ export const MONSTER_TRUCK: CarModel = {
 };
 
 /** what every monster truck has in common */
-const GIANT = { drive: 'AWD', peakSlip: 0.24, slideGrip: 0.86, steerSpeed: 2.4, steerHighSpeed: 0.6, relaxLength: 1.4, restitution: 0.15 } satisfies Partial<Handling>;
+const GIANT = { drive: 'AWD', peakSlip: 0.24, slideGrip: 0.86, steerSpeed: 2.4, steerHighSpeed: 0.6, relaxLength: 1.4, restitution: 0.15, steady: 1 } satisfies Partial<Handling>;
 
 /** The small one: two thirds of the weight and nearly all of the engine. */
 export const LIGHT_MONSTER: CarModel = {
@@ -82,7 +82,7 @@ export const LIGHT_MONSTER: CarModel = {
   cabinFront: 0.8, cabinRear: -1.6, cabinInset: 0.1, cabinHeight: 0.62, rakeFront: 0.72, rakeRear: 0.2, tumble: 0.1, wheelRadius: 0.8,
   pillars: [0.46], doorFrom: 0.46, grille: 0.5, bumper: 'black',
   build: 'monster', layout: 'middle', tip: 'Go easy on the pedal: the nose comes up in an instant',
-  monster: { wheelY: 1.1, tyreWidth: 0.72, halfL: 2.3, halfW: 1.46, droop: 0.36, travel: 0.6, spread: [2.05, 1.05], rearSteer: 0.6 },
+  monster: { wheelY: 1.1, tyreWidth: 0.72, halfL: 2.3, halfW: 1.46, droop: 0.36, travel: 0.6, spread: [2.05, 1.05], rearSteer: 0.6, round: 0.3 },
   handling: {
     ...GIANT, mass: 3200, wheelbase: 3.0, enginePower: 640, maxDriveForce: 35500, drag: 15, rolling: 500, brakeForce: 32000, reverseForce: 17000,
     cgFront: 0.52, cgHeight: 1.03, gripFront: 1.3, gripRear: 1.26, inertiaScale: 0.95, steerMax: 0.56, steerSpeed: 2.8, pitchFreq: 1.25, pitchDamping: 0.26, relaxLength: 1.2,
@@ -95,7 +95,7 @@ export const HEAVY_MONSTER: CarModel = {
   cabinFront: 1.95, cabinRear: -2.65, cabinInset: 0.06, cabinHeight: 1.0, rakeFront: 0.6, rakeRear: 0.03, tumble: 0.05, wheelRadius: 0.96,
   glassFrom: 0.78, doorFrom: 0.74, grille: 0.65, bumper: 'chrome',
   build: 'monster', gauge: 1.1, layout: 'middle', tip: 'Brake early and turn earlier. Once it leans, it keeps leaning',
-  monster: { wheelY: 1.38, tyreWidth: 0.98, halfL: 3.0, halfW: 1.87, droop: 0.4, travel: 0.68, spread: [3.6, 1.65], rearSteer: 0.5 },
+  monster: { wheelY: 1.38, tyreWidth: 0.98, halfL: 3.0, halfW: 1.87, droop: 0.4, travel: 0.68, spread: [3.6, 1.65], rearSteer: 0.5, round: 0.3 },
   handling: {
     ...GIANT, mass: 7500, wheelbase: 4.0, enginePower: 880, maxDriveForce: 60000, drag: 30, rolling: 1300, brakeForce: 66000, reverseForce: 36000,
     cgFront: 0.51, cgHeight: 1.36, gripFront: 1.24, gripRear: 1.24, inertiaScale: 1.15, steerMax: 0.52, steerSpeed: 1.8, pitchFreq: 1.02, pitchDamping: 0.24, relaxLength: 1.7,
@@ -108,7 +108,7 @@ export const OLD_MONSTER: CarModel = {
   cabinFront: 0.75, cabinRear: -0.6, cabinInset: 0.1, cabinHeight: 0.66, rakeFront: 0.3, rakeRear: 0.16, tumble: 0.14, dome: 0.05, wheelRadius: 0.84,
   doorFrom: 0.1, grille: 0, bumper: 'chrome',
   build: 'monster', gauge: 1.15, layout: 'middle', tip: 'It only steers at the front, so swing the tail round with the power',
-  monster: { wheelY: 1.14, tyreWidth: 0.62, halfL: 2.65, halfW: 1.45, droop: 0.22, travel: 0.42, spread: [2.8, 1.2], rearSteer: 0, bounce: 0.5, bar: 0.05 },
+  monster: { wheelY: 1.14, tyreWidth: 0.62, halfL: 2.65, halfW: 1.45, droop: 0.22, travel: 0.42, spread: [2.8, 1.2], rearSteer: 0, bounce: 0.5, bar: 0.05, round: 0.2 },
   handling: {
     ...GIANT, mass: 5100, wheelbase: 3.5, enginePower: 560, maxDriveForce: 42000, drag: 21, rolling: 800, brakeForce: 40000, reverseForce: 24000,
     cgFront: 0.53, cgHeight: 1.12, gripFront: 1.24, gripRear: 1.1, slideGrip: 0.84, steerMax: 0.6, steerSpeed: 2.2, counterSteer: 0.4, pitchFreq: 1.5, pitchDamping: 0.15, relaxLength: 1.2,

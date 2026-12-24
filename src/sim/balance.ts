@@ -18,12 +18,18 @@ const PULL = 7, STILL = 9, PULL_LAID = 10, STILL_LAID = 11.5, HARD = 60;
 const ROUND_OUT = 2.4, ROUND_IN = 1.8, ROUND_LAID = 4;
 /** off the pedal, how far short of balancing it is leaned to bring it down, rad */
 const LET = 0.9;
+/** leaned less than this it is left to drop back onto its wheels, and past it the driver picks it up to where it balances, rad */
+const MOST_UP = 0.75;
 /** the speeds the pedals are eased to: straight on, with the wheel hard over, and laid over. Over what range, and how much of a dab of brake if that is not enough, m/s */
 const FAST = 10, SPIN = 4, LAID = 2.2, EASE = 1.5, DAB = 0.15;
+/** what turns in this much room is laid over at that speed, and what needs more has to go round faster to be held up, m */
+const ROOM = 3.8;
 /** slow enough to be laid over straight from a fall, m/s, and how long it has to have been balanced otherwise, s */
 const SLOW = 5, HELD = 0.4;
 /** slowest it counts on for its steering, m/s. Least of its lock used in catching a fall, however far over */
 const CRAWL = 3, LEAST = 0.25;
+/** the faster it goes, the more of its steering goes on making the tyres bite and the less on going round: over what speeds, m/s, and how much of that goes on at the front, and at the back, which turns the same way for it */
+const QUICK = [8, 14], BITE = 3, BITE_REAR = 1.5;
 /** wheel held this far towards the side it is falling to is a driver who wants it back on four wheels */
 const DOWN = 0.75;
 
@@ -129,9 +135,11 @@ export class Balance {
     // how far the wheels go round for that. Leaning over, every bit of lock turns it more
     const rear = -axles[axles.length - 1].steer * gear.astern, lock = h.steerMax, q = h.steady * this.sure;
     const hand = clamp(Math.atan((pull * h.wheelbase * Math.max(0.3, b.Z[2])) / (v * v * (1 + rear))), -lock, lock);
-    out.hands = [hand * s, -hand * rear * s, q];
+    // and how far askew the tyres have to run to pull that hard
+    const askew = clamp(pull / (9.81 * h.gripFront), -1.5, 1.5 * (this.held > HELD ? 1 : clamp((lean - MOST_UP) / 0.1, 0, 1))) * h.peakSlip * Math.max(0.3, b.Z[2]) * clamp((out.along - QUICK[0]) / (QUICK[1] - QUICK[0]), 0, 1);
+    out.hands = [clamp(hand + askew * BITE, -lock, lock) * s, clamp(askew * BITE_REAR - hand * rear, -lock * rear, lock * rear) * s, q];
     // no faster than it can be steered: the tighter the turn, the slower, with a dab of brake if easing the power is not enough
-    const fast = out.along - (laid ? LAID : lerp(FAST, SPIN, Math.min(1, Math.abs(stick))));
+    const fast = out.along - (laid ? LAID * Math.sqrt(h.wheelbase / (Math.tan(lock) * (1 + rear)) / ROOM) : lerp(FAST, SPIN, Math.min(1, Math.abs(stick))));
     out.throttle = 1 - q * clamp(fast / EASE, 0, 1);
     out.dab = q * clamp((fast - EASE) / 4, 0, 1) * DAB;
   }
