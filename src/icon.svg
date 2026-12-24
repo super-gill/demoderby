@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Ministry of Mud icon: a truck head on, up to its axles. Drawn on a 64 grid where 4 units is
+       one pixel at 16 px, so keep the big edges on multiples of 4. -->
+  <clipPath id="card"><rect width="64" height="64" rx="12"/></clipPath>
+  <g clip-path="url(#card)">
+    <path fill="#b8342a" d="M0 0H64V64H0Z"/>
+    <!-- axle and tyres, with tread lugs on the outer edges -->
+    <path fill="#1a1512" d="M20 43H44V49H20ZM6 30H18Q20 30 20 32V64H4V32Q4 30 6 30ZM46 30H58Q60 30 60 32V64H44V32Q44 30 46 30Z"/>
+    <path fill="#4a4038" d="M4 35H10V38H4ZM4 42H10V45H4ZM4 49H10V52H4ZM54 35H60V38H54ZM54 42H60V45H54ZM54 49H60V52H54Z"/>
+    <!-- body, windscreen, grille, lamps -->
+    <path fill="#ffd23a" d="M20 4H44Q46 4 46.7 6L52 24V38Q52 40 50 40H14Q12 40 12 38V24L17.3 6Q18 4 20 4Z"/>
+    <path fill="#1a1512" d="M22 8H42L46 20H18ZM24 28H40V36H24Z"/>
+    <path fill="#fff" d="M15 28H21V36H15ZM43 28H49V36H43Z"/>
+    <!-- mud -->
+    <path fill="#8a5a2e" d="M0 55C5 50 9 51 13 54S20 58 25 55S32 51 37 54S45 58 50 54S59 50 64 54V64H0Z"/>
+  </g>
+</svg>
