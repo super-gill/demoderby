@@ -58,8 +58,8 @@ export interface Chassis {
   unsprung: number;
   /** how much more than its weight says it squats and dives */
   squat: number;
-  /** grip of a tyre's sidewall */
-  side: number;
+  /** grip of a tyre's sidewall, and how round its shoulder is, m */
+  side: number; round: number;
   /** how hard each wheel is to spin up, as weight at its rim (share of the vehicle's), and whether that is enough to turn the body the other way */
   flywheel: number; heavy: boolean;
   /** all the wheels on each side are inside one track, and it steers by driving one of those faster than the other */
@@ -86,6 +86,9 @@ export const TYRE_OUT = 0.115;
 const LEANT = 0.14;
 /** and past which a tyre is up on its edge and skims over soft ground instead of working it, so that it can still be driven back down */
 const SKIMS = 0.35;
+/** and by which it stands on the round of its shoulder */
+const ROUNDED = 0.6;
+const edged = (lean: number) => clamp((lean - SKIMS) / (ROUNDED - SKIMS), 0, 1);
 /**
  * Which part of a tyre is touching, from the way straight out of whatever it touches and the way its axle lies. All of
  * its grip is in the tread. Past about 35 degrees round towards the sidewall it fades, down to a scrape of bare rubber
@@ -148,7 +151,7 @@ export function chassisOf(c: Car): Chassis {
     };
   };
   const sag = (m * G * a * b) / pitch.K;
-  return { axles: [axle(true), axle(false)], corners: [0, 1, 2, 3], centre: h.diffCentre, invI: [1 / roll.I, 1 / pitch.I, c.invInertia], droop: clamp(sag * 0.7, 0.07, 0.2), bump: 0.14, track: 2 * Math.max(pairAt(c.model, 0).y, pairAt(c.model, 1).y), rubber: Infinity, back: 1, blow: 3, closing: 1, opening: 1, most: 2.5, unsprung: 0, squat: 1, side: SIDEWALL, flywheel: WHEEL_MASS, heavy: false };
+  return { axles: [axle(true), axle(false)], corners: [0, 1, 2, 3], centre: h.diffCentre, invI: [1 / roll.I, 1 / pitch.I, c.invInertia], droop: clamp(sag * 0.7, 0.07, 0.2), bump: 0.14, track: 2 * Math.max(pairAt(c.model, 0).y, pairAt(c.model, 1).y), rubber: Infinity, back: 1, blow: 3, closing: 1, opening: 1, most: 2.5, unsprung: 0, squat: 1, side: SIDEWALL, round: 0, flywheel: WHEEL_MASS, heavy: false };
 }
 
 /** The same for a trailer: axles anywhere along it, sharing what the coupling does not carry. `pitchFreq` is how fast it bobs on them */
@@ -164,7 +167,7 @@ function trailerOf(c: Car): Chassis {
       x, y, out: TYRE_OUT, radius: c.model.wheelRadius, width: 0.2, steer: 0, drive: 0, brake: 1 / n, hand: true, grip: h.gripRear, lock: 0, load, rated: load,
       spring, damp, bar: Math.max(-0.4 * spring, (held + tip) / n / (t * t) - spring / 2), barDamp: Math.max(-0.4 * damp, C / n / (t * t) - damp / 2),
     })),
-    corners: [0, 1, 2 * n - 2, 2 * n - 1], centre: 0, invI: [1 / I, 1 / inertia, c.invInertia], droop: clamp((load / spring) * 0.7, 0.07, 0.2), bump: 0.14, track: t, rubber: Infinity, back: 1, blow: 3, closing: 1, opening: 1, most: 2.5, unsprung: 0, squat: 1, side: SIDEWALL, flywheel: WHEEL_MASS, heavy: false,
+    corners: [0, 1, 2 * n - 2, 2 * n - 1], centre: 0, invI: [1 / I, 1 / inertia, c.invInertia], droop: clamp((load / spring) * 0.7, 0.07, 0.2), bump: 0.14, track: t, rubber: Infinity, back: 1, blow: 3, closing: 1, opening: 1, most: 2.5, unsprung: 0, squat: 1, side: SIDEWALL, round: 0, flywheel: WHEEL_MASS, heavy: false,
   };
 }
 
@@ -205,7 +208,7 @@ function truckOf(c: Car): Chassis {
   const rubber = s.travel - sag;
   return {
     axles: t ? row(t) : [axle(true), axle(false)], corners: t ? [2, 3, t.rollers * 2, t.rollers * 2 + 1] : [0, 1, 2, 3], belt: t, centre: h.diffCentre, invI: [1 / (m * s.spread[1]), 1 / (m * s.spread[0]), c.invInertia], track: 2 * s.wheelY,
-    droop: s.droop, bump: rubber + 0.3, rubber, back: s.bounce ?? 0.3, blow: s.blowOff ?? Infinity, closing: 0.8, opening: 1.3, most: 3, unsprung: s.unsprung ?? 0, squat: s.squat, side: s.edge, flywheel: s.flywheel, heavy: true,
+    droop: s.droop, bump: rubber + 0.3, rubber, back: s.bounce ?? 0.3, blow: s.blowOff ?? Infinity, closing: 0.8, opening: 1.3, most: 3, unsprung: s.unsprung ?? 0, squat: s.squat, side: s.edge, round: s.round, flywheel: s.flywheel, heavy: true,
   };
 }
 
@@ -223,8 +226,8 @@ export interface Under {
   press?(t: Tread, z: number): number;
 }
 
-/** What a driver balancing it on two wheels does: diffs locked so those two get all of the engine, a share of each pedal, the speed it is really going along at, whichever way it is pointing, the most of its grip that power may use, and a touch of brake of the driver's own */
-export interface Pedals { throttle: number; brake: number; along: number; feather?: number; dab?: number }
+/** What a driver balancing it on two wheels does: diffs locked so those two get all of the engine, a share of each pedal, the speed it is really going along at, whichever way it is pointing, the most of its grip that power may use, a touch of brake of the driver's own, and how far round they steer the front and the back wheels themselves, rad, with how much say they have over it, 0 to 1 */
+export interface Pedals { throttle: number; brake: number; along: number; feather?: number; dab?: number; hands?: [number, number, number] }
 
 /** a tyre pressing on something it cannot sink any further into: the body has to take that */
 export interface Stop { r: V3; n: V3; deep: number; wheel: number; on: Solid | null }
@@ -262,6 +265,9 @@ export class Wheels implements Gear {
   private fall: number[] = [];
   /** how much of their steering the back wheels are doing, for a driver who can switch it off, 0 to 1 */
   astern = 1;
+  /** how far round each back wheel is, and whether they are being steered apart from the front ones, or are on their way back from it */
+  private tail: number[] = [];
+  private apart = false;
   /** what water or mud pushes each wheel up with, N. The body feels it through the spring, which it squeezes as the ground would */
   buoy: number[] = [];
   /** how hard the slopes it is climbing push back on it, N */
@@ -301,7 +307,7 @@ export class Wheels implements Gear {
   bears(i: number, speed: number) { return this.pushes(i, this.comp[i]) + this.spec.axles[i >> 1].damp * (Math.max(0, speed) + LIVELY); }
 
   step(c: Car, body: Body, dt: number, under: Under, flat: boolean, surface: number, pedals?: Pedals) {
-    const { axles, droop, bump, rubber, back, blow, closing, opening, unsprung } = this.spec, h = c.handling, d = c.damage, H = h.cgHeight, { F, Y, Z } = body, m = c.mass;
+    const { axles, droop, bump, rubber, back, blow, closing, opening, unsprung, round } = this.spec, h = c.handling, d = c.damage, H = h.cgHeight, { F, Y, Z } = body, m = c.mass;
     const ctl = c.wrecked ? { throttle: 0, brake: 0, steer: 0, handbrake: false } : pedals ? { ...c.controls, throttle: c.controls.throttle * pedals.throttle, brake: c.controls.brake * pedals.brake } : c.controls;
     const vF = pedals ? pedals.along : dot3(body.v, F), vR = dot3(body.v, Y), speed = Math.hypot(body.v[0], body.v[1]);
     const n = axles.length * 2;
@@ -313,8 +319,12 @@ export class Wheels implements Gear {
     // --- steering, as it has always been: less lock at speed, and some help catching a slide ---
     const lock = h.steerMax * lerp(1, h.steerHighSpeed, clamp(speed / 30, 0, 1)) * d.steerLockFactor();
     let target = ctl.steer * lock;
-    if (vF > 3 && h.counterSteer > 0 && Z[2] > 0.5) target += clamp(Math.atan2(vR, vF) * h.counterSteer * 1.6, -lock, lock);
+    // (up on its side it is not a slide that needs catching, and there it would fight whoever is balancing it)
+    const slides = round ? 1 - edged(Math.abs(Y[2])) : 1;
+    if (vF > 3 && h.counterSteer > 0 && Z[2] > 0.5) target += clamp(Math.atan2(vR, vF) * h.counterSteer * 1.6 * slides, -lock, lock);
     target = clamp(target, -h.steerMax, h.steerMax) + (1 - d.steering) * d.steerPull * 0.07;
+    const hands = pedals?.hands;
+    if (hands) target = lerp(target, hands[0], hands[2]);
     c.steerAngle += clamp(target - c.steerAngle, -h.steerSpeed * dt, h.steerSpeed * dt);
     // switched on or off in a corner, the back wheels swing across steadily
     this.astern = clamp(this.astern + (c.controls.frontOnly ? -dt : dt) / ASTERN, 0, 1);
@@ -325,7 +335,14 @@ export class Wheels implements Gear {
       const ax = axles[i >> 1], s = i % 2 ? 1 : -1, shove = d.wheelShift[i] ?? { x: 0, y: 0 };
       // a corner with its wheel gone drags on the hub
       const R = ax.radius - (d.wheelOff[i] ? 0.12 : 0), W = d.wheelOff[i] ? 0.1 : ax.width;
-      const st = (this.steered[i] = c.steerAngle * ax.steer * (ax.steer < 0 ? this.astern : 1) * (ax.fades ? clamp((ax.fades[1] - Math.abs(vF)) / (ax.fades[1] - ax.fades[0]), 0, 1) : 1) + (d.toe[i] ?? 0) * 0.45), cs = Math.cos(st), sn = Math.sin(st);
+      let own = c.steerAngle * ax.steer * (ax.steer < 0 ? this.astern : 1) * (ax.fades ? clamp((ax.fades[1] - Math.abs(vF)) / (ax.fades[1] - ax.fades[0]), 0, 1) : 1);
+      if (ax.steer < 0) {
+        // steered by themselves for a while, the back wheels swing there and back as steadily as the front ones
+        if (hands) { this.apart = true; own = lerp(own, hands[1], hands[2]); }
+        if (this.apart) { const q = this.tail[i] ?? own, step = h.steerSpeed * dt; if (!hands && Math.abs(own - q) <= step && i % 2) this.apart = false; own = q + clamp(own - q, -step, step); }
+        this.tail[i] = own;
+      }
+      const st = (this.steered[i] = own + (d.toe[i] ?? 0) * 0.45), cs = Math.cos(st), sn = Math.sin(st);
       const Fw: V3 = [F[0] * cs + Y[0] * sn, F[1] * cs + Y[1] * sn, F[2] * cs + Y[2] * sn], Lw: V3 = [Y[0] * cs - F[0] * sn, Y[1] * cs - F[1] * sn, Y[2] * cs - F[2] * sn];
       const wider = h.brace && Z[2] > 0 ? h.brace * clamp((s * -Y[2] - LEANT) / LEANT, 0, 1) : 0;
       const hub = body.out(ax.x + shove.x, s * (ax.y + wider) + shove.y, ax.radius + (ax.up ?? 0) - H - droop);
@@ -336,10 +353,18 @@ export class Wheels implements Gear {
       // the tyre stands a little outside the line its weight is carried on
       const out = s * (ax.out - wider), reach = droop + Math.min(bump, Math.max(0, was[i]) + STEP_UP);
       if (!flat) { const up = droop + was[i]; under.tyre(i, [body.p[0] + hub[0] + low[0] * R + Lw[0] * out + Z[0] * up, body.p[1] + hub[1] + low[1] * R + Lw[1] * out + Z[1] * up, body.p[2] + hub[2] + low[2] * R + Z[2] * up], Fw, Lw, R, W); }
+      // up on its edge it stands on the round of its shoulder, which rolls out onto the sidewall as it goes further over.
+      // Less far over than that, the weight on it squashes the shoulder flat
+      const bend = round * edged(Math.abs(Lw[2]));
       const feel = (k: number, f: number, y: number) => {
         // an edge is no lower than the middle until it leans more than a corner makes it: near a wall it must grip as it does anywhere
-        const dip = Math.sign(Lw[2]) * Math.max(0, Math.abs(Lw[2]) - LEANT) * y;
-        const r: V3 = [hub[0] + low[0] * k + fore[0] * f + Lw[0] * y, hub[1] + low[1] * k + fore[1] * f + Lw[1] * y, hub[2] + low[2] * k + fore[2] * f + dip];
+        const over = Math.sign(Lw[2]) * Math.max(0, Math.abs(Lw[2]) - LEANT);
+        const r: V3 = [hub[0] + low[0] * k + fore[0] * f + Lw[0] * y, hub[1] + low[1] * k + fore[1] * f + Lw[1] * y, hub[2] + low[2] * k + fore[2] * f + over * y];
+        if (bend && y) {
+          // in to the middle of that round, and straight down from there
+          const l = Math.sign(y) * bend, q = bend / R;
+          r[0] -= (low[0] * k + fore[0] * f) * q + Lw[0] * l; r[1] -= (low[1] * k + fore[1] * f) * q + Lw[1] * l; r[2] -= (low[2] * k + fore[2] * f) * q + over * l + bend;
+        }
         const z = body.p[2] + r[2];
         const up = under.height(body.p[0] + r[0] + Lw[0] * out, body.p[1] + r[1] + Lw[1] * out, z + reach) - z;
         if (under.gives) all.push({ r, up });
@@ -489,7 +514,12 @@ export class Wheels implements Gear {
       if (N + this.pressed[i] > 0) {
         // along the ground: the way the tyre rolls, and square to it
         // (standing on its tail, that is square to the axle: the tyre itself points at the sky)
-        const lie = dot3(roll[i], nn), D = Math.abs(lie) > 0.8 ? unit3(cross3(across, nn)) : unit3([roll[i][0] - nn[0] * lie, roll[i][1] - nn[1] * lie, roll[i][2] - nn[2] * lie]), S = cross3(nn, D);
+        const lie = dot3(roll[i], nn), square = Math.abs(lie) > 0.8, tilt = round ? edged(Math.abs(across[2])) * clamp(1.5 - Math.abs(F[2]) * 5, 0, 1) : 0;
+        let D: V3 = square ? unit3(cross3(across, nn)) : unit3([roll[i][0] - nn[0] * lie, roll[i][1] - nn[1] * lie, roll[i][2] - nn[2] * lie]);
+        // Leaning over, a steered wheel follows the line along which it cuts the ground, and that swings round further than the wheel does.
+        // (not yet with its nose up or down as well: tumbling, it would trip over its wheels less often)
+        if (tilt && !square) { const cut = unit3(cross3(across, nn)); D = unit3([0, 1, 2].map((k) => lerp(D[k], cut[k], tilt)) as V3); }
+        const S = cross3(nn, D);
         const v = body.at(r), or: V3 | null = o && [body.p[0] + r[0] - o.body.p[0], body.p[1] + r[1] - o.body.p[1], body.p[2] + r[2] - o.body.p[2]];
         if (o) { const u = o.body.at(or!); for (let k = 0; k < 3; k++) v[k] -= u[k]; }
         vl = dot3(v, D);

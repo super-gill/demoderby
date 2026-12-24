@@ -35,6 +35,8 @@ export interface OffRoad {
   flywheel?: number;
   /** grip of the edges and sidewalls of its tyres, as a share of the tread's. Big lugs all the way round dig in even better */
   edge?: number;
+  /** how round the shoulders of its tyres are, from the tread into the sidewall, m. Up on two side wheels it rolls out over that, instead of balancing on a sharp corner */
+  round?: number;
   /** pedals hold it up on one axle, for wheelies and nose stands. Without that it drops back on its wheels unless it is thrown right over */
   stunts?: boolean;
   /** how hard the wheels dig in when it comes down sideways, rad/s of roll per m/s of slide. On loose ground that, not cornering, is what rolls it */
@@ -66,7 +68,7 @@ export interface Tracks {
   /** how much better than a big lugged tyre its cleats bite into the edge of something that folds, so how tall a thing it climbs */
   bite: number;
 }
-export const OFF_ROAD = { droop: 0.38, travel: 0.62, spread: [2.9, 1.25] as [number, number], rearSteer: 0.55, rearFade: [8, 22] as [number, number], bar: 0, squat: 1, flywheel: 0.038, edge: 1.35, stunts: true, dig: 0, fragile: 'body' as 'body' | 'all', light: false };
+export const OFF_ROAD = { droop: 0.38, travel: 0.62, spread: [2.9, 1.25] as [number, number], rearSteer: 0.55, rearFade: [8, 22] as [number, number], bar: 0, squat: 1, flywheel: 0.038, edge: 1.35, round: 0, stunts: true, dig: 0, fragile: 'body' as 'body' | 'all', light: false };
 
 /** do its back wheels steer as well? Then its driver can switch that off (`ControlInput.frontOnly`) */
 export const steersAllRound = (m: CarModel) => !!m.monster && !m.monster.tracks && (m.monster.rearSteer ?? OFF_ROAD.rearSteer) > 0;
@@ -217,11 +219,11 @@ export const MONSTER_TRUCK: CarModel = {
   cabinFront: 1.0, cabinRear: -0.6, cabinInset: 0.1, cabinHeight: 0.62, rakeFront: 0.5, rakeRear: 0.08, tumble: 0.1, wheelRadius: 0.88,
   doorFrom: 0.12, grille: 0.8, bumper: 'bar',
   build: 'monster', layout: 'middle',
-  monster: { wheelY: 1.2, tyreWidth: 0.86, halfL: 2.75, halfW: 1.63 },
+  monster: { wheelY: 1.2, tyreWidth: 0.86, halfL: 2.75, halfW: 1.63, round: 0.3 },
   handling: {
     mass: 4600, wheelbase: 3.6, enginePower: 730, maxDriveForce: 46000, drag: 20, rolling: 700, brakeForce: 46000, reverseForce: 24000, drive: 'AWD',
     cgFront: 0.52, cgHeight: 1.15, gripFront: 1.31, gripRear: 1.29, peakSlip: 0.24, slideGrip: 0.86, inertiaScale: 1.0, steerMax: 0.55, steerSpeed: 2.4, steerHighSpeed: 0.6,
-    pitchFreq: 1.15, pitchDamping: 0.24, relaxLength: 1.4, restitution: 0.15,
+    pitchFreq: 1.15, pitchDamping: 0.24, relaxLength: 1.4, restitution: 0.15, steady: 1,
   },
 };
 
