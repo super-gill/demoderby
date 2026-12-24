@@ -5,7 +5,7 @@
   "scripts": {
     "build": "node build.mjs",
     "typecheck": "tsc",
-    "check": "node checks/go.mjs run"
+    "check": "node checks/go.mjs engine && node checks/go.mjs run"
   },
   "keywords": [],
   "author": "",

@@ -1,4 +1,4 @@
-import { CarModel, axlesAt, modelHandling, pairAt, wheelCount } from './data';
+import { CarModel, axlesAt, modelHandling, pairAt, wheelCount } from './model';
 import { Damage, Loadout, DEFAULT_LOADOUT, WALLS, loadoutMass } from './damage';
 import { Rig } from './rig';
 import { ControlInput, Handling, NO_INPUT } from './types';

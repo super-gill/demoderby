@@ -1,6 +1,6 @@
 import { Body, UP, V3, cross3, dot3, unit3 } from './body';
 import type { Car } from './car';
-import { OFF_ROAD, Tracks, axlesAt, pairAt } from './data';
+import { OFF_ROAD, Tracks, axlesAt, pairAt } from './model';
 import type { Tread } from './dirt';
 import type { Solid } from './solid';
 import { Handling } from './types';

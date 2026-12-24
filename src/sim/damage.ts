@@ -1,7 +1,7 @@
 import { clamp } from './vec';
 import { Deform } from './deform';
 import { Structure } from './build';
-import { type CarModel, type Layout, wheelCount } from './data';
+import { type CarModel, type Layout, wheelCount } from './model';
 import type { Squash } from './squash';
 
 export type Zone = 'front' | 'rear' | 'left' | 'right';

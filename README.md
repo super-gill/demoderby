@@ -15,10 +15,25 @@ Run `npm run build` and commit `index.html` along with source changes so the liv
 
 ## Layout
 
-- `src/sim/` deterministic simulation: car dynamics, tyres and suspension, collisions, deformable bodies, damage systems, arenas. Driven only by per-car `ControlInput`, so it can run in lockstep or on a server for multiplayer later.
+- `src/sim/` deterministic simulation: vehicle dynamics, tyres and suspension, collisions, deformable bodies, damage. Driven only by per-car `ControlInput`, so it can run in lockstep or on a server for multiplayer later. Most of it is the engine, which knows nothing about this game (see The engine); this game's vehicles, places and rules are in there beside it.
 - `src/render/` WebGL2 renderer, no library. `scene.ts` follows the action and throws off dust, sparks and loose parts, `renderer.ts` draws it, `carmesh.ts` builds the cars, `gl.ts` holds the WebGL helpers. The HUD is a 2D canvas on top.
 - `src/game/` keyboard and AI controllers, synthesised audio, live tuning panel, the events (`src/game/events/`) and the career (`src/game/career/`).
 - `src/main.ts` the page itself: menu, keys, the frame loop and the messages every event shares. It knows nothing about any particular event.
+
+## The engine
+
+**The rule: the engine must be usable for a different purpose.** It moves vehicles over ground and works out what they do to it and to each other. It never knows what for.
+
+`src/sim/engine.ts` is the way in, and `Engine` there is the whole of it: give it a `Ground`, put `Car`s in it, call `step`, read `events`. Everything another project needs is exported from that one file.
+
+- **Everything in `src/sim` is the engine**, except this game's vehicles (`data`, `garage`), places (`arena`, `course`, `desert`, `rattlesnake`, `proving`, `room`) and rules (`world`, `events`, `freestyle`). The engine never imports those, nor anything outside `src/sim`, nor touches the page.
+- **Vehicles** are a `CarModel` (`model.ts`), numbers only. `build` can be one of the constructions in `build.ts` or one of its own.
+- **Ground** (`ground.ts`) is what a vehicle can feel of a place. An `Arena` is that plus what there is to see and race round.
+- **Rules** go on top, by extending `Engine`, as `World` does. `onHit`, `onFlat`, `onWall` and `onWreck` say who did what to whom, `gripFor` and `harm` can be changed, and it can send events of its own. If something in the engine needs to ask what game it is, give it one of these instead.
+
+`examples/farm` is something else built on it: a tractor, a hay cart, a hill and a stream, with nothing from this game. `node examples/farm/build.mjs` makes a page of it. `node checks/go.mjs engine` checks all of this, and is the first thing `npm run check` does.
+
+Things it takes for granted: gravity is the Earth's, ground is one height for every point (no bridges or tunnels), air only slows things down, and a `Car` carries lap and score fields that only this game uses.
 
 ## Events
 
@@ -71,7 +86,7 @@ Kept out of `CAR_MODELS`, so bangers and banger night rivals never use it. Big s
 
 ## Trophy truck and rolling ground
 
-`TROPHY_TRUCK` in `src/sim/data.ts` is kept out of `CAR_MODELS`. Like the monster truck it has an `OffRoad` spec for what differs from a car (travel, droop, wheel weight, damping, anti-roll bar, squat). `OFF_ROAD` is the monster truck, so a new off-road vehicle is a new set of numbers. `stunts` off means the pedals never hold it up on one axle, `dig` is how readily a sideways landing rolls it, and `fragile` is what rolls and hard landings hurt (`KNOCK` in `src/sim/world.ts`); the monster truck takes them on its bodywork only, dents and lost panels that change nothing about how it drives.
+`TROPHY_TRUCK` in `src/sim/data.ts` is kept out of `CAR_MODELS`. Like the monster truck it has an `OffRoad` spec for what differs from a car (travel, droop, wheel weight, damping, anti-roll bar, squat). `OFF_ROAD` is the monster truck, so a new off-road vehicle is a new set of numbers. `stunts` off means the pedals never hold it up on one axle, `dig` is how readily a sideways landing rolls it, and `fragile` is what rolls and hard landings hurt (`KNOCK` in `src/sim/engine.ts`); the monster truck takes them on its bodywork only, dents and lost panels that change nothing about how it drives.
 
 An arena can carry a `Terrain` (`src/sim/terrain.ts`), a grid of heights read by `groundAt`. Wheels, rollovers, shadows, tyre marks, dust, the camera and the drawn mesh all use that one grid. Keep it level at 0 along the walls. `desertLoop()` in `src/sim/desert.ts` lays out the first one: whoops, jumps, rollers, a ledge, a banked turn and hills in the middle. `src/render/desert.ts` draws it.
 
@@ -100,7 +115,7 @@ A trailer is an ordinary `Car` whose model has a `trailer` (`src/sim/data.ts`): 
 
 - **The coupling** (`src/sim/hitch.ts`) is a ball joint, worked out in the same passes as everything that is touching (`settle`), so a knock at one end is felt at the other. It lets the trailer swing, up to where the drawbar meets the bumper, and wears out and lets go when it is overloaded. `holds` is how strong it is, `rub` how much it calms a sway, `overrun` how hard the trailer brakes itself.
 - **Another trailer** is numbers in `data.ts` plus a body. `CarModel.hitch` moves the ball, for something like a lorry's fifth wheel. Trailers can be hitched behind trailers, though nothing does that yet.
-- **The caravan** is a `hollow` construction (`build.ts`): thin walls on a flat chassis, with nothing behind them. Things go through the walls, and what that takes tears them off (`Damage.tear`, `World.torn`). The solid block above the chassis is only as big as the walls still standing. `src/render/caravan.ts` draws it, and what is in it.
+- **The caravan** is a `hollow` construction (`build.ts`): thin walls on a flat chassis, with nothing behind them. Things go through the walls, and what that takes tears them off (`Damage.tear`, `Engine.torn`). The solid block above the chassis is only as big as the walls still standing. `src/render/caravan.ts` draws it, and what is in it.
 - **An event** gives everybody one with `tow`. `World.mustTow` is the caravan race's rule: anyone who has lost theirs is placed behind everyone who has not.
 
 `node checks/go.mjs tow` tows a caravan with every vehicle, then crashes into one.
@@ -160,7 +175,7 @@ One engine runs every sit-in vehicle on every map. `src/sim/rig.ts` is a vehicle
 
 What is drawn follows it: `src/render/inside.ts` puts the seats, wheel, dash, cage and frame of tubes inside the body, bent by the same dents and flattening. Over tubes a lost panel is a gap you see the frame through, and the roof is a panel too. `fixings` is how readily a skin tears off. The frame does not follow the skin: `settled` and `jointAt` in `src/sim/squash.ts` say where each is drawn. Bodywork goes down as far as the tubes, towards the floor of the vehicle and not the ground, and the joints only move after that. `tube` in `inside.ts` keeps each tube straight between its joints; one that would have to get much shorter kinks in the middle, then snaps, and bracing under folded bodywork snaps once the chassis has worn. None of this is felt in driving.
 
-Every kind of hit reads it. A crash (`Damage.applyImpact`) is shared out by weight (`heft`), dents the skin by what that is made of, and hurts the frame and what is inside by the strength of the structure there. Something on top (`crush` in `squash.ts`) folds what is under it once it presses harder than that holds: weight standing there, or the work done stopping something that came down on it. Rolls and landings (`World.knocked`) use the same numbers. Nothing is indestructible, so never put a floor under a strength.
+Every kind of hit reads it. A crash (`Damage.applyImpact`) is shared out by weight (`heft`), dents the skin by what that is made of, and hurts the frame and what is inside by the strength of the structure there. Something on top (`crush` in `squash.ts`) folds what is under it once it presses harder than that holds: weight standing there, or the work done stopping something that came down on it. Rolls and landings (`Engine.knocked`) use the same numbers. Nothing is indestructible, so never put a floor under a strength.
 
 `layout` says where the engine, radiator, tank and steering gear are for damage, smoke and the HUD: `nose`, `tail` (the coach) or `middle` (Big Doris, all of it low down inside the frame). Weight balance is separate, in `handling`.
 
@@ -172,9 +187,10 @@ Nothing in it may depend on the game mode or the venue. Put differences in the v
 
 ## Checks
 
-`npm run check` drives every vehicle through scripted key presses and says if anything drives differently from `checks/recorded`. `npm run check -- --record` keeps a deliberate change. The rest:
+`npm run check` makes sure the engine still knows nothing about the game, then drives every vehicle through scripted key presses and says if anything drives differently from `checks/recorded`. `npm run check -- --record` keeps a deliberate change. The rest:
 
 - `node checks/go.mjs push [vehicle ids] [how far over the stick is] [grip] [soft]` whether the front runs wide under power: full steer holding a speed and then flat out, on front wheels only and on all four.
+- `node checks/go.mjs engine` the engine reaches into nothing of the game, compiles without a browser, and runs `examples/farm`.
 - `node checks/go.mjs balance` grip and balance as a keyboard drives: full lock, pedals all or nothing, on dirt and tarmac. Fails if a car corners, turns or slides differently from `checks/recorded/balance.json`, grips differently beside a wall, or tips itself over. Run it after any change to `wheels.ts` or the handling numbers (`balance longhorn all` lists every test, `balance all --record` keeps a deliberate change).
 - `node checks/go.mjs career` saves every vehicle with damage and reads it back, and goes through the career's rules: money, wrecks, prizes, walking out. `career play 3 1` has a computer drive three weeks of it and says what it earns. `career night 4 1` has it do nothing but banger nights and spend what it earns on parts (slow, minutes). `career parts` measures what each part does.
 - `node checks/go.mjs assist Gnat rallycross` a clumsy keyboard driver with different amounts of counter steer help: laps, spins and how often the wheels go against the key.

@@ -1,5 +1,5 @@
 import { V3, cross3, dot3, unit3 } from './body';
-import type { Trailer } from './data';
+import type { Trailer } from './model';
 import type { Land } from './land';
 import type { Rig } from './rig';
 import { clamp } from './vec';

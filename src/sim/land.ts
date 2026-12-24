@@ -1,4 +1,4 @@
-import { Arena, Jump, WallTop, BANK, humpAt, overTop, postTop, profileOf } from './arena';
+import { Ground, Jump, WallTop, BANK, humpAt, overTop, postTop, profileOf } from './ground';
 import { V3, UP, unit3 } from './body';
 import { Vec } from './vec';
 
@@ -101,10 +101,10 @@ export class Land {
   readonly blocks: Block[];
   /** closed wall loops have a top: a bank behind an outer wall, solid all over inside an island. Any other wall has none and is endlessly tall */
   private loops: WallTop[] = [];
-  readonly sheer: Arena['walls'] = [];
+  readonly sheer: Ground['walls'] = [];
   private sheerBoxes: [number, number, number, number][];
 
-  constructor(readonly arena: Arena) {
+  constructor(readonly arena: Ground) {
     const left = new Set(arena.walls);
     for (const w of arena.walls) {
       if (!left.has(w)) continue;
@@ -163,5 +163,5 @@ export class Land {
   }
 }
 
-const made = new WeakMap<Arena, Land>();
-export const landOf = (a: Arena) => { let l = made.get(a); if (!l) made.set(a, l = new Land(a)); return l; };
+const made = new WeakMap<Ground, Land>();
+export const landOf = (a: Ground) => { let l = made.get(a); if (!l) made.set(a, l = new Land(a)); return l; };

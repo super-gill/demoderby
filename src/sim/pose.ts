@@ -1,4 +1,4 @@
-import type { Arena } from './arena';
+import type { Ground } from './ground';
 import type { Car } from './car';
 import { landOf } from './land';
 
@@ -37,4 +37,4 @@ export const footOf = (c: Car, i: number) => c.rig.gear.foot[i];
 export const rolling = (c: Car) => (c.truck ? c.rig.tipped : c.rig.over);
 
 /** put it back on its wheels where it lies */
-export const setUpright = (c: Car, arena: Arena, others: Car[]) => c.rig.right(landOf(arena), others);
+export const setUpright = (c: Car, arena: Ground, others: Car[]) => c.rig.right(landOf(arena), others);
