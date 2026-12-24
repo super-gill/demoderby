@@ -1,6 +1,6 @@
 import { softFloor } from '../src/sim/arena';
 import { Car } from '../src/sim/car';
-import { CAR_MODELS, CarModel, DRIVEN_COACH, MONSTER_TRUCK, RACING_TANK, TANK, TROPHY_TRUCK } from '../src/sim/data';
+import { CAR_MODELS, CarModel, DRIVEN_COACH, MONSTER_TRUCK, RACING_TANKS, TANKS, TROPHY_TRUCK } from '../src/sim/data';
 import { ControlInput, NO_INPUT } from '../src/sim/types';
 import { World } from '../src/sim/world';
 import { openGround } from './drives';
@@ -9,7 +9,7 @@ import { openGround } from './drives';
  * Soft ground against hard: does every vehicle come fully to rest in its own ruts and in Big Doris's, and does bodywork
  * slide over ruts as it does over a hard floor? node checks/go.mjs rest [still|slide|tyres] [part of a vehicle's name]
  */
-const part = process.argv[2] ?? '', only = process.argv[3] ?? '', ALL = [MONSTER_TRUCK, TROPHY_TRUCK, TANK, RACING_TANK, DRIVEN_COACH, ...CAR_MODELS].filter((m) => m.name.includes(only));
+const part = process.argv[2] ?? '', only = process.argv[3] ?? '', ALL = [MONSTER_TRUCK, TROPHY_TRUCK, ...TANKS, ...RACING_TANKS, DRIVEN_COACH, ...CAR_MODELS].filter((m) => m.name.includes(only));
 const S = 120, world = (soft: number) => { const a = openGround(); if (soft) a.terrain = softFloor([{ x: -S, y: -S / 2 }, { x: S, y: -S / 2 }, { x: S, y: S / 2 }, { x: -S, y: S / 2 }], [], soft); return new World(a, 'sandbox', 5); };
 const n = (x: number, d = 1) => x.toFixed(d);
 let bad = false;

@@ -1,5 +1,5 @@
 import { Car } from '../src/sim/car';
-import { CAR_MODELS, MONSTER_TRUCK, RACING_TANK, TANK } from '../src/sim/data';
+import { CAR_MODELS, MONSTER_TRUCK, RACING_TANKS, TANKS } from '../src/sim/data';
 import { NO_INPUT } from '../src/sim/types';
 import { World } from '../src/sim/world';
 import { openGround } from './drives';
@@ -10,7 +10,7 @@ import { openGround } from './drives';
  * node checks/go.mjs crush [car id] [list]
  * node checks/go.mjs crush beryl [car id] [list] with the tank instead, or gladys with the racing one
  */
-const tank = [TANK, RACING_TANK].find((m) => m.id === process.argv[2]), args = process.argv.slice(tank ? 3 : 2), only = args[0];
+const tank = [...TANKS, ...RACING_TANKS].find((m) => m.id === process.argv[2]), args = process.argv.slice(tank ? 3 : 2), only = args[0];
 for (const lies of ['on its wheels', 'on its side', 'on its roof'] as const) for (const v of [5, 10, 16, 22]) {
   let over = 0, stood = 0, n = 0, kept = 0, flat = 0, rolled = 0, secs = 0, tall = 0; const bad: string[] = [];
   for (const id of only ? [only] : ['pip', 'longhorn', 'bison', 'hauler']) for (const deg of [0, 25, 50, 75, 90, 120, 155, 180]) for (const off of [0, 1.1]) {

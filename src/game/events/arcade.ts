@@ -1,4 +1,4 @@
-import { CARAVAN, CarModel, MONSTER_TRUCK, PLAYER_MODELS, RACING_TANK, TROPHY_TRUCK } from '../../sim/data';
+import { CARAVAN, CarModel, DOT, MONSTER_TRUCK, PLAYER_MODELS, RACING_DOT, RACING_TANK, RACING_TANKS, TANKS, TROPHY_TRUCK } from '../../sim/data';
 import { EVERYTHING, Kind, kindOf } from '../../sim/garage';
 import { DERBY } from './derby';
 import { drive } from './drive';
@@ -40,10 +40,12 @@ export const GAMES: Game[] = [DRIVE, RACE, LAST, SHOW, LEAP, DASH];
 
 export interface Choice { model: CarModel; at: Place; game: Game; crowd: Crowd; towing: boolean }
 
-/** what fills in the crowd until somebody chooses: bangers for bangers and oddities, a mixed field of its own sort for a truck, and for a tank more of the same, since they are so far apart */
-const USUAL: Record<Kind, Crowd> = { car: 'cars', odd: 'cars', offroad: 'kind', monster: 'kind', tank: 'same' };
+/** what fills in the crowd until somebody chooses: bangers for bangers and oddities, and a mixed field of its own sort for a truck or a tank */
+const USUAL: Record<Kind, Crowd> = { car: 'cars', odd: 'cars', offroad: 'kind', monster: 'kind', tank: 'kind' };
 export const usualCrowd = (m: CarModel): Crowd => USUAL[kindOf(m)];
-const fieldOf = (crowd: Crowd, m: CarModel) => ({ cars: undefined, same: [m], kind: EVERYTHING.filter((o) => kindOf(o) === kindOf(m)), any: EVERYTHING })[crowd];
+/** more of its own sort. Racing tanks keep to themselves, being so far apart from the full ones, and the tiny ones stay out of it: the others would tread on them */
+const kinOf = (m: CarModel) => (kindOf(m) !== 'tank' ? EVERYTHING.filter((o) => kindOf(o) === kindOf(m)) : (RACING_TANKS.includes(m) ? RACING_TANKS : TANKS).filter((o) => o !== DOT && o !== RACING_DOT));
+const fieldOf = (crowd: Crowd, m: CarModel) => ({ cars: undefined, same: [m], kind: kinOf(m), any: EVERYTHING })[crowd];
 
 /** The event that a choice comes to */
 export function eventFor({ model, at, game, crowd, towing }: Choice): EventDef {

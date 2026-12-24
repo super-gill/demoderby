@@ -28,6 +28,8 @@ export class Car {
   number: number;
   model: CarModel;
   handling: Handling;
+  /** which way its turret points, from straight ahead, rad. Nothing turns it yet */
+  aim = 0;
   damage: Damage;
 
   pos: Vec;

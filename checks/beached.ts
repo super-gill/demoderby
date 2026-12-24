@@ -1,5 +1,5 @@
 import { Car } from '../src/sim/car';
-import { CAR_MODELS, CarModel, RACING_TANK, TANK } from '../src/sim/data';
+import { CAR_MODELS, CarModel, RACING_TANKS, TANKS } from '../src/sim/data';
 import { NO_INPUT } from '../src/sim/types';
 import { World } from '../src/sim/world';
 import { openGround } from './drives';
@@ -10,7 +10,7 @@ import { openGround } from './drives';
  * of them is resting on. How far apart they are, and how often it gets itself off. node checks/go.mjs beached [part of its name] [part of a car's name]
  */
 const only = (process.argv[2] ?? '').toLowerCase(), car = (process.argv[3] ?? '').toLowerCase();
-for (const m of [RACING_TANK, TANK] as CarModel[]) if (m.name.toLowerCase().includes(only)) for (const under of CAR_MODELS.filter((q) => (car ? q.name.toLowerCase().includes(car) : ['longhorn', 'pip', 'ox'].includes(q.name.toLowerCase())))) {
+for (const m of [...RACING_TANKS, ...TANKS] as CarModel[]) if (m.name.toLowerCase().includes(only)) for (const under of CAR_MODELS.filter((q) => (car ? q.name.toLowerCase().includes(car) : ['longhorn', 'pip', 'ox'].includes(q.name.toLowerCase())))) {
   let off = 0, first = 0, runs = 0, apart = 0, worst = 0, samples = 0; const stuck: string[] = [];
   for (const angle of [0, 0.4, 0.8, 1.2, 1.57]) for (const x of [-1.5, 0, 1.5]) for (const y of [0, 0.5, 1, 1.5]) {
     const w = new World(openGround(), 'sandbox', 5), wreck = new Car(under, 'Wreck', '#393', 2, { x: 0, y: 0 }, angle), c = new Car(m, 'You', '#fff', 1, { x, y }, 0);

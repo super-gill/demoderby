@@ -6,6 +6,7 @@ import { mix, rgb, RGB } from './color';
 import { GLOW, NONE, P3, Tris } from './gl';
 import { buildCaravan } from './caravan';
 import { buildInside } from './inside';
+import { buildPair } from './pairs';
 import { bolted, buildTrim } from './offroad';
 import { buildRacingTank } from './racingtank';
 import { buildTank } from './tank';
@@ -20,6 +21,7 @@ export function bodyLook(c: Car) {
   const add = (v: number) => { h += v * k; k = k > 1e4 ? 1 : k * 1.37; };
   for (const p of d.deform.cur) { add(p.x); add(p.y); }
   for (const s of d.deform.sag) add(s);
+  add(c.aim);
   if (d.squash) { for (const v of d.squash.cabin) add(v); for (const v of d.squash.body) add(v); }
   for (const v of Object.values(d.panel)) add(v > 0 ? 1 : 7);
   if (d.structure.hollow) { for (const v of Object.values(d.panel)) add(Math.round(v * 8)); add(d.spilt); }
@@ -169,7 +171,7 @@ export function buildBody(T: Tris, c: Car) {
   }
   if (c.model.cls === 'tank') {
     const m = c.model, sq = c.damage.squash, waist = m.rideHeight + m.bodyHeight;
-    return (m.open ? buildRacingTank : buildTank)(T, c, bolted(c, (x, y, z) => [x, y, sq ? sq.warp(x, y, z, waist) : z]), waist + m.cabinHeight);
+    return (m.make ? buildPair : m.open ? buildRacingTank : buildTank)(T, c, bolted(c, (x, y, z) => [x, y, sq ? sq.warp(x, y, z, waist) : z]), waist + m.cabinHeight);
   }
   const d = c.damage, df = d.deform, m = c.model, hl = df.hl, hw = df.hw, sq = d.squash;
   const wreck = c.wrecked, wear = 1 - Math.min(d.chassis, 1);
