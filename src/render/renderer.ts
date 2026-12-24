@@ -8,6 +8,7 @@ import { PIT_HOLE } from '../sim/room';
 import { Rng, Vec } from '../sim/vec';
 import type { CarModel } from '../sim/data';
 import { World } from '../sim/world';
+import { buildBackdrop, settingOf } from './backdrop';
 import { DIGITS, SHEET, freshStickers, paintStickers } from './livery';
 import { bodyLook, buildBigTyre, buildBody, buildWheel } from './carmesh';
 import { mix, rgb, RGB } from './color';
@@ -119,6 +120,11 @@ void main() {
   // distance fades into the sky, where there is any
   o = vec4(mix(c * light, uHaze.rgb, 1.0 - exp(-uHaze.a * length(uEye - vPos))), 1.0);
 }`;
+/** beyond the stands: colours as they are, with no light, shadow or haze to work out */
+const BEYOND_VS = `
+in vec3 aPos; in vec4 aCol; uniform mat4 uVP; uniform vec2 uAt; out vec3 vCol;
+void main() { vCol = aCol.rgb; gl_Position = uVP * vec4(aPos.xy + uAt, aPos.z, 1.0); }`;
+const BEYOND_FS = 'in vec3 vCol; out vec4 o; void main() { o = vec4(vCol, 1.0); }';
 const DEPTH_FS = 'void main() {}';
 /** round puffs, sparks and floor marks: `aux` is the place on the disc (0,0 for a plain shape) and the height it fades out at */
 const PUFF_VS = `
@@ -189,6 +195,7 @@ export class Renderer extends Scene {
   /** how far up or down from its middle a square of it can reach, m */
   private rise = 0;
   private puffs!: Program;
+  private backdrop!: Program;
   private pools!: Pools;
   private tris = new Tris();
   private live!: Mesh;
@@ -196,6 +203,9 @@ export class Renderer extends Scene {
   private world3!: Mesh;
   private groundMesh!: Mesh;
   private seats!: Mesh;
+  /** what lies beyond the stands, and where in it the part starts that moves with the camera */
+  private beyond!: Mesh;
+  private skyFrom = 0;
   private seatRuns: { from: number; n: number; a: Vec; dir: Vec }[] = [];
   private models = new Map<number, Models>();
   private tyres = new Map<string, Mesh>();
@@ -236,8 +246,9 @@ export class Renderer extends Scene {
     this.ruts = new Program(gl, DIRT_VS, solidFs(true));
     this.depth = new Program(gl, SOLID_VS, DEPTH_FS);
     this.puffs = new Program(gl, PUFF_VS, PUFF_FS);
+    this.backdrop = new Program(gl, BEYOND_VS, BEYOND_FS);
     this.pools = new Pools(gl);
-    [this.live, this.air, this.world3, this.groundMesh, this.seats, this.plot] = Array.from({ length: 6 }, () => new Mesh(gl));
+    [this.live, this.air, this.world3, this.groundMesh, this.seats, this.plot, this.beyond] = Array.from({ length: 7 }, () => new Mesh(gl));
     this.floorTex = gl.createTexture()!; this.marksTex = gl.createTexture()!; this.digits = gl.createTexture()!;
     this.heights = gl.createTexture()!; this.baseTex = gl.createTexture()!;
     this.marksFbo = gl.createFramebuffer()!;
@@ -346,6 +357,9 @@ export class Renderer extends Scene {
     this.buildSeats(t);
     if (arena.room) { buildShell(t, arena, this.area); this.seatRuns = [{ from: 0, n: t.n, a: { x: 0, y: 0 }, dir: { x: 0, y: 0 } }]; }
     this.seats.set(t);
+    t.reset();
+    if (settingOf(arena)) this.skyFrom = buildBackdrop(t, arena, this.area);
+    this.beyond.set(t);
     this.pools.load(arena);
   }
 
@@ -892,7 +906,9 @@ export class Renderer extends Scene {
 
     // --- the picture ---
     gl.viewport(0, 0, this.glCanvas.width, this.glCanvas.height);
-    const sky = this.arena.moor ? MOOR_SKY : this.arena.desert ? DESERT_SKY : SKY;
+    // (from above there is only the dark all round it: no sky to see)
+    const open = this.chase ? settingOf(this.arena) : null;
+    const sky = open ? open.low : this.arena.moor ? MOOR_SKY : this.arena.desert ? DESERT_SKY : SKY;
     gl.clearColor(sky[0] / 255, sky[1] / 255, sky[2] / 255, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const s = this.solid.use();
@@ -926,6 +942,14 @@ export class Renderer extends Scene {
       }
     } else this.groundMesh.draw();
     if (soft) this.drawDirt(soft, set);
+    if (open) {
+      // last of what is solid, so only what shows past everything else is painted
+      const u = this.backdrop.use(), far = this.skyFrom;
+      gl.uniformMatrix4fv(u.uVP, false, this.view); gl.uniform2f(u.uAt, 0, 0);
+      this.beyond.draw(0, far);
+      gl.uniform2f(u.uAt, eye.p[0], eye.p[1]);
+      this.beyond.draw(far, this.beyond.n - far);
+    }
     this.pools.draw(sky, set);
     this.drawPuffs(eye);
 

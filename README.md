@@ -55,6 +55,10 @@ A `Series` strings events together and carries something between them. It puts i
 
 A trial, in the Longhorn only (`Renderer.hasSeat`). It is a camera and nothing else: `fromSeat` in `renderer.ts` rides on the car as it is drawn, held a little nearer level than the car and a moment behind it, and thrown about slightly by hits. `eyesOf` in `src/render/seat.ts` finds where the eyes go from the bodywork as it is, dents and all: the driver ducks and leans clear of anything pushed in at them, and once nobody could see out over the dash it is the chase camera until the car is repaired. To give another car the view, add it to `hasSeat`, then run the `seat` check on it and look round inside.
 
+## Beyond the stands
+
+`src/render/backdrop.ts`. Places with stands have a sky, hills and something in between, seen from the chase camera and the driver's seat (from above there is only the dark round the edge, as before). `SETTINGS` says which: fields and a village (`country`, and any new place until it is put in there), an industrial estate (`works`), the rest of the quarry, or a town in the evening under floodlights. The desert places and the moor have their own cliffs and sky and are left alone, and the garage is indoors. It is built once when a place is loaded, in colours that are already right, and drawn in two goes with a shader that does no lighting, after everything else, so only what shows is painted. Hills, clouds and sky move along with the camera; everything nearer stays put. Nothing in it is solid.
+
 ## Controller
 
 `src/game/pad.ts` reads a pad once a frame (PS5, or anything a browser calls a standard gamepad). Keys and pad both work all the time: whichever was touched last (`inUse`) is what the prompts name, and `PlayerController` mixes the two. Steering, throttle and brake are analogue; every other button in an event is turned into the key that does the same (`PAD_KEYS` in `main.ts`), so a new key only needs a button there. There are fewer buttons than keys, so OPTIONS opens a pause with the rest.
