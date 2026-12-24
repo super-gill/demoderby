@@ -20,7 +20,7 @@ import type { Pad } from '../pad';
 import type { TunePanel } from '../tune';
 import type { MouseLook } from '../mouse';
 import { Career, Owned, Report, crewFix, homeJobs, isBanger } from './career';
-import { DISCIPLINES, Discipline, LEAGUES, NAMES, Poster, ROUNDS, SUITS, SeasonEnd, TIERS, YOU, standings } from './leagues';
+import { DISCIPLINES, Discipline, LEAGUES, NAMES, Poster, ROUNDS, SUITS, SeasonEnd, TIERS, YOU, standings, GAMES, GAMES_PURSE, HEAD_START, headStart } from './leagues';
 import { FAMILIES, Part, SHOPS, Shop, driven, familyOf, fits, partById } from './parts';
 import { refit } from './save';
 import { LONGEST, PATTERNS, Paid, SPOTS, SULK, TERM, TRIMS, amount, ownSticker, sponsorOf, targetOf, teamName } from './sponsors';
@@ -60,13 +60,23 @@ function picture(s: Sticker) {
   return `<img class="sticker" src="${pictures.get(key)}" alt="${s.name}">`;
 }
 
+/** the Mud Games so far, a mark for each round */
+const marks = (won: boolean[]) => `<span class="rounds">${GAMES.map((_, i) => (i >= won.length ? '&#9675;' : won[i] ? '<b>&#9679;</b>' : '<i>&#9679;</i>')).join(' ')}</span>`;
+/** what that does to the start of the last one */
+function lead(won: boolean[]) { const s = headStart(won); return s ? `${s > 0 ? 'You get' : 'The Minister gets'} away ${Math.abs(s)} seconds before ${s > 0 ? 'The Minister' : 'you'}` : 'You both get away together'; }
+function gamesRows(r: Report, line: (text: string, bad?: boolean) => string) {
+  const won = r.games!, n = won.length, left = GAMES.length - n;
+  if (r.job !== undefined) return line(r.job ? `THE MUD GAMES ARE YOURS, WITH £${r.prize}` : `NOT THIS TIME. £${r.prize} FOR YOUR TROUBLE`);
+  return line(`ROUND ${n} OF ${GAMES.length}: ${won[n - 1] ? 'YOURS' : 'THE MINISTER\'S'} ${marks(won)}`, !won[n - 1]) + line(left > 1 ? `As it stands: ${lead(won).toLowerCase().replace('the minister', 'The Minister')} in the last round.` : `${lead(won)} in the last round, and the last round is for the job.`, headStart(won) < 0);
+}
+
 /** rows on top of the results: what it paid, and what became of the car */
 function takings(r: Report): string {
   const line = (text: string, bad = false) => `<tr class="takings${bad ? ' bad' : ''}"><td colspan="6">${text}</td></tr>`;
-  return line(`${r.medal ? medalOf(r.place).toUpperCase() : `${nth(r.place)} PLACE`} PAYS £${r.prize}${r.borrowed ? ' (HALF, FOR A BORROWED CAR)' : ''}`)
+  return (r.games ? gamesRows(r, line) : line(`${r.medal ? medalOf(r.place).toUpperCase() : `${nth(r.place)} PLACE`} PAYS £${r.prize}${r.borrowed ? ' (HALF, FOR A BORROWED CAR)' : ''}`))
     + (r.points !== undefined ? line(`${r.points} LEAGUE POINTS: ${nth(r.standing!).toUpperCase()} IN THE TABLE`) : '')
     + (r.sponsors ?? []).map((p) => `<tr class="takings sponsor${p.ended === 'gone' || p.off === 1 ? ' bad' : ''}"><td colspan="6">${paidLine(p)}</td></tr>`).join('')
-    + (r.won ? line(`AND ${r.won.model.name.toUpperCase()}, WHICH IS YOURS NOW`) : '') + (r.rank ? line(`YOU ARE NOW A ${r.rank}`) : '')
+    + (r.won ? line(`AND ${r.job ? 'THE ' : ''}${r.won.model.name.toUpperCase()}, WHICH IS YOURS NOW`) : '') + (r.rank ? line(`YOU ARE NOW A ${r.rank}`) : '')
     + (r.lost ? line(`${r.lost.name}'s frame has gone, and with it ${r.lost.name}. The scrapyard gave you £${r.lost.back}${r.lost.saved ? `, and the crew got ${r.lost.saved === 1 ? 'one part' : `${r.lost.saved} parts`} off first` : ''}.`, true) : '')
     + (r.folded ? line(`${r.folded} came home folded. It needs rebuilding before it goes anywhere.`, true) : '');
 }
@@ -93,7 +103,8 @@ export class Outing implements Series {
   /** it is over, for whoever pays by what happens */
   protected seen(me: Car, place: number) { this.mode.career!.saw(me, place, this.poster); }
   intro({ say, def }: Run) {
-    say.push(`${this.poster.title}: £${this.poster.purse} TO WIN`, '#ffd23a');
+    if (this.poster.games !== undefined) { const last = this.poster.games === GAMES.length - 1; say.push(`THE MUD GAMES, ROUND ${this.poster.games + 1}: ${this.poster.title}`, '#ffd23a'); if (last) say.push(`${lead(this.mode.career!.games ?? []).toUpperCase()}`, '#ffd23a'); }
+    else say.push(`${this.poster.title}: £${this.poster.purse} TO WIN`, '#ffd23a');
     if (def.judged && this.others[0]) say.push(`BEST SO FAR: ${this.others[0].name}, ${def.judged.say(this.others[0].score)}`);
   }
   results(run: Run): Results | 'again' {
@@ -103,13 +114,13 @@ export class Outing implements Series {
     if (j) {
       const marks = ranked(j, run, this.others), place = marks.findIndex((m) => m.mine) + 1;
       this.seen(me, place);
-      return { title: me.left ? 'PULLED OUT' : place === 1 ? 'NOBODY DID BETTER!' : `${nth(place).toUpperCase()} PLACE`, table: takings(this.over(place, me.damage, marks.map((m) => m.name))) + judgedTable(j, marks), again: 'TO THE GARAGE' };
+      return { title: me.left ? 'PULLED OUT' : place === 1 ? this.poster.games !== undefined ? 'THE ROUND IS YOURS!' : 'NOBODY DID BETTER!' : `${nth(place).toUpperCase()} PLACE`, table: takings(this.over(place, me.damage, marks.map((m) => m.name))) + judgedTable(j, marks), again: 'TO THE GARAGE' };
     }
     const order = w.raceLaps ? w.standings() : rankLcs(w);
     const place = run.def.medal?.(run) ?? order.indexOf(me) + 1;
     this.seen(me, place);
     const r = this.over(place, me.damage, order.map((c) => c.name));
-    return { title: me.left ? 'PULLED OUT' : res.title, table: takings(r) + res.table, again: 'TO THE GARAGE' };
+    return { title: me.left ? 'PULLED OUT' : r.job ? 'YOU ARE THE MINISTER!' : r.games && r.place === 1 ? 'THE ROUND IS YOURS!' : res.title, table: takings(r) + res.table, again: 'TO THE GARAGE' };
   }
   /** what it goes out in next time: the crew has a minute with it, and no more */
   protected wear(me: Car) { this.worn = me.damage; crewFix(me.damage); }
@@ -254,7 +265,12 @@ export class CareerMode {
     else if (won && c.log[c.log.length - 1]?.what === 'BANGER NIGHT' && c.nights === 1 && c.log[c.log.length - 1].place === 1) {
       this.tell('SHE\'S ALL YOURS', '<p>The Gnat: a seat, an engine and some scaffolding. The off-road league is open to you from now on, with something for buggies every week.</p><p>She is no banger, so if you fold her she comes home and can be rebuilt.</p>');
       this.goTo(this.beside(won));
-    } else if (c.last?.won && c.keeps(c.last.won)) {
+    } else if (c.last?.job !== undefined) {
+      const { job } = c.last, limo = c.cars.find((o) => o.model === GAMES[GAMES.length - 1].against!.model); c.last = undefined;
+      if (job) { this.tell('THE NEW MINISTER', `<p>The old one has handed over the keys, the hat and a drawer full of letters about noise. The Ministry of Mud is yours. There is nobody left above you.</p><p>The Right Honourable comes with the job. Nobody can buy one, nobody can take it off you, and nobody dares tell you where you cannot drive it: it may be entered in anything that does not need a caravan.</p>`); if (limo) this.goTo(this.beside(limo)); }
+      else this.tell('THE MINISTER STAYS', '<p>Close, but the hat stays where it is. You can ask again as soon as you like, and nobody else can.</p>');
+    } else if (c.games) { this.show('board'); }
+    else if (c.last?.won && c.keeps(c.last.won)) {
       const { won: mine } = c.last; c.last = undefined;
       this.tell('IT IS YOURS', `<p>${mine.model.name}. There is only one, nobody can buy it, and nobody can take it off you: if you fold it, it comes home and waits to be rebuilt.</p>`);
       this.goTo(this.beside(mine));
@@ -429,7 +445,7 @@ export class CareerMode {
   private tableOf(rows: [string, number][]) { return `<table>${rows.map(([n, pts], i) => `<tr class="${n === YOU ? 'mine' : ''}"><td>${i + 1}</td><td>${n}</td><td>${pts}</td></tr>`).join('')}</table>`; }
   private leaguesHtml() {
     const c = this.career!;
-    return `<h2>SEASON ${c.season}</h2><p>Six weeks, one event a week, and every league scores whether you turn up or not. The last week is the championships, for double points. The top three go up. In a race the leaders start at the back.${c.log.length ? ` This is week ${c.round + 1} of ${ROUNDS}.` : ' It starts next week.'}</p>`
+    return `<h2>SEASON ${c.season}</h2><p>Six weeks, one event a week, and every league scores whether you turn up or not. The last week is the championships, for double points. The top three go up. In a race the leaders start at the back.${c.minister ? '' : c.atTheTop ? ' <b style="color:#ffd23a">You have won all five. Look for the Mud Games on the board.</b>' : ` Win all five Ministry leagues and you may challenge The Minister${c.crowns.length ? `: that is ${c.crowns.length} so far` : ''}.`}${c.log.length ? ` This is week ${c.round + 1} of ${ROUNDS}.` : ' It starts next week.'}</p>`
       + DISCIPLINES.map((d) => {
         const t = c.tables[d];
         if (!t) return `<div class="card"><h3>${NAMES[d]}</h3><small>${d === 'caravans' ? 'Get a caravan round a track once, at the Bank Holiday Getaway or a banger night, and they will be in touch. Bangers welcome, caravans provided.' : d === 'tanks' ? 'Get up to a Regional league in anything, or turn up in a tank. They will lend you one, and they will want it back.' : d === 'monsters' ? 'Open to anybody who has seen a whole season out, or turns up with a truck of their own. They will lend you one.' : 'Get hold of a buggy and you are in. There is one for your first win at a banger night.'}</small></div>`;
@@ -523,10 +539,18 @@ export class CareerMode {
     return `<h2>THREE IN THE YARD</h2><p>Your uncle has left you the keys to a lock-up, £${this.career!.cash} in a biscuit tin and three old bangers. One of them is yours. The scrapyard wants the other two.</p><p>Walk round them if you like: ${this.at.pad.inUse ? 'left stick to walk, right stick to look, D-pad for this list' : 'W A S D and the mouse, or the arrow keys'}. What you see is what you get, dents and all.</p>`
       + this.career!.first().map((o, i) => `<div class="card top"><h3>${o.model.name.toUpperCase()}</h3><small>${o.model.blurb}<br>Frame ${pct(o.damage.chassis)}</small><div class="row"><button class="go" data-do="choose" data-a="${i}">TAKE ${o.model.name.toUpperCase()}</button></div></div>`).join('');
   }
+  /** the one that everything has been leading up to, a round at a time */
+  private gamesHtml(p: Poster) {
+    const c = this.career!, won = c.games ?? [], { fit, car } = this.going(p), last = p.games === GAMES.length - 1;
+    const who = [...fit.map((o) => `<button class="${o === car ? 'on' : ''}" data-do="with" data-a="${p.id}" data-b="${o.key}">${o.model.name.toUpperCase()} · FRAME ${pct(o.damage.chassis)}</button>`), `<button class="${car ? '' : 'on'}" data-do="with" data-a="${p.id}" data-b="0">BORROW ${c.loan(p).model.name.toUpperCase()}</button>`].join('');
+    return `<div class="card top games"><h3>THE MUD GAMES<i>£${GAMES_PURSE}</i></h3><small>${won.length ? '' : 'You have won everything there is to win, so you may challenge The Minister. Win, and you are The Minister. '}One round in each discipline. The last one decides it, and every round before that is worth ${HEAD_START} seconds at the start of it.${won.length ? '' : ' You come back here between rounds, and nothing else is on until it is over.'}</small><p>${marks(won)}</p><h3>${p.title}<small>Round ${p.games! + 1} of ${GAMES.length}</small></h3><small>${p.blurb} The Minister brings ${p.against!.model.name === 'Right Honourable' ? 'the Right Honourable' : p.against!.model.name}.${last || won.length ? `<br><b>${lead(won)}${last ? '' : ', as it stands'}.</b>` : ''}</small><div class="row">${who}</div><div class="row"><button class="go" data-do="enter" data-a="${p.id}">${won.length ? 'GO' : 'CHALLENGE THE MINISTER'}</button></div></div>`;
+  }
   private boardHtml() {
     const c = this.career!;
+    if (c.games) return `<h2>THE MUD GAMES</h2><p>Mend what needs mending, then come back for the next one.</p>${this.gamesHtml(c.posters()[0])}`;
     return `<h2>WEEK ${c.week}</h2><p>${c.log.length ? `${c.round === ROUNDS - 1 ? 'Championship week, for double points.' : `Week ${c.round + 1} of ${ROUNDS} in the season.`} One event a week, so pick. What you do not go to, you miss.` : 'One short race to start with. No need to win it, but it pays better if you do.'}</p>`
       + c.posters().map((p, i) => {
+        if (p.games !== undefined) return this.gamesHtml(p);
         const { fit, car } = this.going(p), pay = [1, 2, 3, 4, 99].map((n) => `£${c.prize(p, n, !car)}`), win = p.buggy && !c.nights, t = p.disc && c.tables[p.disc], me = t && standings(t, p.disc!).findIndex(([n]) => n === YOU) + 1, scored = t && t.points[YOU];
         const league = !p.disc ? (p.against ? 'A DUEL, NO LEAGUE POINTS' : p.medals ? 'CHALLENGE FOR A MEDAL, NO LEAGUE POINTS' : c.log.length ? 'OPEN EVENT, NO LEAGUE POINTS' : 'LOCAL') : `${TIERS[p.tier]} ${NAMES[p.disc]}${p.program ? ' CHAMPIONSHIP, DOUBLE POINTS' : ''}${scored ? `, YOU ARE ${nth(me as number).toUpperCase()}` : ''}`;
         const who = [...fit.map((o) => `<button class="${o === car ? 'on' : ''}" data-do="with" data-a="${p.id}" data-b="${o.key}">${o.model.name.toUpperCase()} · FRAME ${pct(o.damage.chassis)}</button>`), `<button class="${car ? '' : 'on'}" data-do="with" data-a="${p.id}" data-b="0">BORROW ${c.loan(p).model.name.toUpperCase()} · HALF PAY</button>`].join('');

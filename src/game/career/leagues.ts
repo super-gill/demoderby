@@ -1,4 +1,4 @@
-import { AGATHA, BEACH_BUGGY, BIG_CARAVAN, BIG_MONSTERS, CARAVAN, BUGGIES, CAR_MODELS, CarModel, DOT, DRIVEN_COACH, FARM_MONSTER, HEARSE, HEAVY_MONSTER, LIGHT_MONSTER, LIGHT_TROPHY, MABEL, OLD_MONSTER, PAINTS, RACING_DOT, RACING_MABEL, RACING_TANKS, RAID_TRUCK, SMALL_CARAVAN, TANKS, TROPHIES, TRUGGIES, TRUGGY } from '../../sim/data';
+import { AGATHA, BEACH_BUGGY, BIG_CARAVAN, BIG_MONSTERS, CARAVAN, BUGGIES, CAR_MODELS, CarModel, DOT, DRIVEN_COACH, FARM_MONSTER, HEARSE, HEAVY_MONSTER, LIGHT_MONSTER, LIGHT_TROPHY, MABEL, OLD_MONSTER, PAINTS, RACING_DOT, RACING_MABEL, RACING_TANKS, RAID_TRUCK, SMALL_CARAVAN, TANKS, TROPHIES, TRUGGIES, TRUGGY, OLGA, STATE_CAR } from '../../sim/data';
 import { DEFAULT_LOADOUT, Loadout, PartSlot } from '../../sim/damage';
 import { Rng } from '../../sim/vec';
 import { rollPersonality } from '../ai/personality';
@@ -38,6 +38,8 @@ export interface Poster {
   against?: Regular; level?: number;
   /** a duel for somebody who has got as far as this league. Left out, for whoever has won the Ministry one */
   from?: number;
+  /** which round of the Mud Games it is, counted from 0. It is played on its own, and none of it counts until the last */
+  games?: number;
   /** eight of them, two at a time, and the loser goes home */
   knockout?: boolean;
   /** the first win brings a buggy home */
@@ -383,7 +385,29 @@ export const DUELS: Record<Discipline, Poster[]> = {
   caravans: [{ id: 'duchessduel', title: 'NO HANGERS ON', blurb: 'June Petrov tows a caravan behind a coach called Duchess, and has never lost either. A derby, a race round the oval, a derby. First to win two.', wants: 'tower', purse: 5000, tier: 3, level: 1, program: bestOf('NO HANGERS ON', ['towpit', 'LAST ONE TOWING'], ['caravans', 'THE OVAL', 3], ['towpit', 'LAST ONE TOWING']), against: JUNE }],
   tanks: [{ id: 'agathaduel', title: 'OLDER AND WIDER', blurb: 'Mags Kowal has something over a hundred years old and as long as a bus, and says it still crushes. Scrap metal, a lap of the oval in each other\'s way, and scrap metal again. First to win two.', wants: 'tank', purse: 10000, tier: 3, level: 0.9, program: bestOf('OLDER AND WIDER', ['scrapmetal', 'SCRAP METAL'], ['oval', 'THE OVAL', 2], ['scrapmetal', 'SCRAP METAL']), against: MAGS }],
 };
-export const LEGENDS = DISCIPLINES.flatMap((d) => DUELS[d].map((p) => p.against!.model));
+
+/**
+ * The Mud Games: The Minister, one round in each discipline, for whoever has won all five of the Ministry leagues. The last
+ * one is what decides it, and the four before it decide who gets away first.
+ */
+const minister = (model: CarModel, loadout: Partial<Loadout> = {}) => champion('The Minister', model, '#17171b', 1, loadout);
+const SUIT_AND_TIE: Partial<Loadout> = { cage: 'full', bullBar: true, plating: 'doors', radiator: 'relocated', fitted: { power: 3, grip: 2, strength: 2 } };
+const round = (games: number, wants: Wants, title: string, blurb: string, def: EventDef, against: Regular, laps?: number): Poster => ({ id: 'games-' + games, title, blurb, wants, purse: GAMES_PURSE, tier: 3, level: 1, games, against, def: { ...called(def, 'games-' + games, title, laps), ...(def.judged ? {} : { rivals: { count: 1, drivers: [against], level: 1, playerSlot: 1 } }) } });
+export const GAMES_PURSE = 50000, GAMES_LOST = 1000;
+const named = (id: string) => CAR_MODELS.find((m) => m.id === id)!;
+export const GAMES: Poster[] = [
+  round(0, 'banger', 'QUESTION TIME', 'Bangers, in The Pit. Two of you go in and one of you drives out.', PIT, minister(named('bison'), SUIT_AND_TIE)),
+  round(1, 'tower', 'SECOND HOMES', 'Caravans, three laps of the figure 8. The Minister has several, and will not miss one.', caravanRace(EIGHT), minister(named('longhorn'), { fitted: { power: 3, grip: 2 } }), 3),
+  round(2, 'trophy', 'FIELD VISIT', 'Off-road, two laps of the desert loop. The Minister is getting out and meeting people, at speed.', race(LOOP), minister(TROPHIES[0], { fitted: { power: 2, grip: 1 } }), 2),
+  round(3, 'tank', 'DEFENCE BUDGET', 'Tanks, and a yard full of cars. Forty seconds each, and whoever flattens the most.', SCRAP_METAL, minister(OLGA, { fitted: { power: 2, grip: 2 } })),
+  round(4, 'monster', 'THE HANDOVER', 'Monster trucks, two laps of the Proving Ground, against the state limousine. Whoever wins this one is the Minister.', race(PROVING), minister(STATE_CAR), 2),
+];
+/** s: what each round won or lost is worth at the start of the last one */
+export const HEAD_START = 2.5;
+export const headStart = (won: boolean[]) => won.reduce((s, w) => s + (w ? HEAD_START : -HEAD_START), 0);
+/** nobody can buy the one that goes with the job, and nobody can keep it out of anything */
+for (const w of ['banger', 'buggy', 'truggy', 'trophy', 'monster', 'tank', 'racer'] as Wants[]) SUITS[w].also = [...(SUITS[w].also ?? []), STATE_CAR];
+export const LEGENDS = [...DISCIPLINES.flatMap((d) => DUELS[d].map((p) => p.against!.model)), STATE_CAR];
 export const LEAGUE_POSTERS = DISCIPLINES.flatMap((d) => LEAGUES[d].flatMap((l) => [...l.rounds, l.final]));
 
 /** The seven regulars of a league: the same drivers in the same vehicles all season, and as good as they were last time */

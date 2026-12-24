@@ -169,6 +169,19 @@ export const WIDE_MONSTER: CarModel = {
   },
 };
 /** the ones that race each other */
+/** Nobody can buy it. As long as a van and heavier than Doris, with an engine to suit: quick in a line, and it needs room to turn. */
+export const STATE_CAR: CarModel = {
+  id: 'limousine', cls: 'monster', name: 'Right Honourable', blurb: "The Minister's own limousine, on monster truck axles. Bulletproof, waterproof, and paid for by everybody else.",
+  length: 6.3, width: 2.05, rideHeight: 1.62, bodyHeight: 0.6, shoulder: 0.1, noseDrop: 0.06, tailDrop: 0.05,
+  cabinFront: 1.35, cabinRear: -2.2, cabinInset: 0.11, cabinHeight: 0.62, rakeFront: 0.55, rakeRear: 0.42, tumble: 0.1, wheelRadius: 0.94,
+  pillars: [0.72, 0.42, 0.2], doorFrom: 0.3, grille: 0.7, bumper: 'chrome',
+  build: 'monster', gauge: 1.2, layout: 'middle', tip: 'Long and fast. Pick your line early, and let nobody else have it',
+  monster: { wheelY: 1.28, tyreWidth: 0.92, halfL: 3.3, halfW: 1.74, spread: [3.7, 1.4], rearSteer: 0.6, round: 0.3 },
+  handling: {
+    ...GIANT, mass: 6000, wheelbase: 4.4, enginePower: 1020, maxDriveForce: 62000, drag: 22, rolling: 850, brakeForce: 60000, reverseForce: 31000,
+    cgFront: 0.51, cgHeight: 1.16, gripFront: 1.33, gripRear: 1.32, inertiaScale: 1.0, steerMax: 0.56, steerSpeed: 2.2, pitchFreq: 1.12, pitchDamping: 0.27, relaxLength: 1.5,
+  },
+};
 export const BIG_MONSTERS = [MONSTER_TRUCK, FARM_MONSTER, MUSCLE_MONSTER, SOFT_MONSTER, WIDE_MONSTER];
 
 /** Desert racer. Like the monster truck it has its own menu button and is kept out of CAR_MODELS. */

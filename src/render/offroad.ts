@@ -497,8 +497,27 @@ function hildaTrim(k: Kit) {
   for (let q = 0; q < 8; q++) { const a = -0.9 + q * 0.225, fill = (y: number) => 0.24 * Math.cos(y * 1.5); T.quad(W(x + 0.05, a, top - 0.1), W(x + 0.05, a + 0.225, top - 0.1), W(x + fill(a + 0.225), a + 0.225, top - 0.72), W(x + fill(a), a, top - 0.72), q % 2 ? white : red); T.quad(W(x + 0.04, a + 0.225, top - 0.1), W(x + 0.04, a, top - 0.1), W(x + fill(a) - 0.01, a, top - 0.72), W(x + fill(a + 0.225) - 0.01, a + 0.225, top - 0.72), q % 2 ? white : red); }
 }
 
+/** the one that belongs to the government: flags on the wings, a gold line, and a top hat */
+function limousineTrim(k: Kit) {
+  const { T, W, c, m, hl, hw, zt, zr, wreck, white } = k, d = c.damage, dull = (q: RGB) => pack(mix(q, [40, 36, 32], wreck ? 0.65 : 0)), gold = dull([214, 172, 70]), silk = dull([30, 30, 36]), red = dull([190, 34, 40]);
+  band(k, 0.31, 0.35, gold);
+  if (d.attached('bonnet')) for (const s of [-1, 1]) {
+    // a little flag on each corner, blowing back
+    const x = hl - 0.5, y = s * (hw - 0.22), top = zt + 0.62;
+    T.rod(W(x, y, zt - 0.05), W(x, y, top), 0.03, gold);
+    for (let q = 0; q < 3; q++) { const a = x - q * 0.15, b = a - 0.15, wave = (n: number) => y + Math.sin(n * 2.1) * 0.05; for (const [lo, hi, col] of [[0.3, 0.4, red], [0.4, 0.5, white], [0.5, 0.6, red]] as const) T.quad(W(a, wave(q), zt + lo), W(b, wave(q + 1), zt + lo), W(b, wave(q + 1), zt + hi), W(a, wave(q), zt + hi), col); }
+  }
+  if (!d.attached('roof')) return;
+  lightBar(k, 4);
+  // the hat sits towards the back, with a gold band round it
+  const x = m.cabinRear + 0.95; drum(T, W(x, 0, zr + 0.05), AHEAD, ACROSS, UP, 0.66, 0.035, silk, silk, silk, 18);
+  drum(T, W(x, 0, zr + 0.17), AHEAD, ACROSS, UP, 0.445, 0.08, gold, gold, gold, 18);
+  drum(T, W(x, 0, zr + 0.5), AHEAD, ACROSS, UP, 0.43, 0.27, silk, silk, silk, 18);
+  drum(T, W(x, 0, zr + 0.79), AHEAD, ACROSS, UP, 0.47, 0.04, silk, silk, silk, 18);
+}
+
 /** by its own name if it has something of its own, otherwise by what sort of thing it is */
-const TRIMS: Record<string, (k: Kit) => void> = { midge: midgeTrim, earwig: earwigTrim, jackdaw: jackdawTrim, bodger: bodgerTrim, dustcart: dustcartTrim, dustsheet: dustsheetTrim, undertaker: hearseTrim, gertie: gertieTrim, maureen: maureenTrim, ethel: ethelTrim, hilda: hildaTrim, nora: noraTrim, barry: barryTrim, grandad: grandadTrim, raid: raidTrim, trike: trikeTrim, hotrod: hotrodTrim, trophy: trophyTrim, buggy: buggyTrim, truggy: truggyTrim, bug: bugTrim, beach: beachTrim, stadium: stadiumTrim };
+const TRIMS: Record<string, (k: Kit) => void> = { midge: midgeTrim, earwig: earwigTrim, jackdaw: jackdawTrim, bodger: bodgerTrim, dustcart: dustcartTrim, dustsheet: dustsheetTrim, undertaker: hearseTrim, gertie: gertieTrim, maureen: maureenTrim, ethel: ethelTrim, hilda: hildaTrim, nora: noraTrim, barry: barryTrim, grandad: grandadTrim, limousine: limousineTrim, raid: raidTrim, trike: trikeTrim, hotrod: hotrodTrim, trophy: trophyTrim, buggy: buggyTrim, truggy: truggyTrim, bug: bugTrim, beach: beachTrim, stadium: stadiumTrim };
 
 /** whatever is bolted on over the plain body of this kind of vehicle. False if there is nothing here for it */
 export function buildTrim(T: Tris, c: Car, V: Put, zr: number) {

@@ -33,6 +33,8 @@ export type Mode = 'sandbox' | 'lcs' | 'track' | 'freestyle' | 'event';
  */
 export class World extends Engine<Arena, GameEvent> {
   countdown: number;
+  /** anybody who sets off after the rest, and at what time, s */
+  held = new Map<number, number>();
   finished = false;
   private spinCooldown = new Map<number, number>();
   /** races: laps to run (0 = open practice), finishing order, when the leader took the flag */
@@ -63,6 +65,13 @@ export class World extends Engine<Arena, GameEvent> {
   get racers() { return this.cars.filter((c) => !c.model.trailer && !c.scrap); }
   get alive() { return this.racers.filter((c) => !c.wrecked); }
 
+  /** the same, with nobody off before their time */
+  private holding(inputs: Map<number, ControlInput>) {
+    const out = new Map(inputs);
+    for (const [id, until] of this.held) { if (this.time < until) out.set(id, { throttle: 0, brake: 0, steer: inputs.get(id)?.steer ?? 0, handbrake: true }); else this.held.delete(id); }
+    return out;
+  }
+
   step(dt: number, inputs: Map<number, ControlInput>) {
     if (this.finished) return;
     this.stand();
@@ -70,7 +79,7 @@ export class World extends Engine<Arena, GameEvent> {
       this.countdown -= dt;
       for (const c of this.cars) { const i = inputs.get(c.id); c.controls = { throttle: 0, brake: 0, steer: i?.steer ?? 0, handbrake: true, frontOnly: i?.frontOnly }; }
     } else {
-      this.drive(inputs);
+      this.drive(this.held.size ? this.holding(inputs) : inputs);
       this.time += dt;
     }
     const rnd = () => this.rng.next();
@@ -291,7 +300,7 @@ export class World extends Engine<Arena, GameEvent> {
       r.lost = line && !this.arena.inside(c.pos, 0) ? r.lost + dt : 0;
       // or wedged in a heap that nobody in it can drive out of
       if (Math.hypot(c.pos.x - r.mark.x, c.pos.y - r.mark.y) > 8) { r.mark = { ...c.pos }; r.idle = 0; }
-      else if (this.raceLaps && !c.finished && this.countdown <= 0) r.idle += dt;
+      else if (this.raceLaps && !c.finished && this.countdown <= 0 && !this.held.has(c.id)) r.idle += dt;
       if (r.lost > World.OFF || r.idle > World.FETCH) { r.lost = r.idle = 0; if (this.raceLaps && !c.finished) this.fetch(c); else this.putBack(c, false); r.mark = { ...c.pos }; continue; }
       if (r.still <= World.RIGHTING) continue;
       if (line) { const a = line[c.trackIdx], b = line[(c.trackIdx + 2) % line.length]; c.angle = Math.atan2(b.y - a.y, b.x - a.x); }

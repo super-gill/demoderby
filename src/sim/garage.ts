@@ -1,4 +1,4 @@
-import { BIG_MONSTERS, BUGGIES, CarModel, HEARSE, HEAVY_MONSTER, HOT_ROD, LIGHT_MONSTER, OLD_MONSTER, PLAYER_MODELS, RACING_TANKS, RAID_TRUCK, TANKS, THREE_WHEELER, TROPHIES, TRUGGIES } from './data';
+import { BIG_MONSTERS, BUGGIES, CarModel, HEARSE, HEAVY_MONSTER, HOT_ROD, LIGHT_MONSTER, OLD_MONSTER, STATE_CAR, PLAYER_MODELS, RACING_TANKS, RAID_TRUCK, TANKS, THREE_WHEELER, TROPHIES, TRUGGIES } from './data';
 
 /** What sort of thing it is, for the menu and for who turns up against it. Nothing in the physics asks */
 export type Kind = 'car' | 'offroad' | 'monster' | 'tank' | 'odd';
@@ -7,7 +7,7 @@ export type Kind = 'car' | 'offroad' | 'monster' | 'tank' | 'odd';
 export const GARAGE: { kind: Kind; title: string; models: CarModel[] }[] = [
   { kind: 'car', title: 'CARS', models: PLAYER_MODELS },
   { kind: 'offroad', title: 'OFF-ROAD', models: [...TROPHIES, RAID_TRUCK, ...TRUGGIES, ...BUGGIES] },
-  { kind: 'monster', title: 'MONSTER TRUCKS', models: [...BIG_MONSTERS, LIGHT_MONSTER, HEAVY_MONSTER, OLD_MONSTER] },
+  { kind: 'monster', title: 'MONSTER TRUCKS', models: [...BIG_MONSTERS, LIGHT_MONSTER, HEAVY_MONSTER, OLD_MONSTER, STATE_CAR] },
   { kind: 'tank', title: 'TANKS', models: [...TANKS, ...RACING_TANKS] },
   { kind: 'odd', title: 'ODDITIES', models: [THREE_WHEELER, HOT_ROD, HEARSE] },
 ];

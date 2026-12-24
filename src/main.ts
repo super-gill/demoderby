@@ -408,7 +408,11 @@ function frame(now: number) {
       if (split) hud.push(`${split.name}  ${split.time.toFixed(1)}${split.gain === null ? '' : `  ${split.gain < 0 ? '' : '+'}${split.gain.toFixed(1)}`}`, split.gain !== null && split.gain < 0 ? '#58d16a' : '#e8e2d0');
       if (wasCount > 0) {
         const a = Math.ceil(wasCount), b = Math.ceil(w.countdown);
-        if (a !== b) hud.flash(b > 0 ? String(b) : 'GO!', 0.9, b > 0 ? '#ffd23a' : '#58d16a');
+        if (a !== b) hud.flash(b > 0 ? String(b) : w.held.has(me.id) ? 'WAIT' : 'GO!', 0.9, b > 0 || w.held.has(me.id) ? '#ffd23a' : '#58d16a');
+      } else if (w.held.has(me.id)) {
+        // let go later than the others: the same count again, just for them
+        const left = w.held.get(me.id)! - w.time, a = Math.ceil(left + STEP), b = Math.ceil(left);
+        if (a !== b && b < 4) hud.flash(b > 0 ? String(b) : 'GO!', 0.9, b > 0 ? '#ffd23a' : '#58d16a');
       }
       acc -= STEP;
     }

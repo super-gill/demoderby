@@ -13,7 +13,7 @@ import { buildBody } from '../src/render/carmesh';
 import { Tris } from '../src/render/gl';
 import { stickerPlaces } from '../src/render/livery';
 import { DEFAULT_LOADOUT, Damage, PanelId } from '../src/sim/damage';
-import { CAR_MODELS, modelHandling } from '../src/sim/data';
+import { BIG_MONSTERS, CAR_MODELS, modelHandling } from '../src/sim/data';
 import { testYard } from '../src/sim/arena';
 import { Car } from '../src/sim/car';
 import { World } from '../src/sim/world';
@@ -28,6 +28,7 @@ import { Rng } from '../src/sim/vec';
  *   node checks/go.mjs career night 3 1  three weeks of nothing but banger nights, spending what it earns on parts
  *   node checks/go.mjs career season 1 1  one whole season, always at the banger event (or `offroad`, `monsters`, `caravans` or `tanks` as a fourth word), and the table each week
  *   node checks/go.mjs career duels 3 monsters  each duel of a discipline three times
+ *   node checks/go.mjs career games 3     the Mud Games three times, borrowing everything and then with the best there is
  *   node checks/go.mjs career parts      what each better part does to a Longhorn and a Gnat on the flat
  */
 const [, , how = 'rules', weeks = '3', seed = '1', at = 'bangers', from = '0'] = process.argv;
@@ -44,7 +45,7 @@ const nightOf = (c: Career) => c.posters().find((p) => p.program && p.wants === 
 
 /** one event, start to finish, driven by a computer. `quit` walks out of it after a second */
 function drive(c: Career, which: number, quit = false, secs = 400) {
-  const p = c.posters()[which], car = c.entries(p)[0] ?? null, drives = car ?? c.loan(p), pers = rollPersonality(new Rng(SEED), { skill: how === 'duels' ? 0.95 : 0.75 });
+  const p = c.posters()[which], car = c.entries(p)[0] ?? null, drives = car ?? c.loan(p), pers = rollPersonality(new Rng(SEED), { skill: how === 'duels' || how === 'games' ? 0.95 : 0.75 });
   c.enter(p, car);
   const say = { push: () => {}, flash: () => {} }, knock = p.knockout ? new Knockout({ career: c, garage: () => {} }, p, car, drives, () => {}, SEED + c.week) : null, series = knock ?? new Outing({ career: c, garage: () => {} }, p, car, drives), was = c.cash, before = c.log.length;
   let def = knock?.def ?? c.eventOf(p);
@@ -58,16 +59,18 @@ function drive(c: Career, which: number, quit = false, secs = 400) {
   if (quit) me.left = true;
   const res = series.results(run);
   ok(`${p.title}: results`, res === 'again' || (!!res.title && !!res.table));
-  if (c.log.length === before) { ok(`${p.title}: it ends`, go < 12); if (go < 12) { if (knock) def = knock.def; continue; } }
+  // a round of the Mud Games is over without being anything for the log until the last
+  const between = p.games !== undefined && !c.out;
+  if (c.log.length === before && !between) { ok(`${p.title}: it ends`, go < 12); if (go < 12) { if (knock) def = knock.def; continue; } }
   const l = c.log[c.log.length - 1];
-  ok(`${p.title}: paid`, c.cash >= was + l.prize);
+  ok(`${p.title}: paid`, c.log.length === before || c.cash >= was + l.prize);
   return { p, l, out: c.last, name: drives.model.name, frame: me.damage.chassis, field: def.judged ? c.crew(p).length + 1 : w.racers.length };
   }
 }
 
 /** a whole banger night, with thirty minutes of pit work between events, worst first */
 function wholeNight(c: Career, entry = nightOf(c), seed = SEED) {
-  const p = entry, car = c.entries(p)[0] ?? null, pers = rollPersonality(new Rng(seed), { skill: how === 'duels' ? 0.95 : 0.75 });
+  const p = entry, car = c.entries(p)[0] ?? null, pers = rollPersonality(new Rng(seed), { skill: how === 'duels' || how === 'games' ? 0.95 : 0.75 });
   c.enter(p, car);
   const { night } = c.night!, { model, loadout } = night.player, say = { push: () => {}, flash: () => {} };
   const b = new BangerNight({ store: shelf(), launch: () => {}, menu: () => {}, another: () => {}, tuned: (m) => driven(m, loadout) }, night, { keep: () => {}, over: () => ({ rows: '' }), back: () => {}, dress: (v) => c.dress(v, car), watch: ({ w, me }, ev) => c.watch(w, me, ev), saw: (me, place) => c.saw(me, place, p) });
@@ -162,6 +165,15 @@ if (how === 'parts') {
       if (p.program) { const r = wholeNight(c, p, k); out.push(`${r.places}`); } else out.push('not a night');
     }
     console.log(`${p.title}, against ${p.against!.model.name}: ${out.join(' | ')}`);
+  }
+} else if (how === 'games') {
+  // the final boss, a round at a time: with nothing but what is lent, and with the best of everything
+  for (const [name, best] of [['borrowed', false], ['all the parts', true]] as const) for (let k = 1; k <= +weeks; k++) {
+    const c = Career.begin(shelf(), k); c.choose(1); c.crowns = [...DISCIPLINES]; c.week = k; c.log.push({ week: 1, what: 'x', place: 1, prize: 0 }); c.nights = 1; c.cash = 1e6; c.move();
+    if (best) { for (const id of ['doris', 'olga', 'dustdevil']) c.buyNew(id); for (const o of c.cars) for (const s of ['power', 'grip', 'strength', 'brakes', 'springs']) { const q = PARTS.find((x) => x.id === `${familyOf(o.model)}.${s}.3`); if (q) c.buyPart(q, o); } } else c.cars = [];
+    const out: string[] = [];
+    for (let i = 0; i < 5; i++) { const { out: r, name: what, p } = drive(c, 0); out.push(`${p.wants} ${what}: ${r!.place === 1 ? 'won' : 'lost'}`); for (const o of c.cars) c.fixAll(o); }
+    console.log(`${name}, ${k}: ${out.join(', ')}. ${c.minister ? 'THE NEW MINISTER' : 'the Minister stays'}`);
   }
 } else if (how === 'play') {
   const c = Career.begin(shelf(), SEED), out: string[] = [];
@@ -278,6 +290,29 @@ if (how === 'parts') {
   ok('a target missed is goodbye, for a while', !sc.deals.length && sc.offer(SPONSORS[1]).weeks > 0 && !sc.sign('pies', 'tail') && sc.sign('oil', 'bonnet'));
   ok('the name goes on the doors when nobody has paid for them', sc.liveryOf(sv).stickers.sides?.id === 'team');
   for (const m of EVERYTHING) { const v = new Car(m, '', '#336699', 7, { x: 0, y: 0 }, 0), T = new Tris(); v.livery = sc.liveryOf(sv); buildBody(T, v); const p = stickerPlaces(v, buildBody); ok(`${m.name} has room for a sticker in every place`, !!(p.top && p.left && p.right && p.back) && T.f.subarray(0, T.n * 7).every((q, i) => i % 7 === 3 || Number.isFinite(q)), p); }
+
+  // the Mud Games: for whoever has won all five, a round at a time, nothing else on until it is over, and the last one decides
+  const gc = Career.begin(shelf(), 12); gc.choose(1); gc.finish(gc.posters()[0], null, 1, null); gc.nights = 1;
+  gc.crowns = DISCIPLINES.slice(1);
+  ok('four out of five is not enough', !gc.posters().some((p) => p.games !== undefined) && !gc.atTheTop);
+  gc.crowns = [...DISCIPLINES];
+  ok('five is', gc.posters()[0].games === 0 && gc.rank === 'MINISTRY APPROVED');
+  const day = gc.week, go5 = (won: boolean) => { const p = gc.posters()[0]; gc.enter(p, gc.entries(p)[0] ?? null); return gc.finish(p, null, won ? 1 : 2, null); }, had = gc.cash;
+  go5(true); go5(true);
+  ok('one at a time, for nothing, and all on the one day', gc.posters().length === 1 && gc.posters()[0].games === 2 && gc.cash === had && gc.week === day && gc.cars.length === 1);
+  gc.enter(gc.posters()[0], null);
+  const g2 = Career.load(shelf(), gc.text())!;
+  ok('closing the page in one loses that round and no more', JSON.stringify(g2.games) === '[true,true,false]' && !!g2.missed?.games && g2.posters()[0].games === 3, g2.games);
+  go5(true); go5(true);
+  const handover = gc.eventOf(gc.posters()[0]), gr = startEvent(handover, { model: BIG_MONSTERS[0], paint: '#fff', loadout: DEFAULT_LOADOUT, tuned: () => undefined, driver: (v) => botFor(handover, v, rollPersonality(new Rng(1)), 5) }, { seed: 1, show: { secs: 120, size: 1 }, store: shelf(), say: { push: () => {}, flash: () => {} } }), them = gr.w.racers.find((q) => q !== gr.me)!;
+  ok('four rounds won are ten seconds', gr.w.held.get(them.id) === 10 && them.model.id === 'limousine');
+  while (gr.w.time < 9) { gr.w.step(1 / 60, new Map(gr.controllers.map((q) => [q.carId, q.update(gr.w, 1 / 60)]))); gr.w.events = []; }
+  ok('and nobody moves before their time', Math.hypot(them.vel.x, them.vel.y) < 0.2 && Math.hypot(gr.me.vel.x, gr.me.vel.y) > 3, [them.vel, gr.me.vel]);
+  const end = go5(true), after = Career.load(shelf(), gc.text())!;
+  ok('the last one is the job, the money and the limousine', !!end.job && end.prize === 50000 && gc.cars.some((o) => o.model.id === 'limousine') && after.rank === 'THE MINISTER' && after.week === day + 1 && !after.games && !after.posters().some((p) => p.games !== undefined));
+  ok('which goes anywhere but behind a caravan', after.posters().every((p) => p.wants === 'tower' || after.entries(p).some((o) => o.model.id === 'limousine')));
+  while (g2.games) { const p = g2.posters()[0]; g2.enter(p, null); g2.finish(p, null, 2, null); }
+  ok('losing it is not the end of it', !g2.minister && g2.log[g2.log.length - 1].prize === 1000 && (g2.round === 5 || g2.posters()[0].games === 0));
 
   // a save from before there were leagues
   const old = JSON.parse(lc.text()); for (const k of ['start', 'season', 'tables', 'ended']) delete old[k]; old.week = 9;
