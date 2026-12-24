@@ -34,8 +34,10 @@ interface Saved {
 
 export const CAREER_KEY = 'demoderby.career.v1';
 const START_CASH = 400, NIGHT_PURSE = 600, SINGLE_PURSE = 250;
-/** share of the purse for coming in there, and for anybody after that. Last on a banger night just about covers the car it cost */
+/** share of the purse for coming in there, and for anybody after that */
 const SHARE = [1, 0.6, 0.4, 0.3, 0.25], REST = 0.2;
+/** the same for a banger night, where last just about covers the car it cost */
+const NIGHT_SHARE = [1, 0.65, 0.5, 0.42, 0.36], NIGHT_REST = 0.3;
 /** £ a minute of the crew's time, at home where it is not free */
 const RATE = 2;
 /** least a frame is left at by the crew, who will not send anybody out in something that folds at a touch */
@@ -203,7 +205,7 @@ export class Career {
   /** what could be taken to it, best first: the one last used, then the rest. Folded ones stay at home */
   entries(p: Poster) { return this.cars.filter((c) => suits(c.model, p) && c.damage.chassis > 0).sort((a, b) => +(b.key === this.pick) - +(a.key === this.pick)); }
   loan(p: Poster): Owned { const o = banger(0, p.wants === 'banger' ? MULE : BEACH_BUGGY, new Rng(this.seed + this.week)); o.paint = '#e8e2d0'; return o; }
-  prize(p: Poster, place: number, borrowed: boolean) { return round5(p.purse * (SHARE[place - 1] ?? REST) * (borrowed ? 0.5 : 1)); }
+  prize(p: Poster, place: number, borrowed: boolean) { const share = p === NIGHT ? NIGHT_SHARE[place - 1] ?? NIGHT_REST : SHARE[place - 1] ?? REST; return round5(p.purse * share * (borrowed ? 0.5 : 1)); }
 
   /** off to it, in something of theirs or something borrowed */
   enter(p: Poster, car: Owned | null) {

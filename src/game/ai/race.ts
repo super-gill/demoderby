@@ -1,7 +1,7 @@
 import { Car } from '../../sim/car';
 import { Arena } from '../../sim/arena';
 import { ControlInput } from '../../sim/types';
-import { clamp, wrapAngle } from '../../sim/vec';
+import { Vec, clamp, wrapAngle } from '../../sim/vec';
 import { World } from '../../sim/world';
 import { AIDriver, AIProfile } from './driver';
 
@@ -11,59 +11,68 @@ const G = 9.81;
 interface Plan {
   n: number;
   tx: Float32Array; ty: Float32Array; // unit tangent
-  off: Float32Array; // racing line, metres left (+) of the centre line
+  off: Float32Array; // the way round, metres left (+) of the centre line
   vmax: Float32Array; // corner speed limit after braking pass
+}
+/**
+ * Share of what the tyres could do in a bend that a driver goes for. Past 0.96 they slide wide and lose more than they gain, so
+ * nobody does: a better driver is one who gets nearer to it. `level` is how good everybody is, and skill is who is better than whom.
+ */
+const pace = (d: AIDriver) => 0.8 + 0.16 * clamp(d.level + (d.p.skill - 0.7) * 0.8, 0, 1);
+
+const lines = new WeakMap<Vec[], Map<number, Float32Array>>();
+/** The way round that bends least: wide, in to the inside of the bend, and wide again. Metres left (+) of the centre line */
+function racingLine(line: Vec[], tx: Float32Array, ty: Float32Array, half: number): Float32Array {
+  const kept = lines.get(line) ?? lines.set(line, new Map()).get(line)!, had = kept.get(half);
+  if (had) return had;
+  const n = line.length, off = new Float32Array(n), x = Float64Array.from(line, (p) => p.x), y = Float64Array.from(line, (p) => p.y);
+  // each point goes where a springy rod held by the two on either side of it would, as far as the track lets it
+  for (let k = 0; k < 6000; k++) for (let i = 0; i < n; i++) {
+    const a = (i + n - 2) % n, b = (i + n - 1) % n, c = (i + 1) % n, d = (i + 2) % n;
+    const wx = (4 * (x[b] + x[c]) - x[a] - x[d]) / 6 - line[i].x, wy = (4 * (y[b] + y[c]) - y[a] - y[d]) / 6 - line[i].y;
+    const to = clamp(off[i] + (-wx * ty[i] + wy * tx[i] - off[i]) * 1.6, -half, half);
+    off[i] = to; x[i] = line[i].x - ty[i] * to; y[i] = line[i].y + tx[i] * to;
+  }
+  kept.set(half, off);
+  return off;
 }
 const plans = new WeakMap<AIDriver, { arena: Arena; tow: boolean; plan: Plan }>();
 
 /** share of the usual grip a driver counts on with something on the back, which wants to go straight on */
 const TOWING = 0.88;
+/** and on tall soft springs, which let it lean and then slide */
+const SPRUNG = 0.85;
 
 function buildPlan(arena: Arena, me: Car, d: AIDriver): Plan {
   const line = arena.centerline!;
   const n = line.length;
-  const tx = new Float32Array(n), ty = new Float32Array(n), kap = new Float32Array(n);
+  const tx = new Float32Array(n), ty = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     const a = line[(i + n - 1) % n], b = line[(i + 1) % n];
     const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
     tx[i] = (b.x - a.x) / l; ty[i] = (b.y - a.y) / l;
   }
-  // signed curvature over a few metres: + means turning toward the left normal (-ty, tx)
-  const span = 3;
-  for (let i = 0; i < n; i++) {
-    const a = (i + n - span) % n, b = (i + span) % n;
-    const turn = wrapAngle(Math.atan2(ty[b], tx[b]) - Math.atan2(ty[a], tx[a]));
-    kap[i] = turn / (span * 2 * 2);
-  }
-  const smooth = (src: Float32Array, r: number) => {
-    const out = new Float32Array(n);
-    for (let i = 0; i < n; i++) { let s = 0; for (let k = -r; k <= r; k++) s += src[(i + k + n) % n]; out[i] = s / (2 * r + 1); }
-    return out;
-  };
-  const ks = smooth(kap, 4);
-  // racing line: apex on the inside of bends, swing wide before and after (the smoothing spreads it)
-  const half = (arena.trackWidth ?? 14) / 2 - 2.3;
-  const raw = new Float32Array(n);
-  for (let i = 0; i < n; i++) raw[i] = clamp(ks[i] * 90, -1, 1) * half;
-  const off = smooth(raw, 7);
+  const off = racingLine(line, tx, ty, Math.max(1, (arena.trackWidth ?? 14) / 2 - 2.3));
   // grip this car can count on, and how close to it this driver dares to go
   const h = me.handling;
   // (a tall one goes up on two wheels before its tyres let go)
-  const tips = (0.8 * (me.model.width / 2 - 0.22)) / h.cgHeight;
-  const mu = Math.min(Math.min(h.gripFront, h.gripRear) * arena.surfaceGrip * 0.92, tips) * (me.towing ? TOWING : 1);
-  const pace = 0.74 + d.p.skill * 0.22;
-  const vmax = new Float32Array(n);
+  const tips = (0.8 * (me.model.monster?.wheelY ?? me.model.width / 2 - 0.22)) / h.cgHeight;
+  const mu = Math.min(Math.min(h.gripFront, h.gripRear) * arena.surfaceGrip, tips) * (me.model.monster ? SPRUNG : 1) * (me.towing ? TOWING : 1);
+  // how tight it really is along that line, not along the middle of the track
+  const at = (i: number) => { const k = (i + n) % n; return { x: line[k].x - ty[k] * off[k], y: line[k].y + tx[k] * off[k] }; };
+  const vmax = new Float32Array(n), gap = new Float32Array(n), S = 4;
   for (let i = 0; i < n; i++) {
-    // the racing line opens the corner up: effective radius grows with the offset swing
-    const k = Math.abs(ks[i]) / (1 + Math.abs(off[i]) * 0.04);
-    vmax[i] = Math.min(36, Math.sqrt((mu * G) / Math.max(k, 1e-4)) * pace);
+    const a = at(i - S), b = at(i), c = at(i + S), l1 = Math.hypot(b.x - a.x, b.y - a.y), l2 = Math.hypot(c.x - b.x, c.y - b.y), q = at(i + 1);
+    const k = Math.abs(wrapAngle(Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(b.y - a.y, b.x - a.x))) / ((l1 + l2) / 2 || 1);
+    gap[i] = Math.hypot(q.x - b.x, q.y - b.y);
+    vmax[i] = Math.min(45, Math.sqrt((mu * G) / Math.max(k, 1e-4)) * pace(d));
   }
   // braking pass: you must be able to slow down for what is coming
-  const decel = mu * G * (0.55 + d.p.skill * 0.2);
+  const decel = mu * G * 0.6;
   for (let pass = 0; pass < 2; pass++)
     for (let i = n - 1; i >= 0; i--) {
       const nx = vmax[(i + 1) % n];
-      vmax[i] = Math.min(vmax[i], Math.sqrt(nx * nx + 2 * decel * 2));
+      vmax[i] = Math.min(vmax[i], Math.sqrt(nx * nx + 2 * decel * gap[i]));
     }
   return { n, tx, ty, off, vmax };
 }
@@ -144,10 +153,16 @@ export function makeRaceProfile(opts: RaceOptions): AIProfile {
       for (const o of w.cars) {
         if (o === me || o === me.towing) continue;
         const fwd = ahead(idx, o.trackIdx, n), back = ahead(o.trackIdx, idx, n);
-        const lon = fwd <= back ? fwd : -back;
+        let lon = fwd <= back ? fwd : -back, over = NaN;
+        // stopped in the middle of the crossing, it is in this road as much as in its own
+        if (opts.crossover && Math.abs(lon) > 40 && (o.wrecked || o.speed < 5)) for (let k = 1; k < 18; k++) {
+          const q = (idx + k) % n, dx = o.pos.x - line[q].x, dy = o.pos.y - line[q].y;
+          if (Math.abs(dx * plan.tx[q] + dy * plan.ty[q]) > 1.2 || Math.hypot(dx, dy) > half + 2) continue;
+          lon = k * 2; over = dy * plan.tx[q] - dx * plan.ty[q]; break;
+        }
         if (lon < -8 || lon > 40) continue;
-        const oLat = lateral(plan, w, o), { wide, long } = sprawl(plan, o), reach = long + me.extra;
-        const oAlong = o.wrecked ? 0 : o.vel.x * plan.tx[o.trackIdx] + o.vel.y * plan.ty[o.trackIdx];
+        const crossing = !Number.isNaN(over), oLat = crossing ? over : lateral(plan, w, o), { wide, long } = crossing ? { wide: 1.2, long: 0 } : sprawl(plan, o), reach = long + me.extra;
+        const oAlong = crossing ? 0 : o.wrecked ? 0 : o.vel.x * plan.tx[o.trackIdx] + o.vel.y * plan.ty[o.trackIdx];
         if (Math.abs(lon) < 6 + reach) {
           const dLat = oLat - myLat;
           if (Math.abs(dLat) < 4 + wide) alongside.push(dLat);
@@ -191,7 +206,7 @@ export function makeRaceProfile(opts: RaceOptions): AIProfile {
       const tgx = line[j].x - plan.ty[j] * offJ, tgy = line[j].y + plan.tx[j] * offJ;
       const want = Math.atan2(tgy - me.pos.y, tgx - me.pos.x);
       const noise = (d.rng.next() - 0.5) * 0.25 * (1 - p.consistency);
-      let steer = clamp(wrapAngle(want - me.angle) * (1.6 + p.skill * 0.8) + noise, -1, 1);
+      let steer = clamp(wrapAngle(want - me.angle) * 2.2 + noise, -1, 1);
 
       // --- speed: read the planned limit a little ahead (reaction time shrinks with skill) ---
       const react = Math.round((0.35 - p.skill * 0.25) * speed / 2) + 1;
@@ -207,7 +222,7 @@ export function makeRaceProfile(opts: RaceOptions): AIProfile {
       vt *= m.pace;
       vt = Math.min(vt, capV);
       // damaged cars are driven with more respect by the careful
-      vt *= 1 - (1 - me.damage.condition) * p.caution * 0.25;
+      vt *= 1 - (1 - me.damage.condition) * p.caution * 0.12;
 
       // --- figure 8 crossover: time the gap or go for it ---
       if (opts.crossover && w.arena.crossings) {
@@ -225,28 +240,29 @@ export function makeRaceProfile(opts: RaceOptions): AIProfile {
             if (o.extra && ahead(theirIdx, o.trackIdx, n) < o.halfL + 1 && tMe < 1.5) danger = 1;
             if (dO > 70 || dO < 1) continue;
             const tO = dO / Math.max(o.speed, 6);
-            if (Math.abs(tO - tMe) < 0.9 + p.caution * 0.6 && tO < 4) danger = Math.max(danger, 1 - Math.abs(tO - tMe));
+            // whoever gets there first goes first. If both gave way they would both be standing in it. A long one takes a while to get through
+            const gap = tMe - tO - (2 * (o.extra + me.extra)) / Math.max(o.speed, 6);
+            if (tO < tMe && gap < 0.9 + p.caution * 0.6 && tO < 4) danger = Math.max(danger, 1 - Math.max(0, gap));
           }
-          if (danger > 0 && p.caution > p.aggression * 0.9) {
+          if (danger > 0 && (me.extra || p.caution > p.aggression * 0.9)) {
             // let them through: aim to arrive late
             vt = Math.min(vt, speed * (0.55 + 0.3 * (1 - danger)));
           }
         }
       }
 
-      let throttle = 0, brake = 0;
-      if (speed < vt - 1) throttle = 1;
-      else if (speed < vt + 0.5) throttle = 0.45;
-      else brake = clamp((speed - vt) / 6, 0.15, 1);
-      // throttle control: ease off when the rear lights up or the car is sideways
-      const rearSpin = Math.max(me.wheels[2].spin, me.wheels[3].spin);
+      let throttle = clamp((vt - speed) / 1.5 + 0.35, 0, 1), brake = speed > vt + 0.7 ? clamp((speed - vt) / 5, 0.15, 1) : 0;
+      if (brake) throttle = 0;
       const vR = me.vel.x * -f.y + me.vel.y * f.x;
       const beta = Math.abs(Math.atan2(vR, Math.max(Math.abs(vF), 1)));
       // (a slide builds instead of settling by itself, so it is caught early)
-      const loose = 0.15;
-      if (rearSpin > 0.25 || beta > loose + 0.1) throttle *= 0.35 + 0.4 * (1 - p.skill);
-      // and feed the power in gently while cornering hard: the back wheels only have so much to give
-      if (me.handling.drive === 'RWD' && speed > 6) throttle *= 1 - (me.handling.gripRear < me.handling.gripFront ? 0.7 : 0.35) * clamp((Math.abs(me.angVel) * speed) / (Math.min(me.handling.gripFront, me.handling.gripRear) * w.arena.surfaceGrip * G) / 0.35 - 1.4, 0, 1);
+      const loose = 0.15, h = me.handling;
+      // no more power than the driven tyres have left over from cornering
+      const lat = (Math.abs(me.angVel) * speed) / (Math.min(h.gripFront, h.gripRear) * w.arena.surfaceGrip * G);
+      const share = h.drive === 'AWD' ? 1 : h.drive === 'RWD' ? 1 - h.cgFront + 0.06 : h.cgFront - 0.06, pull = Math.min(h.maxDriveForce, (h.enginePower * 1000) / Math.max(speed, 1));
+      const spare = (1.1 * h.gripRear * w.arena.surfaceGrip * me.mass * G * share * Math.sqrt(Math.max(0.05, 1 - Math.min(1, lat) ** 2))) / pull;
+      throttle = Math.min(throttle, spare);
+      if (beta > loose + 0.1) throttle *= 0.5;
       // catch a slide: steer toward where the car is actually going (beta > 0 = sliding to its left)
       const slide = Math.atan2(vR, Math.max(Math.abs(vF), 1));
       if (beta > loose && speed > 5) {

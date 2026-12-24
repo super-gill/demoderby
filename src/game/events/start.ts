@@ -6,7 +6,7 @@ import { DirtFeel, SoftGround } from '../../sim/dirt';
 import type { Handling } from '../../sim/types';
 import { Rng, Vec } from '../../sim/vec';
 import { World } from '../../sim/world';
-import { AIDriver } from '../ai/driver';
+import { AIDriver, LEVEL } from '../ai/driver';
 import { describe, rollPersonality } from '../ai/personality';
 import type { Controller } from '../controllers';
 import type { EventDef, Run, Say, Series, ShowSettings, Store } from './event';
@@ -63,6 +63,7 @@ export function field({ def, w, rng, seed, controllers }: Omit<Run, 'me'>, entry
     if (def.tow) bring(w, c, def.tow);
     const pers = rollPersonality(rng, r!.driver?.(i) ?? {}), ai = new AIDriver(c.id, seed + i * 77, pers, def.aiFor?.(m) ?? def.ai);
     c.tag = describe(pers);
+    ai.level = r!.level ?? LEVEL;
     ai.passive = !!r!.parked;
     controllers.push(ai);
   }

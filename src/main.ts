@@ -321,6 +321,7 @@ function announce(e: SimEvent, r: Run) {
   if (e.t === 'wreck') {
     const c = w.car(e.car)!, by = w.car(e.by), color = c.isPlayer ? RED : YELLOW, name = c.name.toUpperCase();
     if (e.why === 'over') hud.push(`${name} OUT: LEFT ON ITS ROOF`, color);
+    else if (e.why === 'stuck') hud.push(`${name} OUT: CANNOT GO ON`, color);
     else if (e.why === 'nohit') hud.push(`${name} OUT: NO CONTACT`, color);
     else hud.push(`${name} ${by ? 'WRECKED BY ' + by.name.toUpperCase() : c.damage.engine <= 0 ? 'OUT: ENGINE BLEW' : 'OUT: FRAME GAVE WAY'}`, color);
     if (c.isPlayer) hud.flash(e.why === 'nohit' ? 'OUT: NO CONTACT' : e.why === 'over' ? 'OUT: STUCK ON ITS ROOF' : 'WRECKED', 2, RED);

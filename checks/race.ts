@@ -34,7 +34,7 @@ for (const [name, [make, laps]] of Object.entries(TRACKS)) {
         stuck.set(c.id, s); t.longest = Math.max(t.longest, s);
       }
     }
-    t.fetched += w.cars.reduce((s, c) => s + c.rig.fetched, 0); t.win += w.flagAt; t.done += w.finishOrder.length; t.wrecked += w.cars.filter((c) => c.wrecked).length;
+    t.fetched += w.cars.reduce((s, c) => s + c.rig.helped, 0); t.win += w.flagAt; t.done += w.finishOrder.length; t.wrecked += w.cars.filter((c) => c.wrecked).length;
     t.best += Math.min(...w.cars.filter((c) => c.bestLap).map((c) => c.bestLap));
     t.chassis += w.cars.reduce((s, c) => s + Math.max(0, c.damage.chassis), 0) / 8;
   }

@@ -29,7 +29,7 @@ export type SimEvent =
   /** into water or mud, or hitting it hard once in. `s`: 1 is a big one */
   | { t: 'splash'; car: number; of: 'water' | 'mud'; x: number; y: number; z: number; s: number }
   | { t: 'misfire'; car: number }
-  | { t: 'wreck'; car: number; by: number; why?: 'nohit' | 'over' }
+  | { t: 'wreck'; car: number; by: number; why?: 'nohit' | 'over' | 'stuck' }
   | { t: 'over'; car: number }
   | { t: 'righted'; car: number }
   | { t: 'points'; car: number; pts: number; reason: string }
@@ -209,7 +209,7 @@ export class World {
   }
 
   /** put a car back on the course where it left it, pointing the right way, or at the start if there is no course */
-  putBack(c: Car) {
+  putBack(c: Car, onward = true) {
     c.vel = { x: 0, y: 0 };
     c.z = 0; c.vz = 0; c.air = 0;
     c.angVel = 0;
@@ -224,7 +224,7 @@ export class World {
       const room = (i: number) => { const p = line[i], q = line[(i + 2) % n], d = Math.hypot(q.x - p.x, q.y - p.y) || 1; return free(p) && dry(p) && (!tail || free({ x: p.x - ((q.x - p.x) / d) * tail, y: p.y - ((q.y - p.y) / d) * tail })); };
       let idx = c.trackIdx;
       // it has had a go at this and got nowhere: towed on past what stopped it, further each time, and right out of a bog
-      const last = c.putBackAt, off = Math.abs(idx - last.idx), beaten = Math.min(off, n - off) < NEAR && this.time - last.time > A_GO;
+      const last = c.putBackAt, off = Math.abs(idx - last.idx), beaten = onward && Math.min(off, n - off) < NEAR && this.time - last.time > A_GO;
       const goes = beaten ? last.goes + 1 : 0;
       if (beaten) {
         idx = (idx + goes * TOWED) % n;
@@ -283,7 +283,7 @@ export class World {
     return Math.floor((this.progress(leader) - this.progress(c)) / n);
   }
 
-  private wreck(c: Car, why?: 'nohit' | 'over') {
+  private wreck(c: Car, why?: 'nohit' | 'over' | 'stuck') {
     c.wreckedAt = this.time;
     const by = why ? -1 : this.time - c.lastHitTime < 8 ? c.lastHitBy : -1;
     this.events.push({ t: 'wreck', car: c.id, by, why });
@@ -305,8 +305,24 @@ export class World {
 
   /** seconds a rival lies still on its side or roof before its crew has it back on its wheels */
   static readonly RIGHTING = 3;
-  /** seconds a rival can get nowhere in a race before it is fetched and put back on the course */
+  /** seconds a rival can get nowhere in a race, or be off the course, before somebody fetches it */
   static readonly FETCH = 10;
+  static readonly OFF = 5;
+  /** how far it has to get by itself before being fetched again counts as another matter, in points of the centre line, and how many times it is fetched for the same one */
+  static readonly AWAY = 40;
+  static readonly HELP = 2;
+  /**
+   * Fetch a rival and put it back where it left the course, or a little before: it never gets round by being carried. One that
+   * has two wheels off, or that is no better for having been fetched, is out. False if it is. On a long course in the rough it is towed on past what stopped it, as the player is.
+   */
+  fetch(c: Car): boolean {
+    const r = c.rig, at = this.progress(c), off = c.damage.wheelOff.filter(Boolean).length;
+    if (Math.abs(at - r.helpedAt) > World.AWAY) { r.helpedAt = at; r.helped = 0; }
+    if (off * 2 >= c.damage.wheels.length && off || r.helped >= (this.arena.course ? 5 : World.HELP)) { this.wreck(c, 'stuck'); return false; }
+    r.helped++;
+    this.putBack(c, !!this.arena.course);
+    return true;
+  }
   private rightRivals(dt: number) {
     const line = this.arena.centerline;
     for (const c of this.cars) {
@@ -315,9 +331,9 @@ export class World {
       // up on the bank beside a track: nothing to race on up there
       r.lost = line && !this.arena.inside(c.pos, 0) ? r.lost + dt : 0;
       // or wedged in a heap that nobody in it can drive out of
-      if (Math.hypot(c.pos.x - r.mark.x, c.pos.y - r.mark.y) > 8) { r.mark = { ...c.pos }; r.idle = r.fetched = 0; }
+      if (Math.hypot(c.pos.x - r.mark.x, c.pos.y - r.mark.y) > 8) { r.mark = { ...c.pos }; r.idle = 0; }
       else if (this.raceLaps && !c.finished && this.countdown <= 0) r.idle += dt;
-      if (r.lost > World.RIGHTING || (r.idle > World.FETCH && r.fetched < 2)) { r.lost = r.idle = 0; this.putBack(c); r.mark = { ...c.pos }; r.fetched++; continue; }
+      if (r.lost > World.OFF || r.idle > World.FETCH) { r.lost = r.idle = 0; if (this.raceLaps && !c.finished) this.fetch(c); else this.putBack(c, false); r.mark = { ...c.pos }; continue; }
       if (r.still <= World.RIGHTING) continue;
       if (line) { const a = line[c.trackIdx], b = line[(c.trackIdx + 2) % line.length]; c.angle = Math.atan2(b.y - a.y, b.x - a.x); }
       r.right(landOf(this.arena));

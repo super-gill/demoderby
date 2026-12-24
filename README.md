@@ -164,7 +164,9 @@ Every kind of hit reads it. A crash (`Damage.applyImpact`) is shared out by weig
 
 `layout` says where the engine, radiator, tank and steering gear are for damage, smoke and the HUD: `nose`, `tail` (the coach) or `middle` (Big Doris, all of it low down inside the frame). Weight balance is separate, in `handling`.
 
-Getting back up: in a derby R rights a car once it has stopped, `OVER_LIMIT` seconds over and it is out, and rivals right themselves (`World.rightRivals`). In a race R puts it back on the track; rivals that are wedged or up on the bank are fetched.
+Getting back up: in a derby R rights a car once it has stopped, `OVER_LIMIT` seconds over and it is out, and rivals right themselves (`World.rightRivals`). In a race R puts it back on the track; rivals that are wedged (10 seconds) or up on the bank (5 seconds) are fetched by `World.fetch`: put back where they left the course, never further on. One with half its wheels gone, or that has been fetched twice without getting anywhere, is out. Between heats `pitRivals` mends whatever would stop a rival's car running before anything else.
+
+How good rivals are on a track is `AIDriver.level`, from 0 to 1 (`LEVEL` in `src/game/ai/driver.ts` unless an event's `rivals.level` says otherwise). It is how near they drive to what their tyres can do on the best way round (`racingLine` and `pace` in `ai/race.ts`), never extra speed. Going for more than 0.96 of the grip is slower, so nobody does.
 
 Nothing in it may depend on the game mode or the venue. Put differences in the vehicle's data or in the ground.
 
@@ -184,6 +186,7 @@ Nothing in it may depend on the game mode or the venue. Put differences in the v
 - `node checks/go.mjs anywhere Gnat 25` one vehicle on every map: does it get about, stay inside, and last?
 - `node checks/go.mjs derby 6` rounds of The Pit between rivals.
 - `node checks/go.mjs race oval 3` whole races between rivals (`oval`, `figure8`, `circuit`, `rallycross` or `all`).
+- `node checks/go.mjs rivals 2 upgraded 1 0.7` whole banger nights with a very good computer driver in the player's car, standard or upgraded: where it comes, who gets lapped, who starts lame or is fetched. The last two are the first night and the rivals' level. `rivals broken` is what becomes of cars that cannot drive, on the track and in the pits.
 - `node checks/go.mjs truck doris` what the trucks are loved for: wheelies, nose stands, saving a roll on the tyre edges, landings, and crawling over a crest (`dustdevil` for the trophy truck; add part of a test's name to run just that).
 - `node checks/go.mjs crush` Big Doris driven at parked cars from every angle, and at cars on their side or roof: does she get over, and are they flattened? (`crush bison list` for one car, naming the bad ones; `crush beryl` or `crush gladys` for a tank).
 - `node checks/go.mjs crawl` both tanks at steep ramp ends and sheer walls from a near standstill, both ways round: it has to climb the first and refuse the second.
