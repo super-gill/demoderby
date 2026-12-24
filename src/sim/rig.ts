@@ -30,6 +30,10 @@ const SPLASH = 40000;
 const SLAP = 1.2;
 /** a tyre this little below the top of something still came over the top of it, m */
 const SCUFF = 0.12;
+/** how squarely a track has to meet the side of something to climb it, not rub along it: 1 is head on */
+const SQUARE = 0.5;
+/** and how far below the top of it the rest of a track can be and still be pulled up after the part that is on it, m */
+const HAULED = 0.8;
 /**
  * A vehicle as the physics sees it: a rigid body, whatever it stands on, and how solid it is. It is the same thing
  * driving, flying, on its side and on its roof; nothing takes over from anything else. `Car` keeps the flat view of it
@@ -270,9 +274,21 @@ export class Rig implements Solid {
     }
     // how far in it is from each side, and which side is nearest
     const ways: [number, V3][] = [[e.front - l.x, o.body.F], [l.x + e.rear, o.body.F], [e.right - l.y, o.body.Y], [l.y + e.left, o.body.Y]];
-    const [deep, face] = ways.reduce((a, b) => (b[0] < a[0] ? b : a));
+    let [deep, face] = ways.reduce((a, b) => (b[0] < a[0] ? b : a));
     if (deep <= 0 || o.body.Z[2] < 0.9) { was[i] = undefined; return false; }
     if (was[i] === undefined) {
+      if (this.gear.spec.belt) {
+        // two tracks side by side only rub, however near the end of one they met: it is the side it has just come in by
+        // that counts, not the nearest. And what is already up on it has it pinned down
+        if (o.aboard.get(this)?.some((q) => q)) return (was[i] = false);
+        const v = this.body.at([foot[0] - this.body.p[0], foot[1] - this.body.p[1], 0]), u = o.body.at([foot[0] - o.body.p[0], foot[1] - o.body.p[1], 0]);
+        const since = ways.map(([d, a], k) => { const s = (k % 2 ? 1 : -1) * ((v[0] - u[0]) * a[0] + (v[1] - u[1]) * a[1]); return d / Math.max(s, 0.3); });
+        face = ways[since.indexOf(Math.min(...since))][1];
+        if (Math.abs(dot3(face, along)) < SQUARE) {
+          const top = c.z + (c.model.rideHeight + c.model.bodyHeight) * (c.damage.squash?.bodyAt(clamp(l.x, RIM - e.rear, e.front - RIM), clamp(l.y, RIM - e.left, e.right - RIM)) ?? 1);
+          return (was[i] = top - foot[2] < (this.dragged(was, i) ? HAULED : SCUFF));
+        }
+      }
       const x = clamp(l.x, RIM - e.rear, e.front - RIM), y = clamp(l.y, RIM - e.left, e.right - RIM), m = c.model;
       // a tyre as tall as the car only has to get over its waistline: windows and pillars fold under it
       const top = this.tyres.length ? Math.min(carTop(c, x, y), c.z + (m.rideHeight + m.bodyHeight) * (c.damage.squash?.bodyAt(x, y) ?? 1) + 0.1) : carTop(c, x, y);
