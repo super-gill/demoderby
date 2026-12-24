@@ -1,5 +1,5 @@
 import { dot3 } from './body';
-import { OFF_ROAD, OffRoad } from './data';
+import { OFF_ROAD, OffRoad } from './model';
 import type { Rig } from './rig';
 import { clamp } from './vec';
 import type { Pedals } from './wheels';

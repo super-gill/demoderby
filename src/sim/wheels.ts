@@ -1,6 +1,6 @@
 import { Body, UP, V3, cross3, dot3, unit3 } from './body';
 import type { Car } from './car';
-import { OFF_ROAD, Tracks, axlesAt, pairAt } from './data';
+import { OFF_ROAD, Tracks, axlesAt, pairAt } from './model';
 import type { Tread } from './dirt';
 import type { Solid } from './solid';
 import { Handling } from './types';
@@ -17,8 +17,8 @@ export interface Axle {
   radius: number; width: number;
   /** share of the steering its wheels take; less than 0 turns them the other way */
   steer: number;
-  /** m/s by which that has faded to nothing */
-  steerTo: number;
+  /** m/s up to which it does all of that, and by which it has faded to nothing. Left out, it never fades */
+  fades?: [number, number];
   /** share of the engine's push */
   drive: number;
   /** share of the brakes */
@@ -142,7 +142,7 @@ export function chassisOf(c: Car): Chassis {
     const spring = pitch.K / (2 * L * x), damp = pitch.C / (2 * L * x);
     const drive = h.drive === 'AWD' ? 0.5 : (h.drive === 'FWD') === front ? 1 : 0;
     return {
-      x: front ? a : -b, y, out: y ? TYRE_OUT : 0, radius, width, steer: front ? 1 : 0, steerTo: Infinity, drive, brake: front ? 0.575 : 0.425, hand: !front,
+      x: front ? a : -b, y, out: y ? TYRE_OUT : 0, radius, width, steer: front ? 1 : 0, drive, brake: front ? 0.575 : 0.425, hand: !front,
       grip: front ? h.gripFront : h.gripRear, lock: front ? h.diffFront : h.diffRear, load: (m * G * (front ? b : a)) / L / 2, rated: (m * G * (front ? b : a)) / L / 2,
       spring, damp, bar: stiff(roll.K, spring / 2), barDamp: stiff(roll.C, damp / 2),
     };
@@ -161,7 +161,7 @@ function trailerOf(c: Car): Chassis {
   const inertia = ((m * (L * L + c.model.cabinHeight ** 2)) / 12) * h.inertiaScale;
   return {
     axles: axles.map((x) => ({
-      x, y, out: TYRE_OUT, radius: c.model.wheelRadius, width: 0.2, steer: 0, steerTo: Infinity, drive: 0, brake: 1 / n, hand: true, grip: h.gripRear, lock: 0, load, rated: load,
+      x, y, out: TYRE_OUT, radius: c.model.wheelRadius, width: 0.2, steer: 0, drive: 0, brake: 1 / n, hand: true, grip: h.gripRear, lock: 0, load, rated: load,
       spring, damp, bar: Math.max(-0.4 * spring, (held + tip) / n / (t * t) - spring / 2), barDamp: Math.max(-0.4 * damp, C / n / (t * t) - damp / 2),
     })),
     corners: [0, 1, 2 * n - 2, 2 * n - 1], centre: 0, invI: [1 / I, 1 / inertia, c.invInertia], droop: clamp((load / spring) * 0.7, 0.07, 0.2), bump: 0.14, track: t, rubber: Infinity, back: 1, blow: 3, closing: 1, opening: 1, most: 2.5, unsprung: 0, squat: 1, side: SIDEWALL, flywheel: WHEEL_MASS, heavy: false,
@@ -174,7 +174,7 @@ function truckOf(c: Car): Chassis {
   const t = s.tracks, carry = t ? t.rollers * 2 : 4;
   const w = 2 * Math.PI * h.pitchFreq, spring = (m * w * w) / carry, damp = (2 * h.pitchDamping * m * w) / carry, sag = G / (w * w);
   const axle = (front: boolean): Axle => ({
-    x: front ? a : -b, ...pairAt(c.model, front ? 0 : 1), out: 0, steer: front ? 1 : -s.rearSteer, steerTo: front ? Infinity : 22,
+    x: front ? a : -b, ...pairAt(c.model, front ? 0 : 1), out: 0, steer: front ? 1 : -s.rearSteer, fades: front ? undefined : s.rearFade,
     drive: h.drive === 'AWD' ? 0.5 : (h.drive === 'FWD') === front ? 1 : 0, brake: front ? 0.575 : 0.425, hand: !front,
     grip: front ? h.gripFront : h.gripRear, lock: front ? h.diffFront : h.diffRear, load: (m * G * (front ? b : a)) / L / 2, rated: (m * G * (front ? b : a)) / L / 2, spring, damp, bar: (spring * s.bar) / 2, barDamp: 0,
   });
@@ -197,7 +197,7 @@ function truckOf(c: Car): Chassis {
     return xs.map((x, k) => {
       const end = k === 0 ? t.ends[0] : k === xs.length - 1 ? t.ends[1] : null;
       return {
-        x, y: s.wheelY, out: 0, radius: c.model.wheelRadius, width: s.tyreWidth, steer: 0, steerTo: Infinity, drive: 1 / xs.length, brake: 1 / xs.length, hand: true,
+        x, y: s.wheelY, out: 0, radius: c.model.wheelRadius, width: s.tyreWidth, steer: 0, drive: 1 / xs.length, brake: 1 / xs.length, hand: true,
         grip: x > 0 ? h.gripFront : h.gripRear, lock: 1, load: end ? 0 : each * (1 - (mid * (x - mid)) / wide), rated: each, up: end?.up, skin: skin[k], spring, damp, bar: 0, barDamp: 0,
       };
     });
@@ -325,7 +325,7 @@ export class Wheels implements Gear {
       const ax = axles[i >> 1], s = i % 2 ? 1 : -1, shove = d.wheelShift[i] ?? { x: 0, y: 0 };
       // a corner with its wheel gone drags on the hub
       const R = ax.radius - (d.wheelOff[i] ? 0.12 : 0), W = d.wheelOff[i] ? 0.1 : ax.width;
-      const st = (this.steered[i] = c.steerAngle * ax.steer * (ax.steer < 0 ? this.astern : 1) * clamp(1 - Math.abs(vF) / ax.steerTo, 0, 1) + (d.toe[i] ?? 0) * 0.45), cs = Math.cos(st), sn = Math.sin(st);
+      const st = (this.steered[i] = c.steerAngle * ax.steer * (ax.steer < 0 ? this.astern : 1) * (ax.fades ? clamp((ax.fades[1] - Math.abs(vF)) / (ax.fades[1] - ax.fades[0]), 0, 1) : 1) + (d.toe[i] ?? 0) * 0.45), cs = Math.cos(st), sn = Math.sin(st);
       const Fw: V3 = [F[0] * cs + Y[0] * sn, F[1] * cs + Y[1] * sn, F[2] * cs + Y[2] * sn], Lw: V3 = [Y[0] * cs - F[0] * sn, Y[1] * cs - F[1] * sn, Y[2] * cs - F[2] * sn];
       const wider = h.brace && Z[2] > 0 ? h.brace * clamp((s * -Y[2] - LEANT) / LEANT, 0, 1) : 0;
       const hub = body.out(ax.x + shove.x, s * (ax.y + wider) + shove.y, ax.radius + (ax.up ?? 0) - H - droop);

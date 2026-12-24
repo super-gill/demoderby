@@ -1,4 +1,4 @@
-import type { CarModel } from './data';
+import type { CarModel } from './model';
 import type { Loadout } from './damage';
 import { clamp } from './vec';
 
@@ -71,7 +71,7 @@ export const CONSTRUCTIONS = {
   caravan: { name: 'Plywood box on a chassis', strength: { nose: 0.2, middle: 0.16, tail: 0.18, roof: 0.1 }, skin: SKINS.board, hollow: true },
 } satisfies Record<string, Construction>;
 export type Build = keyof typeof CONSTRUCTIONS;
-export const constructionOf = (m: CarModel): Construction => CONSTRUCTIONS[m.build];
+export const constructionOf = (m: CarModel): Construction => (typeof m.build === 'string' ? CONSTRUCTIONS[m.build] : m.build);
 
 /** What gets welded or bolted in before an event, as extra strength for each part */
 function reinforcement(l: Loadout): Record<Part, number> {

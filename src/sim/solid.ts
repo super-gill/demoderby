@@ -1,6 +1,6 @@
 import { Body, V3, cross3, dot3 } from './body';
 import type { Car } from './car';
-import { pairAt } from './data';
+import { pairAt } from './model';
 import { SoftGround } from './dirt';
 import type { Hitch } from './hitch';
 import type { Block, Exit, Land, Patch } from './land';

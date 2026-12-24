@@ -15,6 +15,26 @@ import { buildTank } from './tank';
 const pack = Tris.pack;
 type Fn = (x: number, y: number) => number;
 
+/** how far a dent in the side of a car carries whatever is inside it along, for any point of it */
+export function shover(c: Car) {
+  const df = c.damage.deform, shape = df.cur, intr = shape.map((_, i) => df.intrusion(i));
+  return (q: Vec): Vec => {
+    let sx = 0, sy = 0, sw = 0;
+    for (let i = 0; i < shape.length; i++) {
+      if (intr[i] < 0.02) continue;
+      const b = df.base[i], w = Math.exp(-((b.x - q.x) ** 2 + (b.y - q.y) ** 2) / 0.7);
+      sx += (shape[i].x - b.x) * w; sy += (shape[i].y - b.y) * w; sw += w;
+    }
+    const k = sw > 0 ? (Math.min(1, sw) / sw) * 0.75 : 0;
+    return { x: q.x + sx * k, y: q.y + sy * k };
+  };
+}
+/** height of the roof above the ground a car stands on, before anything has flattened it */
+export const roofOf = (c: Car) => {
+  const m = c.model, caged = Math.max(0.62, c.damage.structure.keeps);
+  return m.rideHeight + m.bodyHeight + m.cabinHeight * (caged + (1 - caged) * Math.max(0, c.damage.chassis));
+};
+
 /** changes whenever anything about how the body looks has changed */
 export function bodyLook(c: Car) {
   const d = c.damage;
@@ -356,18 +376,8 @@ export function buildBody(T: Tris, c: Car) {
 
   // --- cabin: rounded footprint lofted up to a roof pulled in by the screen rakes ---
   const roofF = cf - m.rakeFront, roofR = cr + m.rakeRear;
-  const caged = Math.max(0.62, d.structure.keeps);
-  const zr = zt + m.cabinHeight * (caged + (1 - caged) * Math.max(0, d.chassis));
-  const shove = (q: Vec): Vec => {
-    let sx = 0, sy = 0, sw = 0;
-    for (let i = 0; i < n; i++) {
-      if (intr[i] < 0.02) continue;
-      const b = df.base[i], w = Math.exp(-((b.x - q.x) ** 2 + (b.y - q.y) ** 2) / 0.7);
-      sx += (shape[i].x - b.x) * w; sy += (shape[i].y - b.y) * w; sw += w;
-    }
-    const k = sw > 0 ? (Math.min(1, sw) / sw) * 0.75 : 0;
-    return { x: q.x + sx * k, y: q.y + sy * k };
-  };
+  const zr = roofOf(c);
+  const shove = shover(c);
   const rad = Math.min(0.3, (cf - cr) / 4), foot: Vec[] = [], steps = Math.max(2, Math.ceil((cf - cr - 2 * rad) / 0.1));
   ([[cf - rad, -cwh + rad, -Math.PI / 2], [cf - rad, cwh - rad, 0], [cr + rad, cwh - rad, Math.PI / 2], [cr + rad, -cwh + rad, Math.PI]] as const).forEach(([x, y, a0], ci) => {
     for (let k = 0; k <= 3; k++) { const t = a0 + (k / 3) * (Math.PI / 2); foot.push({ x: x + Math.cos(t) * rad, y: y + Math.sin(t) * rad }); }

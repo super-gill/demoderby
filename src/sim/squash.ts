@@ -1,5 +1,5 @@
 import type { Car } from './car';
-import type { CarModel } from './data';
+import type { CarModel } from './model';
 import type { Vec } from './vec';
 import { clamp } from './vec';
 

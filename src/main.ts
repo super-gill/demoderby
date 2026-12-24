@@ -255,6 +255,16 @@ function nextDiff(c: Car) {
   hud.push(`${end === 'diffFront' ? 'FRONT' : 'BACK'} DIFF ${DIFFS[diff][0]}`, '#58d16a');
 }
 
+/** V: down from above, behind it, and out from the driver's seat where there is one to look from */
+function nextCamera(c: Car) {
+  const seat = Renderer.hasSeat(c.model);
+  lentChase = false;
+  if (renderer.chase && seat && !renderer.seated) renderer.seated = true;
+  else { renderer.chase = !renderer.chase; renderer.seated = false; }
+  renderer.resetView();
+  hud.push(!renderer.chase ? 'FIXED CAMERA' : renderer.seated ? "DRIVER'S SEAT: move the mouse to look around, wheel to zoom" : 'CHASE CAMERA: move the mouse to look around, wheel to zoom', GREEN);
+}
+
 /** C: on something that steers with all four wheels, only the front ones, and back again. It stays that way from one go to the next */
 let frontOnly = false;
 function toggleRearSteer(c: Car) {
@@ -347,6 +357,7 @@ let last = performance.now();
 let time = 0;
 let ended = 0;
 let oddPad = '';
+let squeezedOut = false;
 function frame(now: number) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - last) / 1000);
@@ -373,7 +384,7 @@ function frame(now: number) {
   if (kb.hit('KeyM')) audio.toggleMute();
   if (kb.hit('KeyZ')) renderer.zoomView(1 / 1.2);
   if (kb.hit('KeyX')) renderer.zoomView(1.2);
-  if (kb.hit('KeyV')) { lentChase = false; renderer.chase = !renderer.chase; renderer.resetView(); hud.push(renderer.chase ? 'CHASE CAMERA: move the mouse to look around, wheel to zoom' : 'FIXED CAMERA', '#58d16a'); }
+  if (kb.hit('KeyV')) nextCamera(me);
   const m = mouse.take(), look = pad.right;
   renderer.steerView(((kb.has('KeyE') ? 1 : 0) - (kb.has('KeyQ') ? 1 : 0)) * dt * 1.5 + m.x * 0.0045 + (paused ? 0 : look.x * dt * 2.6), m.y * 0.0035 + (paused ? 0 : look.y * dt * 1.3));
   if (m.wheel) renderer.zoomView(Math.pow(1.12, m.wheel));
@@ -415,6 +426,9 @@ function frame(now: number) {
     if (!f || f.wrecked) { const next = w.alive[0]; if (next) renderer.followId = next.id; }
   }
   renderer.render(w, paused ? 0 : dt, time);
+  const squeezed = renderer.noRoom(me);
+  if (squeezed && !squeezedOut) hud.push('NO ROOM LEFT IN THE CAB: chase camera', YELLOW);
+  squeezedOut = squeezed;
   if (!resting) audio.update(w.car(renderer.followId), renderer.excitement);
   const hint = typeof def.hint === 'string' ? def.hint : def.hint(me);
   const views = 'V camera' + (renderer.chase ? ' · Mouse look, click to hold it' : ' · Q/E turn view') + ' · ';

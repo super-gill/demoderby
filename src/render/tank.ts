@@ -142,7 +142,7 @@ export function drawTracks(T: Tris, c: Car, W: Put) {
   const { gear } = c.rig, { axles } = gear.spec, o = c.model.monster!, half = o.tyreWidth / 2, wreck = c.wrecked, last = axles.length - 1;
   const link = pack(wreck ? [40, 37, 35] : [82, 78, 74]), edge = pack(wreck ? [30, 28, 26] : [52, 49, 47]), cleat = pack(wreck ? [48, 44, 42] : [112, 106, 100]), inner = pack([34, 32, 31]);
   const rubber = pack([32, 32, 34]), face = pack(mix(paintOf(c), [28, 25, 22], wreck ? 0.7 : 0.25)), hub = pack(wreck ? [54, 50, 48] : [132, 130, 126]);
-  const look = c.model.make && GEAR[c.model.make];
+  const look = c.model.make ? GEAR[c.model.make] : undefined;
   for (const side of [0, 1]) {
     const s = side ? 1 : -1, y = s * o.wheelY;
     const at = axles.map((ax, k) => ({ x: ax.x, z: ax.radius + (ax.up ?? 0) + Math.max(-0.12, Math.min(0.42, gear.comp[k * 2 + side])), r: ax.radius })).filter((_, k) => k === 0 || k === last || !c.damage.wheelOff[k * 2 + side]);
