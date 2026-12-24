@@ -1,7 +1,7 @@
 import { CARAVAN, CarModel, DOT, MONSTER_TRUCK, PLAYER_MODELS, RACING_DOT, RACING_TANK, RACING_TANKS, TANKS, TROPHY_TRUCK } from '../../sim/data';
 import { EVERYTHING, Kind, kindOf } from '../../sim/garage';
 import { CHALLENGES } from './challenges';
-import { DERBY } from './derby';
+import { DERBY, caravanDerby } from './derby';
 import { drive } from './drive';
 import type { EventDef } from './event';
 import { show } from './freestyle';
@@ -33,7 +33,7 @@ const only = (home: Place) => ({ home, needs: (at: Place) => (at === home ? null
 
 export const DRIVE: Game = { id: 'drive', title: 'JUST DRIVE', blurb: 'No rules, no clock. R makes it as new', tows: true, event: (at) => drive(at, scrap(at)) };
 export const RACE: Game = { id: 'race', title: 'RACE', blurb: 'First over the line', needs: (at) => (at.laps ? null : 'Needs a track'), tows: true, event: (at, towing) => (towing ? caravanRace(at) : race(at)) };
-export const LAST: Game = { id: 'derby', title: 'DERBY', blurb: 'Last one running wins', tows: true, event: (at) => ({ ...DERBY, id: 'derby', label: `DERBY: ${at.title}`, arena: at.arena, chase: at.chase }) };
+export const LAST: Game = { id: 'derby', title: 'DERBY', blurb: 'Last one running wins, or still towing', tows: true, event: (at, towing) => (towing ? caravanDerby(at) : { ...DERBY, id: 'derby', label: `DERBY: ${at.title}`, arena: at.arena, chase: at.chase }) };
 export const SHOW: Game = { id: 'show', title: 'STUNT SHOW', blurb: 'Air, flips and wheelies for points, against the clock', alone: true, tows: true, event: (at) => show(at, scrap(at)) };
 export const LEAP: Game = { id: 'jump', title: 'BIG JUMP', blurb: 'Clear the cars and more go in. Three misses and you are out', ...only(JUMP), alone: true, event: () => BIG_JUMP };
 export const DASH: Game = { id: 'sprint', title: 'SPRINT', blurb: 'Side by side, three rounds to the title', ...only(SPRINT_LANES), event: () => SPRINT_RACE };
@@ -51,7 +51,7 @@ const fieldOf = (crowd: Crowd, m: CarModel) => ({ cars: undefined, same: [m], ki
 /** The event that a choice comes to */
 export function eventFor({ model, at, game, crowd, towing }: Choice): EventDef {
   const tow = towing && !!game.tows, def = game.event(at, tow), models = fieldOf(crowd, model);
-  return { ...def, tow: tow ? CARAVAN : undefined, rivals: def.rivals && { ...def.rivals, models } };
+  return { ...def, tow: def.tow ?? (tow ? CARAVAN : undefined), rivals: def.rivals && { ...def.rivals, models } };
 }
 
 /** The games that are more than the sum of their parts: one press fills in the rest. Yours is kept if it is the right kind of thing */

@@ -74,7 +74,9 @@ export const DerbyProfile: AIProfile = {
     const lead = clamp(dist / Math.max(speed + 6, 8), 0, 1.4) * (0.5 + p.skill * 0.5);
     // a coach is soft at the back, where its engine is: the cannier the driver, the further back they aim
     const tail = target.model.bus ? target.halfL * p.skill : 0, tf = target.forward;
-    const tx = target.pos.x + target.vel.x * lead - tf.x * tail, ty = target.pos.y + target.vel.y * lead - tf.y * tail;
+    // where it is the caravans that count, that is what to hit
+    const { pos: at } = (w.mustTow && target.towing) || target;
+    const tx = at.x + target.vel.x * lead - tf.x * tail, ty = at.y + target.vel.y * lead - tf.y * tail;
     const round = theLongWay(w, me, target), want = round ? Math.atan2(round.y - me.pos.y, round.x - me.pos.x) : Math.atan2(ty - me.pos.y, tx - me.pos.x);
     const wobble = (d.rng.next() - 0.5) * 0.4 * (1 - p.consistency);
 

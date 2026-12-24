@@ -4,6 +4,7 @@ import { ControlInput } from './types';
 import { Engine, type EngineEvent } from './engine';
 import type { EventRules } from './events';
 import { Freestyle } from './freestyle';
+import { WALLS } from './damage';
 import { landOf } from './land';
 import { inPool } from './pool';
 import { type Vec } from './vec';
@@ -37,8 +38,12 @@ export class World extends Engine<Arena, GameEvent> {
   /** races: laps to run (0 = open practice), finishing order, when the leader took the flag */
   raceLaps = 0;
   finishOrder: number[] = [];
-  /** a rule for towing races: whoever has lost what they were towing is placed behind everybody who has not */
+  /** a rule for towing: whoever has lost what they were towing is placed behind everybody who has not, and in a derby is out */
   mustTow = false;
+  /** and another: s added at the finish for every wall that has not come home */
+  fine = 0;
+  /** walls missing from what it set off with */
+  wallsOff(c: Car) { const t = c.towing; return t ? WALLS.filter((p) => !t.damage.attached(p)).length : WALLS.length; }
   /** out of the placings for losing it. Once over the line with it, nothing after that counts */
   short(c: Car) { return this.mustTow && !(c.finished ? c.brought : c.towing); }
   flagAt = -1;
@@ -78,6 +83,7 @@ export class World extends Engine<Arena, GameEvent> {
       if (c.wrecked) continue;
       if (this.mode === 'lcs' && this.countdown <= 0 && !c.scrap) {
         if (c.rig.overFor > OVER_LIMIT) { this.wreck(c, 'over'); continue; }
+        if (this.mustTow && !c.towing) { this.wreck(c, 'caravan'); continue; }
         c.sinceCarHit += dt;
         // derby rule: make contact with another car every so often or you're out. stops two lame cars hiding forever
         if (c.sinceCarHit > NO_HIT_LIMIT && this.alive.length > 1) {
@@ -105,10 +111,10 @@ export class World extends Engine<Arena, GameEvent> {
           this.events.push({ t: 'lap', car: c.id, time: c.lastLap, best: !prevBest || c.lastLap < prevBest });
           if (this.raceLaps && !c.finished && c.laps >= this.raceLaps) {
             c.finished = true;
-            c.finishTime = this.time;
+            c.finishTime = this.time + this.fine * this.wallsOff(c);
             c.brought = !!c.towing;
             this.finishOrder.push(c.id);
-            this.events.push({ t: 'finish', car: c.id, pos: this.mustTow ? this.standings().indexOf(c) + 1 : this.finishOrder.length, time: this.time });
+            this.events.push({ t: 'finish', car: c.id, pos: this.mustTow ? this.standings().indexOf(c) + 1 : this.finishOrder.length, time: c.finishTime });
           }
         }
         if (this.raceLaps && !c.finished) {
@@ -196,7 +202,7 @@ export class World extends Engine<Arena, GameEvent> {
       if (a.wrecked) return this.progress(b) - this.progress(a);
       if (this.short(a) !== this.short(b)) return this.short(a) ? 1 : -1;
       const fa = fin(a), fb = fin(b);
-      if (fa >= 0 || fb >= 0) return fa < 0 ? 1 : fb < 0 ? -1 : fa - fb;
+      if (fa >= 0 || fb >= 0) return fa < 0 ? 1 : fb < 0 ? -1 : this.fine ? a.finishTime - b.finishTime : fa - fb;
       return this.progress(b) - this.progress(a);
     });
   }

@@ -1,5 +1,6 @@
-import type { Car } from '../../sim/car';
-import { TANK } from '../../sim/data';
+import { FREE, PITCHES, pitchAt } from '../../sim/campsite';
+import { Car } from '../../sim/car';
+import { BIG_CARAVAN, CARAVANS, TANK, CARAVAN } from '../../sim/data';
 import { bigJump } from '../../sim/arena';
 import type { EventRules, JumpTry } from '../../sim/events';
 import { poseOf } from '../../sim/pose';
@@ -8,9 +9,10 @@ import { DERBY } from './derby';
 import { EventDef, RED, Run, WHITE, YELLOW } from './event';
 import { drive } from './drive';
 import { BIG_JUMP, jumpOver } from './jump';
-import { CRUSH, EIGHT, JUMP, LOOP, PIT_BOWL, Place, RATTLESNAKE } from './places';
+import { CAMPSITE, CRUSH, EIGHT, JUMP, LOOP, PIT_BOWL, Place, RALLY, RATTLESNAKE } from './places';
 import { race } from './race';
 import { fmtLap, headline, row } from './results';
+import { bring } from './start';
 
 /** 1 to 3, as places are. Anything after that goes home without */
 export const MEDALS = ['GOLD', 'SILVER', 'BRONZE'], NONE = 4;
@@ -111,6 +113,41 @@ class OnEdge extends Challenge {
   outcome(): [string, string] { return ['Longest on two wheels', `${this.best.toFixed(1)}s`]; }
 }
 
+/** round and home with a caravan, and what is still in it at the end is what counts */
+class Crockery extends Challenge {
+  constructor(w: World, me: Car, private marks: Marks) { super(w, me); }
+  private get left() { const t = this.me.towing; return t ? t.model.trailer!.aboard.length - t.damage.spilt : 0; }
+  step() {
+    const { me, marks } = this;
+    if (me.finished) this.won(NONE - marks.filter((m) => this.left >= m).length);
+    else if (!me.wrecked && !me.towing) this.news.push(['THERE GOES THE LOT', RED]);
+    this.done = me.finished || me.wrecked || !me.towing;
+  }
+  board() { return { title: `${this.left} left`, right: this.me.finished ? 'HOME' : `LAP ${Math.min(this.me.laps + 1, this.w.raceLaps)}/${this.w.raceLaps}`, rows: this.marks.map((m, i) => `${this.left < m ? 'gone: ' : ''}${MEDALS[i]} for ${m} things`) }; }
+  outcome(): [string, string] { return ['Still in the caravan', `${this.left}`]; }
+}
+
+/** a caravan backed on to its pitch, against the clock. What belongs to the neighbours costs time */
+class Pitched extends Challenge {
+  private still = 0; private hit = new Set<Car>(); private stopped = 0;
+  constructor(w: World, me: Car, private marks: Marks) { super(w, me); }
+  private get time() { return (this.stopped || this.w.time) + this.hit.size * RUDE; }
+  step(dt: number) {
+    const { w, me, marks } = this, t = me.towing, at = pitchAt(FREE);
+    for (const c of w.cars) if (c.scrap && !this.hit.has(c) && w.time > 1 && c.speed > 0.5) { this.hit.add(c); this.news.push([`${c.name.toUpperCase()} SAW THAT: +${RUDE} SECONDS`, RED]); }
+    if (!t || me.wrecked) { this.done = true; if (!t) this.news.push(['NOTHING LEFT TO PARK', RED]); return; }
+    // in the middle of it, square to it, nose out, and staying there
+    const F = { x: Math.cos(t.angle), y: Math.sin(t.angle) }, inside = Math.abs(t.pos.x - at.x) < 1.6 && t.pos.y > at.y - 2 && F.y < -0.965 && t.speed < 0.4;
+    this.still = inside ? this.still + dt : 0;
+    if (this.still > 0.7) { this.stopped = w.time; this.won(under(this.time, marks)); this.done = true; }
+    else if (this.time > marks[2]) { this.done = true; this.news.push(['OUT OF TIME', RED]); }
+  }
+  board() { return { title: short(this.time), right: this.stopped ? 'PITCHED' : this.still ? 'HOLD IT THERE' : '', rows: this.marks.map((m, i) => `${this.time > m ? 'gone: ' : ''}${MEDALS[i]} ${short(m)}`) }; }
+  outcome(): [string, string] { return ['Time', this.stopped ? short(this.time) : 'Still in the road']; }
+}
+/** s for driving into somebody else's caravan */
+const RUDE = 5;
+
 const rules = (run: Run) => run.w.event as Challenge;
 /** what they all have in common. `takes` is what has to be done, on the board and as it starts */
 const challenge = (base: EventDef, id: string, label: string, takes: string, make: (w: World, me: Car) => Challenge): EventDef => ({
@@ -162,6 +199,27 @@ export const TIPTOE: EventDef = {
   results: (run) => { const c = rules(run); return { title: run.me.wrecked ? 'BROKE IT' : "TIME'S UP", table: headline(...c.outcome()) }; },
 };
 
+const crockery = challenge({ ...race(EIGHT), laps: 2, rivals: { count: 7, level: 0.7, playerSlot: 7 }, hint: 'R back on track · T tune · Esc menu' }, 'crockery', 'MIND THE CROCKERY', 'TWO LAPS WITH A CARAVAN ON. WHAT IS STILL IN IT IS WHAT COUNTS', (w, me) => new Crockery(w, me, [12, 9, 5]));
+/** The figure 8 with somebody's home on the back, and nobody else has one */
+export const CROCKERY: EventDef = { ...crockery, setup: (run) => { bring(run.w, run.me, CARAVAN); crockery.setup!(run); } };
+const NEIGHBOURS = ['Mr Prendergast', 'Mrs Ogle', 'The Hendersons', 'Uncle Clive', 'The Dawkins family', 'Miss Tibbs', 'Colonel Strang'];
+const pitched = challenge({ ...drive(CAMPSITE, true), tow: CARAVAN, one: undefined, reset: 'start', wreckedHint: undefined, hint: 'S to back up · R back to the gate if stuck · T tune · Z/X zoom · Esc menu' }, 'pitched', 'PITCH PERFECT', 'BACK IT ON TO THE PITCH WITH THE LINE ACROSS. DO NOT TOUCH THE NEIGHBOURS', (w, me) => new Pitched(w, me, [40, 65, 120]));
+/** The Campsite, and one pitch left */
+export const PITCHED: EventDef = {
+  ...pitched,
+  setup: (run) => {
+    let k = 0;
+    for (let i = 0; i < PITCHES; i++) if (i !== FREE) {
+      const c = new Car(CARAVANS[i % CARAVANS.length], NEIGHBOURS[k], ['#c9d4c0', '#d8c9a8', '#b9c8d6'][k % 3], 10 + k++, { x: pitchAt(i).x, y: pitchAt(i).y + 0.5 }, -Math.PI / 2);
+      c.scrap = true;
+      run.w.cars.push(c);
+    }
+    pitched.setup!(run);
+  },
+};
+/** Two laps of the rallycross with the long one on, and a boat that will not wait */
+export const FERRY = challenge({ ...alone(RALLY, 2), tow: BIG_CARAVAN }, 'ferry', 'THE LAST FERRY', 'TWO LAPS WITH SIX METRES OF CARAVAN, AND IT SAILS ON TIME', (w, me) => new Beat(w, me, [74, 81, 95]));
+
 const TRIES = 3;
 /** how many have been and gone, and which one this is */
 let tries = 0, nth = 1;
@@ -190,4 +248,7 @@ export const CHALLENGES: { def: EventDef; at: Place; blurb: string }[] = [
   { def: CLEAR_EIGHT, at: JUMP, blurb: 'Eight cars, three goes' },
   { def: ON_EDGE, at: CRUSH, blurb: 'Stay up on two side wheels' },
   { def: RATTLE_TRIAL, at: RATTLESNAKE, blurb: 'One lap against the clock, on your own' },
+  { def: CROCKERY, at: EIGHT, blurb: 'Two laps with a caravan on. Keep the furniture in it' },
+  { def: PITCHED, at: CAMPSITE, blurb: 'Back a caravan on to the last pitch' },
+  { def: FERRY, at: RALLY, blurb: 'Two laps against the clock with six metres of caravan' },
 ];

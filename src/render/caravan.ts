@@ -30,7 +30,8 @@ const PLACES: [number, number, number][] = [
 /** A caravan in its own frame, as much of it as is left. `W` puts a point where being flattened has left it */
 export function buildCaravan(T: Tris, c: Car, W: Put) {
   const m = c.model, d = c.damage, t = m.trailer!, L = m.length / 2, B = m.width / 2, z0 = m.rideHeight, zf = z0 + m.bodyHeight, H = m.cabinHeight;
-  const plain: Put = (x, y, z) => [x, y, z], paint = rgb(c.color), steel = pack(STEEL), dark = pack(STEEL, 0.6), lino = pack([150, 138, 118]), black = pack([30, 30, 32]);
+  // (the furniture and the frame were measured up for the four-berth one)
+  const sx = L / 2.3, sy = B / 1.05, plain: Put = (x, y, z) => [x, y, z], paint = rgb(c.color), steel = pack(STEEL), dark = pack(STEEL, 0.6), lino = pack([150, 138, 118]), black = pack([30, 30, 32]);
 
   // --- the chassis, which is all there is in the end ---
   for (const s of [-1, 1]) {
@@ -39,7 +40,7 @@ export function buildCaravan(T: Tris, c: Car, W: Put) {
     // wheel arches
     for (const x of t.axles) T.box(plain, x - 0.42, x + 0.42, s * (B - 0.42), s * B, zf - 0.02, zf + 0.12, dark);
   }
-  for (const x of [-L + 0.12, -1.1, t.axles[0], 1.1, L - 0.2]) T.box(plain, x - 0.04, x + 0.04, -B + 0.06, B - 0.06, z0, zf - 0.08, dark);
+  for (const x of [-L + 0.12, -1.1, t.axles[0], 1.1, L - 0.2].filter((x) => Math.abs(x) < L)) T.box(plain, x - 0.04, x + 0.04, -B + 0.06, B - 0.06, z0, zf - 0.08, dark);
   for (const x of t.axles) T.rod([x, -B + 0.2, m.wheelRadius], [x, B - 0.2, m.wheelRadius], 0.09, dark);
   T.box(plain, -L, L, -B, B, zf - 0.07, zf, lino);
   // the coupling, and the little wheel for pushing it about by hand
@@ -60,8 +61,8 @@ export function buildCaravan(T: Tris, c: Car, W: Put) {
   const shell = d.shell;
   t.aboard.forEach((what, i) => {
     if (i < d.spilt) return;
-    const { size: [l, w, h], col } = ABOARD[what], [x, y, up] = PLACES[i % PLACES.length], z = zf + up;
-    if (what === 'curtains') { if (d.attached('wingR')) for (const q of [0.62, 1.45]) T.box(W, q - 0.12, q + 0.12, 0.96, 0.99, zf + 0.72, zf + 1.42, pack(col)); return; }
+    const { size: [l, w, h], col } = ABOARD[what], p = PLACES[i % PLACES.length], x = p[0] * sx - (i < PLACES.length ? 0 : 0.35), y = p[1] * sy, z = zf + Math.min(p[2], H - h - 0.1);
+    if (what === 'curtains') { if (d.attached('wingR')) for (const q of [0.62, 1.45]) T.box(W, q * sx - 0.12, q * sx + 0.12, 0.96 * sy, 0.99 * sy, zf + 0.72, zf + 1.42, pack(col)); return; }
     T.box(W, x - l / 2, x + l / 2, y - w / 2, y + w / 2, z, z + h, pack(col));
     if (what === 'table') T.rod(W(x, y, zf), W(x, y, z), 0.08, steel);
     if (what === 'telly') T.box(W, x + l / 2, x + l / 2 + 0.01, y - w / 2 + 0.04, y + w / 2 - 0.04, z + 0.05, z + h - 0.05, pack([96, 132, 150]));

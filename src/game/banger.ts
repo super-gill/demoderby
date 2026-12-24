@@ -72,7 +72,7 @@ export class BangerNight implements Series {
     const order = night.idx === 0 ? night.entrants.map((_, i) => i).sort(() => rng.next() - 0.5) : night.standings().reverse().map((e) => night.entrants.indexOf(e));
     const long = order.findIndex((ei) => night.entrants[ei].model.bus);
     if (night.entrants.some((e) => !e.model.bus && !CAR_MODELS.includes(e.model))) lineUp(arena, order.map((ei) => night.entrants[ei].model), def);
-    else if (long >= 0 || def.tow) makeRoom(arena, long >= 0 ? long : undefined, !!def.tow);
+    else if (long >= 0 || def.tow) makeRoom(arena, long >= 0 ? long : undefined, def.tow);
     let player: Car | undefined;
     // two or three of them in a bowl start as far apart as it goes
     const step = arena.centerline ? 1 : Math.max(1, Math.floor(arena.spawns.length / order.length));

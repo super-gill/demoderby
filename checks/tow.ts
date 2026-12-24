@@ -1,5 +1,5 @@
 import { Car } from '../src/sim/car';
-import { CARAVAN, CarModel, MONSTER_TRUCK, PLAYER_MODELS } from '../src/sim/data';
+import { CARAVANS, CarModel, MONSTER_TRUCK, PLAYER_MODELS } from '../src/sim/data';
 import { World } from '../src/sim/world';
 import { openGround } from './drives';
 
@@ -7,9 +7,9 @@ import { openGround } from './drives';
  * Towing, on level ground, with everything that can be driven: does it pull away and stop, does the trailer follow it
  * round a bend, swing out, fold up in reverse, settle down after a shove, and stay hitched through all of that? And the
  * coupling itself: ball and cup may never come apart by more than a hand's width, nor put speed in from nowhere.
- * node checks/go.mjs tow [vehicle]
+ * node checks/go.mjs tow [vehicle] [caravan]
  */
-const only = process.argv[2] ?? 'all';
+const only = process.argv[2] ?? 'all', CARAVAN = CARAVANS.find((c) => c.id === process.argv[3]) ?? CARAVANS[0];
 let bad = 0;
 const fail = (m: string) => { bad++; console.log('  FAIL', m); };
 function pair(m: CarModel, t = CARAVAN) {

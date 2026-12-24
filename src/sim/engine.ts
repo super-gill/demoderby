@@ -227,7 +227,7 @@ export class Engine<G extends Ground = Ground, Own = never> {
     const blow = t.hit > 1.5 ? (t.push * t.hit) / 2 : 0, walls = t.folds === r;
     const work = walls ? t.push * t.hit * TORN.wall : t.wheel !== undefined ? (t.hit > 2.5 ? blow * TORN.jolt : 0) : blow * (low ? TORN.chassis : TORN.wall * 0.5) + (low || t.rub < 2 ? 0 : t.push * t.grip * t.rub * TORN.slide);
     if (work <= 0) return;
-    if (by && t.hit > 1.8) c.sinceContact = 0;
+    if (by && t.hit > 1.8) { c.sinceContact = 0; if (by.owner !== c.owner) by.owner.sinceCarHit = c.owner.sinceCarHit = 0; }
     if (walls && t.hit > 1.5 && r.crunch()) this.events.push({ t: 'impact', x: t.p[0], y: t.p[1], s: Math.min(6, t.hit), a: t.a.car.id, b: t.b?.car.id ?? -1, dmg: 0, loud: 0.5 });
     // a wheel only comes off when something hits it, hard
     if (low && t.wheel === undefined && blow > 9000) c.wheels.forEach((_, i) => {

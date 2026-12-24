@@ -649,6 +649,22 @@ export const CARAVAN: CarModel = {
   },
 };
 
+/** The small one: a bed on wheels with a kitchen under the lid. It hardly slows anybody down, and there is not much of it to hit. */
+export const SMALL_CARAVAN: CarModel = {
+  ...CARAVAN, id: 'crumpet', name: 'Crumpet', blurb: 'Two-berth teardrop. Hardly there at all, until somebody hits it.',
+  length: 3.3, width: 1.75, rideHeight: 0.38, bodyHeight: 0.18, cabinFront: 1.63, cabinRear: -1.63, cabinHeight: 1.2, rakeFront: 0.55, rakeRear: 0.75, wheelRadius: 0.29,
+  trailer: { ...CARAVAN.trailer!, bar: 1.05, axles: [-0.05], holds: 120000, rub: 35, aboard: ['mattress', 'curtains', 'cooker', 'cushions', 'cupboard', 'telly'] },
+  handling: { ...CARAVAN.handling, mass: 420, wheelbase: 2.9, drag: 1.2, rolling: 60, brakeForce: 3800, cgHeight: 0.68, rollGain: 6, rollFreq: 1.7 },
+};
+/** The long one: two axles, so it follows better than it ought to, and nearly twice the weight, so it does not stop. */
+export const BIG_CARAVAN: CarModel = {
+  ...CARAVAN, id: 'belvedere', name: 'Belvedere', blurb: 'Six-berth, two axles, separate lounge. It arrives a moment after you do.',
+  length: 6.3, width: 2.25, rideHeight: 0.44, bodyHeight: 0.22, cabinFront: 3.13, cabinRear: -3.13, cabinHeight: 1.85, rakeFront: 0.2, rakeRear: 0.08, wheelRadius: 0.33,
+  trailer: { ...CARAVAN.trailer!, bar: 1.35, axles: [0.4, -0.45], holds: 190000, swing: 1.15, rub: 110, aboard: [...CARAVAN.trailer!.aboard, 'mattress', 'cushions', 'table', 'telly'] },
+  handling: { ...CARAVAN.handling, mass: 1500, wheelbase: 5.4, drag: 3, rolling: 200, brakeForce: 12500, cgHeight: 0.92, rollFreq: 1.25 },
+};
+export const CARAVANS: CarModel[] = [CARAVAN, SMALL_CARAVAN, BIG_CARAVAN];
+
 /** What the player can choose from. Rivals only ever pick from CAR_MODELS. */
 export const PLAYER_MODELS: CarModel[] = [...CAR_MODELS, DRIVEN_COACH];
 

@@ -11,7 +11,7 @@ import { Farm, farmhand } from '../examples/farm/farm';
  */
 
 /** the part of src/sim that is this game: its vehicles, its places and its rules. Nothing in the engine may import these */
-const GAME = ['arena', 'course', 'data', 'desert', 'events', 'freestyle', 'garage', 'proving', 'quarry', 'rattlesnake', 'room', 'shortcourse', 'world'];
+const GAME = ['arena', 'campsite', 'course', 'data', 'desert', 'events', 'freestyle', 'garage', 'proving', 'quarry', 'rattlesnake', 'room', 'shortcourse', 'world'];
 /** these would tie it to a page, or stop the same inputs from coming to the same thing */
 const BANNED = /\b(Math\.random|Date\.now|new Date|performance\.now|localStorage|requestAnimationFrame|document|window)\b/;
 

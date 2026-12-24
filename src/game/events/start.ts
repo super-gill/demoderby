@@ -71,9 +71,6 @@ export function field({ def, w, rng, seed, controllers }: Omit<Run, 'me'>, entry
   return me;
 }
 
-/** samples of the centre line from one row of the grid to the next, for cars and for cars with something on the back */
-const TOWING = 7;
-
 /** how much road one of them takes up on the grid, m, and what is left clear in front of it */
 const lengthOf = (m: CarModel | null, tow?: CarModel) => (m?.length ?? 5) + (tow ? tow.length + tow.trailer!.bar : 0), CLEAR = 3;
 /** how far from anything solid or on wheels somebody starts, where there is no grid, m */
@@ -87,8 +84,8 @@ export function lineUp(arena: Arena, all: (CarModel | null)[], { tow, lineUp: wa
     if (n === 1 && !tow && !all[0]!.bus) return;
     if (way === 'facing') { arena.spawns = joust(line, n, long); return; }
     // rows are counted in points of the line, 2 m apart
-    if (plain) makeRoom(arena, undefined, !!tow);
-    else if (n === 1 || (all.filter((m) => m?.bus).length === 1 && all.every((m) => !m || m.bus || CAR_MODELS.includes(m)))) makeRoom(arena, all.findIndex((m) => m?.bus), !!tow);
+    if (plain) makeRoom(arena, undefined, tow);
+    else if (n === 1 || (all.filter((m) => m?.bus).length === 1 && all.every((m) => !m || m.bus || CAR_MODELS.includes(m)))) makeRoom(arena, all.findIndex((m) => m?.bus), tow);
     else arena.spawns = grid(line, arena.trackWidth!, Infinity, Math.max(4, Math.ceil((long + CLEAR) / 2)), 5.5);
     return;
   }
@@ -144,8 +141,9 @@ export function bring(w: World, c: Car, what: CarModel) {
 export const otherPaints = (mine: string) => PAINTS.filter((p) => p !== mine);
 
 /** a coach on the start grid needs a longer slot than a car */
-export function makeRoom(arena: Arena, slot = Infinity, towing = false) {
-  if (arena.centerline) arena.spawns = grid(arena.centerline, arena.trackWidth!, slot, towing ? TOWING : undefined);
+export function makeRoom(arena: Arena, slot = Infinity, tow?: CarModel) {
+  // (in points of the centre line, 2 m apart)
+  if (arena.centerline) arena.spawns = grid(arena.centerline, arena.trackWidth!, slot, tow && Math.ceil((lengthOf(null, tow) + CLEAR) / 2));
 }
 
 /** fill the place with scrap to drive over */
